@@ -69,6 +69,18 @@ impl FakeConnect {
         self.state().log.clone()
     }
 
+    /// Codes of the diagnostics emitted, in order.
+    fn diagnostic_codes(&self) -> Vec<String> {
+        self.state()
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                PublishEvent::Diagnostic { diagnostic } => diagnostic.code.clone(),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn notes(&self) -> Vec<String> {
         self.state()
             .events
@@ -260,6 +272,7 @@ fn env_credentials() -> CredentialEnvironment {
         server: Some(SERVER.into()),
         api_key: Some(KEY.into()),
         accounts_file: None,
+        rsconnect_servers_file: None,
     }
 }
 
@@ -269,10 +282,18 @@ fn publish(
     options: serde_json::Value,
     ux: PublishUx,
 ) -> Result<PublishOutcome, PublishError> {
+    publish_with_env(f, host, env_credentials(), options, ux)
+}
+
+fn publish_with_env(
+    f: &Fixture,
+    host: &FakeConnect,
+    env: CredentialEnvironment,
+    options: serde_json::Value,
+    ux: PublishUx,
+) -> Result<PublishOutcome, PublishError> {
     let mut registry = ProviderRegistry::empty();
-    registry.register(Arc::new(PositConnectProvider::with_environment(
-        env_credentials(),
-    )));
+    registry.register(Arc::new(PositConnectProvider::with_environment(env)));
     pollster::block_on(execute(ExecuteArgs {
         provider_name: "posit-connect".into(),
         input: input(f, options),
@@ -644,4 +665,88 @@ fn no_render_is_refused_in_rendered_mode_and_harmless_in_source_mode() {
     assert!(err.to_string().contains("--no-render"), "{err}");
     publish(&f, &host, serde_json::json!({"mode": "source"}), no_render).unwrap();
     assert_eq!(*f.renderer.calls.lock().unwrap(), 0);
+}
+
+// ── rsconnect-python's saved servers ───────────────────────────────
+
+/// A credential environment with only a `servers.json` (no environment
+/// variables, no Q1 accounts).
+fn rsconnect_env(dir: &std::path::Path, servers_json: &str) -> CredentialEnvironment {
+    let path = dir.join("servers.json");
+    std::fs::write(&path, servers_json).unwrap();
+    CredentialEnvironment {
+        server: None,
+        api_key: None,
+        accounts_file: None,
+        rsconnect_servers_file: Some(path),
+    }
+}
+
+#[test]
+fn publishes_with_a_server_saved_by_rsconnect_python() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    // URL as rsconnect-python saves it: no trailing slash.
+    let env = rsconnect_env(
+        f._dir.path(),
+        &format!(
+            r#"{{"prod": {{"name": "prod", "url": "https://connect.example",
+                "api_key": "{KEY}", "insecure": false, "ca_cert": null}}}}"#
+        ),
+    );
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert!(
+        host.state()
+            .auth
+            .iter()
+            .all(|a| a.as_deref() == Some("Key sekrit-key"))
+    );
+    assert_eq!(host.diagnostic_codes(), vec!["Q-29-1"]);
+}
+
+#[test]
+fn ignored_tls_settings_are_warned_about() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    let env = rsconnect_env(
+        f._dir.path(),
+        &format!(
+            r#"{{"prod": {{"name": "prod", "url": "https://connect.example",
+                "api_key": "{KEY}", "insecure": true, "ca_cert": "PEM"}}}}"#
+        ),
+    );
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert_eq!(host.diagnostic_codes(), vec!["Q-29-1", "Q-29-3"]);
+}
+
+#[test]
+fn an_unreadable_servers_json_is_a_warning_not_a_failure() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    let env = CredentialEnvironment {
+        rsconnect_servers_file: rsconnect_env(f._dir.path(), "{not json").rsconnect_servers_file,
+        ..env_credentials()
+    };
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert_eq!(host.diagnostic_codes(), vec!["Q-29-2"]);
+}
+
+#[test]
+fn environment_credentials_emit_no_rsconnect_info() {
+    let f = fixture();
+    std::fs::create_dir_all(&f.project).unwrap();
+    let host = FakeConnect::new();
+    let env = CredentialEnvironment {
+        rsconnect_servers_file: rsconnect_env(
+            f._dir.path(),
+            r#"{"prod": {"name": "prod", "url": "https://connect.example", "api_key": "other"}}"#,
+        )
+        .rsconnect_servers_file,
+        ..env_credentials()
+    };
+    publish_with_env(&f, &host, env, serde_json::json!({}), ux()).unwrap();
+    assert!(host.diagnostic_codes().is_empty());
 }

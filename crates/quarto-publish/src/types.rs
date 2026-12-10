@@ -339,6 +339,34 @@ pub enum PublishEvent {
     /// Free-form provider message, useful for things like the gh-
     /// pages "switch source branch" nudge.
     Note { message: String },
+    /// A diagnostic with a severity and (usually) a code. Unlike a
+    /// [`PublishEvent::Note`], a coded diagnostic can be silenced with
+    /// the project's `diagnostics:` policy, and `--quiet` hides only
+    /// the `info` / `note` ones. Codes in the `Q-29` (publish)
+    /// subsystem live in [`crate::diagnostics`].
+    Diagnostic {
+        diagnostic: quarto_error_reporting::DiagnosticMessage,
+    },
+}
+
+impl PublishEvent {
+    /// Wrap a diagnostic as an event.
+    pub fn diagnostic(diagnostic: quarto_error_reporting::DiagnosticMessage) -> Self {
+        Self::Diagnostic { diagnostic }
+    }
+
+    /// Whether `--quiet` hides this event. Progress events and free-form
+    /// notes are hidden, and so are `info` / `note` diagnostics. Warnings
+    /// and errors are always shown.
+    pub fn hidden_by_quiet(&self) -> bool {
+        use quarto_error_reporting::DiagnosticKind;
+        match self {
+            PublishEvent::Diagnostic { diagnostic } => {
+                matches!(diagnostic.kind, DiagnosticKind::Info | DiagnosticKind::Note)
+            }
+            _ => true,
+        }
+    }
 }
 
 /// Errors a provider can surface.

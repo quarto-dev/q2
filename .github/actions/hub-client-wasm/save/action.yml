@@ -1,0 +1,23 @@
+name: Save hub-client WASM
+description: >-
+  Saves the built crates/wasm-quarto-hub-client/pkg directory under the
+  restore action's key, then marks it prebuilt for later build steps in the
+  same job. See dev-docs/wasm.md.
+
+inputs:
+  key:
+    description: The full cache key returned by the restore action.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Save the prebuilt WASM
+      uses: actions/cache/save@v6
+      with:
+        path: crates/wasm-quarto-hub-client/pkg
+        key: ${{ inputs.key }}
+
+    - name: Use the prebuilt WASM in later steps
+      shell: bash
+      run: echo "Q2_WASM_PREBUILT=1" >> "$GITHUB_ENV"

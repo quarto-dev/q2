@@ -158,6 +158,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Every build here starts cold, so incremental compilation only adds
+  # work and disk.
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   # Fail fast on a caller that passes an inconsistent channel/version pair
@@ -196,8 +199,12 @@ jobs:
   #
   # The docs embed step compiles a host `q2` (to render `docs/`) on top
   # of everything else, hence the wider timeout than the SPA builds
-  # alone needed — a cold rust-cache pays for the full q2 dependency
+  # alone needed — the cold build pays for the full q2 dependency
   # tree here.
+  #
+  # No job in this pipeline uses rust-cache: its entries were evicted
+  # before the next nightly or tag run could restore them, and the ~1 GB
+  # a leg it saved evicted the caches PR runs restore.
   web-payloads:
     name: Build web payloads (SPA + trace viewer + docs embed)
     needs: check-inputs
@@ -218,11 +225,6 @@ jobs:
         uses: egor-tensin/setup-clang@v2
         with:
           version: latest
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-web-payloads
-          cache-on-failure: true
 
       # build-wasm.js verifies wasm-bindgen CLI matches the version
       # pinned in Cargo.lock; install that exact version.
@@ -646,10 +648,6 @@ jobs:
       - name: Install musl-tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ matrix.target }}
 
       # Defender real-time scanning inspects every object/rlib/exe the
       # compiler writes; excluding the workspace cuts the MSVC build

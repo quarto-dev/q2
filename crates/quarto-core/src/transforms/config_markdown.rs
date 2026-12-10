@@ -140,6 +140,11 @@ const MARKDOWN_CONFIG_PATHS: &[&[&str]] = &[
     &["navbar", "right", "**", "text"],
     &["website", "sidebar", "contents", "**", "text"],
     &["sidebar", "contents", "**", "text"],
+    // Sidebar section titles (GH #1546, bd-xygsu15r). Safe to parse:
+    // section ids come from the entry's position (or an explicit
+    // `id:`), never from this text.
+    &["website", "sidebar", "contents", "**", "section"],
+    &["sidebar", "contents", "**", "section"],
     // Bare-string items in a page-footer region are display text, not
     // paths (defect 2), so they get markdown semantics too. Spelled out
     // per region rather than as `page-footer.**`, which would sweep in
@@ -154,8 +159,8 @@ const MARKDOWN_CONFIG_PATHS: &[&[&str]] = &[
     // Presentation text like the titles above, and Quarto 1 renders it
     // through Pandoc. Without this, `toc-title: "On **this** page"`
     // renders markup from front matter but shows literal asterisks from
-    // `_quarto.yml` — the same YAML behaving two ways. Unlike the
-    // sidebar's `section:` (bd-xygsu15r), no id is derived from it: the
+    // `_quarto.yml` — the same YAML behaving two ways. As with the
+    // sidebar's `section:` (above), no id is derived from it: the
     // `<h2 id="toc-title">` id is a literal constant.
     &["toc-title"],
     // The announcement banner (bd-website-announcement-w1gtpzki): the
@@ -717,6 +722,72 @@ mod tests {
                 break;
             };
             node = next;
+        }
+    }
+
+    /// GH #1546 (bd-xygsu15r): a sidebar `section:` title becomes
+    /// inlines at any depth, top-level `sidebar:` included; the
+    /// section's `id:` and `href:` stay literal.
+    #[test]
+    fn sidebar_section_title_parses_id_and_href_stay_scalar() {
+        let inner = map(vec![("section", s("*Inner*")), ("contents", arr(vec![]))]);
+        let outer = || {
+            map(vec![
+                ("section", s("**Outer**")),
+                ("id", s("my*id*")),
+                ("href", s("a*b*.qmd")),
+                ("contents", arr(vec![inner.clone()])),
+            ])
+        };
+        let mut meta = map(vec![
+            (
+                "website",
+                map(vec![(
+                    "sidebar",
+                    map(vec![("contents", arr(vec![outer()]))]),
+                )]),
+            ),
+            ("sidebar", map(vec![("contents", arr(vec![outer()]))])),
+        ]);
+        let mut diags = Vec::new();
+        apply_markdown_config_paths(&mut meta, &mut diags);
+
+        for root in [
+            &["website", "sidebar", "contents"][..],
+            &["sidebar", "contents"],
+        ] {
+            let sec = meta
+                .get_path(root)
+                .and_then(|v| v.as_array().map(|a| a[0].clone()))
+                .expect("contents[0]");
+            assert!(
+                matches!(
+                    &sec.get("section").unwrap().value,
+                    ConfigValueKind::PandocInlines(_)
+                ),
+                "{:?}: section should be inlines",
+                root
+            );
+            for key in ["id", "href"] {
+                assert!(
+                    matches!(&sec.get(key).unwrap().value, ConfigValueKind::Scalar { .. }),
+                    "{:?}: `{}` must stay a literal scalar",
+                    root,
+                    key
+                );
+            }
+            let nested = sec
+                .get("contents")
+                .and_then(|c| c.as_array().map(|a| a[0].clone()))
+                .unwrap();
+            assert!(
+                matches!(
+                    &nested.get("section").unwrap().value,
+                    ConfigValueKind::PandocInlines(_)
+                ),
+                "{:?}: nested section should be inlines",
+                root
+            );
         }
     }
 

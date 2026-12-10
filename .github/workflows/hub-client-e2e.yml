@@ -59,6 +59,7 @@ jobs:
       run:
         shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
     env:
+      BINARYEN_VERSION: 132.0.0
       # One portable browser location for the cache step below.
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/ms-playwright-browsers
     if: github.repository == 'quarto-dev/q2'
@@ -78,6 +79,13 @@ jobs:
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
+
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
+        with:
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
 
       # Rust toolchain for WASM build. Use the named `@nightly` ref
       # (not `@master`, which hard-errors without an explicit `toolchain:`
@@ -108,12 +116,21 @@ jobs:
         uses: taiki-e/install-action@wasm-pack
 
       # build-wasm.js verifies wasm-bindgen CLI matches the version
-      # pinned in Cargo.lock; install that exact version.
-      - name: Install wasm-bindgen-cli
+      # pinned in Cargo.lock; install that exact version, prebuilt
+      # (compiling it took ~100 s per leg).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
+        shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
-          echo "Installing wasm-bindgen-cli $VERSION"
-          cargo install -f wasm-bindgen-cli --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       # tree-sitter for grammar builds
       - name: Set up tree-sitter CLI (Linux)
@@ -145,14 +162,22 @@ jobs:
       # plan Phase 1). Pinned to the version local dev uses (Homebrew
       # binaryen 132) so CI and dev builds produce the same bytes.
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen@132.0.0
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       # WASM artifacts must exist before any package's `vite build` runs
       # (hub-client and q2-demos/* all import the WASM module).
       - name: Build WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: |
           cd hub-client
           npm run build:wasm
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       # pandoc.wasm.gz must be in hub-client/public/pandoc/ before the hub-client
       # build below: Vite copies public/ into dist/ at build time, so a later fetch

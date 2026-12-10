@@ -34,6 +34,7 @@ pub mod manifest;
 pub mod python;
 pub mod renv;
 pub mod requires;
+pub mod rsconnect_python;
 pub mod source;
 
 use std::path::PathBuf;
@@ -51,7 +52,11 @@ use crate::types::{
     PublishOutcome, PublishRecord, PublishSummary, PublishUx,
 };
 
-use accounts::{CredentialOrigin, CredentialSources, normalize_server, resolve_credential};
+use crate::diagnostics;
+use accounts::{
+    CredentialOrigin, CredentialSources, SavedCredential, SavedSource, normalize_server,
+    resolve_credential,
+};
 use client::{ConnectClient, Content, CreateResult};
 
 pub const PROVIDER_NAME: &str = "posit-connect";
@@ -102,10 +107,14 @@ pub struct CredentialEnvironment {
     pub api_key: Option<String>,
     /// Path of Q1's `accounts.json`; `None` = no saved accounts.
     pub accounts_file: Option<PathBuf>,
+    /// Path of rsconnect-python's `servers.json`; `None` = don't read
+    /// it (also what `QUARTO_NO_RSCONNECT_PYTHON` gives).
+    pub rsconnect_servers_file: Option<PathBuf>,
 }
 
 impl CredentialEnvironment {
-    /// The process environment and the Quarto data dir.
+    /// The process environment, the Quarto data dir, and
+    /// rsconnect-python's config dir.
     pub fn from_process() -> Self {
         Self {
             server: std::env::var(SERVER_ENV).ok(),
@@ -113,6 +122,7 @@ impl CredentialEnvironment {
             accounts_file: quarto_util::data_dir::quarto_data_dir()
                 .ok()
                 .map(|d| accounts::accounts_path(&d)),
+            rsconnect_servers_file: rsconnect_python::servers_file_from_process(),
         }
     }
 }
@@ -238,18 +248,38 @@ impl PublishProvider for PositConnectProvider {
         let opts = options(input)?;
         let target = self.publish_record(input, host).await?;
         let env = self.credential_environment();
-        let saved = match &env.accounts_file {
-            Some(path) => {
-                accounts::read_accounts(path).map_err(|m| unable_to_publish(PROVIDER_NAME, m))?
-            }
+        let mut saved: Vec<SavedCredential> = match &env.accounts_file {
+            Some(path) => accounts::read_accounts(path)
+                .map_err(|m| unable_to_publish(PROVIDER_NAME, m))?
+                .into_iter()
+                .map(SavedCredential::from)
+                .collect(),
             None => Vec::new(),
         };
+        // rsconnect-python's file belongs to another tool: if it is
+        // broken, warn and go on without it (Q-29-2).
+        let mut oauth_only = Vec::new();
+        if let Some(path) = &env.rsconnect_servers_file {
+            match rsconnect_python::read_servers(path) {
+                Ok(found) => {
+                    saved.extend(found.servers.into_iter().map(SavedCredential::from));
+                    oauth_only = found.oauth_only;
+                }
+                Err(reason) => {
+                    host.emit(PublishEvent::diagnostic(
+                        diagnostics::rsconnect_python_unreadable(path, &reason),
+                    ))
+                    .await;
+                }
+            }
+        }
         let credential = resolve_credential(&CredentialSources {
             cli_server: opts.server.clone(),
             cli_api_key: opts.api_key.clone(),
             env_server: env.server.clone(),
             env_api_key: env.api_key.clone(),
             saved,
+            oauth_only,
             target_url: target.and_then(|r| r.url),
         })
         .map_err(|m| PublishError::Unauthorized {
@@ -268,6 +298,30 @@ impl PublishProvider for PositConnectProvider {
                     credential.server
                 ),
             });
+        }
+        // Say so when the key came from rsconnect-python (Q-29-1), once
+        // the server has accepted it.
+        if let CredentialOrigin::Saved(SavedSource::RsconnectPython {
+            nickname,
+            insecure,
+            has_ca_cert,
+            ..
+        }) = &credential.origin
+        {
+            host.emit(PublishEvent::diagnostic(
+                diagnostics::rsconnect_python_credential(nickname, &credential.server),
+            ))
+            .await;
+            let ignored: Vec<&str> = [(*insecure, "insecure"), (*has_ca_cert, "ca_cert")]
+                .into_iter()
+                .filter_map(|(set, name)| set.then_some(name))
+                .collect();
+            if !ignored.is_empty() {
+                host.emit(PublishEvent::diagnostic(
+                    diagnostics::rsconnect_python_tls_ignored(nickname, &ignored),
+                ))
+                .await;
+            }
         }
         let name = match &credential.origin {
             CredentialOrigin::Environment => API_KEY_ENV.to_string(),

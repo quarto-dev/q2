@@ -1,0 +1,49 @@
+---
+title: "rsconnect-python Server List Unreadable"
+description: "rsconnect-python's `servers.json` could not be read, so the servers saved in it were ignored."
+code: Q-29-2
+subsystem: publish
+status: complete
+since: "99.9.9"
+categories:
+  - publish
+---
+
+# `Q-29-2` — rsconnect-python Server List Unreadable
+
+> rsconnect-python's `servers.json` could not be read, so the servers saved in it were ignored.
+
+## What this means
+
+When `quarto publish posit-connect` looks for Posit Connect credentials, it
+also reads the servers saved with rsconnect-python (`rsconnect add`; see
+[`Q-29-1`](Q-29-1.qmd) for where the file lives). This file exists but could
+not be read, or is not the JSON object of saved servers rsconnect-python
+writes. The message says which.
+
+The publish goes on without the file. It still uses `--api-key`, the
+`CONNECT_SERVER` / `CONNECT_API_KEY` environment variables, or accounts saved
+by Quarto, so it fails only if none of those provide a key.
+
+## Why this happens
+
+- The file was edited by hand and is no longer valid JSON.
+- The file is not readable by your user.
+- A version of rsconnect-python that Quarto does not understand wrote it.
+
+## How to fix
+
+- Run `rsconnect list` to check whether rsconnect-python itself can read the
+  file. If it can't either, fix or remove the file and save your servers again
+  with `rsconnect add`.
+- Set `QUARTO_NO_RSCONNECT_PYTHON=1` to stop Quarto from reading the file.
+- Or turn the warning off in `_quarto.yml`:
+
+  ```yaml
+  diagnostics:
+    Q-29-2: off
+  ```
+
+## Related
+
+- [`Q-29-1`](Q-29-1.qmd): the publish uses credentials saved by rsconnect-python.

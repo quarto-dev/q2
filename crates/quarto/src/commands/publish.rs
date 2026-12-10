@@ -38,8 +38,10 @@ pub enum PublishTarget {
     /// Publish to Posit Connect (also accepts Quarto 1's name, `connect`)
     ///
     /// Credentials come from --server/--api-key, else CONNECT_SERVER +
-    /// CONNECT_API_KEY, else an account saved by Quarto 1 or q2. Options
-    /// can also be set under `publish: posit-connect:` in _quarto.yml.
+    /// CONNECT_API_KEY, else an account saved by Quarto 1 or a server
+    /// saved by rsconnect-python (`rsconnect add`; set
+    /// QUARTO_NO_RSCONNECT_PYTHON=1 to ignore those). Options can also
+    /// be set under `publish: posit-connect:` in _quarto.yml.
     #[command(name = "posit-connect", visible_alias = "connect")]
     PositConnect(PositConnectArgs),
 
@@ -83,6 +85,11 @@ pub struct CommonPublishArgs {
     /// final PublishOutcome on stdout, NDJSON events on stderr)
     #[arg(long, action = clap::ArgAction::SetTrue)]
     pub json: bool,
+
+    /// Print only warnings and errors (no progress or informational
+    /// messages). The final outcome still goes to stdout
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    pub quiet: bool,
 }
 
 /// `q2 publish gh-pages` flags (no provider-specific ones yet).
@@ -325,8 +332,14 @@ pub fn execute(target: Option<PublishTarget>) -> Result<()> {
         provider_options,
     };
 
-    // Construct host and renderer.
-    let host = NativeHost::new(ux.json);
+    // Construct host and renderer. Coded diagnostics follow the
+    // project's `diagnostics:` policy (`_quarto.yml` only: they are
+    // about the publish as a whole).
+    let host = NativeHost::new(ux.json)
+        .with_quiet(args.quiet)
+        .with_diagnostic_policy(
+            quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config),
+        );
     let renderer = ProjectPublishRenderer {
         project_dir: project_dir.clone(),
         kind,
@@ -378,7 +391,7 @@ pub fn execute(target: Option<PublishTarget>) -> Result<()> {
 
     // Surface validation notes (e.g. dry-run silently turning
     // browser off).
-    if !ux.json {
+    if !ux.json && !args.quiet {
         for note in &validated.notes {
             eprintln!("{note}");
         }
