@@ -43,12 +43,13 @@ from the suite:
 
 | Workflow | Default runners | Extra inputs |
 |---|---|---|
-| `test-suite.yml` (Rust, nextest) | `ubuntu-latest`, `macos-latest` | `filter` (nextest `-E` expression) |
+| `test-suite.yml` (Rust, nextest) | `ubuntu-latest`, `macos-latest` (PR runs: `ubuntu-latest`) | `filter` (nextest `-E` expression) |
 | `ts-test-suite.yml` (TS suites) | `ubuntu-latest`, `macos-latest` | |
 | `hub-client-e2e.yml` (Playwright) | `ubuntu-latest` | `run-smoke-all`, ... |
 | `q2-preview-spa-e2e.yml` (Playwright) | `ubuntu-latest` | |
 
-Push, PR and scheduled runs always use the default. To add Windows, start a
+Push, PR and scheduled runs always use the default, except that `test-suite.yml`
+drops macOS from PR runs. To add Windows, start a
 manual run with `runners` set to a JSON array, like quarto-cli's `test-smokes.yml`:
 
 ```bash

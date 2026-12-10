@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runners:
-        description: 'JSON array of runner labels. Add "windows-latest" to run the suite on Windows; push and PR runs always use the default.'
+        description: 'JSON array of runner labels. Add "windows-latest" to run the suite on Windows. Push and scheduled runs use this default; PR runs use ubuntu-latest alone.'
         required: false
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
@@ -32,9 +32,9 @@ on:
       - main
       - kyoto
   # The daily run of the tests that need the network (bd-eo2yetnp): the TeX auto-install
-  # fixtures download from the CTAN mirror, and push and PR runs skip them. It runs only those
-  # tests (NETWORK_FILTER). red-main.yml watches scheduled runs, but files nothing while it is
-  # in its dry-run rollout.
+  # fixtures download from the CTAN mirror, and push and PR runs skip them. Ubuntu runs only
+  # those tests (NETWORK_FILTER); macOS, which PR runs skip, runs the whole suite. red-main.yml
+  # watches scheduled runs, but files nothing while it is in its dry-run rollout.
   schedule:
     - cron: '30 9 * * *'
   pull_request:
@@ -99,9 +99,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Push/PR runs have no inputs and get the default; a manual run can pick
-        # any runner set, e.g. '["windows-latest"]'.
-        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest", "macos-latest"]') }}
+        # Push and scheduled runs have no inputs and get the default. PR runs skip
+        # macOS, the slower leg; a manual run on the PR branch can add it back, or
+        # pick any runner set, e.g. '["windows-latest"]'.
+        os: ${{ fromJSON(inputs.runners || (github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]')) }}
     runs-on: ${{ matrix.os }}
 
     name: Run test suite (${{ matrix.os }})
@@ -429,9 +430,12 @@ jobs:
         run: cargo nextest run --tests --cargo-profile ci ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           # A run that requires the network runs NETWORK_FILTER, unless a filter was
-          # given. Every other run leaves NETWORK_ONLY_TESTS out of its selection.
+          # given. The scheduled macOS leg runs everything ('all()', not '', which the
+          # expression treats as false): it is macOS's daily full run, since PR runs
+          # skip macOS. Every other run leaves NETWORK_ONLY_TESTS out of its selection.
           FILTER: >-
-            ${{ env.NETWORK_TESTS == '1' && (inputs.filter || env.NETWORK_FILTER)
+            ${{ env.NETWORK_TESTS == '1'
+            && (inputs.filter || (github.event_name == 'schedule' && runner.os == 'macOS') && 'all()' || env.NETWORK_FILTER)
             || (inputs.filter && format('({0}) - ({1})', inputs.filter, env.NETWORK_ONLY_TESTS)
             || format('not ({0})', env.NETWORK_ONLY_TESTS)) }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
@@ -781,7 +785,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     name: Lint (${{ matrix.os }})
-    # Not on the daily schedule: that run is for the network tests only.
+    # Not on the daily schedule: that run is for the network tests and the macOS suite.
     if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro && github.event_name != 'schedule'
     steps:
       - name: Checkout Repo
@@ -878,7 +882,7 @@ jobs:
   wasm-tests:
     name: WASM Tests
     runs-on: ubuntu-latest
-    # Not on the daily schedule: that run is for the network tests only.
+    # Not on the daily schedule: that run is for the network tests and the macOS suite.
     if: github.event_name != 'schedule'
     # Uses the pinned toolchain from rust-toolchain.toml, which is already a
     # nightly with rust-src (required by -Zbuild-std) and the wasm32 target.
