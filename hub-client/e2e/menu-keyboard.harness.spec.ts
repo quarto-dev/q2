@@ -107,7 +107,7 @@ test('Escape closes the menu and returns focus to the trigger', async ({ page })
 });
 
 test('keepOpen item stays open and records its action', async ({ page }) => {
-  const menu = await openMenu(page);
+  await openMenu(page);
   await page.keyboard.press('c'); // type-ahead to Copy link
   await page.keyboard.press('Enter');
   await expect(topMenu(page)).toBeVisible();

@@ -4,7 +4,7 @@ interface Q2DebugIframeProps {
   astJson: string;
   currentFilePath: string;
   onNavigateToDocument?: (path: string, anchor: string | null) => void;
-  setAst: (newAst: any) => void;
+  setAst: (newAst: unknown) => void;
   customComponentsCode?: Record<string, string>; // Component name -> transpiled JS code
 }
 

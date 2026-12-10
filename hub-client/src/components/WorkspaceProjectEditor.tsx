@@ -15,7 +15,7 @@ import { reclaimOpenLocalFile } from '../services/localReclamationRuntime';
 import { openPrintableDocument } from '../services/printableDocument';
 import ProjectEditor from '../embed/ProjectEditor';
 import type { ProjectEditorAdapters } from '../embed/ProjectEditor';
-import { useProjectFiles } from '../embed/ProjectProvider';
+import { useProjectFiles } from '../embed/projectContext';
 import type { FileActionAdapters } from '../embed/useFileActions';
 
 export interface WorkspaceProjectEditorProps {
@@ -50,7 +50,7 @@ export default function WorkspaceProjectEditor(props: WorkspaceProjectEditorProp
 }
 
 function ConnectedWorkspaceProjectEditor(props: ConnectedWorkspaceProjectEditorProps) {
-  const { project, files, identities } = props;
+  const { project, files, identities, onRequestExecution } = props;
   const localEditor = isLocalEditor();
   const importEnabled = importAvailable();
   const importFormats = useImportFormats(importEnabled);
@@ -116,8 +116,8 @@ function ConnectedWorkspaceProjectEditor(props: ConnectedWorkspaceProjectEditorP
     collaborationEnabled: !localEditor,
     execution: localEditor ? undefined : {
       executorsOnline: !!props.executorsOnline,
-      onRun: props.onRequestExecution
-        ? (path) => { props.onRequestExecution?.(path); }
+      onRun: onRequestExecution
+        ? (path) => { onRequestExecution(path); }
         : undefined,
       onClear: clearCapture,
     },
@@ -131,7 +131,7 @@ function ConnectedWorkspaceProjectEditor(props: ConnectedWorkspaceProjectEditorP
     props.onContentOperations,
     props.onDisconnect,
     props.onNavigateToFile,
-    props.onRequestExecution,
+    onRequestExecution,
     props.route,
   ]);
 

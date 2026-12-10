@@ -15,7 +15,7 @@ import html2canvas from 'html2canvas';
 import { useSlideThumbnails } from './useSlideThumbnails';
 
 vi.mock('html2canvas', () => ({ default: vi.fn() }));
-vi.mock('../components/render/ReactAstSlideRenderer', () => ({ renderSlide: () => null }));
+vi.mock('../components/render/slideAst', () => ({ renderSlide: () => null }));
 
 const html2canvasMock = vi.mocked(html2canvas);
 

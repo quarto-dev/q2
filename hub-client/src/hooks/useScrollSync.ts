@@ -133,11 +133,13 @@ export function useScrollSync({
   const enabledRef = useRef(enabled);
   const onExplicitEditorNavigationRef = useRef(onExplicitEditorNavigation);
   const restoreEnabledRef = useRef(restoreEnabled);
-  scrollPreviewToLineRef.current = scrollPreviewToLine;
-  getPreviewScrollRatioRef.current = getPreviewScrollRatio;
-  enabledRef.current = enabled;
-  onExplicitEditorNavigationRef.current = onExplicitEditorNavigation;
-  restoreEnabledRef.current = restoreEnabled;
+  useEffect(() => {
+    scrollPreviewToLineRef.current = scrollPreviewToLine;
+    getPreviewScrollRatioRef.current = getPreviewScrollRatio;
+    enabledRef.current = enabled;
+    onExplicitEditorNavigationRef.current = onExplicitEditorNavigation;
+    restoreEnabledRef.current = restoreEnabled;
+  }, [scrollPreviewToLine, getPreviewScrollRatio, enabled, onExplicitEditorNavigation, restoreEnabled]);
 
   const clearRenderWait = useCallback(() => {
     if (renderWaitRef.current != null) {

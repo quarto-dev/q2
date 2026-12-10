@@ -33,7 +33,7 @@ import {
   useProjectPreviewStatus,
   useProjectReplay,
   useProjectSelection,
-} from './ProjectProvider';
+} from './projectContext';
 import { ProjectSettings } from './ProjectSettings';
 import { ProjectSidebar, ProjectSidebarSection } from './ProjectSidebar';
 import { ProjectHistory, ProjectOutline, ProjectSyncStatus } from './parts';
@@ -260,7 +260,6 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
   const { currentFile } = useProjectSelection();
   const { previewFocusRef } = useProjectEditorRegistration();
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
-  const editorPaneFractionRef = useRef(0.5);
   const splitFrameRef = useRef<SplitFrameHandle>(null);
   const [isEditorDragOver, setIsEditorDragOver] = useState(false);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
@@ -280,7 +279,6 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
   }), [adapters.fileActions]);
 
   const handleEditorPaneFractionChange = useCallback((fraction: number) => {
-    editorPaneFractionRef.current = fraction;
     setEditorPaneFraction(fraction);
   }, []);
   const handleSetSplitPreset = useCallback((fraction: number) => {
@@ -290,9 +288,6 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
     setIsFullscreenPreview((value) => !value);
   }, []);
 
-  useEffect(() => {
-    localStorage.removeItem('qh-view-mode');
-  }, []);
   useEffect(() => {
     if (initialUrlSyncRef.current) return;
     initialUrlSyncRef.current = true;
@@ -362,7 +357,7 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
                 isFullscreenPreview={isFullscreenPreview}
                 isEditorDragOver={isEditorDragOver}
                 splitFrameRef={splitFrameRef}
-                defaultFraction={editorPaneFractionRef.current}
+                defaultFraction={editorPaneFraction}
                 onFractionChange={handleEditorPaneFractionChange}
                 onToggleFullscreenPreview={handleToggleFullscreenPreview}
                 fullscreenExitRef={fullscreenExitRef}

@@ -15,12 +15,12 @@ import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import { ProjectDocument } from './parts';
 import {
   ProjectProvider,
-  useProject,
-  useProjectEditorRegistration,
   type ProjectContextValue,
   type ProjectEditorRegistration,
 } from './ProjectProvider';
-import { FileActionsProvider, useFileActions, type FileActions } from './useFileActions';
+import { useProject, useProjectEditorRegistration } from './projectContext';
+import { FileActionsProvider } from './useFileActions';
+import { useFileActions, type FileActions } from './fileActionsContext';
 import type { ProjectConnection } from './useProjectConnection';
 
 const h = vi.hoisted(() => ({
@@ -53,7 +53,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   vfsAddFile: vi.fn(),
 }));
 
-vi.mock('../components/ThemeContext', () => ({
+vi.mock('../components/themeContext', () => ({
   useTheme: () => ({ effectiveTheme: 'light' }),
 }));
 

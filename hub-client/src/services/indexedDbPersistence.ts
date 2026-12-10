@@ -98,8 +98,7 @@ class TrackingStorageAdapter implements TrackedStorageAdapter {
 
   #track<T>(operation: PersistenceOperation, key: StorageKey, run: () => Promise<T>): Promise<T> {
     const result = Promise.resolve().then(run);
-    let tracked: Promise<void>;
-    tracked = result
+    const tracked = result
       .then(
         () => {},
         (error: unknown) => {

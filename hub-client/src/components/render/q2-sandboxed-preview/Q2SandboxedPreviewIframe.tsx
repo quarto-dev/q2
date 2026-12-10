@@ -10,7 +10,7 @@ interface Q2SandboxedPreviewIframeProps {
   astJson: string;
   currentFilePath: string;
   onNavigateToDocument?: (path: string, anchor: string | null) => void;
-  setAst: (newAst: any) => void;
+  setAst: (newAst: unknown) => void;
   customComponentsCode?: Record<string, string>;
   /**
    * Three-way theme fingerprint, same semantics as `Q2PreviewIframe`:

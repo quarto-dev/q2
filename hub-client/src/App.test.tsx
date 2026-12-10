@@ -11,8 +11,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { StrictMode } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import { ThemeProvider } from './components/ThemeContext';
-import { useProjectContent, useProjectFiles } from './embed/ProjectProvider';
+import { ThemeProvider } from './components/ThemeProvider';
+import { useProjectContent, useProjectFiles } from './embed/projectContext';
 import type { AuthState } from './services/authService';
 import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { Route } from './utils/routing';
@@ -252,7 +252,7 @@ vi.mock('./components/LocalWorkspaceGate', () => ({
   ),
 }));
 
-vi.mock('./auth/AuthProvider', () => ({
+vi.mock('./auth/authProviderContext', () => ({
   useAuthProvider: () => ({
     SignInButton: () => <div data-testid="sign-in-cta-stub" />,
   }),

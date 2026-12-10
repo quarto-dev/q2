@@ -50,10 +50,11 @@ import type { ReplayState, ReplayControls } from '../hooks/useReplayMode';
 import ProjectEditor, { ProjectDocumentHeader } from '../embed/ProjectEditor';
 import { ProjectProvider } from '../embed/ProjectProvider';
 import type { ProjectConnection } from '../embed/useProjectConnection';
-import DocumentPreviewHostFixture, { createDocumentPreviewConnection } from '../embed/DocumentPreviewHostFixture';
+import DocumentPreviewHostFixture from '../embed/DocumentPreviewHostFixture';
+import { createDocumentPreviewConnection } from '../embed/documentPreviewConnection';
 import FileActionHostFixture from '../embed/FileActionHostFixture';
 import ProjectPartsHostFixture from '../embed/ProjectPartsHostFixture';
-import { ThemeProvider } from './ThemeContext';
+import { ThemeProvider } from './ThemeProvider';
 
 const noop = async () => {};
 

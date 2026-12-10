@@ -17,14 +17,10 @@ vi.mock('@quarto/quarto-sync-client', () => ({
 }));
 
 import { useReplayMode } from './useReplayMode';
-import {
-  getFileHandle,
-  updateFileContent,
-} from '@quarto/preview-runtime';
+import { getFileHandle } from '@quarto/preview-runtime';
 import { createReplaySession } from '@quarto/quarto-sync-client';
 
 const mockGetFileHandle = vi.mocked(getFileHandle);
-const mockUpdateFileContent = vi.mocked(updateFileContent);
 const mockCreateReplaySession = vi.mocked(createReplaySession);
 
 /**

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { projectParts } from '../strings';
-import { useProjectFiles } from './ProjectProvider';
+import { useProjectFiles } from './projectContext';
 import './ProjectPart.css';
 
 export type ProjectPartState = 'connecting' | 'error' | 'empty';

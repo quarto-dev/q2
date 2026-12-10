@@ -24,6 +24,7 @@
  */
 
 import { describe, test, expect, beforeAll, vi } from 'vitest';
+import type { FormatRegistry } from '@quarto/preview-renderer/framework';
 
 // q2-debug's entry imports `@revealjs/react` and the vendored reveal
 // CSS (bd-4b7f1hr7 converged it off npm `reveal.js/*.css`). In the
@@ -61,15 +62,25 @@ const FRAMEWORK_PRIMITIVES = [
     'blocksToPlainText',
 ] as const;
 
+type Framework = typeof import('@quarto/preview-renderer/framework');
+type FrameworkPrimitive = (typeof FRAMEWORK_PRIMITIVES)[number];
+type RendererSurface = Pick<Framework, FrameworkPrimitive> &
+    Pick<FormatRegistry, 'Block' | 'Inline'>;
+
+const rendererWindow = window as Window & {
+    __REACT_AST_DEBUG_RENDERER__: RendererSurface;
+    __Q2_PREVIEW_RENDERER__: RendererSurface;
+};
+
 describe('framework-primitive parity across iframe globals', () => {
     test.each(FRAMEWORK_PRIMITIVES)(
         '%s is reference-equal across both globals and the framework module',
         async (name) => {
             const framework = await import('@quarto/preview-renderer/framework');
-            const debug = (window as any).__REACT_AST_DEBUG_RENDERER__[name];
-            const preview = (window as any).__Q2_PREVIEW_RENDERER__[name];
-            expect(debug).toBe((framework as any)[name]);
-            expect(preview).toBe((framework as any)[name]);
+            const debug = rendererWindow.__REACT_AST_DEBUG_RENDERER__[name];
+            const preview = rendererWindow.__Q2_PREVIEW_RENDERER__[name];
+            expect(debug).toBe(framework[name]);
+            expect(preview).toBe(framework[name]);
             expect(debug).toBe(preview);
         },
     );
@@ -81,11 +92,11 @@ describe('framework-primitive parity across iframe globals', () => {
         // gray "(not yet implemented)" placeholder + recurse into
         // children. This asserts the divergence is real, so a future
         // refactor that accidentally collapses them gets caught.
-        const debugBlock = (window as any).__REACT_AST_DEBUG_RENDERER__.Block;
-        const previewBlock = (window as any).__Q2_PREVIEW_RENDERER__.Block;
+        const debugBlock = rendererWindow.__REACT_AST_DEBUG_RENDERER__.Block;
+        const previewBlock = rendererWindow.__Q2_PREVIEW_RENDERER__.Block;
         expect(debugBlock).not.toBe(previewBlock);
-        const debugInline = (window as any).__REACT_AST_DEBUG_RENDERER__.Inline;
-        const previewInline = (window as any).__Q2_PREVIEW_RENDERER__.Inline;
+        const debugInline = rendererWindow.__REACT_AST_DEBUG_RENDERER__.Inline;
+        const previewInline = rendererWindow.__Q2_PREVIEW_RENDERER__.Inline;
         expect(debugInline).not.toBe(previewInline);
     });
 });

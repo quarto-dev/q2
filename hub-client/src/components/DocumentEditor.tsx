@@ -366,8 +366,9 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
   // a markdown reference at the cursor. Every dep reads through a ref or
   // a stable callback, so the handler is identity-stable and the DOM
   // listener can be attached once at editor mount.
-  const pasteImageIngestRef = useRef(
-    createPasteImageHandler({
+  const pasteImageIngestRef = useRef<ReturnType<typeof createPasteImageHandler> | null>(null);
+  const ingestPastedImages = useCallback((files: File[]) => {
+    pasteImageIngestRef.current ??= createPasteImageHandler({
       getCurrentFilePath,
       getEditor: () => {
         const editor = editorRef.current;
@@ -386,8 +387,9 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
       createBinaryFile,
       maxFileSize: FILE_SIZE_LIMITS.MAX_FILE_SIZE,
       onError: (message) => console.error(message),
-    }),
-  );
+    });
+    return pasteImageIngestRef.current(files);
+  }, [getCurrentFilePath]);
 
   const handlePaste = useCallback((e: ClipboardEvent) => {
     const clipboard = e.clipboardData;
@@ -420,8 +422,8 @@ const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorProps>(fun
     // filename rider as stray text) before the async ingest starts.
     e.preventDefault();
     e.stopPropagation();
-    void pasteImageIngestRef.current(files);
-  }, []);
+    void ingestPastedImages(files);
+  }, [ingestPastedImages]);
 
   // Detach the paste listener on unmount only; a file switch disposes the
   // whole Monaco DOM node (and its listeners) with the old instance.

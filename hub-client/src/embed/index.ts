@@ -13,8 +13,8 @@ import '../theme.css';
 import '../ui.css';
 
 // The project, and the parts bound to it.
+export { ProjectProvider } from './ProjectProvider';
 export {
-  ProjectProvider,
   useProject,
   useProjectContent,
   useProjectEditorRegistration,
@@ -38,7 +38,7 @@ export {
   type ProjectReplay,
   type ProjectSelection,
   type ProjectSlide,
-} from './ProjectProvider';
+} from './projectContext';
 export {
   ProjectConnectionStatus,
   ProjectDocument,
@@ -81,11 +81,10 @@ export type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 export type { RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 export {
   FileActionsProvider,
-  useFileActions,
   type FileActionAdapters,
-  type FileActions,
   type FileActionsProviderProps,
 } from './useFileActions';
+export { useFileActions, type FileActions } from './fileActionsContext';
 export { default as ProjectFileSidebar, type ProjectFileSidebarProps } from './ProjectFileSidebar';
 // Opens a standalone, paginated render of a file in a new tab, for the browser's Print.
 export { openPrintableDocument } from '../services/printableDocument';
@@ -111,4 +110,4 @@ export { default as ViewToggleControl } from '../components/ViewToggleControl';
 export { usePreference } from '../hooks/usePreference';
 export { default as ModalDialog } from '../components/ModalDialog';
 export { default as ConfirmDialog } from '../components/ConfirmDialog';
-export { ThemeProvider } from '../components/ThemeContext';
+export { ThemeProvider } from '../components/ThemeProvider';

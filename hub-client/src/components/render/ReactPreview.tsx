@@ -25,47 +25,7 @@ import { perfNow, perfSegment, perfMark } from '../../utils/perfCounters';
 import type { Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
 import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
 import ReactRenderer from './ReactRenderer';
-
-/**
- * P3.2: Referentially stable empty object returned by the nestedEditBuffers
- * memo when unlockNestingCursor is off (or inputs are unavailable). A module-
- * level constant avoids creating a new object on every render, which would
- * churn the iframe's UPDATE_AST effect even when nothing has changed.
- */
-const EMPTY_NESTED_BUFFERS: Record<string, string> = {};
-
-/**
- * P3.2: Pure gating helper for the nested-edit-buffer table.
- *
- * Returns EMPTY_NESTED_BUFFERS (referentially stable) when:
- *   - `unlock` is false (flag is off — the WASM pass must not run), OR
- *   - `content` is absent/empty, OR
- *   - `ast` is absent/empty.
- *
- * The `regen` callback is required — pass `regenerateNestedBuffers` at
- * production call sites; pass a `vi.fn()` in tests. This avoids a
- * problematic default-parameter reference to the import (which breaks when
- * other test files mock @quarto/preview-runtime without the export).
- *
- * Exported so unit tests can call it directly, giving a genuine
- * fail-on-revert: removing `!unlock` from the guard causes the "flag off"
- * assertion to call regen and turn RED.
- */
-export function computeNestedEditBuffers(
-  unlock: boolean,
-  content: string | undefined,
-  ast: string | null | undefined,
-  regen: (c: string, a: string) => Record<string, string>,
-): Record<string, string> {
-  if (!unlock || !content || !ast) {
-    return EMPTY_NESTED_BUFFERS;
-  }
-  try {
-    return regen(content, ast);
-  } catch {
-    return EMPTY_NESTED_BUFFERS;
-  }
-}
+import { classifyCommitOutcome, computeNestedEditBuffers } from './reactPreviewUtils';
 
 // Preview pane state machine:
 // START: Initial blank page
@@ -374,14 +334,6 @@ async function doRender(
       error: errorMsg,
     };
   }
-}
-
-// Exported for unit test. SPURIOUS = the edit round-tripped to identical QMD.
-export function classifyCommitOutcome(
-  newQmd: string,
-  renderedContent: string,
-): 'change' | 'spurious' {
-  return newQmd === renderedContent ? 'spurious' : 'change';
 }
 
 /**
@@ -836,11 +788,11 @@ export default function ReactPreview({
   }, [scrollSyncEnabled, onDiagnosticsChange, onCommentsChange, onAstChange, format, attributionPayload, captureBytes, previewEditing, commentsMode]);
 
   // Immediate render update (no debounce)
-  const updatePreview = useCallback((newContent: string, documentPath?: string) => {
+  const updatePreview = useCallback(async (newContent: string, documentPath?: string) => {
     if (renderTimeoutRef.current) {
       clearTimeout(renderTimeoutRef.current);
     }
-    doRenderWithStateManagement(newContent, documentPath);
+    await doRenderWithStateManagement(newContent, documentPath);
   }, [doRenderWithStateManagement]);
 
   // Re-render when the active page's content changes, a sibling file's
@@ -860,14 +812,18 @@ export default function ReactPreview({
   // stale result of the one render that was in flight — so a burst
   // settles on the latest content.
   useEffect(() => {
-    // Authors overlay on, replay seek: wait for the step's attribution, so
-    // it is drawn once and never with the runs of another text. The effect
-    // runs again when `attributionPending` clears.
-    if (attributionPending) return;
-    const fxT0 = perfNow();
-    // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
-    updatePreview(content, currentFile?.path);
-    perfSegment('effect.react-preview-rerender', fxT0);
+    async function renderPreview() {
+      // Authors overlay on, replay seek: wait for the step's attribution, so
+      // it is drawn once and never with the runs of another text. The effect
+      // runs again when `attributionPending` clears.
+      if (attributionPending) return;
+      const fxT0 = perfNow();
+      // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
+      const rendering = updatePreview(content, currentFile?.path);
+      perfSegment('effect.react-preview-rerender', fxT0);
+      await rendering;
+    }
+    void renderPreview();
   }, [
     content,
     fileContents,
@@ -881,10 +837,12 @@ export default function ReactPreview({
   ]);
 
   // Reset preview state when file changes
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(currentFile?.path);
+  if (previousPath !== currentFile?.path) {
+    setPreviousPath(currentFile?.path);
     setPreviewState('START');
     setCurrentError(null);
-  }, [currentFile?.path]);
+  }
 
   // Handler for AST modifications - converts AST back to QMD and updates content.
   //
@@ -895,7 +853,7 @@ export default function ReactPreview({
   // For other formats (q2-debug, q2-slides): expects a full PandocAST
   // and calls incrementalWriteQmd as before.
   const handleSetAst = useCallback(
-    (newAst: any) => {
+    (newAst: unknown) => {
       if (usesPreviewPipeline(format)) {
         const edit = newAst as PreviewNodeEditPayload;
         if (!edit.__isPreviewNodeEdit) {
@@ -957,7 +915,7 @@ export default function ReactPreview({
         return;
       }
       try {
-        const newQmd = incrementalWriteQmd(content, newAst);
+        const newQmd = incrementalWriteQmd(content, newAst as Parameters<typeof incrementalWriteQmd>[1]);
         onContentRewrite(newQmd);
       } catch (err) {
         console.error('Failed to write AST back to QMD:', err);

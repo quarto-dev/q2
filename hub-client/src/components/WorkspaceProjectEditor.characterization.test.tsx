@@ -199,9 +199,10 @@ vi.mock('../hooks/useAutomergeSync', async () => {
       h.currentFile = args.currentFile;
       h.syncArgs = args as unknown as Record<string, unknown>;
       const content = `content-for-${args.currentFile?.path ?? 'none'}`;
+      const { onContentChange } = args;
       React.useEffect(() => {
-        args.onContentChange?.(content);
-      }, [args.onContentChange, content]);
+        onContentChange?.(content);
+      }, [onContentChange, content]);
       return {
         content,
         setContent: vi.fn(),
@@ -375,7 +376,7 @@ vi.mock('./render/PreviewRouter', async () => {
 // ---- render helper ----------------------------------------------------------
 
 import WorkspaceProjectEditor from './WorkspaceProjectEditor';
-import { ThemeProvider } from './ThemeContext';
+import { ThemeProvider } from './ThemeProvider';
 import { ProjectProvider } from '../embed/ProjectProvider';
 
 const indexQmd: FileEntry = { path: 'index.qmd', docId: 'doc-index' };
@@ -1654,7 +1655,7 @@ describe('Editor replay document and preview restoration', () => {
 });
 
 describe('Editor split layout with retired view-mode storage', () => {
-  it.each(['markup', 'preview'])('ignores and clears a stale %s value', (viewMode) => {
+  it.each(['markup', 'preview'])('ignores a stale %s value without rewriting storage', (viewMode) => {
     localStorage.setItem('qh-view-mode', viewMode);
     renderEditor();
 
@@ -1665,7 +1666,7 @@ describe('Editor split layout with retired view-mode storage', () => {
     expect(screen.getByTestId('preview-router')).toBeTruthy();
     expect(screen.getByRole('separator')).toBeTruthy();
     expect(document.querySelector('.markdown-summary')).toBeNull();
-    expect(localStorage.getItem('qh-view-mode')).toBeNull();
+    expect(localStorage.getItem('qh-view-mode')).toBe(viewMode);
   });
 });
 

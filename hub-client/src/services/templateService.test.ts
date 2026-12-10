@@ -189,7 +189,7 @@ describe('templateService', () => {
         content: 'content',
       });
 
-      mockPrepareTemplate.mockImplementation((content: string) => {
+      mockPrepareTemplate.mockImplementation((_content: string) => {
         // Return template names that match the expected sorting
         return JSON.stringify({
           success: true,
@@ -261,7 +261,7 @@ describe('templateService', () => {
         content: 'content',
       });
 
-      mockPrepareTemplate.mockImplementation((content: string) => {
+      mockPrepareTemplate.mockImplementation((_content: string) => {
         // Alternate between success and failure
         if (mockPrepareTemplate.mock.calls.length % 2 === 1) {
           return JSON.stringify({

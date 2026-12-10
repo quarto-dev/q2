@@ -27,7 +27,7 @@ vi.mock('../components/SyncStatusBadge', () => ({
 vi.mock('../components/DocumentEditor', () => ({ default: () => null }));
 vi.mock('../components/render/PreviewRouter', () => ({ default: () => null }));
 
-vi.mock('./ProjectProvider', () => ({
+vi.mock('./projectContext', () => ({
   useProjectFiles: () => ({ project: {}, error: null }),
   useProjectSelection: () => ({
     currentFile: { path: 'chapter.qmd', docId: 'doc-chapter' },

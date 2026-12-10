@@ -25,6 +25,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ProjectLinkPolicyContext } from '@quarto/preview-renderer/q2-preview';
+import type { ProjectLinkPolicy } from '@quarto/preview-renderer/q2-preview';
+import type ReactRenderer from './ReactRenderer';
+
+type CapturedRendererProps = React.ComponentProps<typeof ReactRenderer> & {
+  projectLinkPolicy: ProjectLinkPolicy;
+};
 
 // --- WASM renderer: spies. `vi.hoisted` so the (hoisted) `vi.mock`
 //     factory below can reference them. `renderPageForPreview` is the
@@ -71,9 +77,9 @@ vi.mock('../../hooks/usePreference', () => ({
 
 // Don't mount the real iframe renderer — this test is about the render
 // trigger, not the downstream display.
-const capturedRendererProps = vi.hoisted(() => [] as any[]);
+const capturedRendererProps = vi.hoisted(() => [] as CapturedRendererProps[]);
 vi.mock('./ReactRenderer', () => ({
-  default: (props: any) => {
+  default: function MockReactRenderer(props: React.ComponentProps<typeof ReactRenderer>) {
     const projectLinkPolicy = React.useContext(ProjectLinkPolicyContext);
     capturedRendererProps.push({ ...props, projectLinkPolicy });
     return <div data-testid="react-renderer" />;
@@ -85,13 +91,13 @@ import ReactPreview from './ReactPreview';
 function baseProps(fileContents: Map<string, string>) {
   return {
     content: '---\nformat: revealjs\n---\n\n## A slide\n',
-    currentFile: { path: 'slides.qmd', name: 'slides.qmd' } as any,
+    currentFile: { path: 'slides.qmd', docId: 'doc-1' },
     files: [],
     fileContents,
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},
@@ -170,23 +176,23 @@ describe('ReactPreview re-render on sibling change (bd-4jjckvwt)', () => {
     const onOpenNewFileDialog = vi.fn();
     const props = {
       ...baseProps(new Map([['slides.qmd', 'x']])),
-      files: [{ path: 'slides.qmd', name: 'slides.qmd' } as any],
+      files: [{ path: 'slides.qmd', docId: 'doc-1' }],
     };
     const { unmount } = render(<ReactPreview {...props} onOpenNewFileDialog={onOpenNewFileDialog} />);
     await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
-    expect(capturedRendererProps.at(-1).projectLinkPolicy).toEqual({
+    expect(capturedRendererProps.at(-1)?.projectLinkPolicy).toEqual({
       currentFilePath: 'slides.qmd',
       projectFilePaths: ['slides.qmd'],
       allowCreateDocument: true,
     });
-    capturedRendererProps.at(-1).onNavigateToDocument('missing.qmd', null);
+    capturedRendererProps.at(-1)!.onNavigateToDocument('missing.qmd', null);
     expect(onOpenNewFileDialog).toHaveBeenCalledWith('missing.qmd');
     unmount();
 
     const { onOpenNewFileDialog: _onOpenNewFileDialog, ...withoutCreate } = props;
     render(<ReactPreview {...withoutCreate} />);
     await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
-    expect(capturedRendererProps.at(-1).projectLinkPolicy.allowCreateDocument).toBe(false);
-    expect(() => capturedRendererProps.at(-1).onNavigateToDocument('other.qmd', null)).not.toThrow();
+    expect(capturedRendererProps.at(-1)?.projectLinkPolicy.allowCreateDocument).toBe(false);
+    expect(() => capturedRendererProps.at(-1)!.onNavigateToDocument('other.qmd', null)).not.toThrow();
   });
 });

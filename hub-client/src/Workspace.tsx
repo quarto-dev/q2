@@ -445,7 +445,7 @@ function Workspace({
   // Whether the welcome banner belongs on the currently open project: a
   // project invite's banner only on that project; a collection
   // invite's banner on the first project opened from that collection.
-  const welcomeMatchesProject = (
+  const welcomeMatchesProject = useCallback((
     invite: { kind: 'collection' | 'project'; targetId: string },
     proj: ProjectEntry,
   ): boolean => {
@@ -457,7 +457,7 @@ function Workspace({
       (c) => bare(c.docId) === bare(invite.targetId),
     );
     return !!collection?.entries.some((e) => bare(e.indexDocId) === bare(proj.indexDocId));
-  };
+  }, [projectSetState.collections]);
 
   const editorBanner = useMemo(() => {
     if (!welcomeInvite || !screenName || !project || !welcomeMatchesProject(welcomeInvite, project)) {
@@ -473,7 +473,7 @@ function Workspace({
         onRename={handleWelcomeRename}
       />
     );
-  }, [handleWelcomeRename, project, screenName, welcomeInvite]);
+  }, [handleWelcomeRename, project, screenName, welcomeInvite, welcomeMatchesProject]);
 
   const supportedLocalRoute =
     (route.type === 'project-selector' && ['', '#', '#/'].includes(hash)) ||
@@ -696,6 +696,7 @@ function Workspace({
   }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError]);
 
   // Handle initial URL-based navigation
+  const { linkProjectSet, mergeIntoProjectSet } = projectSetActions;
   useEffect(() => {
     if (!active || initialLoadRef.current || unsupportedLocalRoute) return;
     // Connect only once the local identity has loaded. `resolveAuthorId` and the screen name
@@ -729,9 +730,9 @@ function Workspace({
         const legacy = await projectStorage.listProjects();
         if (!operationIsCurrent(generation)) return;
         if (legacy.length > 0) {
-          await projectSetActions.mergeIntoProjectSet(normalizedDocId, linkRoute.syncServer);
+          await mergeIntoProjectSet(normalizedDocId, linkRoute.syncServer);
         } else {
-          await projectSetActions.linkProjectSet(normalizedDocId, linkRoute.syncServer);
+          await linkProjectSet(normalizedDocId, linkRoute.syncServer);
         }
         return;
       }
@@ -813,7 +814,7 @@ function Workspace({
     };
 
     loadFromUrl();
-  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError]);
+  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError, linkProjectSet, mergeIntoProjectSet]);
 
   const handleSaveRequest = useCallback(async () => {
     if (!isLocalEditor()) {

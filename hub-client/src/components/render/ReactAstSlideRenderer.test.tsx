@@ -17,7 +17,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PandocAST } from '@quarto/preview-renderer/framework';
-import { parseSlides, SlideAst } from './ReactAstSlideRenderer';
+import { SlideAst } from './ReactAstSlideRenderer';
+import { parseSlides } from './slideAst';
 
 describe('ReactAstSlideRenderer slide-title meta coercion', () => {
     it('preserves inline emphasis text in MetaInlines title (Plan 2D 6.0d)', () => {

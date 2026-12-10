@@ -1,4 +1,4 @@
-import { ThemeProvider } from '../components/ThemeContext';
+import { ThemeProvider } from '../components/ThemeProvider';
 import { ProjectFileToolbar, ProjectFileTree } from './parts';
 import ProjectFileSidebar from './ProjectFileSidebar';
 import ProjectEditor from './ProjectEditor';

@@ -6,10 +6,11 @@
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { getFileContent, isWasmReady, vfsAddFile, type FileEntry } from '@quarto/preview-runtime';
 import { useReplayMode, type ReplayControls, type ReplayState } from '../hooks/useReplayMode';
-import { ProjectProvider, useProject, useProjectEditorRegistration } from './ProjectProvider';
+import { ProjectProvider } from './ProjectProvider';
+import { useProject, useProjectEditorRegistration } from './projectContext';
 import type { DocumentEditorHandle } from '../components/DocumentEditor';
 import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import type * as Monaco from 'monaco-editor';
@@ -107,6 +108,7 @@ function renderControlledProvider(
   initialFiles: FileEntry[],
   initialPath?: string,
   fileContents?: Map<string, string>,
+  onCommit?: (path: string | null) => void,
 ) {
   let connection = connectionWith(initialFiles, fileContents);
   let filePath = initialPath ?? null;
@@ -116,7 +118,13 @@ function renderControlledProvider(
       {children}
     </ProjectProvider>
   );
-  const view = renderHook(() => useProject(), { wrapper });
+  const view = renderHook(() => {
+    const project = useProject();
+    useLayoutEffect(() => {
+      onCommit?.(project.currentFile?.path ?? null);
+    });
+    return project;
+  }, { wrapper });
 
   return {
     ...view,
@@ -645,6 +653,21 @@ describe('ProjectProvider selection characterization', () => {
 });
 
 describe('ProjectProvider controlled selection', () => {
+  it('commits a controlled route and its selection together', () => {
+    const committedPaths: Array<string | null> = [];
+    const { setFilePath } = renderControlledProvider(
+      files('index.qmd', 'chapter.qmd'),
+      'index.qmd',
+      undefined,
+      (path) => committedPaths.push(path),
+    );
+    expect(committedPaths).toEqual(['index.qmd']);
+
+    setFilePath('chapter.qmd');
+
+    expect(committedPaths).toEqual(['index.qmd', 'chapter.qmd']);
+  });
+
   it('opens optimistically with navigation intent and follows later route changes', async () => {
     const { result, onNavigateToFile, setFilePath } = renderControlledProvider(
       files('index.qmd', 'chapter.qmd'),

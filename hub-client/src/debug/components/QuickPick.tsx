@@ -5,6 +5,7 @@ import {
   type AutomergeUrl,
 } from '@automerge/automerge-repo'
 import { useLocalProjects } from '../hooks/useLocalProjects'
+import { collectionLabel } from './collectionLabel'
 
 interface Props {
   documents: AutomergeUrl[]
@@ -16,22 +17,6 @@ function toAutomergeUrl(docId: string): AutomergeUrl | null {
   const prefixed = `automerge:${docId}`
   if (isValidAutomergeUrl(prefixed)) return prefixed as AutomergeUrl
   return null
-}
-
-/**
- * Label for a collection quick-pick card: the collection's own name (from its
- * loaded ProjectSetDocument) with a `(root)` tag for the personal root set.
- * Falls back to a generic label while the doc is still loading or when it has
- * no name.
- */
-export function collectionLabel(doc: unknown, isRoot: boolean): string {
-  const rawName =
-    doc && typeof doc === 'object'
-      ? (doc as { name?: unknown }).name
-      : undefined
-  const name = typeof rawName === 'string' && rawName.trim() ? rawName : null
-  const base = name ?? 'Collection'
-  return isRoot ? `${base} (root)` : base
 }
 
 interface CollectionItemProps {

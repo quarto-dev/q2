@@ -78,13 +78,12 @@ export default function NewFileDialog({
   // Template state
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplate | null>(null);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [loadingTemplates, setLoadingTemplates] = useState(isOpen);
 
 
   // Load templates when the dialog opens (once per mount).
   useEffect(() => {
     if (isOpen) {
-      setLoadingTemplates(true);
       discoverTemplates()
         .then((discovered) => {
           setTemplates(discovered);

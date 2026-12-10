@@ -15,6 +15,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
+import type MorphIframe from '@quarto/preview-renderer/iframe/MorphIframe';
+import type { MorphIframeHandle } from '@quarto/preview-renderer/iframe/MorphIframe';
 
 const CAPTURE_BYTES = new Uint8Array([9, 8, 7, 6]);
 
@@ -48,9 +50,14 @@ vi.mock('../../hooks/useScrollSync', () => ({
 vi.mock('../../hooks/useSelectionSync', () => ({
   useSelectionSync: () => ({ handlePreviewSelection: vi.fn() }),
 }));
-const capturedMorphProps = vi.hoisted(() => [] as any[]);
+const capturedMorphProps = vi.hoisted(
+  () => [] as React.ComponentPropsWithoutRef<typeof MorphIframe>[],
+);
 vi.mock('@quarto/preview-renderer/iframe/MorphIframe', () => ({
-  default: React.forwardRef((props: any, _ref) => {
+  default: React.forwardRef<
+    MorphIframeHandle,
+    React.ComponentPropsWithoutRef<typeof MorphIframe>
+  >((props, _ref) => {
     capturedMorphProps.push(props);
     return <div data-testid="morph-iframe" />;
   }),
@@ -68,13 +75,13 @@ import type { CaptureRef } from '@quarto/preview-runtime';
 function baseProps(captures?: Record<string, CaptureRef>) {
   return {
     content: '---\nformat: html\nengine: knitr\n---\n\n```{r}\n1 + 1\n```\n',
-    currentFile: { path: 'doc.qmd', name: 'doc.qmd' } as any,
+    currentFile: { path: 'doc.qmd', docId: 'doc-1' },
     files: [],
     fileContents: new Map([['doc.qmd', 'x']]),
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},
@@ -143,14 +150,14 @@ describe('Preview capture consumption (bd-uy4uygha)', () => {
     const { onOpenNewFileDialog: _onOpenNewFileDialog, ...withoutCreate } = baseProps(undefined);
     const { unmount } = render(<Preview {...withoutCreate} />);
     await waitFor(() => expect(capturedMorphProps.length).toBeGreaterThan(0));
-    expect(capturedMorphProps.at(-1).allowCreateDocument).toBe(false);
-    expect(() => capturedMorphProps.at(-1).onNavigateToDocument('missing.qmd', null)).not.toThrow();
+    expect(capturedMorphProps.at(-1)?.allowCreateDocument).toBe(false);
+    expect(() => capturedMorphProps.at(-1)!.onNavigateToDocument('missing.qmd', null)).not.toThrow();
     unmount();
 
     const onOpenNewFileDialog = vi.fn();
     render(<Preview {...baseProps(undefined)} onOpenNewFileDialog={onOpenNewFileDialog} />);
-    await waitFor(() => expect(capturedMorphProps.at(-1).allowCreateDocument).toBe(true));
-    capturedMorphProps.at(-1).onNavigateToDocument('missing.qmd', null);
+    await waitFor(() => expect(capturedMorphProps.at(-1)?.allowCreateDocument).toBe(true));
+    capturedMorphProps.at(-1)!.onNavigateToDocument('missing.qmd', null);
     expect(onOpenNewFileDialog).toHaveBeenCalledWith('missing.qmd');
   });
 });

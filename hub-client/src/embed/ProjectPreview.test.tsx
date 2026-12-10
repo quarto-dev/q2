@@ -14,11 +14,10 @@ import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import { ProjectPreview } from './parts';
 import {
   ProjectProvider,
-  useProject,
-  useProjectEditorRegistration,
   type ProjectContextValue,
   type ProjectEditorRegistration,
 } from './ProjectProvider';
+import { useProject, useProjectEditorRegistration } from './projectContext';
 import { FileActionsProvider } from './useFileActions';
 import type { ProjectConnection } from './useProjectConnection';
 

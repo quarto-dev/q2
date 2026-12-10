@@ -17,7 +17,7 @@ import ReplayDrawer from '../components/ReplayDrawer';
 import SyncStatusBadge from '../components/SyncStatusBadge';
 import PreviewRouter from '../components/render/PreviewRouter';
 import { isSlidesFormat } from '../components/render/getQ2Format';
-import { useTheme } from '../components/ThemeContext';
+import { useTheme } from '../components/themeContext';
 import { useCursorToSlide } from '../hooks/useCursorToSlide';
 import { useIntelligence } from '../hooks/useIntelligence';
 import { usePreference } from '../hooks/usePreference';
@@ -33,12 +33,12 @@ import {
   useProjectSelection,
   useProjectSlide,
   type CommentsMode,
-} from './ProjectProvider';
+} from './projectContext';
 import { PartPlaceholder, ProjectPart } from './ProjectPart';
-import { useFileActionCapabilities, useFileActions, useOptionalFileActions } from './useFileActions';
+import { useFileActionCapabilities, useFileActions, useOptionalFileActions } from './fileActionsContext';
 
 export { ProjectSettings } from './ProjectSettings';
-export type { CommentsMode } from './ProjectProvider';
+export type { CommentsMode } from './projectContext';
 
 export const ProjectFileToolbar = memo(function ProjectFileToolbar(props: Partial<FileSidebarToolbarProps>) {
   useFileActions();
@@ -110,6 +110,7 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
   const { astJson, diagnostics } = useProjectPreviewData();
   const { wasmStatus: sessionWasmStatus } = useProjectPreviewStatus();
   const registration = useProjectEditorRegistration();
+  const { editorHandleRef, editorHasFocusRef, replayActiveRef } = registration;
   const { effectiveTheme } = useTheme();
   const fileActions = useOptionalFileActions();
   const {
@@ -132,17 +133,17 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
   }, [getSlideForLine]);
 
   const handleMount = useCallback((mounted: Parameters<NonNullable<DocumentEditorProps['onMount']>>[0], monaco: Parameters<NonNullable<DocumentEditorProps['onMount']>>[1]) => {
-    if (file !== null && registration.editorHandleRef.current !== null) {
-      registration.registerEditor(mounted, registration.editorHandleRef.current, {
+    if (file !== null && editorHandleRef.current !== null) {
+      registration.registerEditor(mounted, editorHandleRef.current, {
         filePath: file.path,
         branchId: activeBranchId ?? null,
       });
     }
     mounted.onDidFocusEditorText(() => {
-      registration.editorHasFocusRef.current = true;
+      editorHasFocusRef.current = true;
     });
     mounted.onDidBlurEditorText(() => {
-      registration.editorHasFocusRef.current = false;
+      editorHasFocusRef.current = false;
     });
     mounted.onDidChangeCursorPosition((event) => {
       const slideIndex = getSlideForLineRef.current(event.position.lineNumber - 1);
@@ -155,7 +156,7 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
       domNode.addEventListener('drop', fileActions.onEditorDrop);
     }
     onMount?.(mounted, monaco);
-  }, [activeBranchId, file, fileActions, onMount, registration]);
+  }, [activeBranchId, editorHandleRef, editorHasFocusRef, file, fileActions, onMount, registration]);
   const handleUnmount = useCallback((
     mounted: Parameters<NonNullable<DocumentEditorProps['onUnmount']>>[0],
     monaco: Parameters<NonNullable<DocumentEditorProps['onUnmount']>>[1],
@@ -166,10 +167,10 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
       domNode.removeEventListener('dragleave', fileActions.onEditorDragLeave);
       domNode.removeEventListener('drop', fileActions.onEditorDrop);
     }
-    registration.editorHasFocusRef.current = false;
+    editorHasFocusRef.current = false;
     registration.unregisterEditor(mounted);
     onUnmount?.(mounted, monaco);
-  }, [fileActions, onUnmount, registration]);
+  }, [editorHasFocusRef, fileActions, onUnmount, registration]);
   const handleContentChange = useCallback((next: string) => {
     registration.setContent(next);
     onContentChange?.(next);
@@ -196,7 +197,7 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
   return (
     <DocumentEditor
       {...documentProps}
-      ref={registration.editorHandleRef}
+      ref={editorHandleRef}
       file={file}
       fileContents={fileContents}
       onContentOperations={onContentOperations}
@@ -205,7 +206,7 @@ function ProjectDocumentContent(props: ProjectDocumentProps) {
       wasmStatus={suppliedWasmStatus ?? sessionWasmStatus}
       activeBranchId={activeBranchId}
       readOnly={replaying}
-      replayActiveRef={registration.replayActiveRef}
+      replayActiveRef={replayActiveRef}
       replayIsActive={replaying}
       onContentChange={handleContentChange}
       onPresenceChange={handlePresenceChange}
@@ -244,20 +245,21 @@ function ProjectPreviewContent({
   const replay = useProjectReplay();
   const { attributionOn, commentsMode: sessionCommentsMode } = replay;
   const registration = useProjectEditorRegistration();
+  const { editorHandleRef, editorHasFocusRef, previewFocusRef, replayActiveRef } = registration;
   const fileActions = useOptionalFileActions();
   const replaying = replay.state.isActive;
   const path = currentFile?.path ?? null;
 
   const rewrite = useCallback((newContent: string) => {
-    if (registration.replayActiveRef.current === true) return;
-    const handle = registration.editorHandleRef.current;
+    if (replayActiveRef.current === true) return;
+    const handle = editorHandleRef.current;
     if (handle !== null && handle.editor !== null) {
       handle.rewriteContent(newContent);
     } else if (path !== null && attributionBranchId == null) {
       const changes = diffToEditorChanges(getFileContent(path) ?? '', newContent);
       if (changes.length > 0) applyEditorOperations(path, changes);
     }
-  }, [registration, path, attributionBranchId]);
+  }, [replayActiveRef, editorHandleRef, path, attributionBranchId]);
 
   const { previewReplayScrollRef, previewRestoreScrollRef, previewSetScrollRatioRef } = registration;
   const registerReplayScroll = useCallback((scroll: (line: number) => void) => {
@@ -270,8 +272,8 @@ function ProjectPreviewContent({
     previewSetScrollRatioRef.current = setRatio;
   }, [previewSetScrollRatioRef]);
   const registerPreviewFocus = useCallback((focus: () => boolean) => {
-    registration.previewFocusRef.current = focus;
-  }, [registration]);
+    previewFocusRef.current = focus;
+  }, [previewFocusRef]);
   const handleCommentsChange = useCallback((next: RenderComment[]) => {
     registration.setComments(next);
     onCommentsChange?.(next);
@@ -283,10 +285,10 @@ function ProjectPreviewContent({
   const handleFileChange = useCallback((file: NonNullable<typeof currentFile>, anchor?: string) => {
     openFile(file, { anchor, replace: false });
     const nextContent = fileContents.get(file.path) ?? '';
-    const handle = registration.editorHandleRef.current;
+    const handle = editorHandleRef.current;
     if (handle !== null) handle.setContent(nextContent);
     else registration.setContent(nextContent);
-  }, [fileContents, openFile, registration]);
+  }, [editorHandleRef, fileContents, openFile, registration]);
 
   const setDiagnostics = registration.setDiagnostics;
   useEffect(() => () => setDiagnostics([]), [setDiagnostics]);
@@ -304,7 +306,7 @@ function ProjectPreviewContent({
       scrollSyncEnabled={scrollSync}
       editorRef={registration.editorRef}
       editorReady={editorReady}
-      editorHasFocusRef={registration.editorHasFocusRef}
+      editorHasFocusRef={editorHasFocusRef}
       onExplicitEditorNavigation={registration.cancelEditorViewStateRestore}
       onFileChange={handleFileChange}
       onOpenNewFileDialog={fileActions?.onOpenNewFileDialog}

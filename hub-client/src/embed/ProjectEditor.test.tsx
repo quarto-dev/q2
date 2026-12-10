@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentEditorHandle, DocumentEditorProps } from '../components/DocumentEditor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
-import { ThemeProvider } from '../components/ThemeContext';
+import { ThemeProvider } from '../components/ThemeProvider';
 import ProjectEditor, { ProjectDocumentHeader, ProjectHeader } from './ProjectEditor';
 import type { ProjectEditorAdapters } from './ProjectEditor';
 import { ProjectContent, ProjectDocumentPane, ProjectPreviewPane } from './ProjectContent';

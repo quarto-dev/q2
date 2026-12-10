@@ -10,7 +10,7 @@ import type { PresenceState } from '../services/presenceService';
 import type { DocumentEditorHandle, DocumentEditorProps } from '../components/DocumentEditor';
 import type PreviewRouter from '../components/render/PreviewRouter';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
-import { ThemeProvider } from '../components/ThemeContext';
+import { ThemeProvider } from '../components/ThemeProvider';
 import SplitFrame from '../components/SplitFrame';
 import DocumentPreviewHostFixture from './DocumentPreviewHostFixture';
 import { ProjectDocument, ProjectPreview } from './parts';

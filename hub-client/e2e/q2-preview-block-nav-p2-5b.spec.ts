@@ -845,7 +845,6 @@ test.describe('P2.5b — Block navigation & locked resolution (real browser)', (
         const caretPos = await iframe.locator('textarea').first().evaluate(
             (el: HTMLTextAreaElement) => el.selectionStart ?? 0,
         );
-        const taLen = 'Destination last line.'.length;
         // Caret should be within the last line (there's only one line, so anywhere in [0, len]).
         // For ↑ we expect to land at min(exitColumn, lineLen). Since exitColumn = 0 from source,
         // we expect position 0 on the last (only) line.

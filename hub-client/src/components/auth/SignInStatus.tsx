@@ -1,13 +1,9 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { signInStatus as s } from '../../strings';
+import { SignInStatusContext, useSignInStatus, type SignInStatusValue } from './signInStatusContext';
 import './SignInStatus.css';
 
-export interface SignInStatusValue {
-  email: string;
-  onSignOut: () => void;
-}
-
-const SignInStatusContext = createContext<SignInStatusValue | null>(null);
+export type { SignInStatusValue } from './signInStatusContext';
 
 export function SignInStatusProvider({
   value,
@@ -17,10 +13,6 @@ export function SignInStatusProvider({
   children: ReactNode;
 }) {
   return <SignInStatusContext.Provider value={value}>{children}</SignInStatusContext.Provider>;
-}
-
-export function useSignInStatus(): SignInStatusValue | null {
-  return useContext(SignInStatusContext);
 }
 
 interface SignInStatusProps {

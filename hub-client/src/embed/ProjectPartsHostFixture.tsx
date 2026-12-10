@@ -1,4 +1,4 @@
-import { ThemeProvider } from '../components/ThemeContext';
+import { ThemeProvider } from '../components/ThemeProvider';
 import { ProjectContent, ProjectDocumentPane, ProjectPreviewPane } from './ProjectContent';
 import ProjectEditor, { ProjectDocumentHeader, ProjectHeader } from './ProjectEditor';
 import { ProjectProvider } from './ProjectProvider';
@@ -14,7 +14,7 @@ import {
   ProjectSyncStatus,
 } from './parts';
 import ProjectFileSidebar from './ProjectFileSidebar';
-import { createDocumentPreviewConnection } from './DocumentPreviewHostFixture';
+import { createDocumentPreviewConnection } from './documentPreviewConnection';
 import { FileActionsProvider } from './useFileActions';
 
 export default function ProjectPartsHostFixture() {

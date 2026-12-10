@@ -2,7 +2,7 @@
 title: 'Address hub-client composition review findings'
 date: 2026-12-10
 description: 'Fixes session, selection, dialog, rendering, and accessibility findings from the hub-client componentization review.'
-status: in-progress
+status: done
 braid:
   strand: bd-4v2pgycm
   priority: P1
@@ -65,10 +65,26 @@ Monaco rejects `executeEdits()` while read-only, and the existing exit reconcili
 - [x] Reconcile an editor that mounts after replay content is already displayed.
 - [x] Verify replay enter, scrub, exit, apply, navigation, and fullscreen editor/preview behavior.
 
+## Effect reconciliation follow-up
+
+- [x] Update the retired-storage regression and verify that it fails while the per-mount cleanup remains.
+- [x] Remove the redundant storage effect and verify the retired-storage regression.
+- [x] Add a controlled-selection commit regression and verify that it fails with effect-driven reconciliation.
+- [x] Move pure controlled-selection updates into render-time reconciliation while retaining imperative lifecycle cleanup.
+- [x] Run focused tests, 2,399 unit tests, 291 integration tests, typecheck, embed-contract lint, and the production build.
+- [x] Exercise the composed editor through the Chromium embed-host scenario.
+
+## Hub-client lint cleanup
+
+- [x] Inventory the full ESLint report and group mechanical, type-sensitive, and React-specific fixes.
+- [x] Fix all lint errors without weakening rules or suppressing avoidable findings.
+- [x] Run ESLint with zero errors, typecheck, and affected tests.
+- [x] Run the full hub-client unit, integration, and WASM suites and production build.
+
 ## Verification
 
 - [x] Run focused unit and integration tests, typecheck, embed-contract lint, and CSS lint.
-- [x] Run hub-client unit and integration suites: 2,398 unit and 291 integration tests passed.
-- [x] Run `build:all` and both Chromium scrub-earlier/exit browser cases; editor and preview showed current text in split and fullscreen modes.
+- [x] Run the final hub-client suites: 2,409 unit, 293 integration, and 514 WASM tests passed.
+- [x] Run `build:all` successfully, including the service-worker precache check, and both Chromium scrub-earlier/exit browser cases; editor and preview showed current text in split and fullscreen modes.
 - [x] Inspect the final diff for scope, public API compatibility, and unexpected generated changes.
 - [x] Record verification limits: local `ensurepip` aborted in the PyPI packaging leg, so full verification was rerun with `--skip-pypi-tests`; TeX-specific tests also skip locally because `tectonic` and `context` are unavailable. No hub-client verification was skipped.

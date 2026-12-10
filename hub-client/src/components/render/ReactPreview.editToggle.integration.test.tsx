@@ -20,6 +20,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor, act } from '@testing-library/react';
 import React from 'react';
+import type { PreviewNodeEditPayload } from '@quarto/preview-renderer/types/diagnostic';
+import type ReactRenderer from './ReactRenderer';
+
+type CapturedRendererProps = Omit<React.ComponentProps<typeof ReactRenderer>, 'setAst'> & {
+  setAst: (edit: PreviewNodeEditPayload) => void;
+};
 
 const AST = '{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[]}';
 
@@ -67,9 +73,9 @@ vi.mock('../../hooks/usePreference', () => ({
 
 // Capture the props ReactPreview hands to ReactRenderer so the test can
 // both read `editingDisabled` and drive `setAst` the way the iframe would.
-const rendererProps: any[] = [];
+const rendererProps: CapturedRendererProps[] = [];
 vi.mock('./ReactRenderer', () => ({
-  default: (props: any) => {
+  default: (props: CapturedRendererProps) => {
     rendererProps.push(props);
     return <div data-testid="react-renderer" />;
   },
@@ -80,13 +86,13 @@ import ReactPreview from './ReactPreview';
 function baseProps(onContentRewrite: (qmd: string) => void) {
   return {
     content: '---\nformat: q2-preview\n---\n\nhello\n',
-    currentFile: { path: 'doc.qmd', name: 'doc.qmd' } as any,
+    currentFile: { path: 'doc.qmd', docId: 'doc-1' },
     files: [],
     fileContents: new Map([['doc.qmd', 'x']]),
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},
@@ -96,7 +102,7 @@ function baseProps(onContentRewrite: (qmd: string) => void) {
   };
 }
 
-const EDIT_PAYLOAD = {
+const EDIT_PAYLOAD: PreviewNodeEditPayload = {
   __isPreviewNodeEdit: true,
   channel: 'text',
   newText: 'hello edited',
@@ -107,7 +113,7 @@ async function mountAndSettle(onContentRewrite: (qmd: string) => void) {
   render(<ReactPreview {...baseProps(onContentRewrite)} />);
   // The renderer mounts once the first render lands (previewState GOOD).
   await waitFor(() => expect(rendererProps.length).toBeGreaterThan(0));
-  return () => rendererProps.at(-1);
+  return () => rendererProps.at(-1)!;
 }
 
 describe('ReactPreview edit toggle (bd-ew0vak6b)', () => {

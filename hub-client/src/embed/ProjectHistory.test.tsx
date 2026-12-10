@@ -11,11 +11,8 @@ import type PreviewRouter from '../components/render/PreviewRouter';
 import type ReplayDrawer from '../components/ReplayDrawer';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import { ProjectHistory, ProjectPreview } from './parts';
-import {
-  ProjectProvider,
-  useProjectEditorRegistration,
-  type ProjectEditorRegistration,
-} from './ProjectProvider';
+import { ProjectProvider, type ProjectEditorRegistration } from './ProjectProvider';
+import { useProjectEditorRegistration } from './projectContext';
 import type { ProjectConnection } from './useProjectConnection';
 
 type ReplayDrawerProps = ComponentProps<typeof ReplayDrawer>;

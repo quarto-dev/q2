@@ -11,7 +11,7 @@ import SplitFrame from '../components/SplitFrame';
 import type { SplitFrameHandle } from '../components/SplitFrame';
 import Tooltip from '../components/Tooltip';
 import { PreviewIcon } from '../components/icons';
-import { useTheme } from '../components/ThemeContext';
+import { useTheme } from '../components/themeContext';
 import { useDocBranches } from '../hooks/useDocBranches';
 import { usePreference } from '../hooks/usePreference';
 import { createBranch, deleteBranch, mergeBranchToMain, setActiveBranch } from '../services/branchService';
@@ -19,9 +19,9 @@ import type { BranchMeta } from '../services/branchService';
 import { hasExecutableCells } from '../services/executableCells';
 import { getLanguageForFile } from '../utils/monacoLanguage';
 import { PartPlaceholder, ProjectPart } from './ProjectPart';
-import { useProjectContent, useProjectFiles, useProjectReplay, useProjectSelection } from './ProjectProvider';
+import { useProjectContent, useProjectFiles, useProjectReplay, useProjectSelection } from './projectContext';
 import { ProjectDocument, ProjectPreview } from './parts';
-import { useFileActions } from './useFileActions';
+import { useFileActions } from './fileActionsContext';
 
 export interface ProjectExecutionAdapter {
   executorsOnline?: boolean;

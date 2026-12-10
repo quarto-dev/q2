@@ -12,11 +12,8 @@ import type { DocumentEditorHandle } from '../components/DocumentEditor';
 import type OutlinePanel from '../components/OutlinePanel';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import { ProjectOutline } from './parts';
-import {
-  ProjectProvider,
-  useProjectEditorRegistration,
-  type ProjectEditorRegistration,
-} from './ProjectProvider';
+import { ProjectProvider, type ProjectEditorRegistration } from './ProjectProvider';
+import { useProjectEditorRegistration } from './projectContext';
 import type { ProjectConnection } from './useProjectConnection';
 
 type OutlinePanelProps = ComponentProps<typeof OutlinePanel>;

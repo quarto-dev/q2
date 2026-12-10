@@ -13,7 +13,7 @@
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useTheme } from './ThemeContext';
+import { useTheme } from './themeContext';
 import type { ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { ProjectSetEntry, ProjectSetEntrySummary } from '@quarto/quarto-automerge-schema';
 import type { CollectionsStatus as ProjectSetStatus } from '../hooks/useCollectionSets';
@@ -310,7 +310,8 @@ export default function ProjectsHome({
 
   // Legacy IDB fallback (only when no project set is in play)
   const [legacyProjects, setLegacyProjects] = useState<ProjectEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [legacyLoading, setLegacyLoading] = useState(true);
+  const loading = !useProjectSet && legacyLoading;
   // A failed legacy load surfaces as an error state with retry (Phase 3)
   // instead of silently falling through to the "No projects yet" empty
   // copy. loadAttempt re-triggers the load effect.
@@ -489,10 +490,7 @@ export default function ProjectsHome({
   // ---- data loading ----
 
   useEffect(() => {
-    if (useProjectSet) {
-      setLoading(false);
-      return;
-    }
+    if (useProjectSet) return;
     let cancelled = false;
     (async () => {
       try {
@@ -507,14 +505,14 @@ export default function ProjectsHome({
           setLoadError(err instanceof Error ? err.message : String(err));
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLegacyLoading(false);
       }
     })();
     return () => { cancelled = true; };
   }, [useProjectSet, loadAttempt]);
 
   const handleRetryLoad = () => {
-    setLoading(true);
+    setLegacyLoading(true);
     setLoadError(null);
     setLoadAttempt((n) => n + 1);
   };
@@ -1151,15 +1149,18 @@ export default function ProjectsHome({
           }
           if (joined > 0) msg += `, joined ${joined} collection(s)`;
           if (failedCollections > 0) msg += `; ${failedCollections} collection(s) could not be joined`;
+
           // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(msg);
         } else {
           const count = await projectStorage.importProjects(json);
+
           // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
           alert(`Imported ${count} project(s)`);
         }
       } catch (err) {
         console.error('Failed to import:', err);
+
         // eslint-disable-next-line no-alert -- bd-hw7rs342 tracks the application-shell replacement.
         alert('Failed to import projects. Invalid JSON format.');
       }

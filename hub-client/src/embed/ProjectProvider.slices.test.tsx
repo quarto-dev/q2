@@ -11,8 +11,8 @@ import type { PresenceState } from '../services/presenceService';
 import type { DocumentEditorHandle, DocumentEditorProps } from '../components/DocumentEditor';
 import type { ReplayControls, ReplayState } from '../hooks/useReplayMode';
 import { ProjectDocument } from './parts';
+import { ProjectProvider, type ProjectEditorRegistration } from './ProjectProvider';
 import {
-  ProjectProvider,
   useProjectContent,
   useProjectEditorRegistration,
   useProjectFiles,
@@ -23,8 +23,7 @@ import {
   useProjectReplay,
   useProjectSelection,
   useProjectSlide,
-  type ProjectEditorRegistration,
-} from './ProjectProvider';
+} from './projectContext';
 import type { ProjectConnection } from './useProjectConnection';
 
 const documentHarness = vi.hoisted(() => ({
@@ -39,7 +38,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   vfsAddFile: vi.fn(),
 }));
 
-vi.mock('../components/ThemeContext', () => ({
+vi.mock('../components/themeContext', () => ({
   useTheme: () => ({ effectiveTheme: 'light' }),
 }));
 

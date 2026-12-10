@@ -48,7 +48,7 @@ vi.mock('../services/userSettings', () => ({
   resetUserIdentity: vi.fn(),
 }));
 
-vi.mock('./ThemeContext', () => ({
+vi.mock('./themeContext', () => ({
   useTheme: () => ({ colorScheme: 'auto', cycleColorScheme: vi.fn() }),
 }));
 

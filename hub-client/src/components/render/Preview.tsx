@@ -404,10 +404,12 @@ export default function Preview({
   }, [content, fileContents, updatePreview, currentFile?.path]);
 
   // Reset preview state when file changes
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(currentFile?.path);
+  if (previousPath !== currentFile?.path) {
+    setPreviousPath(currentFile?.path);
     setPreviewState('START');
     setCurrentError(null);
-  }, [currentFile?.path]);
+  }
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>

@@ -16,13 +16,12 @@ import type { SearchFilesDialogProps } from '../components/SearchFilesDialog';
 import type { ImportFormats, ImportOutcome } from '../pandoc/importService';
 import type { CommitResult } from '../services/importStorage';
 import type { DroppedEntries } from '../utils/droppedEntries';
+import { FileActionsProvider, type FileActionAdapters } from './useFileActions';
 import {
-  FileActionsProvider,
   useFileActionCapabilities,
   useFileActions,
-  type FileActionAdapters,
   type FileActions,
-} from './useFileActions';
+} from './fileActionsContext';
 import { ProjectFileToolbar, ProjectFileTree } from './parts';
 
 const indexFile = { path: 'index.qmd', docId: 'doc-index' };
@@ -84,7 +83,7 @@ vi.mock('@quarto/preview-runtime', () => ({
   vfsAddFile: vi.fn(),
 }));
 
-vi.mock('./ProjectProvider', () => ({
+vi.mock('./projectContext', () => ({
   useProjectFiles: () => ({ files: h.files, folders: h.folders }),
   useProjectContent: () => ({ content: '', fileContents: h.fileContents }),
   useProjectSelection: () => ({

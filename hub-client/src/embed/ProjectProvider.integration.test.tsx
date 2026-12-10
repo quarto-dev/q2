@@ -11,12 +11,11 @@ import { generateColorFromId } from '../services/storage/utils';
 import type { DocumentEditorHandle } from '../components/DocumentEditor';
 import {
   ProjectProvider,
-  useProject,
-  useProjectEditorRegistration,
   type ProjectContextValue,
   type ProjectEditorRegistration,
   type ProjectProviderProps,
 } from './ProjectProvider';
+import { useProject, useProjectEditorRegistration } from './projectContext';
 import type { ProjectConnection } from './useProjectConnection';
 
 type SyncHandlers = Parameters<typeof setSyncHandlers>[0];

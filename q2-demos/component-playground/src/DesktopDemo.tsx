@@ -30,7 +30,7 @@ import {
   useProjectFiles,
 } from 'hub-client/src/embed';
 import type { DocumentEditorHandle } from 'hub-client/src/components/DocumentEditor';
-import { useTheme } from 'hub-client/src/components/ThemeContext';
+import { useTheme } from 'hub-client/src/components/themeContext';
 import {
   FileTextIcon,
   GearIcon,

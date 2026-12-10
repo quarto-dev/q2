@@ -24,6 +24,13 @@ import { readFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { initWasm, vfsAddFile, vfsClear } from '@quarto/preview-runtime';
+import type {
+    BlockNode,
+    BlockQuoteBlock,
+    BulletListBlock,
+    InlineNode,
+    SpanInline,
+} from '@quarto/preview-renderer/framework';
 import {
     appendCommentToBlock,
     commentLineBreaksAllowed,
@@ -41,12 +48,20 @@ const PATH = '/project/doc.qmd';
 const FRONT = '---\nformat: q2-preview\n---\n\nBefore.\n\n';
 const BACK = '\n\nAfter.\n';
 
-let wasm: any;
+type WasmModule = typeof import('wasm-quarto-hub-client') & {
+    render_page_in_project_with_attribution(
+        path: string,
+        userGrammars?: import('wasm-quarto-hub-client').JsUserGrammars | null,
+        attributionJson?: string | null,
+    ): Promise<string>;
+};
+
+let wasm: WasmModule;
 
 beforeAll(async () => {
     const wasmDir = join(__dirname, '../../wasm-quarto-hub-client');
     const wasmBytes = await readFile(join(wasmDir, 'wasm_quarto_hub_client_bg.wasm'));
-    wasm = await import('wasm-quarto-hub-client');
+    wasm = (await import('wasm-quarto-hub-client')) as WasmModule;
     await wasm.default(wasmBytes);
     await initWasm();
 });
@@ -56,16 +71,29 @@ beforeEach(() => {
     vfsAddFile('/project/_quarto.yml', 'project:\n  type: default\n');
 });
 
-type Node = any;
+type SourceBlock = BlockNode & { s: number };
+interface PoolEntry {
+    t: number;
+    r: [number, number];
+    d: unknown;
+}
+interface UntransformedAst {
+    blocks: SourceBlock[];
+    astContext: { p: PoolEntry[] };
+}
 
 /** Every comment span's inlines under `root`, in document order. */
-function commentsIn(root: unknown): Node[][] {
-    const found: Node[][] = [];
-    const walk = (x: any) => {
+function commentsIn(root: unknown): InlineNode[][] {
+    const found: InlineNode[][] = [];
+    const walk = (x: unknown): void => {
         if (Array.isArray(x)) x.forEach(walk);
         else if (x && typeof x === 'object') {
-            if (x.t === 'Span' && isComment(x)) found.push(x.c[1]);
-            else walk(x.c);
+            const node = x as BlockNode | InlineNode;
+            if (node.t === 'Span' && isComment(node as InlineNode)) {
+                found.push((node as SpanInline).c[1]);
+            } else if ('c' in node) {
+                walk(node.c);
+            }
         }
     };
     walk(root);
@@ -73,7 +101,7 @@ function commentsIn(root: unknown): Node[][] {
 }
 
 /** First span with no classes under `root` (a `[span]` the user commented on). */
-function plainSpanIn(root: any): Node | null {
+function plainSpanIn(root: unknown): SpanInline | null {
     if (Array.isArray(root)) {
         for (const x of root) {
             const hit = plainSpanIn(x);
@@ -82,8 +110,12 @@ function plainSpanIn(root: any): Node | null {
         return null;
     }
     if (root && typeof root === 'object') {
-        if (root.t === 'Span' && (root.c?.[0]?.[1] ?? []).length === 0) return root;
-        return plainSpanIn(root.c);
+        const node = root as BlockNode | InlineNode;
+        if (node.t === 'Span' && 'c' in node) {
+            const span = node as SpanInline;
+            if (span.c[0][1].length === 0) return span;
+        }
+        if ('c' in node) return plainSpanIn(node.c);
     }
     return null;
 }
@@ -93,7 +125,7 @@ interface Case {
     /** The block's qmd, placed between "Before." and "After." paragraphs. */
     qmd: string;
     /** Picks the block that `resolveSource` would hand the chrome (the source node). */
-    target: (blocks: Node[]) => Node;
+    target: (blocks: SourceBlock[]) => SourceBlock;
     /** What the user typed (Shift+Enter → "\n"). */
     typed: string;
     /** The edited block's expected qmd (front/back stay byte-identical). */
@@ -101,7 +133,7 @@ interface Case {
     /** Comment on a `[span]` inside the block (CommentSpan path). */
     onSpan?: boolean;
     /** Line breaks allowed by the chrome; defaults to the target block's kind. */
-    enclosing?: (blocks: Node[]) => Node;
+    enclosing?: (blocks: SourceBlock[]) => SourceBlock;
 }
 
 const CASES: Case[] = [
@@ -122,28 +154,29 @@ const CASES: Case[] = [
     {
         name: 'tight list item (Plain)',
         qmd: '* item\n* other',
-        target: (b) => b[1].c[0][0],
+        target: (b) => (b[1] as BulletListBlock).c[0][0] as SourceBlock,
         typed: 'one\ntwo',
         expected: '* item[>> one\\\n  two]\n* other',
     },
     {
         name: 'loose list item (Para)',
         qmd: '* a\n\n* b',
-        target: (b) => b[1].c[0][0],
+        target: (b) => (b[1] as BulletListBlock).c[0][0] as SourceBlock,
         typed: 'one\ntwo',
         expected: '* a[>> one\\\n  two]\n\n* b',
     },
     {
         name: 'block quote',
         qmd: '> quote',
-        target: (b) => b[1].c[0],
+        target: (b) => (b[1] as BlockQuoteBlock).c[0] as SourceBlock,
         typed: 'one\ntwo',
         expected: '> quote[>> one\\\n> two]',
     },
     {
         name: 'block quote inside a list item',
         qmd: '* > q',
-        target: (b) => b[1].c[0][0].c[0],
+        target: (b) =>
+            ((b[1] as BulletListBlock).c[0][0] as BlockQuoteBlock).c[0] as SourceBlock,
         typed: 'one\ntwo',
         expected: '* > q[>> one\\\n  > two]',
     },
@@ -201,10 +234,14 @@ function run(c: Case) {
     const content = FRONT + c.qmd + BACK;
     vfsAddFile(PATH, content);
     return wasm.render_page_in_project_with_attribution(PATH, undefined, null).then((raw: string) => {
-        const result = JSON.parse(raw);
+        const result = JSON.parse(raw) as {
+            success: boolean;
+            error?: string;
+            untransformed_ast_json: string;
+        };
         expect(result.success, result.error).toBe(true);
-        const a_u = JSON.parse(result.untransformed_ast_json);
-        const pool: any[] = a_u.astContext.p;
+        const a_u = JSON.parse(result.untransformed_ast_json) as UntransformedAst;
+        const pool = a_u.astContext.p;
         const block = c.target(a_u.blocks);
         expect(block, 'target block not found').toBeTruthy();
         const destSiJson = JSON.stringify(pool[block.s]);
@@ -214,14 +251,14 @@ function run(c: Case) {
         const inlines = commentTextToInlines(c.typed, {
             allowLineBreaks: commentLineBreaksAllowed(enclosing),
         });
-        let modified: Node;
+        let modified: BlockNode;
         if (c.onSpan) {
             modified = structuredClone(block);
             const span = plainSpanIn(modified);
             expect(span, 'no [span] in the block').toBeTruthy();
-            span.c[1].push(makeCommentSpan(inlines));
+            span!.c[1].push(makeCommentSpan(inlines));
         } else {
-            modified = appendCommentToBlock(block, makeCommentSpan(inlines));
+            modified = appendCommentToBlock(block, makeCommentSpan(inlines))!;
             expect(modified).not.toBeNull();
         }
         // What commitSubtreeEdit sends.
@@ -231,14 +268,16 @@ function run(c: Case) {
             blocks: [stripSourceInfoFields(modified)],
         });
 
-        const edit = JSON.parse(wasm.apply_node_edit(content, result.untransformed_ast_json, destSiJson, subtree));
+        const edit = JSON.parse(
+            wasm.apply_node_edit(content, result.untransformed_ast_json, destSiJson, subtree),
+        ) as { success: boolean; error?: string; qmd?: string };
         expect(edit.success, `apply_node_edit failed: ${edit.error}`).toBe(true);
-        const qmd: string = edit.qmd;
+        const qmd = edit.qmd!;
 
         // The new qmd parses, and the comment comes back exactly as sent.
         const reparsed = wasm.parse_qmd_content(qmd);
         expect(reparsed.success, `re-parse failed: ${reparsed.error}\n--- qmd ---\n${qmd}`).toBe(true);
-        const back = commentsIn(stripSourceInfoFields(JSON.parse(reparsed.ast).blocks));
+        const back = commentsIn(stripSourceInfoFields(JSON.parse(reparsed.ast!).blocks));
         expect(back[back.length - 1], `--- qmd ---\n${qmd}`).toEqual(inlines);
 
         return { qmd, content, inlines };
@@ -256,7 +295,7 @@ describe('comment line breaks round-trip through apply_node_edit (bd-ov4jydyf)',
 
     it('heading comments never contain a LineBreak', async () => {
         const { inlines } = await run(CASES.find((c) => c.name.startsWith('heading'))!);
-        expect(inlines.some((n: Node) => n.t === 'LineBreak')).toBe(false);
+        expect(inlines.some((n: InlineNode) => n.t === 'LineBreak')).toBe(false);
     });
 
     for (const second of AWKWARD) {
@@ -269,8 +308,8 @@ describe('comment line breaks round-trip through apply_node_edit (bd-ov4jydyf)',
                 expected: '',
             });
             // Still exactly three paragraphs: Before, the commented one, After.
-            const blocks = JSON.parse(wasm.parse_qmd_content(qmd).ast).blocks;
-            expect(blocks.map((b: Node) => b.t), qmd).toEqual(['Para', 'Para', 'Para']);
+            const ast = JSON.parse(wasm.parse_qmd_content(qmd).ast!) as { blocks: BlockNode[] };
+            expect(ast.blocks.map((b) => b.t), qmd).toEqual(['Para', 'Para', 'Para']);
         });
     }
 });

@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -28,8 +26,6 @@ import NewFileDialog from '../components/NewFileDialog';
 import NewFolderDialog from '../components/NewFolderDialog';
 import PlaceFileDialog, { type PlaceRequest } from '../components/PlaceFileDialog';
 import SearchFilesDialog from '../components/SearchFilesDialog';
-import type { FileSidebarProps } from '../components/FileSidebar';
-import type { ImportControlProps } from '../components/ImportControl';
 import { buildDropMarkdown, resolveDefaultDestination } from '../components/fileUpload';
 import { processAssetFiles } from '../components/fileUpload/processAssetFiles';
 import '../components/notifications.css';
@@ -52,7 +48,15 @@ import {
   useProjectReplay,
   useProjectSelection,
   type ProjectEditorRegistration,
-} from './ProjectProvider';
+} from './projectContext';
+import {
+  FileActionCapabilitiesContext,
+  FileActionsContext,
+  type FileActionCapabilities,
+  type FileActions,
+} from './fileActionsContext';
+
+export type { FileActions } from './fileActionsContext';
 
 export interface FileActionAdapters {
   importFormats?: ImportFormats | null;
@@ -66,34 +70,6 @@ export interface FileActionAdapters {
   onOpenInNewTab?: (file: FileEntry) => void;
   onCopyLink?: (file: FileEntry) => void | Promise<void>;
   onEditorDragOverChange?: (over: boolean) => void;
-}
-
-export type FileActions = Required<Pick<
-  FileSidebarProps,
-  | 'onSelectFile'
-  | 'onNewFile'
-  | 'onNewFileIn'
-  | 'onNewFolder'
-  | 'onDeleteFolder'
-  | 'onMoveFile'
-  | 'onMoveFolder'
-  | 'onUploadFiles'
-  | 'onDropFiles'
-  | 'onDeleteFile'
-  | 'onRenameFile'
-  | 'onOpenSearch'
->> & {
-  onImportFile: (file: File) => void;
-  onOpenNewFileDialog: (initialFilename?: string) => void;
-  onEditorDragOver: (event: DragEvent) => void;
-  onEditorDragLeave: (event: DragEvent) => void;
-  onEditorDrop: (event: DragEvent) => void;
-};
-
-interface FileActionCapabilities {
-  importDocument?: ImportControlProps;
-  onOpenInNewTab?: (file: FileEntry) => void;
-  onCopyLink?: (file: FileEntry) => void;
 }
 
 export interface FileActionsProviderProps {
@@ -132,9 +108,6 @@ interface LatestSession {
   replaying: boolean;
   adapters: FileActionAdapters;
 }
-
-const FileActionsContext = createContext<FileActions | null>(null);
-const FileActionCapabilitiesContext = createContext<FileActionCapabilities | null>(null);
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -695,20 +668,4 @@ function SearchDialogController({
       onSelectFile={onSelectFile}
     />
   );
-}
-
-export function useFileActions(): FileActions {
-  const context = useContext(FileActionsContext);
-  if (!context) throw new Error('useFileActions requires a FileActionsProvider.');
-  return context;
-}
-
-export function useOptionalFileActions(): FileActions | null {
-  return useContext(FileActionsContext);
-}
-
-export function useFileActionCapabilities(): FileActionCapabilities {
-  const context = useContext(FileActionCapabilitiesContext);
-  if (!context) throw new Error('File-action parts require a FileActionsProvider.');
-  return context;
 }
