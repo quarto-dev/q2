@@ -1,0 +1,46 @@
+name: Restore hub-client WASM
+description: >-
+  Restores the prebuilt crates/wasm-quarto-hub-client/pkg directory. Run
+  immediately after checkout, before any step writes to the hashed build
+  inputs. The key and prebuilt-output contract are documented in
+  dev-docs/wasm.md.
+
+inputs:
+  binaryen-version:
+    description: Binaryen version used to optimize the WASM.
+    required: true
+
+outputs:
+  cache-hit:
+    description: Whether the exact cache key was restored.
+    value: ${{ steps.cache.outputs.cache-hit }}
+  key:
+    description: The full cache key.
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Hash the WASM build inputs
+      id: inputs
+      shell: bash
+      # Index mode, blob id and path: a rename changes the hash, which hashFiles would miss.
+      # .gitattributes is hashed because it changes the bytes checkout writes.
+      run: |
+        set -euo pipefail
+        if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+        hash=$(git ls-files -s -- crates resources Cargo.toml Cargo.lock 'rust-toolchain*' .cargo .gitattributes hub-client/scripts/build-wasm.js | "${sum[@]}" | cut -d' ' -f1)
+        if [ "${#hash}" -ne 64 ]; then echo "::error::Could not hash the WASM build inputs" >&2; exit 1; fi
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the prebuilt WASM
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: crates/wasm-quarto-hub-client/pkg
+        key: hub-client-wasm-v2-binaryen${{ inputs.binaryen-version }}-${{ steps.inputs.outputs.hash }}
+
+    - name: Use the prebuilt WASM in later steps
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: echo "Q2_WASM_PREBUILT=1" >> "$GITHUB_ENV"
