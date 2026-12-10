@@ -35,8 +35,9 @@ significantly.
 
 ## CI
 
-Windows is not in the automatic CI matrix. `test-suite.yml` has a compile-only
-Windows clippy leg in its `lint` job that runs on every PR. Every other leg is opt-in through a
+Windows has no automatic test leg. `test-suite.yml` has a compile-only
+Windows clippy leg in its `lint` job that runs on every PR, whatever the
+`runners` input says. Every Windows test leg is opt-in through a
 shared `runners` input, so the platform is a separate axis from the suite:
 
 | Workflow | Default runners | Extra inputs |

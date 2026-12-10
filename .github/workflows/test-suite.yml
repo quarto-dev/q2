@@ -795,9 +795,10 @@ jobs:
           rustc --version
 
       # Restores the test-suite job's cache (same shared-key). Only the Windows
-      # leg saves, on main: no main job runs Windows tests, while on Linux a
-      # save here would race the test-suite leg's and could leave PRs a
-      # clippy-only target/ in place of the test build's.
+      # leg saves, on main: push runs have no Windows test leg (only a manual
+      # dispatch adds one, which then races this save), while on Linux a save
+      # here would race the test-suite leg's on every push and could leave PRs
+      # a clippy-only target/ in place of the test build's.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
