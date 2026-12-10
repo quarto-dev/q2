@@ -20,7 +20,8 @@
 #      ~60 GB, so a lower cap cleans between every fix.)
 #   6. abort=true when free space is still < --hard-floor-gb.
 #   With --report-others, also lists target/ sizes of the main checkout and
-#   other worktrees (slow: du over 100+ GB). It never cleans those.
+#   other worktrees (slow: du over 100+ GB; see list_targets.sh). It never
+#   cleans those.
 #
 # Usage: housekeeping.sh --bot LOGIN [--soft-floor-gb 150] [--hard-floor-gb 50]
 #                        [--max-target-gb 120] [--report-others]
@@ -117,12 +118,7 @@ fi
 
 OTHERS_JSON="[]"
 if [ "$OTHERS" = 1 ]; then
-  OTHERS_JSON=$(
-    { echo "$ROOT/target"; ls -d "$ROOT"/.worktrees/*/target 2>/dev/null || true; } |
-    grep -v "^$WT/" |
-    while IFS= read -r t; do
-      [ -d "$t" ] && printf '{"path":"%s","gb":%s}\n' "${t#$ROOT/}" "$(size_gb "$t")"
-    done | jq -s 'sort_by(-.gb)')
+  OTHERS_JSON=$(bash "$(dirname "${BASH_SOURCE[0]}")/list_targets.sh" "$ROOT" "$WT")
 fi
 
 jq -n --arg wt "$WT" --argjson fb "$FREE_BEFORE" --argjson f "$FREE" \
