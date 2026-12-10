@@ -16,8 +16,9 @@ description = "iroh-based P2P tunnel for q2 preview live share (--share / --join
 # StreamExt for the client's per-connection path watcher
 # (`Connection::paths_stream`), which feeds the direct-vs-relay status.
 futures = "0.3"
-iroh = "1.0.3"
+iroh = "1.7.0"
 iroh-tickets = "1.0"
+noq = { version = "1.7.0", features = ["ring-ml-kem"] }
 # Ticket wire format (postcard of {addr, token}); same encoding stack
 # iroh-tickets itself uses.
 postcard = { version = "1.1", features = ["use-std"] }

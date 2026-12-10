@@ -94,6 +94,14 @@ pub(crate) const ERROR_CODE_UNAUTHORIZED: u32 = 1;
 
 pub(crate) type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
+fn require_pq(builder: iroh::endpoint::Builder) -> iroh::endpoint::Builder {
+    let mut provider = (*iroh::tls::default_provider()).clone();
+    // Iroh uses this provider for peer, relay, and discovery TLS; restricting
+    // `kx_groups` rejects peers that cannot negotiate the hybrid group.
+    provider.kx_groups = vec![noq::crypto::rustls::X25519MLKEM768];
+    builder.crypto_provider(std::sync::Arc::new(provider))
+}
+
 /// Bind an iroh endpoint for the given preset (shared by host and client).
 ///
 /// `HermeticLoopback` builds a `presets::Minimal` endpoint bound to loopback
@@ -130,7 +138,7 @@ pub(crate) async fn bind_endpoint(
     if let Some(secret_key) = secret_key {
         builder = builder.secret_key(secret_key);
     }
-    configure(builder)
+    require_pq(configure(builder))
         .bind()
         .await
         .map_err(|e| TunnelError::Bind(Box::new(e)))
