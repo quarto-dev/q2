@@ -7,7 +7,8 @@ judgement happens here. Prints one JSON object on stdout:
     {"gate_version": 1,
      "trusted_org": "posit-dev",
      "candidates": [{"number", "title", "url", "reason", "issue_file"}],
-     "skipped":    [{"number", "title", "reason"}]}
+     "skipped":    [{"number", "title", "reason"}],
+     "warning":    "..."}   # only when just public memberships are visible
 
 `reason` on a candidate says why it is (re-)eligible: "never gated",
 "activity since gate marker", or "gate version bumped".
@@ -101,14 +102,27 @@ def fetch_issues():
 
 
 def org_members(org):
-    """Logins of the org's members. Private memberships are visible only
-    when the gh user is a member, so for anyone else this shrinks to the
-    public members (fail closed)."""
+    """(logins of the org's members, public_only). Private memberships are
+    visible only when the gh user is itself a member. The sweep's bot account
+    has no org role, so it sees only public members (fail closed): a maintainer
+    whose membership is private must make it public for their issues to count."""
     out = run(["gh", "api", f"orgs/{org}/members", "--paginate", "--jq", ".[].login"])
     members = {l.strip().lower() for l in out.splitlines() if l.strip()}
     if not members:
         sys.exit(f"select_candidates: no members found for org {org}; refusing to continue")
-    return members
+    probe = subprocess.run(["gh", "api", f"user/memberships/orgs/{org}", "--jq", ".state"],
+                           capture_output=True, text=True)
+    public_only = probe.returncode != 0 or probe.stdout.strip() != "active"
+    return members, public_only
+
+
+def membership_warning(org, public_only):
+    """Run-level note when only public memberships are visible, or None."""
+    if not public_only:
+        return None
+    return (f"the gh user is not a {org} member, so only public {org} memberships are "
+            f"visible; issues by members whose membership is private are skipped. "
+            f"Members can make theirs public at https://github.com/orgs/{org}/people")
 
 
 def login(actor):
@@ -156,15 +170,18 @@ def local_skips():
     return skips
 
 
-def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG, bot=None):
+def classify(issue, gate_version, refs, skips, members, org=TRUSTED_ORG, bot=None,
+             public_only=False):
     """Return (eligible, reason). Issue authors and editors must be members;
-    comments may also come from the bot."""
+    comments may also come from the bot. With public_only, `members` holds
+    only public memberships, and the reason says so."""
     if issue["number"] in skips:
         return False, "local skip list: " + skips[issue["number"]]
+    who = f"a public {org} member" if public_only else f"a {org} member"
     if login(issue.get("author")) not in members:
-        return False, f"author {login(issue.get('author')) or '(deleted)'} is not a {org} member"
+        return False, f"author {login(issue.get('author')) or '(deleted)'} is not {who}"
     if issue.get("editor") and login(issue["editor"]) not in members:
-        return False, f"last edited by {login(issue['editor'])}, not a {org} member"
+        return False, f"last edited by {login(issue['editor'])}, not {who}"
     if issue["assignees"]["nodes"]:
         return False, "assigned"
     labels = {l["name"] for l in issue["labels"]["nodes"]}
@@ -236,7 +253,10 @@ def main():
                          "(default <main checkout>/.worktrees/autofix-issues)")
     args = ap.parse_args()
 
-    members = org_members(args.trusted_org)
+    members, public_only = org_members(args.trusted_org)
+    warning = membership_warning(args.trusted_org, public_only)
+    if warning:
+        print(f"select_candidates: warning: {warning}", file=sys.stderr)
     refs = strand_refs()
     skips = local_skips()
     issue_dir = args.issue_dir or os.path.join(worktrees_dir(), "autofix-issues")
@@ -245,9 +265,11 @@ def main():
     os.makedirs(issue_dir)
     out = {"gate_version": args.gate_version, "trusted_org": args.trusted_org,
            "candidates": [], "skipped": []}
+    if warning:
+        out["warning"] = warning
     for issue in fetch_issues():
         ok, reason = classify(issue, args.gate_version, refs, skips, members,
-                              args.trusted_org, args.bot)
+                              args.trusted_org, args.bot, public_only)
         entry = {"number": issue["number"], "title": issue["title"], "reason": reason}
         if ok:
             path = os.path.join(issue_dir, f"{issue['number']}.md")

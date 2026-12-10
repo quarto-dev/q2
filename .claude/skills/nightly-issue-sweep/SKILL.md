@@ -26,9 +26,13 @@ until the hardening plan
 (`claude-notes/plans/2026-12-09-nightly-sweep-hardening.md`) is done, the
 sweep handles only issues written by **posit-dev members**:
 
-- `select_candidates.py` fetches the member list once per run (private
-  memberships are visible because the gh user is a member). If the fetch
-  fails or returns no members, it stops the run.
+- `select_candidates.py` fetches the member list once per run. The bot
+  has no org role, so it sees only **public** memberships: a member whose
+  posit-dev membership is private is treated as a non-member, and the run's
+  notes carry a `trust filter:` warning saying so. Members whose issues the
+  sweep should handle make their membership public at
+  <https://github.com/orgs/posit-dev/people>. If the fetch fails or returns
+  no members, it stops the run.
 - It skips an issue whose author, or the last person to edit its body,
   isn't a member.
 - It writes `<main checkout>/.worktrees/autofix-issues/<N>.md` for each
@@ -178,7 +182,16 @@ One-time setup (the maintainer, on the Mac that runs the sweep):
 2. **Create a Standard (not admin) macOS user** for the sweep, and log in
    as it once in the GUI, so it has its own keychain.
 3. **Install the toolchain as that user:** rustup, fnm with the Node in
-   `.nvmrc`, `gh`, `braid`, Claude Code. Don't create an SSH key.
+   `.nvmrc`, `gh`, `braid`, Claude Code. Don't create an SSH key. Put them
+   on `PATH` in `~/.zshenv`, not `~/.zshrc`: headless runs and Claude Code's
+   tool shells are non-interactive and never read `.zshrc`. Watch for two
+   macOS traps. Homebrew's `rustup` is keg-only, so `cargo` and `rustc` live in
+   `/opt/homebrew/opt/rustup/bin`. And `/etc/zprofile`'s `path_helper` moves
+   `/opt/homebrew/bin` (and Homebrew's `node`) back in front in login shells,
+   so a `~/.zprofile` must restore the order. Then run `cargo xtask
+   dev-setup`, and check `command -v cargo node && node --version` from a new
+   terminal. Claude Code keeps the `PATH` of the shell that started it, so
+   restart it from a new terminal after changing these files.
 4. **`gh auth login` as the bot:** HTTPS, browser login in a window
    signed in to cscheid-autofix-bot. Then `gh auth setup-git`.
 5. **Fork, as the bot:** `gh repo fork quarto-dev/q2 --clone=false`. In
@@ -196,7 +209,11 @@ One-time setup (the maintainer, on the Mac that runs the sweep):
    Under the default, *first-time contributors*, the bot stops needing
    approval after its first merged PR. This also makes every other
    outside contributor's runs wait for approval.
-10. **Try it:** from the bot's clone, `/nightly-issue-sweep dry-run
+10. **Make your posit-dev membership public** (each maintainer whose
+    issues the sweep should handle), at
+    <https://github.com/orgs/posit-dev/people>. The bot can't see private
+    memberships; see § Trusted authors.
+11. **Try it:** from the bot's clone, `/nightly-issue-sweep dry-run
     issues=<2 or 3 numbers>`.
 
 Then, as the bot's macOS user: type `/nightly-issue-sweep` before leaving.

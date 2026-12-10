@@ -51,7 +51,7 @@ const HK = {
   required: ['abort', 'free_gb', 'cleaned'],
 }
 const ISSUE = { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, reason: { type: 'string' }, issue_file: { type: 'string' } }, required: ['number', 'reason'] }
-const SELECT = { type: 'object', properties: { candidates: { type: 'array', items: ISSUE }, skipped: { type: 'array', items: ISSUE } }, required: ['candidates', 'skipped'] }
+const SELECT = { type: 'object', properties: { candidates: { type: 'array', items: ISSUE }, skipped: { type: 'array', items: ISSUE }, warning: { type: 'string', description: 'the output\'s top-level warning, verbatim, if present' } }, required: ['candidates', 'skipped'] }
 const GATE = {
   type: 'object',
   properties: {
@@ -175,10 +175,11 @@ let alive = await repairPass('start')
 
 phase('Select')
 const sel = await agent(`${COMMON}
-Run exactly this and return its JSON output as structured data (candidates and skipped, unchanged, including each candidate's issue_file):
+Run exactly this and return its JSON output as structured data (candidates, skipped, and warning if present, unchanged, including each candidate's issue_file):
   cd ${ROOT} && python3 -I ${SCRIPTS}/select_candidates.py --gate-version ${GATE_VERSION} --bot ${BOT} --issue-dir ${ISSUE_DIR}`,
   { label: 'select candidates', phase: 'Select', schema: SELECT, effort: 'low' })
 if (!sel) { report.notes.push('candidate selection failed'); return report }
+if (sel.warning) report.notes.push(`trust filter: ${sel.warning}`)
 // Trust filter (select_candidates.py): only issues by posit-dev members get here, and
 // agents read the member-only issue_file, never the live issue. Fail closed if it's missing.
 let candidates = sel.candidates.filter(c => c.issue_file && c.issue_file.startsWith(`${ISSUE_DIR}/`))
@@ -189,7 +190,11 @@ if (A.issues && A.issues.length) {
   const want = new Set(A.issues)
   candidates = candidates.filter(c => want.has(c.number))
   const missing = A.issues.filter(n => !candidates.some(c => c.number === n))
-  if (missing.length) report.notes.push(`requested but not eligible: ${missing.map(n => '#' + n).join(', ')} (see skipped)`)
+  const skippedNums = new Set(sel.skipped.map(s => s.number))
+  const inSkipped = missing.filter(n => skippedNums.has(n))
+  const notListed = missing.filter(n => !skippedNums.has(n))
+  if (inSkipped.length) report.notes.push(`requested but not eligible: ${inSkipped.map(n => '#' + n).join(', ')} (see skipped)`)
+  if (notListed.length) report.notes.push(`requested but not an open issue (a PR, closed, or nonexistent): ${notListed.map(n => '#' + n).join(', ')}`)
 }
 if (A.gateLimit && candidates.length > A.gateLimit) {
   report.notes.push(`gateLimit ${A.gateLimit}: deferred ${candidates.length - A.gateLimit} candidates to a later run`)

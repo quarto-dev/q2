@@ -72,4 +72,15 @@ assert "2 other comment(s) were left out" in text, text
 with_bot = sc.render_issue(issue(comments=bot_gated), MEMBERS, bot=BOT)
 assert "q2-autofix gate v=1" in with_bot and "0 other" in with_bot, with_bot
 
+# 7. a gh user outside the org sees only public memberships: say so, both in
+#    the skip reason and in a run-level warning, instead of "not a member".
+ok, why = sc.classify(issue(author="carol"), 1, {}, {}, MEMBERS, public_only=True)
+assert not ok and "not a public posit-dev member" in why, why
+ok, why = sc.classify(issue(editor="carol"), 1, {}, {}, MEMBERS, public_only=True)
+assert not ok and "not a public posit-dev member" in why, why
+assert "not a public" not in classify(issue(author="mallory"))[1]
+warn = sc.membership_warning("posit-dev", public_only=True)
+assert "public" in warn and "posit-dev" in warn, warn
+assert sc.membership_warning("posit-dev", public_only=False) is None
+
 print("ok")
