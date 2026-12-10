@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       network:
-        description: "Require the network and run the default network selection (NETWORK_FILTER: the tests that download, plus the TeX golden corpus module whole), as the scheduled run does; a `filter` given here replaces that selection. Push and PR runs close the network gate."
+        description: "Require the network and run the default network selection (NETWORK_FILTER: the tests that download, plus the TeX golden corpus module whole), as the scheduled Ubuntu run does (the scheduled macOS run is `filter: all()`); a `filter` given here replaces that selection. Push and PR runs close the network gate."
         required: false
         type: boolean
         default: false
@@ -439,10 +439,11 @@ jobs:
             || (inputs.filter && format('({0}) - ({1})', inputs.filter, env.NETWORK_ONLY_TESTS)
             || format('not ({0})', env.NETWORK_ONLY_TESTS)) }}
           # A Windows run and a manual dispatch are for surveying: report every failure,
-          # not the first few (run 46783727890 stopped with 15014 tests unrun).
+          # not the first few (run 46783727890 stopped with 15014 tests unrun). So is the
+          # scheduled run: a CTAN outage must not leave the macOS daily suite unrun.
           # Push and PR runs stop at the first failure and kill running tests, so the
           # long tests started first (.config/nextest.toml) don't delay a red check.
-          FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch') && '--no-fail-fast' || '--max-fail=1:immediate' }}
+          FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '--no-fail-fast' || '--max-fail=1:immediate' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
