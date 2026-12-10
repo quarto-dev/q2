@@ -671,7 +671,7 @@ When this is implemented, we should document:
 | `table_of_contents` | bool | false |
 | `template` | Template/nil | nil |
 | `toc_depth` | int | 3 |
-| `variables` | table | {} |
+| `variables` | table | `{}` |
 | `wrap_text` | string | "wrap-auto" |
 
 (Plus many format-specific fields: epub\_\*, cite_method, etc.)

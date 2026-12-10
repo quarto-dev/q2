@@ -27,6 +27,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
 
+### 2026-12-09
+
+- [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
+
 ### 2026-12-07
 
 - [`dafa41cc2`](https://github.com/quarto-dev/q2/commits/dafa41cc2): Auto-save notifications now disappear on schedule even while other interface updates continue

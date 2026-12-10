@@ -139,6 +139,20 @@ function checkWasmBindgenVersion() {
 }
 
 async function buildWasm() {
+  // CI restores this directory before the toolchain setup; see dev-docs/wasm.md.
+  // A claimed restore with incomplete output is an error, never a rebuild.
+  if (process.env.Q2_WASM_PREBUILT === '1') {
+    const pkgDir = join(wasmCrate, 'pkg');
+    for (const file of ['wasm_quarto_hub_client_bg.wasm', 'wasm_quarto_hub_client.js']) {
+      const path = join(pkgDir, file);
+      if (!existsSync(path)) {
+        throw new Error(`Q2_WASM_PREBUILT=1 but ${path} is missing; the restore step must have failed`);
+      }
+    }
+    console.log('Q2_WASM_PREBUILT=1: using the prebuilt crates/wasm-quarto-hub-client/pkg/, skipping the build');
+    return;
+  }
+
   checkWasmBindgenVersion();
   console.log('Building wasm-quarto-hub-client...\n');
 

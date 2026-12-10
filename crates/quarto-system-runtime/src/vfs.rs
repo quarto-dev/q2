@@ -321,17 +321,16 @@ impl VirtualFileSystem {
     /// (like Bootstrap SCSS files under `/__quarto_resources__/`).
     pub fn clear_preserving_prefix(&mut self, preserved_prefix: &str) {
         self.generation += 1;
-        // Retain files that start with the preserved prefix
-        self.files
-            .retain(|path, _| path.to_string_lossy().starts_with(preserved_prefix));
+        // Compare by path components, not by string: stored keys are
+        // re-spelled with the native separator (`\` on Windows).
+        let preserved = Path::new(preserved_prefix);
+        self.files.retain(|path, _| path.starts_with(preserved));
 
-        // Retain directories that start with the preserved prefix
+        // Retain directories under the preserved prefix
         // Also always keep root "/" and project root
         let project_root = self.project_root.clone();
         self.directories.retain(|path| {
-            path == Path::new("/")
-                || path == &project_root
-                || path.to_string_lossy().starts_with(preserved_prefix)
+            path == Path::new("/") || path == &project_root || path.starts_with(preserved)
         });
 
         // Re-add root and project root in case they were removed
@@ -695,6 +694,8 @@ mod tests {
         // Add project files (should be cleared)
         vfs.add_file(Path::new("/project/index.qmd"), b"# Hello".to_vec());
         vfs.add_file(Path::new("/project/styles.scss"), b"body {}".to_vec());
+        // A sibling sharing the prefix as a string, not as a component (should be cleared)
+        vfs.add_file(Path::new("/__quarto_resources__x/a.scss"), b"".to_vec());
 
         // Verify all files exist before clear
         assert!(vfs.is_file(Path::new(
@@ -720,6 +721,8 @@ mod tests {
         // Project files should be cleared
         assert!(!vfs.is_file(Path::new("/project/index.qmd")));
         assert!(!vfs.is_file(Path::new("/project/styles.scss")));
+        assert!(!vfs.exists(Path::new("/__quarto_resources__x/a.scss")));
+        assert!(!vfs.exists(Path::new("/__quarto_resources__x")));
 
         // Root directories should still exist
         assert!(vfs.is_directory(Path::new("/")));

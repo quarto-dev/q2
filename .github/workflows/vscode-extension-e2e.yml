@@ -41,9 +41,18 @@ jobs:
     if: github.repository == 'quarto-dev/q2'
     timeout-minutes: 90
     continue-on-error: true
+    env:
+      BINARYEN_VERSION: 132.0.0
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
+
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
+        with:
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
 
       - name: Set up Rust nightly
         uses: dtolnay/rust-toolchain@nightly
@@ -67,6 +76,7 @@ jobs:
         uses: taiki-e/install-action@wasm-pack
 
       - name: Install wasm-bindgen-cli
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
           cargo install -f wasm-bindgen-cli --version "$VERSION"
@@ -97,7 +107,8 @@ jobs:
         run: npm ci
 
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen@132.0.0
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       - name: Build the workspace packages and the extension
         run: |
@@ -107,8 +118,15 @@ jobs:
       # The q2 binary embeds the WASM and both SPA dists at compile time, so build them in this order before
       # `cargo build` (q2-preview-spa/e2e/README.md §1); the embed build dedupes against the viewer dist.
       - name: Build WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: npm run build:wasm
         working-directory: hub-client
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       - name: Build trace-viewer
         run: npm run build

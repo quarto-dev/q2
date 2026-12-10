@@ -2885,8 +2885,20 @@
                       "t": "MetaList"
                     },
                     "section": {
-                      "c": "Part One",
-                      "t": "MetaString"
+                      "c": [
+                        {
+                          "c": "Part",
+                          "t": "Str"
+                        },
+                        {
+                          "t": "Space"
+                        },
+                        {
+                          "c": "One",
+                          "t": "Str"
+                        }
+                      ],
+                      "t": "MetaInlines"
                     }
                   },
                   "t": "MetaMap"
@@ -3045,8 +3057,20 @@
                       "t": "MetaString"
                     },
                     "section": {
-                      "c": "Part Two",
-                      "t": "MetaString"
+                      "c": [
+                        {
+                          "c": "Part",
+                          "t": "Str"
+                        },
+                        {
+                          "t": "Space"
+                        },
+                        {
+                          "c": "Two",
+                          "t": "Str"
+                        }
+                      ],
+                      "t": "MetaInlines"
                     }
                   },
                   "t": "MetaMap"
@@ -3126,8 +3150,13 @@
                       "t": "MetaList"
                     },
                     "section": {
-                      "c": "Appendices",
-                      "t": "MetaString"
+                      "c": [
+                        {
+                          "c": "Appendices",
+                          "t": "Str"
+                        }
+                      ],
+                      "t": "MetaInlines"
                     }
                   },
                   "t": "MetaMap"

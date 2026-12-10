@@ -44,7 +44,7 @@ const TOOLS: &[Tool] = &[
         package: "wasm-bindgen-cli",
         check_cmd: "wasm-bindgen",
         check_args: &["--version"],
-        required_version: Some("0.2.108"),
+        required_version: Some("0.2.114"),
         // Unlocked on purpose: see `wasm_bindgen_cli_is_installed_without_locked`.
         locked: false,
     },
@@ -99,7 +99,7 @@ fn cargo_install_args(tool: &Tool) -> Vec<&'static str> {
 
 fn install(tool: &Tool, use_binstall: bool) -> Result<()> {
     let package = tool.package;
-    // Build the versioned package spec, e.g. "wasm-bindgen-cli@0.2.108"
+    // Build the versioned package spec, e.g. "wasm-bindgen-cli@0.2.114"
     let versioned = tool
         .required_version
         .map_or_else(|| package.to_string(), |v| format!("{package}@{v}"));
@@ -453,7 +453,7 @@ mod tests {
         // __wbindgen_object_drop_ref"). CI installs unlocked and gets 0.24.5.
         let args = cargo_install_args(tool("wasm-bindgen-cli"));
         assert!(!args.contains(&"--locked"), "{args:?}");
-        assert_eq!(args[..3], ["install", "--version", "0.2.108"]);
+        assert_eq!(args[..3], ["install", "--version", "0.2.114"]);
     }
 
     #[test]

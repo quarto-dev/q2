@@ -412,7 +412,7 @@ reads, in their natural Lua types rather than as text:
 | `date-iso`, `date-modified-iso` | string | The stored values, for sorting and grouping. |
 | `author` | string | The authors joined with ", ". |
 | `authors`, `categories` | list of strings | Always present; empty when the item has none. |
-| `image`, `image-alt` | string | The image path and its alt text. |
+| `image`, `image-alt` | string | The image path, relative to the page as `path` is, and its alt text. Put `image` in a `pandoc.Image`. |
 | `order`, `word-count`, `reading-time-minutes` | number | `reading-time` is the display string ("4 min read"). |
 | `origin` | string | `document`, `record`, or `record-over-document`. |
 | `extra` | table | Custom fields from an inline record or a document\'s `listing-item.extra`. Only here, never mixed into the item itself. |
