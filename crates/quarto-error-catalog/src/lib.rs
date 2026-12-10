@@ -209,6 +209,26 @@ mod tests {
         }
     }
 
+    // bd-rsconnect-python-servers-a2zncyzk: the `publish` subsystem (Q-29).
+    #[test]
+    fn error_catalog_has_q_29_publish_codes() {
+        for (code, title) in [
+            ("Q-29-1", "Using rsconnect-python Credentials"),
+            ("Q-29-2", "rsconnect-python Server List Unreadable"),
+            ("Q-29-3", "rsconnect-python TLS Settings Ignored"),
+        ] {
+            let info = ERROR_CATALOG
+                .get(code)
+                .unwrap_or_else(|| panic!("{code} must be in the catalog"));
+            assert_eq!(info.subsystem, "publish");
+            assert_eq!(info.title, title);
+            assert_eq!(
+                info.docs_url.as_deref(),
+                Some(format!("https://quarto.org/docs/errors/publish/{code}").as_str())
+            );
+        }
+    }
+
     // L8 / bd-rqgx: Q-12-14 catalog presence.
     #[test]
     fn error_catalog_has_q_12_14() {

@@ -128,9 +128,12 @@ pub async fn execute(args: ExecuteArgs<'_>) -> Result<PublishOutcome, PublishErr
         && let Some(url) = outcome.admin_url.as_ref().or(outcome.url.as_ref())
         && let Err(e) = host.open_url(url.as_str()).await
     {
-        host.emit(PublishEvent::Note {
-            message: format!("Could not open a browser ({e}); the URL is {url}"),
-        })
+        // A warning, not a note, so `--quiet` still shows it.
+        host.emit(PublishEvent::diagnostic(
+            quarto_error_reporting::DiagnosticMessage::warning(format!(
+                "Could not open a browser ({e}); the URL is {url}"
+            )),
+        ))
         .await;
     }
 
@@ -443,8 +446,12 @@ mod tests {
     #[async_trait]
     impl PublishHost for BrowserHost {
         async fn emit(&self, event: PublishEvent) {
-            if let PublishEvent::Note { message } = event {
-                self.notes.lock().unwrap().push(message);
+            match event {
+                PublishEvent::Note { message } => self.notes.lock().unwrap().push(message),
+                PublishEvent::Diagnostic { diagnostic } => {
+                    self.notes.lock().unwrap().push(diagnostic.title)
+                }
+                _ => {}
             }
         }
         async fn open_url(&self, url: &str) -> Result<(), anyhow::Error> {

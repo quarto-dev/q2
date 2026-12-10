@@ -1,0 +1,51 @@
+---
+title: "rsconnect-python TLS Settings Ignored"
+description: "The rsconnect-python server in use sets `insecure` or `ca_cert`, which Quarto does not apply."
+code: Q-29-3
+subsystem: publish
+status: complete
+since: "99.9.9"
+categories:
+  - publish
+---
+
+# `Q-29-3` — rsconnect-python TLS Settings Ignored
+
+> The rsconnect-python server in use sets `insecure` or `ca_cert`, which Quarto does not apply.
+
+## What this means
+
+The publish uses a server saved with rsconnect-python (see
+[`Q-29-1`](Q-29-1.qmd)), and that saved server has TLS settings:
+
+- `insecure: true` (from `rsconnect add --insecure`) turns off certificate
+  verification;
+- `ca_cert` (from `rsconnect add --cacert`) trusts a specific certificate
+  authority.
+
+Quarto does not apply either setting. It connects with normal certificate
+verification against the system's trusted certificates, and uses the saved API
+key.
+
+## Why this happens
+
+The Connect server uses a self-signed certificate, or one issued by a private
+certificate authority, and the settings were saved so rsconnect-python could
+reach it.
+
+## How to fix
+
+- If the publish succeeds, the settings weren't needed. Turn the warning off
+  in `_quarto.yml` if you like:
+
+  ```yaml
+  diagnostics:
+    Q-29-3: off
+  ```
+
+- If the publish fails with a TLS or certificate error, add the server's
+  certificate authority to your system's trust store.
+
+## Related
+
+- [`Q-29-1`](Q-29-1.qmd): the publish uses credentials saved by rsconnect-python.

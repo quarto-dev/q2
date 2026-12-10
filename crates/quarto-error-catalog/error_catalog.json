@@ -2707,5 +2707,26 @@
     "message_template": "A tool that builds the bibliography or index exists but cannot run on this system.",
     "docs_url": "https://quarto.org/docs/errors/tex/Q-28-17",
     "since_version": "99.9.9"
+  },
+  "Q-29-1": {
+    "subsystem": "publish",
+    "title": "Using rsconnect-python Credentials",
+    "message_template": "The publish uses a Posit Connect API key that rsconnect-python saved with `rsconnect add`.",
+    "docs_url": "https://quarto.org/docs/errors/publish/Q-29-1",
+    "since_version": "99.9.9"
+  },
+  "Q-29-2": {
+    "subsystem": "publish",
+    "title": "rsconnect-python Server List Unreadable",
+    "message_template": "rsconnect-python's `servers.json` could not be read, so the servers saved in it were ignored.",
+    "docs_url": "https://quarto.org/docs/errors/publish/Q-29-2",
+    "since_version": "99.9.9"
+  },
+  "Q-29-3": {
+    "subsystem": "publish",
+    "title": "rsconnect-python TLS Settings Ignored",
+    "message_template": "The rsconnect-python server in use sets `insecure` or `ca_cert`, which Quarto does not apply.",
+    "docs_url": "https://quarto.org/docs/errors/publish/Q-29-3",
+    "since_version": "99.9.9"
   }
 }

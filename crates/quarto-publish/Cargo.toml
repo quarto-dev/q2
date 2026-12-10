@@ -27,6 +27,7 @@ flate2.workspace = true
 tar.workspace = true
 md-5 = "0.10"
 tempfile = "3"
+dirs = "6"
 toml.workspace = true
 
 quarto-core.workspace = true

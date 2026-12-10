@@ -69,7 +69,9 @@ turn it off.
 
 `diagnostics:` applies to `quarto render` and `quarto preview` alike,
 so a construct you have declared legitimate does not reappear as a
-warning while you are editing.
+warning while you are editing. `quarto publish` applies the
+`diagnostics:` entries in `_quarto.yml` to the warnings and
+informational messages it prints itself.
 
 Two things `diagnostics:` deliberately cannot do:
 
@@ -82,6 +84,29 @@ Two things `diagnostics:` deliberately cannot do:
 Suppression is applied before `--strict` promotes warnings to errors,
 so a suppressed warning stays suppressed in CI rather than reappearing
 as a build failure.
+
+## Posit Connect credentials
+
+`quarto publish posit-connect` looks for a Posit Connect server and API
+key in this order:
+
+1. `--server` and `--api-key` on the command line;
+2. the `CONNECT_SERVER` and `CONNECT_API_KEY` environment variables;
+3. saved credentials: accounts saved by Quarto 1, and servers saved by
+   [rsconnect-python](https://docs.posit.co/rsconnect-python/) with
+   `rsconnect add`.
+
+When the content was published before, only a credential for the server
+it was published to is used. If several saved credentials could be used,
+the one rsconnect-python marks as its default (`rsconnect add --default`)
+wins; otherwise pass `--server` to choose.
+
+When the key comes from rsconnect-python, Quarto says so with an
+informational message, [`Q-29-1`](../../errors/publish/Q-29-1.qmd). Turn
+it off with `diagnostics: {Q-29-1: off}` in `_quarto.yml`, or pass
+`--quiet`, which hides informational messages and progress but keeps
+warnings and errors. To stop Quarto from reading rsconnect-python's
+servers at all, set `QUARTO_NO_RSCONNECT_PYTHON=1`.
 
 ## More
 
