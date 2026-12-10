@@ -224,37 +224,15 @@ jobs:
           du -sh "$HOME/.TinyTeX" "$HOME/.local/bin/tectonic" 2>&1 || true
           du -sh "$HOME/.cache/Tectonic" 2>&1 || true
 
-      # tree-sitter setup
-      - name: Set up tree-sitter CLI (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libc6-dev gcc-multilib
-          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
-          gunzip tree-sitter-linux-x86.gz
-          chmod +x tree-sitter-linux-x86
-          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
-    
-      - name: Set up tree-sitter CLI (macOS)
-        if: runner.os == 'macOS'
-        run: brew install tree-sitter-cli
-
-      - name: Set up tree-sitter CLI (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
-          mkdir -p "$RUNNER_TEMP/tree-sitter"
-          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
-          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
-
       # The installer test suite (crates/quarto/tests/integration/
       # bootstrap_sh.rs) REQUIRES minisign — signature verification is
       # part of the release-artifact contract and absence fails loudly
       # rather than skipping (bd-c6l13j79).
       - name: Set up minisign (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
 
       - name: Set up minisign (macOS)
         if: runner.os == 'macOS'
@@ -370,52 +348,8 @@ jobs:
         shell: bash
         run: npm ci
 
-      # Formatting gate (before build to fail fast). rustfmt and clippy are
-      # orthogonal — clippy can pass on code rustfmt would rewrite — so a fmt
-      # check is needed to stop external PRs landing unformatted code. No
-      # `rustfmt.toml` in-tree → nightly defaults (the toolchain set up above),
-      # matching the local `cargo fmt` post-edit hook. Linux-only: formatting is
-      # platform-independent, so running it once is enough.
-      - name: Rustfmt (check)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo fmt --all -- --check
-
-      # Custom lint checks (before build to fail fast)
-      - name: Run custom lints
-        shell: bash
-        run: cargo xtask lint
-        env:
-          # Must match the later xtask steps: RUSTFLAGS is part of cargo's
-          # fingerprint, so without it they build xtask a second time.
-          RUSTFLAGS: "-D warnings"
-
-      # Clippy gate: the workspace clippy policy lives in the root Cargo.toml
-      # `[workspace.lints.clippy]` table (architectural lints allowed, the rest
-      # warned); `-D warnings` makes any remaining lint a hard failure. Keep
-      # this green by fixing lints or adding a justified `#[allow]`.
-      - name: Clippy (deny warnings)
-        shell: bash
-        run: cargo clippy --workspace --all-targets --profile ci -- -D warnings
-        env:
-          RUSTFLAGS: "-D warnings"
-
-      # The wasm crates build pampa with `default-features = false` outside
-      # the workspace, so neither Clippy nor the tests compile their feature
-      # sets. This checks pampa natively under every such set (derived from
-      # the consumers' manifests), so a feature-gating mistake fails here
-      # instead of in the nightly/release wasm build (bd-yt3x1gwk).
-      - name: Check pampa consumer feature sets
-        shell: bash
-        run: cargo xtask check-feature-sets --profile ci
-        env:
-          RUSTFLAGS: "-D warnings"
-
-      - name: Test block tree-sitter grammar
-        shell: bash
-        run: |
-          cd crates/tree-sitter-qmd/tree-sitter-markdown
-          tree-sitter test
+      # fmt, the custom lints, clippy, the feature-set check and the grammar
+      # test run in the `lint` job below, beside this one.
 
       # A locked Jupyter runtime plus a Python kernelspec, so the jupyter-gated
       # integration tests (python_kernel_available / require_kernel!) run
@@ -757,14 +691,6 @@ jobs:
           # (836 crates, 12 min, in PR #809) and xtask too.
           RUSTFLAGS: "-D warnings"
 
-  # Windows clippy-only leg (no tests): the same gate as the matrix job's
-  # "Clippy (deny warnings)" step, on windows-latest. Compile-only —
-  # --all-targets also compiles test code, which is where Unix-only APIs
-  # (std::os::unix, OsStringExt::from_vec, ...) and asymmetric #[cfg] gates
-  # hide; Linux/macOS clippy cannot see them (.claude/rules/cross-platform.md).
-  # Needs none of the matrix job's pandoc/typst/tree-sitter/node setup:
-  # verified green on a fresh Windows checkout. A full Windows test leg is
-  # deliberately out of scope here.
   # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
   # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
   lua-repro:
@@ -831,15 +757,29 @@ jobs:
           touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
           echo "TOTAL failed runs: $total_fails"
 
-  windows-clippy:
-    name: Clippy (Windows)
-    runs-on: windows-latest
+  # The fast-fail lints, in parallel with the test suite: they need only Rust,
+  # git and a C compiler, so they report in minutes instead of waiting behind
+  # the suite's R/TeX/Jupyter setup. Not a `needs:` gate for the suite, which
+  # would add their time to every green run. The Windows leg is compile-only:
+  # --all-targets also compiles test code, which is where Unix-only APIs
+  # (std::os::unix, OsStringExt::from_vec, ...) and asymmetric #[cfg] gates
+  # hide; Linux/macOS clippy cannot see them (.claude/rules/cross-platform.md).
+  # The OS matrix is fixed: the `runners` input picks test-suite legs only.
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: Lint (${{ matrix.os }})
     # Not on the daily schedule: that run is for the network tests only.
-    if: github.repository == 'quarto-dev/q2' && github.event_name != 'schedule'
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro && github.event_name != 'schedule'
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
+      # Same setup as the test-suite job, so the toolchain part of the
+      # rust-cache key matches.
       - name: Set up pinned Rust toolchain
         shell: bash
         run: |
@@ -848,22 +788,82 @@ jobs:
           for t in $(rustup toolchain list | cut -d' ' -f1); do
             [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
           done
+          rustup --version
+          rustc --version
 
+      # Restores the test-suite job's cache (same shared-key). Only the Windows
+      # leg saves, on main: no main job runs Windows tests, while on Linux and
+      # macOS a save here would race the test-suite leg's and could leave PRs a
+      # clippy-only target/ in place of the test build's.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-          # See the matrix job: don't clobber ~/.cargo/bin with stale proxies.
+          # See the test-suite job: don't clobber ~/.cargo/bin with stale proxies.
           cache-bin: false
           shared-key: "rust-test-suite"
-          # Only main saves; see the matrix job.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && runner.os == 'Windows' }}
 
+      # rustfmt and clippy are orthogonal — clippy can pass on code rustfmt
+      # would rewrite — so a fmt check is needed to stop external PRs landing
+      # unformatted code. No `rustfmt.toml` in-tree → nightly defaults (the
+      # toolchain set up above), matching the local `cargo fmt` post-edit hook.
+      # Linux-only: formatting is platform-independent, so running it once is
+      # enough.
+      - name: Rustfmt (check)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo fmt --all -- --check
+
+      # Linux-only: the rules read files and shell out to git, nothing
+      # platform-specific.
+      - name: Run custom lints
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo xtask lint
+        env:
+          # Must match the later xtask step: RUSTFLAGS is part of cargo's
+          # fingerprint, so without it that step builds xtask a second time.
+          RUSTFLAGS: "-D warnings"
+
+      # Clippy gate: the workspace clippy policy lives in the root Cargo.toml
+      # `[workspace.lints.clippy]` table (architectural lints allowed, the rest
+      # warned); `-D warnings` makes any remaining lint a hard failure. Keep
+      # this green by fixing lints or adding a justified `#[allow]`.
       - name: Clippy (deny warnings)
         shell: bash
         run: cargo clippy --workspace --all-targets --profile ci -- -D warnings
         env:
           RUSTFLAGS: "-D warnings"
+
+      # The wasm crates build pampa with `default-features = false` outside
+      # the workspace, so neither Clippy nor the tests compile their feature
+      # sets. This checks pampa natively under every such set (derived from
+      # the consumers' manifests), so a feature-gating mistake fails here
+      # instead of in the nightly/release wasm build (bd-yt3x1gwk).
+      - name: Check pampa consumer feature sets
+        if: runner.os != 'Windows'
+        shell: bash
+        run: cargo xtask check-feature-sets --profile ci
+        env:
+          RUSTFLAGS: "-D warnings"
+
+      - name: Set up tree-sitter CLI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc6-dev gcc-multilib
+          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
+          gunzip tree-sitter-linux-x86.gz
+          chmod +x tree-sitter-linux-x86
+          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Test block tree-sitter grammar
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd crates/tree-sitter-qmd/tree-sitter-markdown
+          tree-sitter test
 
   wasm-tests:
     name: WASM Tests
