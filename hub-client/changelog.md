@@ -26,6 +26,7 @@ WASM rebuild is needed for a changelog-only edit.
 ### 2026-12-10
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
+- [`53e728c7f`](https://github.com/quarto-dev/q2/commits/53e728c7f): Fullscreen preview now focuses the main content without revealing the skip-to-content link until keyboard navigation reaches it
 - [`708494bc9`](https://github.com/quarto-dev/q2/commits/708494bc9): Embedded hosts can now compose the editor from reusable parts with isolated styles, accessible controls, and browser-verified preview editing and collaboration
 
 ### 2026-12-09
