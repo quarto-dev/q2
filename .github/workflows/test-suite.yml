@@ -117,22 +117,10 @@ jobs:
         id: set-up-homebrew
         uses: Homebrew/actions/setup-homebrew@main
 
-      # Consistent Rust setup for both platforms: install the toolchain pinned
-      # in rust-toolchain.toml, the only one the build uses, and remove the
-      # rest. rust-cache hashes every installed toolchain into its key, so an
-      # unused stable on the runner image changed the key and missed the cache
-      # (bd-ejomahfu). Don't use add-rust-environment-hash-key: false for this:
-      # it also drops the lockfile hash, and the cache then never updates.
+      # Only the toolchain pinned in rust-toolchain.toml, so the rust-cache key
+      # stays stable (bd-ejomahfu); see the action.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
-          rustup --version
-          rustc --version
+        uses: ./.github/actions/setup-rust
 
       # Cache Rust AFTER toolchain is set up
       - name: Cache Rust dependencies
@@ -794,15 +782,7 @@ jobs:
       # Same setup as the test-suite job, so the toolchain part of the
       # rust-cache key matches.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
-          rustup --version
-          rustc --version
+        uses: ./.github/actions/setup-rust
 
       # Restores the test-suite job's cache (same shared-key). Only the Windows
       # leg saves, on main: push runs have no Windows test leg (only a manual
@@ -904,13 +884,7 @@ jobs:
 
       # See the matrix job: rust-cache hashes every installed toolchain.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
+        uses: ./.github/actions/setup-rust
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2

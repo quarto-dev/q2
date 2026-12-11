@@ -12,12 +12,14 @@ on:
       - 'docs/**'
       - 'examples/**'
       - '.github/workflows/deploy-docs.yml'
+      - '.github/actions/setup-rust/**'
   pull_request:
     branches: [main]
     paths:
       - 'docs/**'
       - 'examples/**'
       - '.github/workflows/deploy-docs.yml'
+      - '.github/actions/setup-rust/**'
   workflow_dispatch:
 
 permissions:
@@ -37,12 +39,15 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
-      - name: Set up Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: "docs-pages"
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
           # Only main's cache is worth keeping; PR builds restore it.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
