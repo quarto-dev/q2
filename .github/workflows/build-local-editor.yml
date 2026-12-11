@@ -23,6 +23,7 @@ on:
       - '.cargo/**'
       - '.github/workflows/build-local-editor.yml'
       - '.github/actions/hub-client-wasm/**'
+      - '.github/actions/setup-rust/**'
   pull_request:
     paths:
       - 'hub-client/**'
@@ -43,6 +44,7 @@ on:
       - '.cargo/**'
       - '.github/workflows/build-local-editor.yml'
       - '.github/actions/hub-client-wasm/**'
+      - '.github/actions/setup-rust/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
@@ -68,12 +70,9 @@ jobs:
         with:
           binaryen-version: ${{ env.BINARYEN_VERSION }}
 
-      - name: Set up Rust nightly
+      - name: Set up pinned Rust toolchain
         if: steps.wasm.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          targets: wasm32-unknown-unknown
-          components: rust-src
+        uses: ./.github/actions/setup-rust
 
       - name: Set up Clang
         if: steps.wasm.outputs.cache-hit != 'true'
@@ -86,6 +85,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
           # Only main saves: per-PR saves overflowed the repo's 10 GB cache
           # and evicted main's entries, the only ones every PR can restore.
           save-if: ${{ github.ref == 'refs/heads/main' }}

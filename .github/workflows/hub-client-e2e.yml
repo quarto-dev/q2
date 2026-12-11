@@ -87,17 +87,11 @@ jobs:
         with:
           binaryen-version: ${{ env.BINARYEN_VERSION }}
 
-      # Rust toolchain for WASM build. Use the named `@nightly` ref
-      # (not `@master`, which hard-errors without an explicit `toolchain:`
-      # input) — it installs the nightly toolchain; cargo then reads the
-      # pinned dated nightly from rust-toolchain.toml (bd-at72) at build
-      # time. Matches the pattern Carlos established for ts-test-suite.yml
-      # on main.
-      - name: Set up Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          targets: wasm32-unknown-unknown
-          components: rust-src
+      # The toolchain pinned in rust-toolchain.toml (bd-at72), with its
+      # wasm32 target and rust-src, and nothing else, so the rust-cache key
+      # stays stable (bd-xostyaa2).
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - name: Set up Clang
         uses: egor-tensin/setup-clang@v2
@@ -108,12 +102,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
           # Only main saves: per-PR saves overflowed the repo's 10 GB cache
           # and evicted main's entries, the only ones every PR can restore.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@wasm-pack
 
       # build-wasm.js verifies wasm-bindgen CLI matches the version
       # pinned in Cargo.lock; install that exact version, prebuilt
