@@ -139,7 +139,7 @@ export const Table = (args: NodeArgs<TableBlock>) => {
         [Attr, number, Row[], Row[]][],
         [Attr, Row[]],
     ];
-    const [attr, [, captionBlocks], , [, headRows], bodies, [, footRows]] = c;
+    const [attr, [, captionBlocks], , [headAttr, headRows], bodies, [footAttr, footRows]] = c;
 
     return (
         <table {...attrToProps(attr)} {...affordanceAttr} {...dataLocProps(node)}>
@@ -156,7 +156,7 @@ export const Table = (args: NodeArgs<TableBlock>) => {
                 </caption>
             )}
             {headRows && headRows.length > 0 && (
-                <thead>
+                <thead {...attrToProps(headAttr)}>
                     {headRows.map((r, i) => (
                         <RowNode
                             key={i}
@@ -171,15 +171,16 @@ export const Table = (args: NodeArgs<TableBlock>) => {
             {bodies?.map(([bodyAttr, , bodyHead, bodyRows], bi) => (
                 // bd-elgxx: body rows alternate "odd" / "even" starting
                 // at "odd" per TableBody, matching the pampa writer
-                // (bd-12fpz). bodyHead (the per-body header rows) keep
-                // class="header"; bodyRows alternate.
+                // (bd-12fpz). bodyHead (the per-body intermediate head
+                // rows) get no class, as in the pampa writer and Quarto 1
+                // (bd-v0ad7g2v); bodyRows alternate.
                 <tbody key={bi} {...attrToProps(bodyAttr)}>
                     {bodyHead.map((r, i) => (
                         <RowNode
                             key={`bh-${i}`}
                             row={r}
                             asHeader={true}
-                            rowClass="header"
+                            rowClass={null}
                             onNavigateToDocument={onNavigateToDocument}
                         />
                     ))}
@@ -195,7 +196,7 @@ export const Table = (args: NodeArgs<TableBlock>) => {
                 </tbody>
             ))}
             {footRows && footRows.length > 0 && (
-                <tfoot>
+                <tfoot {...attrToProps(footAttr)}>
                     {footRows.map((r, i) => (
                         <RowNode
                             key={i}
