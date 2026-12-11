@@ -22,8 +22,8 @@ fn write_manifest(dir: &Path) -> (bool, String, String) {
         .current_dir(dir)
         .env_remove("CONNECT_SERVER")
         .env_remove("CONNECT_API_KEY")
-        // Keep a developer's own rsconnect-python servers out of the test.
-        .env("QUARTO_NO_RSCONNECT_PYTHON", "1")
+        // Keep a developer's own posit CLI servers out of the test.
+        .env("QUARTO_NO_POSIT_CLI", "1")
         .output()
         .expect("q2 runs");
     (

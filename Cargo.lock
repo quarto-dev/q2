@@ -7732,7 +7732,6 @@ version = "2.0.52"
 dependencies = [
  "anyhow",
  "async-trait",
- "dirs",
  "flate2",
  "md-5",
  "pollster",
