@@ -26,7 +26,8 @@
  * (default is 20 s). Do not lower it below ~6.
  *
  * Demotion policy (plan §Phase 4, agreed 2026-06-11): this spec is
- * never PR-blocking (runs under `cargo xtask verify --e2e` only). If
+ * never PR-blocking (runs under `cargo xtask verify --e2e` and in the
+ * q2-preview-spa e2e workflow, whose job is continue-on-error). If
  * it flakes twice, demote it to a documented manual harness; the
  * bootController vitest specs are the durable regression net. Known
  * benign decay: if Firefox ever drops per-IP handshake serialization,
