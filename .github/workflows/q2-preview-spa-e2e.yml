@@ -138,10 +138,6 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
-        # `project` is the Playwright project; `embed` is Chromium driving
-        # `q2 preview --ui editor`. The browser to install is derived from it
-        # (not an `include` list, which would clash with the `os` axis).
-        project: [chromium, firefox, embed]
     continue-on-error: true
 
     steps:
@@ -241,8 +237,8 @@ jobs:
       # The `embed` project needs the hub-client editor embedded in the binary: build it after the SPA
       # (the embed build dedupes its files against the viewer dist) and before `cargo build`, or build.rs
       # embeds a placeholder and the embed specs skip. About 4 GB of heap; it re-runs `build:wasm`.
+      # The other projects serve the viewer SPA, so one binary runs them all (as `cargo xtask verify --e2e`).
       - name: Build the hub-client preview embed
-        if: matrix.project == 'embed'
         run: cargo xtask build-hub-client-embed
 
       # globalSetup requires the debug binary at target/debug/q2.
@@ -298,18 +294,19 @@ jobs:
           rsvg-convert --version
 
       - name: Install Playwright
-        run: npx playwright install --with-deps ${{ matrix.project == 'firefox' && 'firefox' || 'chromium' }}
+        run: npx playwright install --with-deps chromium firefox
         working-directory: q2-preview-spa
 
+      # Every project in playwright.config.ts, firefox-ws-queue included.
       - name: Run E2E tests
-        run: npx playwright test --project=${{ matrix.project }}
+        run: npx playwright test
         working-directory: q2-preview-spa
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: q2-preview-spa-results-${{ matrix.project }}-${{ matrix.os }}
+          name: q2-preview-spa-results-${{ matrix.os }}
           path: |
             q2-preview-spa/test-results/
             q2-preview-spa/playwright-report/
