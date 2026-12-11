@@ -320,7 +320,9 @@ knitr_options <- function(format, resourceDir, handledLanguages) {
     to <- "latex"
   }
   opts_knit <- list(
-    quarto.version = 1,
+    # R code tells q2 from Quarto 1 by this value (gt, bd-5qaw6rtk); knitr
+    # itself only checks that it is set.
+    quarto.version = 2,
     rmarkdown.pandoc.from = format$pandoc$from,
     rmarkdown.pandoc.to = to,
     rmarkdown.version = 3,
