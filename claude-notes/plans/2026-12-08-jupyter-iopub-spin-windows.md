@@ -56,9 +56,10 @@ the only line on zeromq 0.7.
   `["windows-latest"]`, filter
   `test(jupyter) | test(smoke_all) | test(parity_error_output)` (the last is one
   of the three tests the first run hung on, and has no `jupyter` in its name):
-  every test finishes without timing out. nextest retries the `jupyter` and
-  `smoke_all` tests twice (`.config/nextest.toml`; `parity_error_output` gets
-  no retries), so check every attempt of each retried or failed test: the
+  every test finishes without timing out. nextest retries tests whose name matches
+  `jupyter` twice (`.config/nextest.toml`); `smoke_all` and
+  `parity_error_output` get no nextest retries (`smoke_all` retries a single
+  failed document itself), so check every attempt of each retried or failed test: the
   tracked baseline failures above are expected, and only a timeout or a stuck
   attempt counts as the hang recurring.
   This checks that the hang does not recur after the upgrade (zeromq and
