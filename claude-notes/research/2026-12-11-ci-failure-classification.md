@@ -17,7 +17,7 @@ The two earlier figures do not reproduce:
 
 A run's `conclusion` hides three things, so the unit classified here is the **failed job**, not the run:
 
-1. A run that was rerun reports only its last attempt. Eight earlier attempts failed in runs that later went green or red again (the class sections below summarise them with selected evidence, and the last section says how to rebuild the full list; for instance the two CTAN jobs 148362285064 and 148362285470 of attempt 1 of run 48320752195); `gh api .../runs/<id>/attempts/<n>/jobs` shows them.
+1. A run that was rerun reports only its last attempt. Eight earlier attempts failed in runs that later went green or red again (the class sections below summarise them with selected evidence, and the section "Flaky and unknown jobs" says how to rebuild the full list; for instance the two CTAN jobs 148362285064 and 148362285470 of attempt 1 of run 48320752195); `gh api .../runs/<id>/attempts/<n>/jobs` shows them.
 2. A run that was cancelled can contain a job that had already failed: 48070557364, 48127451500 and 48173189818.
 3. One run often has two failing legs, with different causes.
 
