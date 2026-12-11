@@ -36,8 +36,9 @@ Inferred: one `fmtutil --all` pass rewrote them in place while the failing
 test was loading one of them, and an on-demand package install ran that pass;
 no job log names the command or the format that failed to load (see
 Hypotheses). PR #1511 (merged 2026-12-09 21:22 UTC) put the packages the
-tests used to install into the cached tree, so PR runs no longer install
-anything mid-run, and the error has not recurred since.
+tests used to install into the cached tree, and a network gate that skips the
+deliberate install fixtures on PR runs; together they leave PR runs installing
+nothing mid-run, and the error has not recurred since.
 
 Every claim below is marked **measured** (log line, source line or command
 output) or **unverified**.
@@ -166,10 +167,10 @@ a hyphenation install (unverified which).
   census of installing tests and the tinytex-rs install path. No job log ties
   an install or rebuild command to it.
 - (b) A corrupt or truncated `.fmt` restored from the TinyTeX cache:
-  **refuted**. The formats were rewritten during the run, the same cache key
+  **unlikely**. The formats were rewritten during the run, the same cache key
   restored on passing runs (e.g. 48189914606), and the sandbox copy's own times are minutes
   before.
-- (c) Disk space or runner issue: **refuted** as the cause. Same failure
+- (c) Disk space or runner issue: **unsupported** by the logs. Same failure
   mode, same window, on four runners; no disk error in the logs (I didn't
   read `df` for every job).
 - (d) `tex_mutates_tree` tests mutating the tree: **refuted** for these
@@ -206,10 +207,15 @@ Not decided here; recorded for whoever builds the guard.
 
 - A cheap signal: make the "Report the TeX format files" step run on every
   non-Windows run, and fail a run that leaves `tex_mutates_tree` out
-  (`NETWORK_TESTS != '1'`) when any `texmf-var/web2c/*.fmt` changed during
-  the test step. The before/after listing already exists.
+  (`NETWORK_TESTS != '1'`) when any `.fmt` entry under `texmf-var/web2c`
+  (recursive, so `pdftex/pdflatex.fmt` counts) changed during the test step.
+  `scripts/list-tex-formats.py` already lists them, and its Lua font-cache
+  entries should not fail the check. The before/after listing already exists.
 - A wider signal: compare `tlmgr info --list --only-installed` before and
-  after, which catches every install, not only those that rebuild formats.
+  after, run with the sandbox's `tlmgr` under `TINYTEX_DIR` (the workflow does
+  not put it on `PATH`, so a bare `tlmgr` inspects the original tree). It
+  catches every change to the installed package inventory, not only those that
+  rebuild formats.
 - No `retries = 1`: a retry would hide the next drift instead of naming it.
 - The two residual scheduled-run paths above were not filed as strands.
 
