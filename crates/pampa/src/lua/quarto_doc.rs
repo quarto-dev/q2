@@ -16,6 +16,7 @@
 use std::path::PathBuf;
 
 use mlua::{Lua, Result, Table, Value};
+use quarto_pandoc_types::config_value::{ConfigValue, ConfigValueKind};
 
 use super::quarto_api::current_script_dir;
 
@@ -710,6 +711,34 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     quarto.set("doc", doc)?;
     Ok(())
+}
+
+/// Set `quarto.doc.language` from `meta`: the resolved language terms as a
+/// plain table of strings (`quarto.doc.language['toc-title-document']`), as
+/// Quarto 1 provides (GH #1569).
+///
+/// quarto-core's LanguageResolveStage injects the table at
+/// `meta.quarto.language` before any Lua runs. Without it (pampa run on its
+/// own) the field is an empty table, like Q1's `param("language", {})`
+/// default. Does nothing when `quarto.doc` is not registered.
+pub fn set_doc_language(lua: &Lua, meta: &ConfigValue) -> Result<()> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let Some(doc) = quarto.get::<Option<Table>>("doc")? else {
+        return Ok(());
+    };
+    let language = lua.create_table()?;
+    if let Some(ConfigValueKind::Map(entries)) = meta
+        .get("quarto")
+        .and_then(|q| q.get("language"))
+        .map(|l| &l.value)
+    {
+        for entry in entries {
+            if let Some(text) = entry.value.as_plain_text() {
+                language.set(entry.key.as_str(), text)?;
+            }
+        }
+    }
+    doc.set("language", language)
 }
 
 // =========================================================================
@@ -1699,5 +1728,66 @@ mod tests {
         assert!(deps.is_empty());
         let includes = extract_text_includes(&lua).unwrap();
         assert!(includes.is_empty());
+    }
+
+    // =====================================================================
+    // quarto.doc.language (GH #1569)
+    // =====================================================================
+
+    /// Metadata whose `quarto.language` holds `terms`, the shape
+    /// quarto-core's LanguageResolveStage injects.
+    fn meta_with_language(terms: &[(&str, &str)]) -> ConfigValue {
+        use quarto_pandoc_types::config_value::ConfigMapEntry;
+        let src = quarto_source_map::SourceInfo::for_test;
+        let entry = |key: &str, value: ConfigValue| ConfigMapEntry {
+            key: key.to_string(),
+            key_source: src(),
+            value,
+        };
+        let language = ConfigValue::new_map(
+            terms
+                .iter()
+                .map(|(k, v)| entry(k, ConfigValue::new_string(*v, src())))
+                .collect(),
+            src(),
+        );
+        let quarto = ConfigValue::new_map(vec![entry("language", language)], src());
+        ConfigValue::new_map(vec![entry("quarto", quarto)], src())
+    }
+
+    #[test]
+    fn test_doc_language_holds_resolved_terms_as_strings() {
+        let lua = create_test_lua();
+        let meta = meta_with_language(&[
+            ("toc-title-document", "Table des matières"),
+            ("section-title-appendices", "Annexes"),
+        ]);
+        crate::lua::metadata::register_quarto_metadata(&lua, &meta).unwrap();
+        let (toc, appendices, ty): (String, String, String) = lua
+            .load(
+                "local l = quarto.doc.language
+                 return l['toc-title-document'], l['section-title-appendices'],
+                        type(l['toc-title-document'])",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(toc, "Table des matières");
+        assert_eq!(appendices, "Annexes");
+        assert_eq!(ty, "string");
+    }
+
+    /// Without a resolved table (pampa run outside quarto-core) the field
+    /// is an empty table, as Q1's `param("language", {})` default, so
+    /// indexing it gives nil rather than an error.
+    #[test]
+    fn test_doc_language_is_empty_table_without_resolved_terms() {
+        let lua = create_test_lua();
+        let meta = ConfigValue::new_map(vec![], quarto_source_map::SourceInfo::for_test());
+        crate::lua::metadata::register_quarto_metadata(&lua, &meta).unwrap();
+        let v: Option<String> = lua
+            .load("return quarto.doc.language['toc-title-document']")
+            .eval()
+            .unwrap();
+        assert_eq!(v, None);
     }
 }
