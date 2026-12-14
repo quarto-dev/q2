@@ -260,8 +260,8 @@ async fn client_redials_after_connection_loss() {
         "sanity roundtrip failed: {first}"
     );
 
-    // Drop the host-side connection by shutting the host down entirely.
-    first_host.shutdown().await.expect("first host shutdown");
+    // Dropping the router aborts the endpoint without a graceful goodbye.
+    drop(first_host);
 
     timeout(
         STEP_TIMEOUT,
@@ -271,13 +271,12 @@ async fn client_redials_after_connection_loss() {
     .expect("client never noticed the connection loss")
     .expect("status channel closed");
 
-    // Restart the host: same identity, token, target, and UDP port.
-    // `shutdown()` is graceful but not synchronous with the UDP socket's
-    // release — iroh gives endpoint tasks a grace window to finish after
-    // it returns, and on a loaded CI runner an immediate rebind can race
-    // the teardown (EADDRINUSE, ubuntu CI 2026-08-09). Poll until the
-    // port is free. (A real host restart can't hit this: process exit
-    // releases the socket.)
+    let pending = tokio::spawn(try_http_get_close(local, "/"));
+    tokio::task::yield_now().await;
+
+    // Restart the host: same identity, token, target, and UDP port. Poll until
+    // the aborted endpoint releases the socket. A real process exit releases
+    // the socket without this race.
     let respawn_deadline = Instant::now() + Duration::from_secs(10);
     let (restart_ticket, second_host) = loop {
         let cfg = TunnelHostConfig {
@@ -300,19 +299,15 @@ async fn client_redials_after_connection_loss() {
     };
     assert_eq!(restart_ticket.addr.id, ticket.addr.id);
 
-    // The next local TCP connections succeed once the client re-dialed.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut recovered = false;
-    while Instant::now() < deadline {
-        if let Ok(response) = try_http_get_close(local, "/").await
-            && response.contains("redial-ok")
-        {
-            recovered = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    assert!(recovered, "tunnel did not recover after the host restarted");
+    let response = timeout(STEP_TIMEOUT, pending)
+        .await
+        .expect("request opened during the outage did not recover")
+        .expect("request task panicked")
+        .expect("request failed after the host restarted");
+    assert!(
+        response.contains("redial-ok"),
+        "roundtrip failed: {response}"
+    );
 
     timeout(
         STEP_TIMEOUT,

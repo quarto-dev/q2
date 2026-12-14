@@ -88,6 +88,7 @@ async fn pre_render_scripts_run_once_at_boot() {
         port: 0,
         project_root: Some(project_dir.clone()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,

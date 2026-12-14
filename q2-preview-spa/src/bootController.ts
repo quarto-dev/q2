@@ -20,10 +20,12 @@
  */
 
 export class ServerGoneError extends Error {
-  constructor() {
+  constructor(guest = false) {
     super(
-      'The preview server is not responding. ' +
-        'It may have been stopped — restart `q2 preview` and reload this page.',
+      guest
+        ? 'The host preview session is not reachable. Ask the host for a new shared session.'
+        : 'The preview server is not responding. ' +
+          'It may have been stopped — restart `q2 preview` and reload this page.',
     );
     this.name = 'ServerGoneError';
   }
@@ -68,6 +70,8 @@ export interface BootRetryOptions<T> {
   confirmIntervalMs?: number;
   /** Consecutive failed probes that mean "server gone". Default 3. */
   healthStrikes?: number;
+  /** Cosmetic guest wording; never used for permission decisions. */
+  guest?: boolean;
   /**
    * Called when the server is declared gone, BEFORE ServerGoneError
    * propagates. Must tear down the in-flight/failed connection
@@ -107,6 +111,7 @@ export async function bootWithRetry<T>(options: BootRetryOptions<T>): Promise<T 
     watchdogIntervalMs = 2000,
     confirmIntervalMs = 500,
     healthStrikes = 3,
+    guest = false,
     teardown,
     sleep = defaultSleep,
   } = options;
@@ -180,7 +185,7 @@ export async function bootWithRetry<T>(options: BootRetryOptions<T>): Promise<T 
       // patiently waiting on the WebSocket. Tear down the abandoned
       // attempt's transport so it can't keep retrying the dead port.
       await teardown?.();
-      throw new ServerGoneError();
+      throw new ServerGoneError(guest);
     } catch (err) {
       raceSettled = true;
       if (err instanceof ServerGoneError) throw err;
@@ -194,7 +199,7 @@ export async function bootWithRetry<T>(options: BootRetryOptions<T>): Promise<T 
       // Same churn-prevention as the watchdog path: the rejected
       // attempt's adapter is still installed and retrying.
       await teardown?.();
-      throw new ServerGoneError();
+      throw new ServerGoneError(guest);
     }
 
     // Healthy ⇒ the failure was transient (cold-start sync race, WS

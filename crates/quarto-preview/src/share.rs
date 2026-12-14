@@ -9,7 +9,10 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use quarto_p2p::{PreviewShareTicket, TunnelError, TunnelHost, TunnelHostConfig, TunnelHostHandle};
+use quarto_p2p::{
+    PreviewShareTicket, TunnelError, TunnelGuestEvent, TunnelHost, TunnelHostConfig,
+    TunnelHostHandle,
+};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -19,12 +22,30 @@ pub struct ShareSession {
     /// callers/tests can render or re-derive the join string.
     pub ticket: PreviewShareTicket,
     handle: TunnelHostHandle,
+    reporter: ShareReporter,
+}
+
+struct ShareReporter {
+    stop: tokio::sync::oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+impl ShareReporter {
+    async fn stop(self) {
+        let _ = self.stop.send(());
+        let _ = self.task.await;
+    }
 }
 
 impl ShareSession {
     /// Gracefully shut the tunnel host down (closes the iroh endpoint).
     pub async fn shutdown(self) -> Result<(), TunnelError> {
-        self.handle.shutdown().await
+        let Self {
+            handle, reporter, ..
+        } = self;
+        let result = handle.shutdown().await;
+        reporter.stop().await;
+        result
     }
 }
 
@@ -48,9 +69,9 @@ pub async fn start_share_session(
     port: u16,
     allow_edit: bool,
     can_rerun: bool,
-    announce: impl FnOnce(&str),
+    mut announce: impl FnMut(&str) + Send + 'static,
 ) -> Result<ShareSession, TunnelError> {
-    let (ticket, handle) = TunnelHost::spawn(cfg, share_target(host, port)).await?;
+    let (ticket, mut handle) = TunnelHost::spawn(cfg, share_target(host, port)).await?;
     let banner = format_share_banner(
         &ticket.to_string(),
         allow_edit,
@@ -58,7 +79,42 @@ pub async fn start_share_session(
         can_rerun,
     );
     announce(&banner);
-    Ok(ShareSession { ticket, handle })
+
+    let mut events = handle.events();
+    let (stop, mut stopping) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut stopping => {
+                    while let Ok(event) = events.try_recv() {
+                        announce(&guest_event_line(event));
+                    }
+                    break;
+                }
+                event = events.recv() => {
+                    let Some(event) = event else { break };
+                    announce(&guest_event_line(event));
+                }
+            }
+        }
+    });
+    Ok(ShareSession {
+        ticket,
+        handle,
+        reporter: ShareReporter { stop, task },
+    })
+}
+
+fn guest_event_line(event: TunnelGuestEvent) -> String {
+    match event {
+        TunnelGuestEvent::Joined { label, connected } => {
+            format!("● {label} joined ({connected} connected)")
+        }
+        TunnelGuestEvent::Left { label, connected } => {
+            format!("○ {label} left ({connected} connected)")
+        }
+    }
 }
 
 /// Spawn the share session on a background task, starting the tunnel
@@ -84,7 +140,7 @@ pub fn spawn_share_task(
     allow_edit: bool,
     can_rerun: bool,
     mut ready: watch::Receiver<bool>,
-    announce: impl FnOnce(&str) + Send + 'static,
+    announce: impl FnMut(&str) + Send + 'static,
 ) -> JoinHandle<Option<ShareSession>> {
     tokio::spawn(async move {
         // Park until the server readies; a closed gate (server died

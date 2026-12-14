@@ -4,6 +4,7 @@
 //! relays, pkarr, or DNS in CI. The n0-preset production path is covered
 //! by the phase's mandatory recorded end-to-end run instead.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use quarto_p2p::{EndpointPreset, TunnelClient, TunnelClientConfig, TunnelHostConfig};
@@ -49,7 +50,8 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
         axum::serve(listener, app).await.expect("axum serve");
     });
 
-    let mut announced: Vec<String> = Vec::new();
+    let announced = Arc::new(Mutex::new(Vec::<String>::new()));
+    let output = announced.clone();
     let session = tokio::time::timeout(
         STEP_TIMEOUT,
         start_share_session(
@@ -58,7 +60,7 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
             port,
             false,
             true,
-            |banner| announced.push(banner.to_string()),
+            move |message| output.lock().unwrap().push(message.to_string()),
         ),
     )
     .await
@@ -66,8 +68,12 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
     .expect("share session starts");
 
     // Banner delivered exactly once, via the callback.
-    assert_eq!(announced.len(), 1, "banner must be announced exactly once");
-    let banner = &announced[0];
+    assert_eq!(
+        announced.lock().unwrap().len(),
+        1,
+        "banner must be announced exactly once"
+    );
+    let banner = announced.lock().unwrap()[0].clone();
     let join_string = session.ticket.to_string();
     assert!(join_string.starts_with("q2preview"));
 
@@ -103,6 +109,7 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
         TunnelClient::bind(
             TunnelClientConfig {
                 preset: EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             session.ticket.clone(),
             "127.0.0.1:0".parse().unwrap(),
@@ -126,6 +133,17 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
 
     client.shutdown().await.expect("client shutdown");
     session.shutdown().await.expect("session shutdown");
+
+    let output = announced.lock().unwrap();
+    let joined = output
+        .iter()
+        .position(|line| line == "● Guest 1 joined (1 connected)")
+        .expect("joined line was not reported");
+    let left = output
+        .iter()
+        .position(|line| line == "○ Guest 1 left (0 connected)")
+        .expect("left line was not drained during shutdown");
+    assert!(joined < left, "joined and left lines are out of order");
 }
 
 /// The share task is gated on the server's ready signal: the tunnel's
@@ -187,6 +205,7 @@ async fn share_task_waits_for_server_ready_gate() {
         TunnelClient::bind(
             TunnelClientConfig {
                 preset: EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             session.ticket.clone(),
             "127.0.0.1:0".parse().unwrap(),

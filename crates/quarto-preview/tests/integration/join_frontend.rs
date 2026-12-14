@@ -263,6 +263,7 @@ async fn boot_rig_with(
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
@@ -295,6 +296,7 @@ async fn boot_rig_with(
     let conn = TunnelClient::connect(
         TunnelClientConfig {
             preset: EndpointPreset::HermeticLoopback,
+            ..Default::default()
         },
         ticket,
     )
@@ -376,6 +378,14 @@ async fn matching_manifest_serves_assets_locally() {
     let guest_index = raw_http(rig.guest, "GET", "/", &[("Accept-Encoding", "gzip")]).await;
     let host_index = raw_http(rig.hub, "GET", "/", &[("Accept-Encoding", "gzip")]).await;
     assert_same_response(&guest_index, &host_index, "GET /");
+    let guest_boot = raw_http(
+        rig.guest,
+        "GET",
+        "/?page=posts/intro.qmd&role=guest",
+        &[("Accept-Encoding", "gzip")],
+    )
+    .await;
+    assert_same_response(&guest_boot, &host_index, "GET / with boot query");
     assert_eq!(
         guest_index.header("connection"),
         Some("close"),
@@ -445,6 +455,10 @@ async fn matching_manifest_serves_assets_locally() {
     assert!(
         !entries.iter().any(|e| e == "GET /"),
         "the index must be served locally, never tunneled; log: {entries:?}"
+    );
+    assert!(
+        !entries.iter().any(|e| e.starts_with("GET /?page=")),
+        "the boot query must not become a tunneled filesystem path; log: {entries:?}"
     );
     assert!(
         !entries.iter().any(|e| e == &format!("GET /{asset}")),
@@ -666,6 +680,7 @@ async fn websocket_survives_fallback_splice() {
     let conn = TunnelClient::connect(
         TunnelClientConfig {
             preset: EndpointPreset::HermeticLoopback,
+            ..Default::default()
         },
         ticket,
     )
@@ -756,6 +771,7 @@ async fn boot_counting_frontend() -> (
     let conn = TunnelClient::connect(
         TunnelClientConfig {
             preset: EndpointPreset::HermeticLoopback,
+            ..Default::default()
         },
         ticket,
     )
@@ -766,6 +782,55 @@ async fn boot_counting_frontend() -> (
             .await
             .expect("bind join frontend");
     (guest, accepts, frontend, tunnel_host)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn host_goodbye_closes_frontend_requests_promptly() {
+    let (guest, accepts, frontend, tunnel_host) = boot_counting_frontend().await;
+    let mut first = TcpStream::connect(guest)
+        .await
+        .expect("connect first guest");
+    first
+        .write_all(b"GET /health HTTP/1.1\r\nHost: join-test\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("write first request");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while accepts.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("first request did not reach the target");
+
+    let mut status = frontend.status();
+    tunnel_host.shutdown().await.expect("tunnel host shutdown");
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        status.wait_for(|s| *s == quarto_p2p::TunnelStatus::Ended),
+    )
+    .await
+    .expect("frontend never reported the host's goodbye")
+    .expect("status channel closed");
+
+    let mut second = TcpStream::connect(guest)
+        .await
+        .expect("connect second guest");
+    second
+        .write_all(b"GET /health HTTP/1.1\r\nHost: join-test\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("write second request");
+    for mut stream in [first, second] {
+        let started = std::time::Instant::now();
+        let mut response = Vec::new();
+        tokio::time::timeout(Duration::from_secs(1), stream.read_to_end(&mut response))
+            .await
+            .expect("frontend request did not close promptly")
+            .expect("read frontend EOF");
+        assert!(response.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    frontend.shutdown().await.expect("frontend shutdown");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

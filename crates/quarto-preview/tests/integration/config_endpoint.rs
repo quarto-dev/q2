@@ -44,6 +44,7 @@ async fn boot_server_for_test(
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: allow_edit.then(|| "index.qmd".to_string()),
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
@@ -124,6 +125,7 @@ async fn config_reports_read_only_and_doc_edits_never_reach_disk() {
         body.get("editorBoot").is_none(),
         "editorBoot must be absent when nothing was stashed (bd-7htq16rx); body was {body:?}"
     );
+    assert!(body.get("initialPage").is_none());
 
     // Disk behavior: a document-side edit + explicit sync must leave
     // the file untouched (DiskWritePolicy::ReadOnly).
@@ -151,6 +153,10 @@ async fn config_reports_allow_edit_and_doc_edits_persist_to_disk() {
         body.get("allowEdit").and_then(|v| v.as_bool()),
         Some(true),
         "with --allow-edit the endpoint must report allowEdit: true; body was {body:?}"
+    );
+    assert_eq!(
+        body.get("initialPage").and_then(|v| v.as_str()),
+        Some("index.qmd")
     );
     assert!(
         body.get("editorBoot").is_none(),
@@ -190,6 +196,7 @@ async fn config_reports_editor_boot_when_stashed() {
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: Some("index.qmd".to_string()),
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
@@ -230,6 +237,7 @@ async fn config_reports_editor_boot_when_stashed() {
         .expect("on_ready callback fired");
 
     let body = fetch_config(port).await;
+    assert!(body.get("initialPage").is_none());
     assert_eq!(
         body.get("allowEdit").and_then(|v| v.as_bool()),
         Some(false),
@@ -376,6 +384,7 @@ async fn config_omits_assets_under_spa_dir_override() {
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: Some(spa.path().to_path_buf()),
         engine_registry: None,

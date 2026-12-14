@@ -175,6 +175,7 @@ static ALLOW_EDIT: OnceLock<bool> = OnceLock::new();
 /// bd-jt1etjbn). Set once at `run()` from [`PreviewConfig::ui`] and
 /// read by the SPA fallback handler. Same OnceLock pattern as above.
 static PREVIEW_UI: OnceLock<PreviewUi> = OnceLock::new();
+static INITIAL_PAGE: OnceLock<String> = OnceLock::new();
 
 /// Editor-mode boot params for `--join` guests (bd-7htq16rx): the
 /// share-route coordinates the host's own boot URL is built from.
@@ -249,6 +250,8 @@ pub struct PreviewConfig {
     /// narrow (a project_root of `~/Downloads` must not pull in
     /// sibling files).
     pub single_file: Option<PathBuf>,
+    /// Project-relative page selected by the CLI for the initial viewer boot.
+    pub initial_page: Option<String>,
     /// Directory the hub's samod store + lockfile live in. Typically a
     /// `tempfile::TempDir` so each `q2 preview` is ephemeral. The
     /// caller owns the `TempDir` so it survives until `run()` returns.
@@ -395,6 +398,13 @@ where
     // Phase 4 (bd-jt1etjbn): stash the UI choice for the SPA fallback
     // handler before the server starts serving.
     let _ = PREVIEW_UI.set(config.ui);
+    if let Some(page) = config
+        .initial_page
+        .as_deref()
+        .filter(|page| !page.is_empty())
+    {
+        let _ = INITIAL_PAGE.set(page.to_string());
+    }
 
     // Fire-and-forget: warm the render WASM's runtime gzip off the
     // serving path (see prewarm_shared_wasm_gz) so the session's first
@@ -874,6 +884,11 @@ async fn preview_config_handler() -> Response {
     let mut body = serde_json::json!({ "allowEdit": allow_edit });
     if let Some(boot) = EDITOR_BOOT.get() {
         body["editorBoot"] = serde_json::to_value(boot).expect("EditorBootInfo always serializes");
+    }
+    if current_ui() == PreviewUi::Viewer
+        && let Some(page) = INITIAL_PAGE.get().filter(|page| !page.is_empty())
+    {
+        body["initialPage"] = serde_json::Value::String(page.clone());
     }
     // F8: `--to` / `-M` for the browser's renders. Absent when neither
     // flag was given, so a flagless session answers as it always did.
@@ -1497,6 +1512,7 @@ mod tests {
             port: 0,
             project_root: None,
             single_file: None,
+            initial_page: None,
             data_dir: PathBuf::from("unused"),
             spa_dir_override: None,
             engine_registry: None,
