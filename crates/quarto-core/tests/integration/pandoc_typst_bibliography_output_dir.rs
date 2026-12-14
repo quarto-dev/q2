@@ -22,7 +22,7 @@ use tempfile::TempDir;
 use quarto_core::format::Format;
 use quarto_core::project::ProjectContext;
 use quarto_core::project::orchestrator::{ProjectPipeline, ProjectRenderSummary, project_type_for};
-use quarto_core::render_to_file::RenderToFileOptions;
+use quarto_core::render_to_file::{RenderToFileOptions, render_to_file};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 fn canonical(path: &Path) -> PathBuf {
@@ -125,5 +125,86 @@ fn typst_output_dir_render_finds_project_bibliography_from_subdir() {
         project_dir
             .join("_site/chapters/refs/references.bib")
             .is_file()
+    );
+}
+
+/// Render `doc` as `q2 preview` does: into a request directory under the
+/// project's `.quarto/preview-out/`.
+fn render_into_request_dir(files: &[(&str, &str)], doc: &str) {
+    let temp = TempDir::new().unwrap();
+    let root = canonical(temp.path());
+    for (path, contents) in files {
+        write(&root.join(path), contents);
+    }
+    let options = RenderToFileOptions {
+        output_dir: Some(root.join(".quarto/preview-out/t")),
+        quiet: true,
+        ..Default::default()
+    };
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    render_to_file(&root.join(doc), "typst", &options, runtime)
+        .unwrap_or_else(|e| panic!("render into the request directory: {e}"));
+}
+
+const CITING: &str = "---\nformat: typst\nbibliography: references.bib\n---\n\n[@a]\n";
+
+/// `q2 preview` of a document without a project.
+#[test]
+fn typst_request_dir_render_finds_bibliography_without_a_project() {
+    render_into_request_dir(
+        &[("index.qmd", CITING), ("references.bib", BIB)],
+        "index.qmd",
+    );
+}
+
+/// `q2 preview` of a document in a default project.
+#[test]
+fn typst_request_dir_render_finds_bibliography_in_a_project() {
+    render_into_request_dir(
+        &[
+            ("_quarto.yml", "project:\n  title: x\n"),
+            ("index.qmd", CITING),
+            ("references.bib", BIB),
+        ],
+        "index.qmd",
+    );
+}
+
+/// `q2 preview` in a project whose `output-dir` the request directory is
+/// not inside.
+#[test]
+fn typst_request_dir_render_finds_bibliography_with_an_output_dir() {
+    render_into_request_dir(
+        &[
+            ("_quarto.yml", "project:\n  output-dir: _site\n"),
+            ("index.qmd", CITING),
+            ("references.bib", BIB),
+        ],
+        "index.qmd",
+    );
+}
+
+/// A document in a subdirectory, with `bibliography:` and `csl:` declared
+/// in `_quarto.yml`, previewed.
+#[test]
+fn typst_request_dir_render_finds_project_bibliography_and_csl_from_subdir() {
+    let csl = r#"<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info><title>t</title><id>t</id><updated>2024-01-01T00:00:00+00:00</updated></info>
+  <citation><layout><text variable="title"/></layout></citation>
+  <bibliography><layout><text variable="title"/></layout></bibliography>
+</style>
+"#;
+    render_into_request_dir(
+        &[
+            (
+                "_quarto.yml",
+                "project:\n  title: x\nbibliography: refs/references.bib\ncsl: refs/style.csl\n",
+            ),
+            ("chapters/doc.qmd", "---\nformat: typst\n---\n\n[@a]\n"),
+            ("refs/references.bib", BIB),
+            ("refs/style.csl", csl),
+        ],
+        "chapters/doc.qmd",
     );
 }
