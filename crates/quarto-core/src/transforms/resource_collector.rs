@@ -94,6 +94,9 @@ impl AstTransform for ResourceCollectorTransform {
                 .project
                 .output_in_place(&ctx.document.input, &ctx.output_path())
         {
+            // GH #1588: typst still opens `bibliography:`/`csl:` itself,
+            // beside the `.typ`, so those alone are copied there.
+            queue_typst_compile_files(&ast.meta, ctx);
             return Ok(());
         }
         let input_dir = ctx.document.input.parent().unwrap_or(Path::new("."));
@@ -151,6 +154,33 @@ impl AstTransform for ResourceCollectorTransform {
         tracing::debug!("Collected {} resource copy intent(s) from document", count);
         Ok(())
     }
+}
+
+/// Queue copies of the metadata files `typst compile` reads for a render
+/// whose `.typ` is written away from its source (`q2 preview`'s request
+/// directory). Only destinations inside that directory: a path that climbs
+/// out of it (`../refs.bib`) would leave files behind.
+fn queue_typst_compile_files(meta: &quarto_pandoc_types::ConfigValue, ctx: &mut RenderContext) {
+    if ctx.format.identifier != crate::format::FormatIdentifier::Typst {
+        return;
+    }
+    let Some(resolver) = ctx.resource_resolver.as_ref() else {
+        return;
+    };
+    if resolver.is_vfs_root_mode() {
+        return;
+    }
+    let page_dir = resolver.page_dir().to_path_buf();
+    let input_dir = ctx.document.input.parent().unwrap_or(Path::new("."));
+    let mut collector = ResourceVisitor::new(input_dir, &page_dir, &ctx.project.dir, &page_dir);
+    let path_ctx = crate::config_paths::PathCtx::for_document(
+        ctx.source_context,
+        &ctx.project.dir,
+        &ctx.document.input,
+    );
+    collector.collect_typst_compile_files(meta, &path_ctx);
+    let copies = std::mem::take(&mut collector.copies);
+    ctx.resource_copies.extend(copies);
 }
 
 /// Visitor that collects user-authored resources from the AST.
