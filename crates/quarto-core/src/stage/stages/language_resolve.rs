@@ -16,7 +16,8 @@
 //!    `_language*.yml` catalog (subtag walk), the project-root
 //!    `_language.yml` (+ `_language-<tag>.yml` siblings, projects only),
 //!    and the user `language:` value (inline map, or a path to a YAML file
-//!    resolved against the document directory, then the project root);
+//!    resolved against the file that declared it, + its `<stem>-<tag>.yml`
+//!    siblings);
 //!    then, on top, the `crossref.<type>-title` / `-prefix` options;
 //! 3. injects the resolved table into `doc.ast.meta` at **`quarto.language`**
 //!    as literal string scalars.
@@ -116,6 +117,7 @@ impl PipelineStage for LanguageResolveStage {
                             &doc.path,
                             &path_str,
                             &value.source_info,
+                            &lang,
                             &mut collector,
                         )
                     {
@@ -212,9 +214,31 @@ fn project_root_layer(
             return None;
         }
     };
-    // Sibling `_language-<prefix>.yml` files act as per-language sublayers.
+    add_sibling_sublayers(ctx, &base_path, lang, &mut layer, collector);
+    Some(layer)
+}
+
+/// Adds the per-language siblings of a language file as sublayers: for
+/// `<dir>/<stem>.<ext>`, each `<dir>/<stem>-<prefix>.<ext>` along the subtag
+/// walk of `lang` (Q1: `_language-fr.yml` next to `_language.yml`). A sibling
+/// that cannot be read or parsed is a warning and is skipped.
+fn add_sibling_sublayers(
+    ctx: &StageContext,
+    base_path: &std::path::Path,
+    lang: &str,
+    layer: &mut StructuredTermLayer,
+    collector: &mut DiagnosticCollector,
+) {
+    let (Some(dir), Some(stem)) = (base_path.parent(), base_path.file_stem()) else {
+        return;
+    };
+    let stem = stem.to_string_lossy();
+    let ext = base_path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     for prefix in language_subtag_prefixes(lang) {
-        let sibling = ctx.project.dir.join(format!("_language-{prefix}.yml"));
+        let sibling = dir.join(format!("{stem}-{prefix}{ext}"));
         if !ctx.runtime.is_file(&sibling).unwrap_or(false) {
             continue;
         }
@@ -236,12 +260,12 @@ fn project_root_layer(
             }
         }
     }
-    Some(layer)
 }
 
 /// Loads a user-specified `language: <file>.yml`, resolving the path against
 /// the file that declared it (`crate::config_paths`; the document directory
-/// when the value has no usable span). A missing or malformed file is an
+/// when the value has no usable span), plus its `<stem>-<prefix>.yml`
+/// siblings (see [`add_sibling_sublayers`]). A missing or malformed file is an
 /// **error** diagnostic (the config asked for a file that cannot be
 /// honored); resolution continues with the shipped terms.
 fn load_language_file(
@@ -250,6 +274,7 @@ fn load_language_file(
     doc_path: &std::path::Path,
     path_str: &str,
     declared_at: &SourceInfo,
+    lang: &str,
     collector: &mut DiagnosticCollector,
 ) -> Option<StructuredTermLayer> {
     let path_ctx = crate::config_paths::PathCtx::for_document(
@@ -283,7 +308,10 @@ fn load_language_file(
         }
     };
     match parse_language_file(&content, &filename, collector) {
-        Ok(layer) => Some(layer),
+        Ok(mut layer) => {
+            add_sibling_sublayers(ctx, &path, lang, &mut layer, collector);
+            Some(layer)
+        }
         Err(e) => {
             collector.add(
                 DiagnosticMessageBuilder::error(e.to_string())
