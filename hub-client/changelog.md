@@ -25,6 +25,7 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-14
 
+- [`6ccbb1940`](https://github.com/quarto-dev/q2/commits/6ccbb1940): The markup, split, and preview buttons in the document header are disabled when no file is open
 - [`71543078e`](https://github.com/quarto-dev/q2/commits/71543078e): Embedded hosts can now use the responsive sidebar drawer and its controller hook in their own layouts
 
 ### 2026-12-10
