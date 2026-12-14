@@ -16,7 +16,7 @@ function resolveImport(specifier: string, parent: string) {
   ].find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
 }
 
-function embedStylesheets() {
+function stylesheetsFrom(entry: string) {
   const seen = new Set<string>();
   const styles = new Set<string>();
   const visit = (file: string | undefined) => {
@@ -37,8 +37,12 @@ function embedStylesheets() {
       if (match[1].startsWith('.')) visit(resolveImport(match[1], file));
     }
   };
-  visit(path.join(sourceRoot, 'embed/index.ts'));
+  visit(entry);
   return [...styles];
+}
+
+function embedStylesheets() {
+  return stylesheetsFrom(path.join(sourceRoot, 'embed/index.ts'));
 }
 
 function insideAtRule(rule: Rule, predicate: (atRule: AtRule) => boolean) {
@@ -50,17 +54,48 @@ function insideAtRule(rule: Rule, predicate: (atRule: AtRule) => boolean) {
   return false;
 }
 
-function declarationsFor(file: string, selector: string) {
+function declarationsFor(file: string, selector: string, containerQuery?: string) {
   const root = postcss.parse(fs.readFileSync(path.join(sourceRoot, file), 'utf8'));
   const declarations: Record<string, string> = {};
   root.walkRules((rule) => {
     if (!rule.selectors.includes(selector)) return;
+    let container: AtRule | undefined;
+    let parent = rule.parent;
+    while (parent) {
+      if (parent.type === 'atrule' && parent.name === 'container') {
+        container = parent;
+        break;
+      }
+      parent = parent.parent;
+    }
+    if (container?.params !== containerQuery) return;
     rule.walkDecls((declaration) => {
       declarations[declaration.prop] = declaration.value;
     });
   });
   return declarations;
 }
+
+it('keeps generic drawer styles reachable from SidebarDrawer itself', () => {
+  const drawerCss = path.join(sourceRoot, 'components/SidebarDrawer.css');
+  expect(stylesheetsFrom(path.join(sourceRoot, 'components/SidebarDrawer.tsx'))).toContain(drawerCss);
+
+  const file = path.relative(sourceRoot, drawerCss);
+  const drawer = ':where(.qh-scope) .sidebar-drawer';
+  const container = 'project-editor (max-width: 900px)';
+  expect(declarationsFor(file, drawer)).toEqual({ display: 'contents' });
+  expect(declarationsFor(file, `${drawer}.hidden`)).toEqual({ display: 'none' });
+  expect(declarationsFor(file, drawer, container)).toMatchObject({
+    display: 'block',
+    position: 'absolute',
+    transform: 'translateX(-105%)',
+  });
+  expect(declarationsFor(file, `${drawer}.open`, container)).toMatchObject({ transform: 'none' });
+  expect(declarationsFor(file, ':where(.qh-scope) .drawer-scrim', container)).toMatchObject({
+    position: 'absolute',
+    inset: '0',
+  });
+});
 
 it('sizes dialogs against their containing backdrop', () => {
   const declarations = declarationsFor('ui.css', '.qh-dialog');

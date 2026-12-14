@@ -104,6 +104,32 @@ export { default as SyncStatusBadge } from '../components/SyncStatusBadge';
 
 // Layout pieces with no tie to the project.
 export { default as SplitFrame, type SplitFrameHandle, type SplitFrameProps } from '../components/SplitFrame';
+/**
+ * The measured element must also be the `.qh-scope` and
+ * `container: project-editor / inline-size` element, with no horizontal
+ * padding or border. Give the drawer and scrim a positioned ancestor;
+ * the host owns the sidebar and document column layout.
+ *
+ * @example
+ * ```tsx
+ * const host = useRef<HTMLDivElement>(null);
+ * const drawer = useSidebarDrawer(host);
+ * return (
+ *   <div ref={host} className="qh-scope" style={{ container: 'project-editor / inline-size' }}>
+ *     <button ref={drawer.toggleRef} onClick={drawer.toggle} aria-controls={drawer.drawerId} aria-expanded={drawer.sidebarVisible}>
+ *       Toggle sidebar
+ *     </button>
+ *     <div style={{ position: 'relative', display: 'flex' }}>
+ *       <SidebarDrawer drawer={drawer}><aside style={{ width: 220 }}>Files</aside></SidebarDrawer>
+ *       <main style={{ flex: 1, minWidth: 0 }}>Document</main>
+ *     </div>
+ *   </div>
+ * );
+ * ```
+ */
+export { default as SidebarDrawer } from '../components/SidebarDrawer';
+export { useSidebarDrawer } from '../hooks/useSidebarDrawer';
+export type { SidebarDrawerController } from '../hooks/useSidebarDrawer';
 export { default as ViewToggleControl } from '../components/ViewToggleControl';
 
 // Chrome a host can reuse for its own dialogs and theming.
