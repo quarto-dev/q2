@@ -315,8 +315,10 @@ fn resolve_declared(
             extension: None,
         };
     }
-    if declared == "typst" {
-        let ext = crate::early::resolve(location, content, Some("typst"), None).output_ext;
+    // An extension's Typst format (`<ext>-typst`) is the same artifact to a host that renders
+    // natively. The browser route has no extension partials, so without one it stays `Neither`.
+    if declared == "typst" || (native_render && is_extension_typst(declared)) {
+        let ext = crate::early::resolve(location, content, Some(declared), None).output_ext;
         return if crate::output_ext::is_typst_compile_ext(ext.as_deref()) {
             ResolvedFormat {
                 key: TYPST_PDF_KEY.to_string(),
@@ -353,6 +355,12 @@ fn resolve_declared(
         class: format_class(declared),
         extension: None,
     }
+}
+
+/// Whether `key` is an extension's Typst format, `<ext>-typst`.
+pub fn is_extension_typst(key: &str) -> bool {
+    Format::from_format_string(key)
+        .is_ok_and(|f| f.identifier == FormatIdentifier::Typst && f.extension_name.is_some())
 }
 
 /// [`resolve_formats`] for a document at `path`, with the surrounding
@@ -674,6 +682,28 @@ mod tests {
 #[cfg(test)]
 mod output_ext_tests {
     use super::*;
+
+    /// `<ext>-typst` previews as a PDF only where the render is native.
+    #[test]
+    fn an_extension_typst_format_is_a_pdf_for_a_native_host() {
+        let doc = "---\nformat: acme-typst\n---\n";
+        let native = resolve_formats_with(doc, None, None, true)
+            .formats
+            .remove(0);
+        assert_eq!(
+            (native.key.as_str(), native.class),
+            (TYPST_PDF_KEY, FormatClass::Download)
+        );
+        let browser = first(doc);
+        assert_eq!(
+            (browser.key.as_str(), browser.class),
+            ("acme-typst", FormatClass::Neither)
+        );
+        let other = resolve_formats_with("---\nformat: acme-html\n---\n", None, None, true)
+            .formats
+            .remove(0);
+        assert_eq!(other.key, "acme-html");
+    }
 
     fn first(content: &str) -> ResolvedFormat {
         resolve_formats(content, None, None).formats.remove(0)
