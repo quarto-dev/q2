@@ -516,6 +516,12 @@ fn evaluate_citation_to_output_impl(
             item,
         );
         let output = evaluate_layout(&mut ctx, &layout)?;
+        // `[-@key]` drops the author and keeps the rest: "(1984)".
+        let output = if item.suppress_author == Some(true) && item.author_only != Some(true) {
+            output.suppress_names()
+        } else {
+            output
+        };
 
         // Apply prefix/suffix from citation item
         // Prefixes/suffixes may contain CSL rich text (quotes, formatting)
@@ -626,7 +632,7 @@ fn evaluate_citation_to_output_impl(
                 Output::sequence(vec![
                     names_part,
                     Output::literal(" ("),
-                    rest_part,
+                    Output::tagged(Tag::InTextRest, rest_part),
                     Output::literal(")"),
                 ])
             }
@@ -3362,16 +3368,22 @@ fn is_plural_value(value: &str, variable: &str) -> bool {
 
 /// Count the number of separate number sequences in a string.
 /// For example: "101" = 1, "101-105" = 2, "1, 5, 10" = 3
+///
+/// A period between digits joins them: "3.1" is one section number, so
+/// `sec. 3.1` keeps its singular label, as in Pandoc.
 fn count_number_sequences(value: &str) -> usize {
     let mut count = 0;
     let mut in_number = false;
 
-    for c in value.chars() {
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
         if c.is_ascii_digit() {
             if !in_number {
                 count += 1;
                 in_number = true;
             }
+        } else if c == '.' && in_number && chars.peek().is_some_and(char::is_ascii_digit) {
+            // still inside the same number
         } else {
             in_number = false;
         }

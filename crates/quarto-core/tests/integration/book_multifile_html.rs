@@ -1909,3 +1909,64 @@ toc: true
         "the unnumbered section's entry has no number: {toc}"
     );
 }
+
+/// Citations read as they do in Quarto 1 (Pandoc's citeproc): an
+/// author-in-text cite links only its year, a page in the brackets is a
+/// locator the style formats, a prefix and a suffix stay outside the
+/// link, `[-@key]` drops the author, and American English puts the
+/// period inside a title's closing quote.
+#[test]
+fn citations_link_format_locators_and_punctuate_as_pandoc_does() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        r#"project:
+  type: book
+
+book:
+  title: "Cite Book"
+  chapters:
+    - index.qmd
+    - references.qmd
+
+bibliography: refs.bib
+"#,
+    );
+    write(
+        &project_dir.join("refs.bib"),
+        "@article{knuth84, author={Knuth, Donald E.}, title={Literate Programming}, \
+         journal={The Computer Journal}, volume={27}, year={1984}}\n",
+    );
+    write(
+        &project_dir.join("index.qmd"),
+        "# Preface {.unnumbered}\n\nA @knuth84 end.\n\nB [@knuth84, p. 33] end.\n\n\
+         C [see @knuth84, pp. 97-99, and elsewhere] end.\n\nD [-@knuth84] end.\n\n\
+         E [@knuth84, sec. 3.1] end.\n\nF @knuth84 [emphasis added] end.\n",
+    );
+    write(
+        &project_dir.join("references.qmd"),
+        "# References {.unnumbered}\n\n::: {#refs}\n:::\n",
+    );
+    let outputs = render_book_with_options(&project_dir, RenderToFileOptions::default());
+    let index = read_output(&outputs, "index");
+    let link = "<a href=\"references.html#ref-knuth84\" role=\"doc-biblioref\">";
+    for expected in [
+        format!(
+            "A <span class=\"citation\" data-cites=\"knuth84\">Knuth ({link}1984</a>)</span> end."
+        ),
+        format!("({link}Knuth 1984, 33</a>)"),
+        format!("(see {link}Knuth 1984, 97–99</a>, and elsewhere)"),
+        format!("D <span class=\"citation\" data-cites=\"knuth84\">({link}1984</a>)</span> end."),
+        format!("({link}Knuth 1984, sec. 3.1</a>)"),
+        format!("Knuth ({link}1984</a>, emphasis added)"),
+    ] {
+        assert!(index.contains(&expected), "missing {expected} in {index}");
+    }
+
+    let references = read_output(&outputs, "references");
+    assert!(
+        references.contains("“Literate Programming.”"),
+        "the period sits inside the closing quote: {references}"
+    );
+}
