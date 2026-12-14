@@ -886,7 +886,7 @@ async fn preview_config_handler() -> Response {
         body["editorBoot"] = serde_json::to_value(boot).expect("EditorBootInfo always serializes");
     }
     if current_ui() == PreviewUi::Viewer
-        && let Some(page) = INITIAL_PAGE.get().filter(|page| !page.is_empty())
+        && let Some(page) = INITIAL_PAGE.get()
     {
         body["initialPage"] = serde_json::Value::String(page.clone());
     }

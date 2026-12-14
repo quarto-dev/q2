@@ -14,7 +14,7 @@ use iroh::address_lookup::memory::MemoryLookup;
 use iroh::endpoint::{Connection, ConnectionError, PathList, RecvStream, SendStream, VarInt};
 use iroh::{Endpoint, EndpointAddr};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{RwLock, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -140,7 +140,7 @@ impl TunnelClient {
             endpoint: endpoint.clone(),
             remote: ticket.addr,
             token: ticket.token,
-            conn: RwLock::new(conn.clone()),
+            conn: Mutex::new(conn.clone()),
             conn_generation: AtomicU64::new(0),
             outage: Mutex::new(Outage::new(cfg.outage_grace)),
             status_tx,
@@ -278,7 +278,7 @@ struct Shared {
     endpoint: Endpoint,
     remote: EndpointAddr,
     token: [u8; TOKEN_LEN],
-    conn: RwLock<Connection>,
+    conn: Mutex<Connection>,
     /// Bumped on every re-dial; a path watcher only updates the status
     /// when its connection is still the current generation, so a
     /// straggling snapshot from a dying connection can't overwrite the
@@ -300,6 +300,33 @@ fn selected_path_kind(paths: &PathList<'_>) -> PathKind {
     }
 }
 
+fn update_path_status(
+    status_tx: &watch::Sender<TunnelStatus>,
+    mut current_generation: impl FnMut() -> u64,
+    generation: u64,
+    kind: PathKind,
+) -> bool {
+    if current_generation() != generation {
+        return false;
+    }
+    let mut current = true;
+    status_tx.send_if_modified(|status| {
+        // The watch write lock orders this recheck against reconnect's status replacement.
+        if current_generation() != generation {
+            current = false;
+            return false;
+        }
+        match status {
+            TunnelStatus::Connected(old) if *old != kind => {
+                *status = TunnelStatus::Connected(kind);
+                true
+            }
+            _ => false,
+        }
+    });
+    current
+}
+
 /// Follow one connection's path snapshots, updating a live `Connected`
 /// status when the selected path changes kind (e.g. relay → direct once
 /// hole-punching lands). Ends when the connection closes. Never touches
@@ -308,16 +335,14 @@ async fn watch_paths(conn: Connection, shared: Arc<Shared>, generation: u64) {
     let mut stream = std::pin::pin!(conn.paths_stream());
     while let Some(paths) = stream.as_mut().next().await {
         let kind = selected_path_kind(&paths);
-        if shared.conn_generation.load(Ordering::SeqCst) != generation {
-            return; // a newer connection owns the status now
+        if !update_path_status(
+            &shared.status_tx,
+            || shared.conn_generation.load(Ordering::SeqCst),
+            generation,
+            kind,
+        ) {
+            return;
         }
-        shared.status_tx.send_if_modified(|status| match status {
-            TunnelStatus::Connected(old) if *old != kind => {
-                *status = TunnelStatus::Connected(kind);
-                true
-            }
-            _ => false,
-        });
     }
 }
 
@@ -327,7 +352,7 @@ async fn watch_paths(conn: Connection, shared: Arc<Shared>, generation: u64) {
 /// rejected, so re-dialing with the same ticket can never succeed.
 async fn supervise_connection(shared: Arc<Shared>) {
     loop {
-        let conn = shared.conn.read().await.clone();
+        let conn = shared.conn.lock().expect("connection lock").clone();
         let reason = conn.closed().await;
         if let ConnectionError::ApplicationClosed(close) = &reason {
             if close.error_code == VarInt::from_u32(ERROR_CODE_UNAUTHORIZED) {
@@ -359,7 +384,7 @@ async fn supervise_connection(shared: Arc<Shared>) {
             {
                 Ok(Ok(new_conn)) => {
                     let generation = shared.conn_generation.fetch_add(1, Ordering::SeqCst) + 1;
-                    *shared.conn.write().await = new_conn.clone();
+                    *shared.conn.lock().expect("connection lock") = new_conn.clone();
                     shared.outage.lock().expect("outage lock").clear();
                     shared
                         .status_tx
@@ -431,10 +456,12 @@ async fn open_stream(shared: &Shared, budget: Duration) -> Option<(SendStream, R
         if remaining.is_zero() {
             return None;
         }
-        let conn = shared.conn.read().await.clone();
-        match conn.open_bi().await {
-            Ok(pair) => break pair,
-            Err(err) => {
+        let conn = shared.conn.lock().expect("connection lock").clone();
+        // Cancelling here is safe: no token bytes have been written yet.
+        match timeout(remaining, conn.open_bi()).await {
+            Ok(Ok(pair)) => break pair,
+            Err(_) => return None,
+            Ok(Err(err)) => {
                 tracing::debug!(%err, "preview tunnel: open_bi failed; waiting for reconnect");
                 tokio::time::sleep(RETRY_POLL_INTERVAL.min(remaining)).await;
                 let deadline = shared
@@ -471,9 +498,34 @@ async fn open_stream(shared: &Shared, budget: Duration) -> Option<(SendStream, R
 
 #[cfg(test)]
 mod tests {
-    use super::Outage;
+    use super::{Outage, update_path_status};
+    use crate::{PathKind, TunnelStatus};
     use std::time::Duration;
+    use tokio::sync::watch;
     use tokio::time::Instant;
+
+    #[test]
+    fn path_update_rechecks_generation_when_writing_status() {
+        let (status_tx, status_rx) = watch::channel(TunnelStatus::Connected(PathKind::Direct));
+        let mut generation_reads = 0;
+        // The second read simulates a reconnect landing between the first check and the write.
+        let current = update_path_status(
+            &status_tx,
+            || {
+                generation_reads += 1;
+                if generation_reads == 1 { 0 } else { 1 }
+            },
+            0,
+            PathKind::Relay,
+        );
+
+        assert!(!current);
+        assert_eq!(generation_reads, 2);
+        assert_eq!(
+            *status_rx.borrow(),
+            TunnelStatus::Connected(PathKind::Direct)
+        );
+    }
 
     #[test]
     fn second_outage_gets_a_fresh_deadline() {

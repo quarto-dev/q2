@@ -200,3 +200,34 @@ For the graceful leg the host received `SIGINT`. The guest printed `○ the host
 Native Clippy, the complete `quarto-p2p` and `quarto-preview` suites, the `quarto` binary tests, the remaining 727 `quarto` integration tests, and the viewer SPA's 106 unit plus 99 integration tests passed. `cargo xtask verify --skip-rust-tests --skip-pypi-tests` also passed, including the full hub builds and tests.
 
 The unfiltered local Rust run is limited by TeX Live 2025: the two `tex_matrix` PDF-standard cases and 24 `smoke_all` PDF-standard cases require the 2026 package set. A disposable 2025-repository sandbox fixed package installation but could not provide the required newer LaTeX internals. The Windows-target Clippy attempt stopped in `ring`'s C build because the local cross-toolchain has no Windows `assert.h`. The unskipped verifier's PyPI leg stopped because the local Python's `ensurepip` aborts. These are local toolchain limitations, not failures in the changed code.
+
+## Post-review simplifications and timing fixes (bd-g9nphhnu)
+
+The follow-up review found four low-risk simplifications and two timing issues. All were completed test-first where they fixed bugs:
+
+- [x] Remove the duplicate connection registration in `TunnelProtocol::accept`, retaining `on_accepting` registration and the RAII guard.
+- [x] Replace the client's async connection `RwLock` with a short-held synchronous mutex.
+- [x] Collapse peer initialization to one `HashMap::entry` lookup while preserving label order.
+- [x] Remove the redundant empty-page filter from the config handler and add empty-page endpoint coverage.
+- [x] Bound only `conn.open_bi()` by the effective deadline, before any token bytes are written.
+- [x] Recheck path-watch generation when the status write is serialized.
+
+The stream-credit regression failed before the fix: the 101st open remained pending past its 50 ms budget and the test's 2 s guard. The deterministic path-update regression also failed before the fix, returning `current = true` after the simulated stale write. Both pass after the fixes, including successful stream opening after credit is released.
+
+`cargo nextest run -p quarto-p2p -p quarto-preview` passed 465 tests with 1 skipped. Strict Clippy passed for both crates. `cargo run --bin q2 -- render --strict claude-notes/plans/2026-12-12-preview-share-session-lifecycle.md` rendered this plan successfully.
+
+After `cargo build --bin q2`, a real pair was run with the join string redacted:
+
+```sh
+target/debug/q2 preview /tmp/pa-502/ec5e27d7-9a94-4f7d-81dd-72ad35fbdda9/q2-share-e2e.o80Qba/index.qmd --share --no-browser --port 9461
+target/debug/q2 preview --join <ticket> --no-browser --port 9462
+```
+
+The guest URL assertion included `page=index.qmd&role=guest`. The inspected output was:
+
+```text
+Guest health: HTTP 200
+Guest exit: 0; host exit: 0
+○ the host ended the shared session — this join string is no longer active
+● Guest 1 joined (1 connected)
+```

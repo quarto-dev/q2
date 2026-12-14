@@ -26,6 +26,7 @@ const INITIAL_QMD: &str = "---\ntitle: Config endpoint test\n---\n\nHello.\n";
 
 async fn boot_server_for_test(
     allow_edit: bool,
+    initial_page: Option<String>,
 ) -> (
     u16,
     Arc<HubContext>,
@@ -44,7 +45,7 @@ async fn boot_server_for_test(
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
-        initial_page: allow_edit.then(|| "index.qmd".to_string()),
+        initial_page,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
@@ -112,7 +113,7 @@ async fn edit_doc_text(ctx: &HubContext, rel: &str, new_text: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_reports_read_only_and_doc_edits_never_reach_disk() {
-    let (port, ctx, handle, project, _data) = boot_server_for_test(false).await;
+    let (port, ctx, handle, project, _data) = boot_server_for_test(false, None).await;
 
     // Wire shape: the SPA must learn that editing is disabled.
     let body = fetch_config(port).await;
@@ -146,7 +147,8 @@ async fn config_reports_read_only_and_doc_edits_never_reach_disk() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_reports_allow_edit_and_doc_edits_persist_to_disk() {
-    let (port, ctx, handle, project, _data) = boot_server_for_test(true).await;
+    let (port, ctx, handle, project, _data) =
+        boot_server_for_test(true, Some("index.qmd".to_string())).await;
 
     let body = fetch_config(port).await;
     assert_eq!(
@@ -172,6 +174,21 @@ async fn config_reports_allow_edit_and_doc_edits_persist_to_disk() {
         std::fs::read_to_string(&abs).unwrap(),
         edited,
         "with --allow-edit a synced document change must reach the file on disk"
+    );
+
+    handle.abort();
+    let _ = handle.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_omits_empty_initial_page() {
+    let (port, _ctx, handle, _project, _data) =
+        boot_server_for_test(false, Some(String::new())).await;
+
+    let body = fetch_config(port).await;
+    assert!(
+        body.get("initialPage").is_none(),
+        "an empty initial page must be omitted; body was {body:?}"
     );
 
     handle.abort();
@@ -290,7 +307,7 @@ fn is_sha256_hex(s: &str) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_reports_embedded_asset_manifest_hashes() {
-    let (port, _ctx, handle, _project, _data) = boot_server_for_test(false).await;
+    let (port, _ctx, handle, _project, _data) = boot_server_for_test(false, None).await;
 
     // Is this process's embedded viewer dist real or the fresh-clone
     // placeholder? Ask the server: the placeholder page names itself.

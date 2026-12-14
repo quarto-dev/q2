@@ -155,17 +155,11 @@ impl ConnectionRegistry {
         }
         connection.authorized = true;
         let remote = connection.remote;
-        if !state.peers.contains_key(&remote) {
-            let label = format!("Guest {}", state.peers.len() + 1);
-            state.peers.insert(
-                remote,
-                PeerState {
-                    label,
-                    authorized: 0,
-                },
-            );
-        }
-        let peer = state.peers.get_mut(&remote).expect("registered peer");
+        let next_label = state.peers.len() + 1;
+        let peer = state.peers.entry(remote).or_insert_with(|| PeerState {
+            label: format!("Guest {next_label}"),
+            authorized: 0,
+        });
         let first = peer.authorized == 0;
         peer.authorized += 1;
         let label = first.then(|| peer.label.clone());
@@ -359,7 +353,6 @@ impl ProtocolHandler for TunnelProtocol {
     }
 
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        self.connections.register(connection.clone());
         let _registration = self.connections.registration(&connection);
         // Log joining peers for auditability (security model).
         let remote = connection.remote_id().fmt_short();

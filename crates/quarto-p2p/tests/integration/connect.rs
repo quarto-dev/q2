@@ -183,6 +183,43 @@ async fn caller_budget_shortens_outage_grace() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn open_stream_budget_covers_stream_credit_wait() {
+    let target = spawn_tcp_echo_target().await;
+    let (ticket, host) = TunnelHost::spawn(hermetic_host_cfg(), target)
+        .await
+        .expect("spawn tunnel host");
+    let conn = TunnelClient::connect(hermetic_client_cfg(), ticket)
+        .await
+        .expect("connect");
+
+    let mut held = Vec::new();
+    // noq's default transport config advertises 100 peer-initiated bi-streams.
+    for _ in 0..100 {
+        let pair = timeout(STEP_TIMEOUT, conn.open_stream())
+            .await
+            .expect("opening within stream credit timed out")
+            .expect("opening within stream credit failed");
+        held.push(pair);
+    }
+
+    let opened = timeout(
+        std::time::Duration::from_secs(2),
+        conn.open_stream_with_budget(std::time::Duration::from_millis(50)),
+    )
+    .await
+    .expect("caller budget did not bound the stream-credit wait");
+    assert!(opened.is_none());
+
+    drop(held);
+    timeout(STEP_TIMEOUT, conn.open_stream())
+        .await
+        .expect("connection did not recover after stream credit was released")
+        .expect("opening after stream credit was released failed");
+    conn.shutdown().await.expect("connection shutdown");
+    host.shutdown().await.expect("host shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn connect_rejected_token_maps_to_rejected() {
     let target = spawn_tcp_echo_target().await;
     // Fix the session token so the wrong one below is wrong by
