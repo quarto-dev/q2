@@ -78,7 +78,7 @@ pub async fn start_share_session(
         ticket.has_relay_addr(),
         can_rerun,
     );
-    announce(&banner);
+    announce(&format!("\n{banner}\n"));
 
     let mut events = handle.events();
     let (stop, mut stopping) = tokio::sync::oneshot::channel();

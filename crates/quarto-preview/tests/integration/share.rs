@@ -89,6 +89,12 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
         banner.trim_end().ends_with(&join_string),
         "nothing may follow the join line; got banner:\n{banner}"
     );
+    // The banner carries its own blank-line padding, so the CLI prints
+    // every announcement verbatim and guest event lines stay unpadded.
+    assert!(
+        banner.starts_with('\n') && banner.ends_with('\n'),
+        "banner must be padded by a blank line on each side:\n{banner:?}"
+    );
 
     // Hermetic endpoints have no relay addr → the banner must carry the
     // direct/LAN-only notice (this is how relay-unreachable surfaces to

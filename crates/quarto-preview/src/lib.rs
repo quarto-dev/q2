@@ -561,7 +561,7 @@ where
             config.allow_edit,
             config::engine_can_run(config.engine_policy, &config.record_sources),
             share_ready_rx,
-            |banner| println!("\n{banner}\n"),
+            |message| println!("{message}"),
         ))
     } else {
         None
