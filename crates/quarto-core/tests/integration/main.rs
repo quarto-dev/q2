@@ -166,6 +166,7 @@ pub mod listing_pipeline;
 pub mod listing_title_markup;
 pub mod llms_txt;
 pub mod lmd_error_locations;
+pub mod lua_doc_language;
 pub mod marimo_engine_e2e;
 pub mod marimo_fixture_fresh;
 pub mod marimo_records;
