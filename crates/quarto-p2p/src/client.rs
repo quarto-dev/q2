@@ -5,8 +5,8 @@
 //! splices each accepted connection onto one such stream.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -14,13 +14,13 @@ use iroh::address_lookup::memory::MemoryLookup;
 use iroh::endpoint::{Connection, ConnectionError, PathList, RecvStream, SendStream, VarInt};
 use iroh::{Endpoint, EndpointAddr};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{RwLock, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use crate::{
-    ALPN, ERROR_CODE_UNAUTHORIZED, EndpointPreset, PathKind, PreviewShareTicket, TOKEN_LEN,
-    TunnelError, TunnelStatus,
+    ALPN, ERROR_CODE_SESSION_ENDED, ERROR_CODE_UNAUTHORIZED, EndpointPreset, PathKind,
+    PreviewShareTicket, TOKEN_LEN, TunnelError, TunnelStatus,
 };
 
 /// Per-attempt cap on dialing the host (QUIC handshakes against a dead
@@ -39,11 +39,52 @@ const STREAM_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll grain while waiting for the supervisor to notice a dead connection.
 const RETRY_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+const DEFAULT_OUTAGE_GRACE: Duration = Duration::from_secs(5);
+
 /// Configuration for [`TunnelClient::bind`] and [`TunnelClient::connect`].
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct TunnelClientConfig {
     /// Endpoint environment (production n0 vs. hermetic loopback).
     pub preset: EndpointPreset,
+    /// How long stream opens may wait after an outage is detected.
+    pub outage_grace: Duration,
+}
+
+impl Default for TunnelClientConfig {
+    fn default() -> Self {
+        Self {
+            preset: EndpointPreset::default(),
+            outage_grace: DEFAULT_OUTAGE_GRACE,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Outage {
+    started: Option<tokio::time::Instant>,
+    grace: Duration,
+}
+
+impl Outage {
+    fn new(grace: Duration) -> Self {
+        Self {
+            started: None,
+            grace,
+        }
+    }
+
+    fn begin(&mut self, started: tokio::time::Instant) {
+        self.started = Some(started);
+    }
+
+    fn clear(&mut self) {
+        self.started = None;
+    }
+
+    fn deadline(&self, caller: tokio::time::Instant) -> tokio::time::Instant {
+        self.started
+            .map_or(caller, |started| caller.min(started + self.grace))
+    }
 }
 
 /// Guest side of the tunnel: dials the ticket's endpoint and serves a local
@@ -99,8 +140,9 @@ impl TunnelClient {
             endpoint: endpoint.clone(),
             remote: ticket.addr,
             token: ticket.token,
-            conn: RwLock::new(conn.clone()),
+            conn: Mutex::new(conn.clone()),
             conn_generation: AtomicU64::new(0),
+            outage: Mutex::new(Outage::new(cfg.outage_grace)),
             status_tx,
             status_rx: status_rx.clone(),
         });
@@ -236,12 +278,13 @@ struct Shared {
     endpoint: Endpoint,
     remote: EndpointAddr,
     token: [u8; TOKEN_LEN],
-    conn: RwLock<Connection>,
+    conn: Mutex<Connection>,
     /// Bumped on every re-dial; a path watcher only updates the status
     /// when its connection is still the current generation, so a
     /// straggling snapshot from a dying connection can't overwrite the
     /// fresh connection's path kind.
     conn_generation: AtomicU64,
+    outage: Mutex<Outage>,
     status_tx: watch::Sender<TunnelStatus>,
     status_rx: watch::Receiver<TunnelStatus>,
 }
@@ -257,6 +300,33 @@ fn selected_path_kind(paths: &PathList<'_>) -> PathKind {
     }
 }
 
+fn update_path_status(
+    status_tx: &watch::Sender<TunnelStatus>,
+    mut current_generation: impl FnMut() -> u64,
+    generation: u64,
+    kind: PathKind,
+) -> bool {
+    if current_generation() != generation {
+        return false;
+    }
+    let mut current = true;
+    status_tx.send_if_modified(|status| {
+        // The watch write lock orders this recheck against reconnect's status replacement.
+        if current_generation() != generation {
+            current = false;
+            return false;
+        }
+        match status {
+            TunnelStatus::Connected(old) if *old != kind => {
+                *status = TunnelStatus::Connected(kind);
+                true
+            }
+            _ => false,
+        }
+    });
+    current
+}
+
 /// Follow one connection's path snapshots, updating a live `Connected`
 /// status when the selected path changes kind (e.g. relay → direct once
 /// hole-punching lands). Ends when the connection closes. Never touches
@@ -265,16 +335,14 @@ async fn watch_paths(conn: Connection, shared: Arc<Shared>, generation: u64) {
     let mut stream = std::pin::pin!(conn.paths_stream());
     while let Some(paths) = stream.as_mut().next().await {
         let kind = selected_path_kind(&paths);
-        if shared.conn_generation.load(Ordering::SeqCst) != generation {
-            return; // a newer connection owns the status now
+        if !update_path_status(
+            &shared.status_tx,
+            || shared.conn_generation.load(Ordering::SeqCst),
+            generation,
+            kind,
+        ) {
+            return;
         }
-        shared.status_tx.send_if_modified(|status| match status {
-            TunnelStatus::Connected(old) if *old != kind => {
-                *status = TunnelStatus::Connected(kind);
-                true
-            }
-            _ => false,
-        });
     }
 }
 
@@ -284,16 +352,26 @@ async fn watch_paths(conn: Connection, shared: Arc<Shared>, generation: u64) {
 /// rejected, so re-dialing with the same ticket can never succeed.
 async fn supervise_connection(shared: Arc<Shared>) {
     loop {
-        let conn = shared.conn.read().await.clone();
+        let conn = shared.conn.lock().expect("connection lock").clone();
         let reason = conn.closed().await;
-        if let ConnectionError::ApplicationClosed(close) = &reason
-            && close.error_code == VarInt::from_u32(ERROR_CODE_UNAUTHORIZED)
-        {
-            tracing::warn!("preview tunnel: the host rejected the session token");
-            shared.status_tx.send_replace(TunnelStatus::Rejected);
-            return;
+        if let ConnectionError::ApplicationClosed(close) = &reason {
+            if close.error_code == VarInt::from_u32(ERROR_CODE_UNAUTHORIZED) {
+                tracing::warn!("preview tunnel: the host rejected the session token");
+                shared.status_tx.send_replace(TunnelStatus::Rejected);
+                return;
+            }
+            if close.error_code == VarInt::from_u32(ERROR_CODE_SESSION_ENDED) {
+                tracing::info!("preview tunnel: the host ended the shared session");
+                shared.status_tx.send_replace(TunnelStatus::Ended);
+                return;
+            }
         }
         tracing::info!(?reason, "preview tunnel: connection lost; re-dialing");
+        shared
+            .outage
+            .lock()
+            .expect("outage lock")
+            .begin(tokio::time::Instant::now());
         shared.status_tx.send_replace(TunnelStatus::Reconnecting);
 
         let mut delay = REDIAL_BACKOFF_INITIAL;
@@ -306,7 +384,8 @@ async fn supervise_connection(shared: Arc<Shared>) {
             {
                 Ok(Ok(new_conn)) => {
                     let generation = shared.conn_generation.fetch_add(1, Ordering::SeqCst) + 1;
-                    *shared.conn.write().await = new_conn.clone();
+                    *shared.conn.lock().expect("connection lock") = new_conn.clone();
+                    shared.outage.lock().expect("outage lock").clear();
                     shared
                         .status_tx
                         .send_replace(TunnelStatus::Connected(selected_path_kind(
@@ -360,22 +439,40 @@ async fn handle_local_conn(mut tcp: TcpStream, shared: Arc<Shared>) {
 /// the `budget` runs out or the host rejected the token (terminal —
 /// re-dialing with the same ticket can never succeed).
 async fn open_stream(shared: &Shared, budget: Duration) -> Option<(SendStream, RecvStream)> {
-    let deadline = tokio::time::Instant::now() + budget;
+    let caller_deadline = tokio::time::Instant::now() + budget;
     let (mut send, recv) = loop {
-        let conn = shared.conn.read().await.clone();
-        match conn.open_bi().await {
-            Ok(pair) => break pair,
-            Err(err) => {
+        if matches!(
+            *shared.status_rx.borrow(),
+            TunnelStatus::Rejected | TunnelStatus::Ended
+        ) {
+            return None;
+        }
+        let deadline = shared
+            .outage
+            .lock()
+            .expect("outage lock")
+            .deadline(caller_deadline);
+        let remaining = deadline.checked_duration_since(tokio::time::Instant::now())?;
+        if remaining.is_zero() {
+            return None;
+        }
+        let conn = shared.conn.lock().expect("connection lock").clone();
+        // Cancelling here is safe: no token bytes have been written yet.
+        match timeout(remaining, conn.open_bi()).await {
+            Ok(Ok(pair)) => break pair,
+            Err(_) => return None,
+            Ok(Err(err)) => {
                 tracing::debug!(%err, "preview tunnel: open_bi failed; waiting for reconnect");
-                // The supervisor notices the dead connection via
-                // `closed()` and re-dials; wait for it (with a poll grain
-                // in case it has not flipped the status yet), then retry
-                // on the — possibly swapped — connection.
-                tokio::time::sleep(RETRY_POLL_INTERVAL).await;
-                let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now())
-                else {
-                    return None; // budget exhausted
-                };
+                tokio::time::sleep(RETRY_POLL_INTERVAL.min(remaining)).await;
+                let deadline = shared
+                    .outage
+                    .lock()
+                    .expect("outage lock")
+                    .deadline(caller_deadline);
+                let remaining = deadline.checked_duration_since(tokio::time::Instant::now())?;
+                if remaining.is_zero() {
+                    return None;
+                }
                 let mut status = shared.status_rx.clone();
                 match timeout(
                     remaining,
@@ -383,10 +480,7 @@ async fn open_stream(shared: &Shared, budget: Duration) -> Option<(SendStream, R
                 )
                 .await
                 {
-                    // Reconnected: retry open_bi on the swapped connection.
                     Ok(Ok(current)) if matches!(*current, TunnelStatus::Connected(_)) => {}
-                    // Rejected (terminal), channel closed, or budget
-                    // exhausted.
                     _ => return None,
                 }
             }
@@ -400,4 +494,66 @@ async fn open_stream(shared: &Shared, budget: Duration) -> Option<(SendStream, R
         return None;
     }
     Some((send, recv))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Outage, update_path_status};
+    use crate::{PathKind, TunnelStatus};
+    use std::time::Duration;
+    use tokio::sync::watch;
+    use tokio::time::Instant;
+
+    #[test]
+    fn path_update_rechecks_generation_when_writing_status() {
+        let (status_tx, status_rx) = watch::channel(TunnelStatus::Connected(PathKind::Direct));
+        let mut generation_reads = 0;
+        // The second read simulates a reconnect landing between the first check and the write.
+        let current = update_path_status(
+            &status_tx,
+            || {
+                generation_reads += 1;
+                if generation_reads == 1 { 0 } else { 1 }
+            },
+            0,
+            PathKind::Relay,
+        );
+
+        assert!(!current);
+        assert_eq!(generation_reads, 2);
+        assert_eq!(
+            *status_rx.borrow(),
+            TunnelStatus::Connected(PathKind::Direct)
+        );
+    }
+
+    #[test]
+    fn second_outage_gets_a_fresh_deadline() {
+        let first = Instant::now();
+        let caller_deadline = first + Duration::from_secs(60);
+        let mut outage = Outage::new(Duration::from_secs(5));
+        outage.begin(first);
+        assert_eq!(
+            outage.deadline(caller_deadline),
+            first + Duration::from_secs(5)
+        );
+
+        outage.clear();
+        assert_eq!(outage.deadline(caller_deadline), caller_deadline);
+        let second = first + Duration::from_secs(20);
+        outage.begin(second);
+        assert_eq!(
+            outage.deadline(caller_deadline),
+            second + Duration::from_secs(5)
+        );
+    }
+
+    #[test]
+    fn shorter_caller_budget_remains_authoritative() {
+        let started = Instant::now();
+        let mut outage = Outage::new(Duration::from_secs(5));
+        outage.begin(started);
+        let caller_deadline = started + Duration::from_millis(100);
+        assert_eq!(outage.deadline(caller_deadline), caller_deadline);
+    }
 }

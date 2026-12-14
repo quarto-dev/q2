@@ -546,6 +546,7 @@ async fn run(args: PreviewArgs) -> Result<()> {
         port,
         project_root,
         single_file,
+        initial_page: initial_page.clone(),
         data_dir,
         spa_dir_override: args.preview_dir,
         // CLI uses the default engine registry; tests substitute a
@@ -644,6 +645,28 @@ async fn run(args: PreviewArgs) -> Result<()> {
 /// loopback proxy, and report connection status until Ctrl-C. Bypasses
 /// project resolution, the TempDir, and the hub entirely — the *host's*
 /// preview server serves everything through the tunnel.
+#[derive(Debug)]
+enum JoinStatusUpdate {
+    Print(String),
+    CleanExit(&'static str),
+    Rejected,
+}
+
+fn join_status_update(status: quarto_p2p::TunnelStatus) -> JoinStatusUpdate {
+    match status {
+        quarto_p2p::TunnelStatus::Connected(kind) => {
+            JoinStatusUpdate::Print(format!("● connected via {kind}"))
+        }
+        quarto_p2p::TunnelStatus::Reconnecting => {
+            JoinStatusUpdate::Print("○ connection lost — reconnecting…".to_string())
+        }
+        quarto_p2p::TunnelStatus::Rejected => JoinStatusUpdate::Rejected,
+        quarto_p2p::TunnelStatus::Ended => JoinStatusUpdate::CleanExit(
+            "the host ended the shared session — this join string is no longer active",
+        ),
+    }
+}
+
 async fn run_join(args: JoinArgs) -> Result<()> {
     let ticket: quarto_p2p::PreviewShareTicket = args.ticket.trim().parse().map_err(|e| {
         anyhow::anyhow!(
@@ -754,10 +777,7 @@ async fn run_join(args: JoinArgs) -> Result<()> {
         }
     };
 
-    let url = match boot {
-        Some(boot) => build_guest_editor_url(&bound, boot),
-        None => format!("http://{bound}/"),
-    };
+    let url = build_guest_boot_url(&bound, config.as_ref());
 
     println!("  → {url}");
     println!();
@@ -773,14 +793,13 @@ async fn run_join(args: JoinArgs) -> Result<()> {
     let mut status = session.status();
     let status_reporter = async move {
         loop {
-            match *status.borrow_and_update() {
-                quarto_p2p::TunnelStatus::Connected(kind) => {
-                    println!("  ● connected via {kind}");
+            match join_status_update(*status.borrow_and_update()) {
+                JoinStatusUpdate::Print(message) => println!("  {message}"),
+                JoinStatusUpdate::CleanExit(message) => {
+                    println!("  ○ {message}");
+                    return Ok(());
                 }
-                quarto_p2p::TunnelStatus::Reconnecting => {
-                    println!("  ○ connection lost — reconnecting…");
-                }
-                quarto_p2p::TunnelStatus::Rejected => {
+                JoinStatusUpdate::Rejected => {
                     return Err(anyhow::anyhow!(
                         "the host rejected this join string — the share session has \
                          ended or was restarted with a new string.\n\
@@ -935,6 +954,8 @@ async fn tunnel_get(
 struct PreviewConfigWire {
     #[serde(rename = "editorBoot")]
     editor_boot: Option<quarto_preview::EditorBootInfo>,
+    #[serde(rename = "initialPage")]
+    initial_page: Option<String>,
     assets: Option<quarto_preview::AssetsBlock>,
 }
 
@@ -945,6 +966,10 @@ impl PreviewConfigWire {
     fn valid_editor_boot(&self) -> Option<&quarto_preview::EditorBootInfo> {
         let boot = self.editor_boot.as_ref()?;
         (!boot.index_doc_id.is_empty() && !boot.file.is_empty()).then_some(boot)
+    }
+
+    fn valid_initial_page(&self) -> Option<&str> {
+        self.initial_page.as_deref().filter(|page| !page.is_empty())
     }
 }
 
@@ -1370,6 +1395,17 @@ pub(crate) fn parse_project_ref(project: &str) -> Result<String> {
 /// tunnel ([`fetch_editor_boot`]); `server=%2Fws` resolves against the
 /// page origin, i.e. the proxy, so the guest's hub-client syncs with
 /// the host through the tunnel.
+fn build_guest_boot_url(addr: &std::net::SocketAddr, config: Option<&PreviewConfigWire>) -> String {
+    if let Some(boot) = config.and_then(|config| config.valid_editor_boot()) {
+        return build_guest_editor_url(addr, boot);
+    }
+    let query = match config.and_then(|config| config.valid_initial_page()) {
+        Some(page) => format!("page={}&role=guest", percent_encode_path(page)),
+        None => "role=guest".to_string(),
+    };
+    format!("http://{addr}/?{query}")
+}
+
 fn build_guest_editor_url(
     addr: &std::net::SocketAddr,
     boot: &quarto_preview::EditorBootInfo,
@@ -1422,6 +1458,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn host_ended_status_is_a_clean_exit() {
+        let update = join_status_update(quarto_p2p::TunnelStatus::Ended);
+        match update {
+            JoinStatusUpdate::CleanExit(message) => {
+                assert!(message.contains("host ended the shared session"));
+            }
+            other => panic!("expected a clean exit, got {other:?}"),
+        }
+    }
 
     /// Plan 8.1: `QUARTO_PREVIEW_TEX_TIMEOUT` is whole seconds; unset is 600 s, `0` is none.
     #[test]
@@ -1912,6 +1959,62 @@ mod tests {
     }
 
     #[test]
+    fn guest_viewer_url_encodes_page_and_appends_guest_role() {
+        let config = parse_preview_config(r#"{"initialPage":"posts/a b&c#d+e/π.qmd"}"#.as_bytes())
+            .expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), Some(&config)),
+            "http://127.0.0.1:8080/?page=posts/a%20b%26c%23d%2Be/%CF%80.qmd&role=guest"
+        );
+    }
+
+    #[test]
+    fn guest_viewer_url_keeps_role_for_missing_empty_or_malformed_page() {
+        for body in [
+            &br#"{"allowEdit":false}"#[..],
+            &br#"{"initialPage":""}"#[..],
+            &br#"{"initialPage":42}"#[..],
+            b"not json",
+            b"",
+        ] {
+            let config = parse_preview_config(body);
+            assert_eq!(
+                build_guest_boot_url(&guest_addr(), config.as_ref()),
+                "http://127.0.0.1:8080/?role=guest",
+                "body: {}",
+                String::from_utf8_lossy(body)
+            );
+        }
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), None),
+            "http://127.0.0.1:8080/?role=guest"
+        );
+    }
+
+    #[test]
+    fn guest_viewer_url_preserves_ipv6_brackets() {
+        let addr = "[::1]:8080".parse().expect("IPv6 socket address");
+        let config =
+            parse_preview_config(br#"{"initialPage":"posts/intro.qmd"}"#).expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&addr, Some(&config)),
+            "http://[::1]:8080/?page=posts/intro.qmd&role=guest"
+        );
+    }
+
+    #[test]
+    fn valid_editor_boot_wins_over_initial_page() {
+        let config = parse_preview_config(
+            br#"{"initialPage":"viewer.qmd","editorBoot":{"indexDocId":"4XyZabc123","file":"posts/intro.qmd","name":"My Project"}}"#,
+        )
+        .expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), Some(&config)),
+            "http://127.0.0.1:8080/#/share/4XyZabc123?server=%2Fws&file=posts%2Fintro.qmd&name=My%20Project&ephemeral=true"
+        );
+    }
+
+    #[test]
     fn parse_editor_boot_reads_config_body() {
         let body = br#"{"allowEdit":false,"editorBoot":{"indexDocId":"4XyZ","file":"index.qmd","name":"proj"}}"#;
         let boot = parse_editor_boot(body).expect("editorBoot parses");
@@ -2164,6 +2267,7 @@ mod tests {
         let conn = quarto_p2p::TunnelClient::connect(
             quarto_p2p::TunnelClientConfig {
                 preset: quarto_p2p::EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             ticket,
         )

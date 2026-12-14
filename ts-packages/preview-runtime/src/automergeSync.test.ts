@@ -20,6 +20,7 @@ import {
   getDocInventory,
   applyEditorOperations,
   disconnect,
+  stopNetwork,
   isFileBinary,
   setImmediateFileChangeCallback,
   importProjectFromZip,
@@ -165,6 +166,16 @@ describe('automergeSync', () => {
     it('getSyncClient returns the active client without reconstructing it', async () => {
       await mockClient.connect('ws://test', 'automerge:test');
       expect(getSyncClient()).toBe(mockClient);
+    });
+
+    it('stopNetwork keeps the open project and the VFS', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      vi.mocked(vfsClear).mockClear();
+
+      stopNetwork();
+
+      expect(getFileContent('index.qmd')).toBe('# Hello World');
+      expect(vfsClear).not.toHaveBeenCalled();
     });
 
     it('getDocInventory delegates to the live client', async () => {

@@ -1964,6 +1964,18 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   }
 
   /**
+   * Stop the websocket transport for good, keeping the repo and every
+   * loaded document readable and editable in memory. For a sync server
+   * that will never return: unlike {@link disconnect}, the project stays
+   * open, and only a later connect() syncs again.
+   */
+  function stopNetwork(): void {
+    if (!state.wsAdapter) return;
+    recordConnectionEvent('disconnect');
+    (state.wsAdapter as { disconnect: () => void }).disconnect();
+  }
+
+  /**
    * Check if a file is binary.
    */
   function isFileBinary(path: string): boolean {
@@ -2845,6 +2857,7 @@ export function createSyncClient(callbacks: SyncClientCallbacks, astOptions?: AS
   return {
     connect,
     disconnect,
+    stopNetwork,
     flush,
     awaitDelivery,
     isFileBinary,

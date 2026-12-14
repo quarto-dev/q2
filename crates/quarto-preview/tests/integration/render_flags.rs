@@ -26,6 +26,7 @@ async fn config_body(render: RenderFlags) -> serde_json::Value {
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
