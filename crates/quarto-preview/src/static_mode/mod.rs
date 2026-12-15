@@ -13,12 +13,14 @@
 //! is dispatched there. Plan:
 //! `claude-notes/plans/2026-09-22-q2-preview-static.md`.
 
+pub mod advert;
 pub mod embedded_site;
 pub mod page_lookup;
 pub mod reload;
 pub mod server;
 pub mod watch_policy;
 
+pub use advert::{ADVERT_REL, ADVERT_VERSION, SessionAdvert};
 pub use embedded_site::{SiteFiles, build_embedded_site_router};
 pub use page_lookup::{
     DEFAULT_PAGE_WAIT_LIMIT, LookupError, PAGE_PATH, PageAnswer, PageLookup, PageRequest,

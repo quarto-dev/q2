@@ -50,9 +50,9 @@ use quarto_preview::config::{
 };
 use quarto_preview::render_flags::native_runtime_for;
 use quarto_preview::static_mode::{
-    Action, ContentTracker, PageAnswer, PageLookup, PageRequest, PageStatus, ReloadEvent,
-    ReloadHub, StaticServerConfig, WatchContext, build_router, classify, encode_path,
-    is_config_like, is_input_extension, serve,
+    ADVERT_VERSION, Action, ContentTracker, PAGE_PATH, PageAnswer, PageLookup, PageRequest,
+    PageStatus, ReloadEvent, ReloadHub, SessionAdvert, StaticServerConfig, WatchContext,
+    build_router, classify, encode_path, is_config_like, is_input_extension, serve,
 };
 use quarto_system_runtime::SystemRuntime;
 use tracing::{debug, info, warn};
@@ -910,6 +910,22 @@ pub(crate) async fn run_session(
     // before the first render can start; ends when the hub's last sender
     // drops at shutdown.
     let mut render_events = hub.subscribe();
+    // Tell tools that hold a source file and no LSP connection where this
+    // session is (bd-0eu69rf6). A project that cannot be written to only
+    // loses the advertisement.
+    let advert = SessionAdvert {
+        version: ADVERT_VERSION,
+        pid: std::process::id(),
+        host: host.clone(),
+        port,
+        url: url.clone(),
+        root: quarto_util::to_forward_slashes(&full_input),
+        format: args.to.clone(),
+        page_lookup: PAGE_PATH.to_string(),
+    };
+    if let Err(e) = advert.write(&report.project_dir) {
+        warn!(error = %e, "could not advertise the session under .quarto/preview/");
+    }
     let forward_sink = sink.clone();
     let forwarder = tokio::spawn(async move {
         loop {
@@ -1097,6 +1113,9 @@ pub(crate) async fn run_session(
     }
 
     // ── Shutdown ───────────────────────────────────────────────────
+    if let Err(e) = advert.remove_if_ours(&report.project_dir) {
+        warn!(error = %e, "could not remove the session's advertisement");
+    }
     drop(watcher);
     hub.shutdown();
     forwarder.abort();
@@ -1541,6 +1560,25 @@ mod tests {
         }
         assert!(!root.join("later.html").exists());
         session.stop().await;
+    }
+
+    /// The session advertises itself under `.quarto/preview/` while it
+    /// runs, and takes the advertisement away when it stops (bd-0eu69rf6).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_advertises_itself_while_it_runs() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.join("index.qmd"), false).await;
+        let path = quarto_preview::static_mode::SessionAdvert::path(&root);
+        let advert: quarto_preview::static_mode::SessionAdvert =
+            serde_json::from_slice(&std::fs::read(&path).expect("advertised")).unwrap();
+        assert_eq!(advert.pid, std::process::id());
+        assert_eq!(advert.port, session.ready.port);
+        assert_eq!(advert.host, session.ready.host);
+        assert_eq!(advert.url, session.ready.url);
+        assert_eq!(advert.root, quarto_util::to_forward_slashes(&root));
+        assert_eq!(advert.page_lookup, "/__q2-preview/page");
+        session.stop().await;
+        assert!(!path.exists(), "removed on a clean stop");
     }
 
     /// A lone document's session serves that document only.
