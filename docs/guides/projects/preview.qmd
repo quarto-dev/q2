@@ -351,6 +351,58 @@ project:
 The `timeout` and `serve` keys from Quarto 1 are not supported. They are
 reported once at startup and otherwise ignored.
 
+### Opening a page from another tool
+
+A script, an editor command or a terminal shortcut that holds the path
+of a source file can find the running static preview for it and the
+URL of that file's page.
+
+While it runs, a static preview writes `.quarto/preview/session.json`
+in the project directory (for a lone document, the document's
+directory) and removes it when it stops:
+
+``` {.json filename=".quarto/preview/session.json"}
+{
+  "version": 1,
+  "pid": 76486,
+  "host": "127.0.0.1",
+  "port": 64560,
+  "url": "http://127.0.0.1:64560/",
+  "root": "/home/me/site",
+  "format": null,
+  "pageLookup": "/__q2-preview/page"
+}
+```
+
+To find the preview for a file, look for this file in the file's
+directory and each directory above it. A preview that was killed leaves
+the file behind, so check that the `pid` is still running before you
+use it.
+
+Then ask the preview for the page, passing the file's absolute path:
+
+``` {.bash filename="Terminal"}
+curl 'http://127.0.0.1:64560/__q2-preview/page?path=/home/me/site/posts/one.qmd'
+# {"status":"rendered","path":"/posts/one.html"}
+```
+
+Add `&wait=true` for a file the preview has not rendered yet, such as
+one created after the preview started: the preview renders it first and
+answers when the render finishes. Without `wait`, such a file answers
+`no-page`. The other answers are `not-an-input` (the file can never be a
+page of this preview: it is outside the project, excluded from it, or
+not a document) and `render-failed`. A `--no-watch` preview never
+re-renders, so it answers `no-page` even with `wait`.
+
+| `status` | HTTP status |
+|---|---|
+| `rendered` | 200 |
+| `no-page`, `not-an-input` | 404 |
+| `render-failed` | 422 |
+
+A request that waits longer than 60 seconds is answered with 504, and
+the render continues, so asking again later finds the page.
+
 ## Behind a proxy
 
 Both modes work behind a reverse proxy that serves the preview under a
