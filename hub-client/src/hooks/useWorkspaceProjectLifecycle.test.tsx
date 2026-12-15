@@ -204,15 +204,15 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
 
   // Workspace reports an open failure by setting the error and navigating
   // to the selector; the route change then calls disconnectForRoute with
-  // keepError, which must still close the open project (bd-e1x239z5).
-  it('keeps the error but closes the open project on a keepError route disconnect', async () => {
+  // the error, which must still close the open project (bd-e1x239z5).
+  it('keeps the error but closes the open project on a route disconnect that reports an error', async () => {
     const { result } = renderLifecycle();
     await openProject(result);
     seedConnectionSnapshot(result);
     act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
 
     await act(async () => {
-      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { keepError: true });
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
     });
 
     expect(h.disconnect).toHaveBeenCalledTimes(1);
@@ -222,10 +222,45 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
     expect(result.current.connectionError).toBe('Project not found. It may have been deleted.');
   });
 
+  // disconnect() reports the closing project going offline, which would
+  // replace the route error with the offline banner.
+  it('keeps the route error over the offline report of the closing project', async () => {
+    const { result } = renderLifecycle();
+    await openProject(result);
+    h.disconnect.mockImplementation(async () => {
+      h.connectionOptions?.setConnectionError('Connection lost - working offline');
+    });
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
+
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
+    });
+
+    expect(result.current.connectionError).toBe('Project not found. It may have been deleted.');
+  });
+
+  it('drops an earlier retry target when the route error has none', async () => {
+    const { result } = renderLifecycle();
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectA, result.current.operationGenerationRef.current),
+      ).rejects.toThrow('index document is unavailable');
+    });
+    expect(result.current.lastOpenAttempt).not.toBeNull();
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
+
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
+    });
+
+    expect(result.current.lastOpenAttempt).toBeNull();
+  });
+
   // A failed open started from a URL has no selector click behind it; the
   // recorded attempt is what gives the home's error banner a Retry, so it
   // must survive the route disconnect too.
-  it('records a failed open as the retry target and keeps it on a keepError route disconnect', async () => {
+  it('records a failed open as the retry target and keeps it when the route error asks to', async () => {
     const { result } = renderLifecycle();
     h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
 
@@ -236,7 +271,7 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
     });
     act(() => result.current.setConnectionError('index document is unavailable'));
     await act(async () => {
-      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { keepError: true });
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'index document is unavailable', keepRetry: true });
     });
 
     expect(result.current.connectionError).toBe('index document is unavailable');

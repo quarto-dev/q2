@@ -199,14 +199,23 @@ export function useWorkspaceProjectLifecycle({
     return true;
   }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent, clearConnectionSnapshot]);
 
-  // keepError: Workspace set connectionError and then navigated to the
-  // selector to report it, so keep the error and its retry target there.
-  const disconnectForRoute = useCallback(async (generation: number, options?: { keepError?: boolean }) => {
+  // selectorError: Workspace navigated to the selector to report this
+  // error. It is set after the disconnect, which reports the closing
+  // project offline; keepRetry keeps lastOpenAttempt as its Retry target.
+  const disconnectForRoute = useCallback(async (
+    generation: number,
+    selectorError?: { message: string; keepRetry: boolean },
+  ) => {
     if (isLocalEditor()) await disconnectProjectForRuntime();
     else await disconnect();
     if (!operationIsCurrent(generation)) return;
-    if (options?.keepError) clearSyncSnapshot();
-    else resetConnectionSnapshot();
+    if (selectorError === undefined) {
+      resetConnectionSnapshot();
+      return;
+    }
+    clearSyncSnapshot();
+    setConnectionError(selectorError.message);
+    if (!selectorError.keepRetry) setLastOpenAttempt(null);
   }, [operationIsCurrent, clearSyncSnapshot, resetConnectionSnapshot]);
 
   const connectToSharedProject = useCallback(
