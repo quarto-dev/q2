@@ -890,6 +890,36 @@ describe('q2-preview Pandoc base-type gap-fill components', () => {
         expect(bodyTrs[0].className).toBe('odd');
         expect(bodyTrs[1].className).toBe('even');
     });
+
+    // bd-v0ad7g2v: mirrors `pampa::writers::html::tests::
+    // body_intermediate_head_rows_are_written` and
+    // `..table_section_attrs_are_written`.
+    it('Table intermediate head rows are <th> with no class; section attrs reach thead/tbody/tfoot (bd-v0ad7g2v)', () => {
+        const attr = (id: string, cls: string): [string, string[], unknown[]] => [id, [cls], []];
+        const ast = [{
+            t: 'Table',
+            c: [
+                EMPTY_ATTR,
+                [null, []],
+                [],
+                [attr('hd', 'head-cls'), [ROW(CELL('h0'))]],
+                [[attr('bd', 'body-cls'), 0, [ROW(CELL('group'))], [ROW(CELL('b0')), ROW(CELL('b1'))]]],
+                [attr('ft', 'foot-cls'), [ROW(CELL('total'))]],
+            ],
+        }];
+        const { container } = mount(ast);
+        expect(container.querySelector('thead')!.id).toBe('hd');
+        expect(container.querySelector('thead')!.className).toBe('head-cls');
+        expect(container.querySelector('tbody')!.id).toBe('bd');
+        expect(container.querySelector('tfoot')!.id).toBe('ft');
+        expect(container.querySelector('tfoot')!.className).toBe('foot-cls');
+        const bodyTrs = container.querySelectorAll('tbody tr');
+        expect(bodyTrs).toHaveLength(3);
+        expect(bodyTrs[0].className).toBe('');
+        expect(bodyTrs[0].querySelector('th')!.textContent).toBe('group');
+        expect(bodyTrs[1].className).toBe('odd');
+        expect(bodyTrs[2].className).toBe('even');
+    });
 });
 
 describe('Atomic-aware gate (framework Node)', () => {

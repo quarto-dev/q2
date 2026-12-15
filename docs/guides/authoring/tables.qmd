@@ -43,6 +43,11 @@ Set these on the `list-table` div:
 - `header-rows`: the number of leading rows that form the table header.
   The default is `1`, so the first row is the header unless you set `header-rows="0"`.
   If the value is larger than the number of rows, the table has no header.
+- `footer-rows`: the number of trailing rows that form the table footer.
+  The default is `0`.
+  If the value is larger than the number of rows left after the header, the table has no footer.
+- `header-cols`: the number of leading columns whose body cells are row headers.
+  The default is `0`.
 - `aligns`: a comma-separated list of column alignments, one per column: `l` (left), `c` (center), `r` (right), or `d` (default).
   Columns without an entry use the default alignment.
 - `widths`: a comma-separated list of relative column widths, one per column.
@@ -68,6 +73,17 @@ Quarto removes the span and applies its attributes to the cell:
 - `colspan`: the number of columns the cell spans. The default is `1`.
 - `rowspan`: the number of rows the cell spans. The default is `1`.
 - `align`: the alignment of this cell, `l`, `c`, or `r`. It overrides the column's alignment.
+
+Any other attributes on the span, such as an id, classes, or a `style`, go on the cell itself:
+
+```markdown
+::: {.list-table}
+- - Fruit
+  - Price
+- - []{.highlight style="font-weight: bold"} Apple
+  - 1.50
+:::
+```
 
 The span must be the first thing in the cell.
 A span with content, such as `[text]{colspan="2"}`, is an ordinary span and doesn't change the cell.

@@ -219,6 +219,12 @@ struct CellAttrs {
     colspan: usize,
     rowspan: usize,
     alignment: Alignment,
+    /// The span's id, classes and other key-value pairs, which go on the
+    /// cell's own attr (bd-ujmhufrf), as pandoc-ext/list-table does: "its
+    /// attributes are transferred to the cell". `colspan`, `rowspan` and
+    /// `align` are consumed into the fields above instead.
+    attr: Attr,
+    attr_source: AttrSourceInfo,
 }
 
 /// Extract cell attributes from the first inline of the first block if it's an empty span.
@@ -228,98 +234,66 @@ fn extract_cell_attrs(blocks: &mut Blocks) -> CellAttrs {
         colspan: 1,
         rowspan: 1,
         alignment: Alignment::Default,
+        attr: empty_table_attr(),
+        attr_source: empty_attr_source(),
     };
 
-    if blocks.is_empty() {
-        return attrs;
-    }
-
-    // Check if first block has inline content with an empty span at the start
-    let first_inline_is_empty_span = match &blocks[0] {
-        Block::Plain(plain) => {
-            if let Some(Inline::Span(span)) = plain.content.first() {
-                span.content.is_empty()
-            } else {
-                false
-            }
-        }
-        Block::Paragraph(para) => {
-            if let Some(Inline::Span(span)) = para.content.first() {
-                span.content.is_empty()
-            } else {
-                false
-            }
-        }
-        _ => false,
+    let content = match blocks.first_mut() {
+        Some(Block::Plain(plain)) => &mut plain.content,
+        Some(Block::Paragraph(para)) => &mut para.content,
+        _ => return attrs,
     };
-
-    if !first_inline_is_empty_span {
+    if !matches!(content.first(), Some(Inline::Span(span)) if span.content.is_empty()) {
         return attrs;
     }
-
-    // Extract attributes from the span and remove it
-    match &mut blocks[0] {
-        Block::Plain(plain) => {
-            if let Some(Inline::Span(span)) = plain.content.first() {
-                // Extract attributes
-                for (key, value) in &span.attr.2 {
-                    match key.as_str() {
-                        "colspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.colspan = v.max(1);
-                            }
-                        }
-                        "rowspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.rowspan = v.max(1);
-                            }
-                        }
-                        "align" => {
-                            attrs.alignment = char_to_alignment(value);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // Remove the empty span
-            plain.content.remove(0);
-            // Also remove any leading space that might follow the span
-            if let Some(Inline::Space(_)) = plain.content.first() {
-                plain.content.remove(0);
-            }
-        }
-        Block::Paragraph(para) => {
-            if let Some(Inline::Span(span)) = para.content.first() {
-                // Extract attributes
-                for (key, value) in &span.attr.2 {
-                    match key.as_str() {
-                        "colspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.colspan = v.max(1);
-                            }
-                        }
-                        "rowspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.rowspan = v.max(1);
-                            }
-                        }
-                        "align" => {
-                            attrs.alignment = char_to_alignment(value);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // Remove the empty span
-            para.content.remove(0);
-            // Also remove any leading space that might follow the span
-            if let Some(Inline::Space(_)) = para.content.first() {
-                para.content.remove(0);
-            }
-        }
-        _ => {}
+    let Inline::Span(span) = content.remove(0) else {
+        unreachable!("checked above");
+    };
+    // Also remove any leading space that might follow the span
+    if let Some(Inline::Space(_)) = content.first() {
+        content.remove(0);
     }
 
+    // Split the span's kvs into the reserved ones and the ones the cell
+    // keeps, filtering the source sidecar in step so it stays positionally
+    // aligned with the attr (a short sidecar is padded with `None`).
+    let (id, classes, kvs) = span.attr.into_tuple();
+    let source = span.attr_source.into_parts();
+    let kv_sources = source
+        .attributes
+        .into_iter()
+        .chain(std::iter::repeat((None, None)));
+    let mut cell_kvs: LinkedHashMap<String, String> = LinkedHashMap::new();
+    let mut cell_kv_sources = Vec::new();
+    for ((key, value), kv_source) in kvs.into_iter().zip(kv_sources) {
+        match key.as_str() {
+            "colspan" => {
+                if let Ok(v) = value.parse::<usize>() {
+                    attrs.colspan = v.max(1);
+                }
+            }
+            "rowspan" => {
+                if let Ok(v) = value.parse::<usize>() {
+                    attrs.rowspan = v.max(1);
+                }
+            }
+            "align" => {
+                attrs.alignment = char_to_alignment(&value);
+            }
+            _ => {
+                cell_kvs.insert(key, value);
+                cell_kv_sources.push(kv_source);
+            }
+        }
+    }
+    let class_sources: Vec<Option<SourceInfo>> = source
+        .classes
+        .into_iter()
+        .chain(std::iter::repeat(None))
+        .take(classes.len())
+        .collect();
+    attrs.attr = (id, classes, cell_kvs).into();
+    attrs.attr_source = AttrSourceInfo::new(source.id, class_sources, cell_kv_sources);
     attrs
 }
 
@@ -500,6 +474,16 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
 
+    // bd-j3azqw1a: `footer-rows` (default 0, a q2 extension; the
+    // pandoc-ext/list-table filter has none) makes the last N rows the
+    // table foot.
+    let footer_rows: usize = div
+        .attr
+        .2
+        .get("footer-rows")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+
     let aligns_str = div.attr.2.get("aligns").map(|v| v.as_str());
     let widths_str = div.attr.2.get("widths").map(|v| v.as_str());
 
@@ -533,7 +517,7 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
     for ((k, v), kv_source) in div.attr.2.iter().zip(kv_sources) {
         if !matches!(
             k.as_str(),
-            "header-rows" | "header-cols" | "aligns" | "widths"
+            "header-rows" | "header-cols" | "footer-rows" | "aligns" | "widths"
         ) {
             table_kvs.insert(k.clone(), v.clone());
             table_kv_sources.push(kv_source);
@@ -617,13 +601,13 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
             };
 
             cells.push(Cell {
-                attr: empty_table_attr(),
+                attr: cell_attrs.attr,
                 alignment: cell_attrs.alignment,
                 row_span: cell_attrs.rowspan,
                 col_span: cell_attrs.colspan,
                 content: cell_blocks,
                 source_info: cell_source_info,
-                attr_source: empty_attr_source(),
+                attr_source: cell_attrs.attr_source,
             });
         }
 
@@ -684,6 +668,17 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         (Vec::new(), all_rows)
     };
 
+    // Split the foot off the rows after the head. As with `header-rows`,
+    // a count larger than the rows left means no foot.
+    let (body_rows, foot_rows) = if footer_rows > 0 && footer_rows <= body_rows.len() {
+        let split = body_rows.len() - footer_rows;
+        let mut body_rows = body_rows;
+        let foot_rows = body_rows.split_off(split);
+        (body_rows, foot_rows)
+    } else {
+        (body_rows, Vec::new())
+    };
+
     // Build TableHead
     let head = TableHead {
         attr: empty_table_attr(),
@@ -706,10 +701,9 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         }]
     };
 
-    // Build empty TableFoot
     let foot = TableFoot {
         attr: empty_table_attr(),
-        rows: Vec::new(),
+        rows: foot_rows,
         source_info: source_info.clone(),
         attr_source: empty_attr_source(),
     };
