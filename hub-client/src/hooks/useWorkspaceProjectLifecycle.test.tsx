@@ -3,7 +3,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { ActorIdentity, CaptureRef } from '@quarto/preview-runtime';
 import type { setSyncHandlers } from '@quarto/preview-runtime';
@@ -200,5 +200,52 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
     expectEmptySnapshot(result);
     expect(h.disconnect).toHaveBeenCalledTimes(1);
     if (kind === 'explicit') expect(navigateToProjectSelector).toHaveBeenCalledWith({ replace: true });
+  });
+
+  // Workspace reports a failed open by setting the error and navigating to
+  // the selector; the route change then calls disconnectForRoute. With no
+  // project open, that error is the only record of the failure (bd-e1x239z5).
+  it('keeps the open error when the route disconnect follows a failed open', async () => {
+    const { result } = renderLifecycle();
+    await openProject(result);
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectB, result.current.operationGenerationRef.current),
+      ).rejects.toThrow('index document is unavailable');
+    });
+    act(() => result.current.setConnectionError('index document is unavailable'));
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current);
+    });
+
+    expect(h.disconnect).toHaveBeenCalledTimes(1);
+    expect(result.current.project).toBeNull();
+    expect(result.current.connectionError).toBe('index document is unavailable');
+  });
+});
+
+describe('useWorkspaceProjectLifecycle peer wait', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('waits up to 30 s for a peer in E2E builds', async () => {
+    vi.stubEnv('VITE_E2E', '1');
+    const { result } = renderLifecycle();
+
+    await openProject(result);
+
+    expect(h.connect.mock.calls[0]![5]).toMatchObject({ peerTimeoutMs: 30000 });
+  });
+
+  it('does not wait for a peer outside E2E builds', async () => {
+    vi.stubEnv('VITE_E2E', '');
+    const { result } = renderLifecycle();
+
+    await openProject(result);
+
+    expect(h.connect.mock.calls[0]![5]).not.toHaveProperty('peerTimeoutMs');
   });
 });

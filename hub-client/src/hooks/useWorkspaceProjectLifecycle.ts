@@ -50,24 +50,16 @@ async function connectAndLoadContents(
     authorId = (window as Window & { __QUARTO_TEST_AUTHOR_ID__?: string })
       .__QUARTO_TEST_AUTHOR_ID__ ?? authorId;
   }
-  // Offline-first: a 1 ms peer probe, so a cached project opens straight
-  // from IndexedDB and the socket lands in the background. (This was
-  // briefly 400 ms so the online indicator wouldn't flash Offline→Online
-  // on open; instant opens won over that cosmetic — see
-  // claude-notes/plans/2026-08-28-instant-project-open.md.)
+  // Offline-first: production builds pass no peerTimeoutMs, so connect()
+  // never waits for a peer; a cached project opens straight from
+  // IndexedDB and the socket lands in the background (see
+  // claude-notes/plans/2026-08-28-instant-project-open.md).
   //
-  // The smoke-all E2E env always starts with EMPTY storage and must sync
-  // every doc from the (local) server, so it needs a much longer wait:
-  // opening before the socket connects means loadFileDocuments races it —
-  // under CI contention the render-target doc loses, is marked
-  // unavailable, and the preview fails "Path not found" (stage
-  // EDITOR_NO_PREVIEW; sometimes the index loses it too → CONNECT_STALL).
+  // E2E builds start with EMPTY storage and must sync every doc from the
+  // local server: without a wait, the index doc can be reported
+  // unavailable before a peer connects and the open fails (smoke-all
+  // CONNECT_STALL, bd-e1x239z5), so they wait up to 30 s.
   //
-  // Ephemeral (q2 preview embed) sessions have no cache to open from, so
-  // a 1 ms probe can only lose: under Firefox's per-host WebSocket
-  // handshake serialization, stale tabs retrying a dead port delay the
-  // new server's handshake past it and the index doc comes back
-  // "unavailable" (bd-ug0doz5q). Give them the long budget.
   // Ephemeral storage mode (bd-sw4xy1vw): the q2 preview embed build
   // keeps the automerge document cache in memory — each preview session
   // is a fresh origin, so a persisted cache could never hit and would
@@ -75,6 +67,7 @@ async function connectAndLoadContents(
   const policy = repositoryConnectionPolicy(syncServer);
   if (isLocalEditor()) await disconnectProjectForRuntime();
   const files = await connect(policy.resolvedSyncServer, indexDocId, authorId, screenName, color, {
+    ...(import.meta.env.VITE_E2E === '1' ? { peerTimeoutMs: 30000 } : {}),
     storage: policy.storage,
     network: policy.network,
     storageAdapter: policy.storageAdapter,
@@ -136,6 +129,12 @@ export function useWorkspaceProjectLifecycle({
   const [lastOpenAttempt, setLastOpenAttempt] = useState<
     { project: ProjectEntry; filePathOverride?: string } | null
   >(null);
+  const projectRef = useRef(project);
+  const connectionErrorRef = useRef(connectionError);
+  useLayoutEffect(() => {
+    projectRef.current = project;
+    connectionErrorRef.current = connectionError;
+  }, [project, connectionError]);
 
   const clearConnectionSnapshot = useCallback(() => {
     setProject(null);
@@ -195,11 +194,16 @@ export function useWorkspaceProjectLifecycle({
     return true;
   }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent, clearConnectionSnapshot]);
 
+  // With no project open, connectionError reports a failed open (Workspace
+  // navigates to the selector after setting it), so the route disconnect
+  // keeps it for the selector to show.
   const disconnectForRoute = useCallback(async (generation: number) => {
+    const failedOpenError = projectRef.current === null ? connectionErrorRef.current : null;
     if (isLocalEditor()) await disconnectProjectForRuntime();
     else await disconnect();
     if (!operationIsCurrent(generation)) return;
     resetConnectionSnapshot();
+    if (failedOpenError !== null) setConnectionError(failedOpenError);
   }, [operationIsCurrent, resetConnectionSnapshot]);
 
   const connectToSharedProject = useCallback(
