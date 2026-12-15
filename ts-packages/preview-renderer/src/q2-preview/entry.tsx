@@ -32,6 +32,15 @@ import { createRoot } from 'react-dom/client';
 import React from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+// GH #1592: Bootstrap Icons, the same vendored files the native render
+// ships as `css:bootstrap-icons` / `font:bootstrap-icons` artifacts
+// (`transforms/website_bootstrap_icons.rs`). The preview drops
+// `ApplyTemplateStage`, which is what links those artifacts, and the
+// parent only posts the compiled theme CSS, so without this import every
+// `bi-*` icon (navbar and dropdown entries, sidebar tools, external-link
+// icons) renders blank. Vite bundles the CSS and emits the woff it
+// references. Loaded unconditionally, as Quarto 1 does for Bootstrap pages.
+import '../../../../resources/bootstrap-icons/bootstrap-icons.css';
 // Phase F.1 (bd-kw93.14): Bootstrap 5 bundled JS, vendored at the
 // repo's `resources/js/bootstrap/`. We embed it as raw text and
 // inject as an inline `<script>` at module top so Bootstrap's
