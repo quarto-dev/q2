@@ -1401,6 +1401,71 @@ mod tests {
         }
     }
 
+    // A name that merely starts with a keyword is a variable (GH #1543).
+    #[test]
+    fn test_variable_names_starting_with_keywords() {
+        use crate::{TemplateContext, TemplateValue};
+
+        let names = [
+            "iframe",
+            "iframe-classes",
+            "ifx",
+            "if_x",
+            "if.x",
+            "if1",
+            "forest",
+            "for-x",
+            "elsewhere",
+            "else-x",
+            "elseiffy",
+            "endifx",
+            "endif-x",
+            "endforx",
+            "endfor_x",
+            "eif",
+        ];
+        for name in names {
+            let mut ctx = TemplateContext::new();
+            // A dotted name is a path, so `if.x` reads field `x` of `if`.
+            if let Some((head, field)) = name.split_once('.') {
+                let inner = std::collections::HashMap::from([(
+                    field.to_string(),
+                    TemplateValue::String("demo".to_string()),
+                )]);
+                ctx.insert(head, TemplateValue::Map(inner));
+            } else {
+                ctx.insert(name, TemplateValue::String("demo".to_string()));
+            }
+            for src in [format!("[${name}$]"), format!("[${{{name}}}]")] {
+                let template = Template::compile(&src)
+                    .unwrap_or_else(|e| panic!("{src:?} failed to compile: {e}"));
+                assert_eq!(template.render(&ctx).unwrap(), "[demo]", "template {src:?}");
+            }
+        }
+    }
+
+    // The word-boundary check must not stop real keywords from parsing.
+    #[test]
+    fn test_keywords_still_parse_next_to_keyword_like_variables() {
+        use crate::{TemplateContext, TemplateValue};
+
+        let mut ctx = TemplateContext::new();
+        ctx.insert("iframe", TemplateValue::String("F".to_string()));
+        ctx.insert(
+            "forest",
+            TemplateValue::List(vec![
+                TemplateValue::String("a".to_string()),
+                TemplateValue::String("b".to_string()),
+            ]),
+        );
+        let src = "$if(iframe)$$iframe$$elseif(forest)$x$else$y$endif$\
+                   |$for(forest)$$forest$$sep$,$endfor$\
+                   |${ if(elsewhere) }E${ else }N${ endif }\
+                   |${for(forest)}${forest}${endfor}";
+        let template = Template::compile(src).unwrap();
+        assert_eq!(template.render(&ctx).unwrap(), "F|a,b|N|ab");
+    }
+
     // ========================================================================
     // For loops
     // ========================================================================

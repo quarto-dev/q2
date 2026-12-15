@@ -213,3 +213,21 @@ $_title-meta-author()$
         (interpolation
           (bare_partial
             (partial_name)))))
+================================================================================
+template.txt 11 - variable names that start with keywords
+================================================================================
+$iframe$$forest$${elsewhere}$endifx$
+--------------------------------------------------------------------------------
+    (template
+      (template_element
+        (interpolation
+          (variable_name)))
+      (template_element
+        (interpolation
+          (variable_name)))
+      (template_element
+        (interpolation
+          (variable_name)))
+      (template_element
+        (interpolation
+          (variable_name))))
