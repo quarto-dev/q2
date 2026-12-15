@@ -7020,6 +7020,7 @@ dependencies = [
  "hex",
  "inquire",
  "insta",
+ "jsonschema",
  "mimalloc",
  "open",
  "openssl-sys",
