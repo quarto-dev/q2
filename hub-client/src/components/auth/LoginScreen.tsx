@@ -22,7 +22,7 @@
  */
 
 import './LoginScreen.css';
-import { useAuthProvider } from '../../auth/AuthProvider';
+import { useAuthProvider } from '../../auth/authProviderContext';
 import { authErrorMessage } from '../../auth/authError';
 import { hubPath } from '../../utils/routing';
 import DemoDisclaimer from '../DemoDisclaimer';

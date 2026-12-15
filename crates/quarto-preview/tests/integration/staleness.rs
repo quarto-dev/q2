@@ -110,6 +110,7 @@ async fn cell_edit_flips_staleness_in_sidecar() {
         port: 0,
         project_root: Some(project_root.clone()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: Some(Arc::new(registry)),

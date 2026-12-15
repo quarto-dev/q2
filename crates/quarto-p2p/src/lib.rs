@@ -19,7 +19,7 @@ mod host;
 mod ticket;
 
 pub use client::{TunnelClient, TunnelClientConfig, TunnelClientHandle, TunnelConnection};
-pub use host::{TunnelHost, TunnelHostConfig, TunnelHostHandle};
+pub use host::{TunnelGuestEvent, TunnelHost, TunnelHostConfig, TunnelHostHandle};
 /// Typed error for [`PreviewShareTicket`] parsing (`FromStr`).
 pub use iroh_tickets::ParseError as TicketParseError;
 pub use ticket::PreviewShareTicket;
@@ -82,17 +82,30 @@ pub enum TunnelStatus {
     /// Connection lost; the client is re-dialing with backoff.
     Reconnecting,
     /// The host closed the connection as unauthorized: this join
-    /// string's token was rejected (the share session ended or the host
-    /// restarted with a fresh token). Terminal — re-dialing with the
+    /// string's token was rejected. Terminal — re-dialing with the
     /// same token cannot succeed, so the client stops trying.
     Rejected,
+    /// The host cleanly ended the shared session. Terminal — the join
+    /// string names an endpoint identity that will not be reused.
+    Ended,
 }
 
 /// QUIC application error code the host closes with when a stream fails
 /// token auth; the client maps it to [`TunnelStatus::Rejected`].
 pub(crate) const ERROR_CODE_UNAUTHORIZED: u32 = 1;
 
+/// QUIC application error code the host closes with during graceful shutdown.
+pub(crate) const ERROR_CODE_SESSION_ENDED: u32 = 3;
+
 pub(crate) type BoxedError = Box<dyn std::error::Error + Send + Sync + 'static>;
+
+fn require_pq(builder: iroh::endpoint::Builder) -> iroh::endpoint::Builder {
+    let mut provider = (*iroh::tls::default_provider()).clone();
+    // Iroh uses this provider for peer, relay, and discovery TLS; restricting
+    // `kx_groups` rejects peers that cannot negotiate the hybrid group.
+    provider.kx_groups = vec![noq::crypto::rustls::X25519MLKEM768];
+    builder.crypto_provider(std::sync::Arc::new(provider))
+}
 
 /// Bind an iroh endpoint for the given preset (shared by host and client).
 ///
@@ -130,7 +143,7 @@ pub(crate) async fn bind_endpoint(
     if let Some(secret_key) = secret_key {
         builder = builder.secret_key(secret_key);
     }
-    configure(builder)
+    require_pq(configure(builder))
         .bind()
         .await
         .map_err(|e| TunnelError::Bind(Box::new(e)))

@@ -29,6 +29,7 @@ export const DEBUG_STYLESHEET = `
 .q2d {
   font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: #1f2937;
+  background: #ffffff;
   padding: 6px 10px 24px;
   -webkit-font-smoothing: antialiased;
 }
@@ -36,7 +37,7 @@ export const DEBUG_STYLESHEET = `
   position: fixed; right: 8px; bottom: 6px; z-index: 1;
   display: flex; align-items: center; gap: 3px;
   padding: 1px 6px; border: 1px solid #e5e7eb; border-radius: 10px;
-  background: #ffffff; color: #9ca3af; font: 10px system-ui, sans-serif; cursor: pointer; user-select: none;
+  background: #ffffff; color: #4b5563; font: 10px system-ui, sans-serif; cursor: pointer; user-select: none;
 }
 .q2d-corner:hover { color: #374151; border-color: #d1d5db; }
 .q2d-corner input { margin: 0; width: 10px; height: 10px; }

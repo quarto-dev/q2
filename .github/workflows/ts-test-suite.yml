@@ -177,6 +177,10 @@ jobs:
         shell: bash
         run: npm run lint:css -w hub-client --if-present
 
+      - name: Lint hub-client embed contracts
+        shell: bash
+        run: npm run lint:embed-contracts -w hub-client --if-present
+
       # WASM build for hub-client (must happen before TypeScript build)
       - name: Set up Clang (Linux, Windows)
         if: runner.os != 'macOS'

@@ -194,6 +194,15 @@ document runs that document's code on your machine, and the preview prints a
 warning at startup. Treat the join string like a password, as the `--share`
 help says.
 
+Live-share hosts and guests must both run a q2 build with hybrid post-quantum
+key-exchange support. An older, classical-only q2 build cannot join or host an
+enforced session; the TLS handshake fails instead of falling back to classical
+key exchange.
+
+Custom relay or discovery infrastructure must support the `X25519MLKEM768`
+hybrid group. This protects key establishment; it does not provide
+post-quantum endpoint authentication.
+
 A guest's document runs TeX on the host, as the host's user. Live share is
 a full-trust mode, and the preview prints a `note:` at startup when a share
 is on and TeX is found.

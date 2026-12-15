@@ -8,7 +8,7 @@
 }
 
 /* Warning box */
-.warning-box {
+:where(.qh-scope) .share-dialog .warning-box, :where(.qh-scope):is(.share-dialog) .warning-box {
   background: var(--warning-bg);
   border: 1px solid var(--warning-border);
   border-radius: var(--radius-md);
@@ -16,52 +16,52 @@
   margin-bottom: 20px;
 }
 
-.warning-box .warning-icon {
+:where(.qh-scope) .share-dialog .warning-box .warning-icon, :where(.qh-scope):is(.share-dialog) .warning-box .warning-icon {
   display: inline-block;
   font-size: 24px;
   margin-bottom: 8px;
   color: var(--warning-icon);
 }
 
-.warning-box p {
+:where(.qh-scope) .share-dialog .warning-box p, :where(.qh-scope):is(.share-dialog) .warning-box p {
   margin: 0 0 8px;
   color: var(--warning-text);
   font-size: 14px;
   line-height: 1.5;
 }
 
-.warning-box p:last-child {
+:where(.qh-scope) .share-dialog .warning-box p:last-child, :where(.qh-scope):is(.share-dialog) .warning-box p:last-child {
   margin-bottom: 0;
 }
 
-.warning-box .warning-detail {
+:where(.qh-scope) .share-dialog .warning-box .warning-detail, :where(.qh-scope):is(.share-dialog) .warning-box .warning-detail {
   color: var(--warning-detail);
   font-size: 13px;
 }
 
 /* URL field */
-.url-field {
+:where(.qh-scope) .share-dialog .url-field, :where(.qh-scope):is(.share-dialog) .url-field {
   margin-top: 16px;
 }
 
-.url-field label {
+:where(.qh-scope) .share-dialog .url-field label, :where(.qh-scope):is(.share-dialog) .url-field label {
   display: block;
   margin-bottom: 8px;
   color: var(--editor-text-dim);
   font-size: 14px;
 }
 
-.url-field input {
+:where(.qh-scope) .share-dialog .url-field input, :where(.qh-scope):is(.share-dialog) .url-field input {
   color: var(--editor-text-muted);
   font-family: var(--font-mono);
   font-size: 13px;
   cursor: text;
 }
 
-.url-field input:focus {
+:where(.qh-scope) .share-dialog .url-field input:focus, :where(.qh-scope):is(.share-dialog) .url-field input:focus {
   color: var(--editor-text-dim);
 }
 
-.share-dialog .copy-btn.copied {
+:where(.qh-scope) .share-dialog .copy-btn.copied, :where(.qh-scope):is(.share-dialog) .copy-btn.copied {
   background: var(--dialog-copied-bg);
 }

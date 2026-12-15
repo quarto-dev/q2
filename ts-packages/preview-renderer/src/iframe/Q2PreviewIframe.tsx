@@ -1,8 +1,9 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { vfsReadFile } from '@quarto/preview-runtime';
 import { DEFAULT_CSS_ARTIFACT_PATH } from '../types/artifactPaths';
 import { buildAssetManifest, type ManifestCacheEntry } from '../q2-preview/assetWalker';
+import { ProjectLinkPolicyContext } from '../q2-preview/ProjectLinkPolicyContext';
 import { scrollIframeToLine, getIframeScrollRatio, lineForClickTarget } from './scrollSyncDom';
 
 /**
@@ -44,6 +45,7 @@ interface Q2PreviewIframeProps {
    * the SPA-style navigation flow.
    */
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
   /**
    * Phase F.1 (bd-kw93.14): anchor (without `#`) to scroll to AFTER
    * the iframe commits the current AST. Set by `PreviewApp` when the
@@ -188,6 +190,7 @@ export function Q2PreviewIframe({
   customComponentsCode,
   themeFingerprint,
   projectFilePaths,
+  allowCreateDocument: allowCreateDocumentProp,
   pendingAnchor,
   pendingAnchorEpoch,
   renderedContent,
@@ -206,6 +209,9 @@ export function Q2PreviewIframe({
   onClickAtLine,
   onAstRendered,
 }: Q2PreviewIframeProps) {
+  const projectLinkPolicy = useContext(ProjectLinkPolicyContext);
+  const effectiveProjectFilePaths = projectFilePaths ?? projectLinkPolicy.projectFilePaths;
+  const allowCreateDocument = allowCreateDocumentProp ?? projectLinkPolicy.allowCreateDocument;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [iframeReady, setIframeReady] = useState(false);
 
@@ -396,7 +402,8 @@ export function Q2PreviewIframe({
           // Phase F.1 (bd-kw93.14): the iframe link handler reads
           // `projectFilePaths` from this payload to recognize
           // artifact-rooted `.html` hrefs as project documents.
-          projectFilePaths,
+          projectFilePaths: effectiveProjectFilePaths,
+          allowCreateDocument,
           // Phase F.1: scroll target after React commits the new AST.
           // Cross-page nav posts `{ ..., pendingAnchor: 'sec' }`; the
           // iframe scrolls in a useEffect once the new DOM exists.
@@ -432,7 +439,8 @@ export function Q2PreviewIframe({
     astJson,
     currentFilePath,
     assetManifest,
-    projectFilePaths,
+    effectiveProjectFilePaths,
+    allowCreateDocument,
     pendingAnchor,
     pendingAnchorEpoch,
     renderedContent,

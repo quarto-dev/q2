@@ -1,5 +1,6 @@
 import { header } from '../strings';
-import type { useSidebarDrawer } from '../hooks/useSidebarDrawer';
+import type { SidebarDrawerController } from '../hooks/useSidebarDrawer';
+import './SidebarDrawer.css';
 
 /**
  * Responsive sidebar wrapper (Phase 5 narrow-viewport design, extended
@@ -17,10 +18,10 @@ export default function SidebarDrawer({
   drawer,
   children,
 }: {
-  drawer: ReturnType<typeof useSidebarDrawer>;
+  drawer: SidebarDrawerController;
   children: React.ReactNode;
 }) {
-  const { isDrawer, drawerOpen, visible, close, drawerRef, drawerKeyDown } = drawer;
+  const { isDrawer, drawerOpen, visible, close, drawerRef, drawerKeyDown, drawerId } = drawer;
   const cls = isDrawer
     ? `sidebar-drawer${drawerOpen ? ' open' : ''}`
     : `sidebar-drawer${visible ? '' : ' hidden'}`;
@@ -28,7 +29,7 @@ export default function SidebarDrawer({
     <>
       <div
         ref={drawerRef}
-        id="sidebar-drawer"
+        id={drawerId}
         className={cls}
         role={isDrawer ? 'dialog' : undefined}
         aria-modal={isDrawer || undefined}

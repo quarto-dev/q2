@@ -25,7 +25,7 @@
  * are being applied to Monaco, preventing infinite feedback loops.
  */
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import type * as Monaco from 'monaco-editor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import {
@@ -114,12 +114,16 @@ export function useAutomergeSync({
 }: UseAutomergeSyncOptions): UseAutomergeSyncResult {
   // The latest source, for the stable callbacks below.
   const sourceRef = useRef(source);
-  useEffect(() => {
+  useLayoutEffect(() => {
     sourceRef.current = source;
   }, [source]);
+  const replayActiveRefRef = useRef(replayActiveRef);
+  useLayoutEffect(() => {
+    replayActiveRefRef.current = replayActiveRef;
+  }, [replayActiveRef]);
   const [content, setContentState] = useState<string>('');
   const onContentChangeRef = useRef(onContentChange);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onContentChangeRef.current = onContentChange;
   });
   const setContent = useCallback((next: string) => {
@@ -143,11 +147,11 @@ export function useAutomergeSync({
   // Keep a ref to currentFile so the stable handleEditorChange callback
   // always reads the latest value without needing it as a dependency.
   const currentFileRef = useRef(currentFile);
-  currentFileRef.current = currentFile;
-
-  // Same for the active local branch (branch docs bypass the sync client).
   const activeBranchIdRef = useRef(activeBranchId);
-  activeBranchIdRef.current = activeBranchId;
+  useLayoutEffect(() => {
+    currentFileRef.current = currentFile;
+    activeBranchIdRef.current = activeBranchId;
+  }, [currentFile, activeBranchId]);
 
   const onEditorMount = useCallback((editor: Monaco.editor.IStandaloneCodeEditor) => {
     editorRef.current = editor;
@@ -197,7 +201,7 @@ export function useAutomergeSync({
 
     const handleImmediateSync = (path: string, newContent: string) => {
       if (path !== currentFile.path) return;
-      if (replayActiveRef.current) return;
+      if (replayActiveRefRef.current.current) return;
       // On a local branch, Monaco shows the branch doc; ignore main-doc
       // updates (they'll reconcile on switch-back or via CRDT merge).
       if (activeBranchIdRef.current !== null) return;
@@ -331,7 +335,7 @@ export function useAutomergeSync({
   // Stable callback: uses refs so the identity never changes, preventing
   // @monaco-editor/react from re-subscribing its listener every render.
   const handleEditorChange = useCallback((value: string | undefined, event: Monaco.editor.IModelContentChangedEvent) => {
-    if (replayActiveRef.current) return;
+    if (replayActiveRefRef.current.current) return;
     if (applyingRemoteRef.current) return;
 
     if (value !== undefined && currentFileRef.current) {

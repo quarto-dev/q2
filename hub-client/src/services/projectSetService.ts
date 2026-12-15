@@ -369,13 +369,12 @@ function acquireServer(syncServerUrl: string): ServerConnection {
         if (conn.network === 'none') return Promise.resolve(false);
         if (conn.connectedPeers > 0) return Promise.resolve(true);
         return new Promise((resolve) => {
-          let timer: ReturnType<typeof setTimeout>;
           const onPeer = () => {
             clearTimeout(timer);
             repo.networkSubsystem.off('peer', onPeer);
             resolve(true);
           };
-          timer = setTimeout(() => {
+          const timer = setTimeout(() => {
             repo.networkSubsystem.off('peer', onPeer);
             resolve(false);
           }, timeoutMs);

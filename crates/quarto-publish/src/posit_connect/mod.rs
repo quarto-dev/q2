@@ -16,7 +16,8 @@
 //!
 //! Flow (Q1's `rsconnect.ts`, restructured into prepare → commit):
 //!
-//! - `authorize_token`: resolve a credential ([`accounts`]) and check it
+//! - `authorize_token`: resolve a credential ([`accounts`]), get an
+//!   access token for a saved OAuth login ([`posit_cli`]), and check it
 //!   with `GET user` (viewers cannot publish).
 //! - `publish_record`: the `connect` entry for this source in
 //!   `_publish.yml`, or `--id`.
@@ -31,13 +32,14 @@ pub mod accounts;
 pub mod bundle;
 pub mod client;
 pub mod manifest;
+pub mod posit_cli;
 pub mod python;
 pub mod renv;
 pub mod requires;
-pub mod rsconnect_python;
 pub mod source;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -54,10 +56,10 @@ use crate::types::{
 
 use crate::diagnostics;
 use accounts::{
-    CredentialOrigin, CredentialSources, SavedCredential, SavedSource, normalize_server,
-    resolve_credential,
+    Credential, CredentialOrigin, CredentialSources, normalize_server, resolve_credential,
 };
-use client::{ConnectClient, Content, CreateResult};
+use client::{ConnectAuth, ConnectClient, Content, CreateResult};
+use posit_cli::{PositCli, PositTokenError, PositTokenSource};
 
 pub const PROVIDER_NAME: &str = "posit-connect";
 pub const PROVIDER_DESCRIPTION: &str = "Posit Connect";
@@ -107,14 +109,14 @@ pub struct CredentialEnvironment {
     pub api_key: Option<String>,
     /// Path of Q1's `accounts.json`; `None` = no saved accounts.
     pub accounts_file: Option<PathBuf>,
-    /// Path of rsconnect-python's `servers.json`; `None` = don't read
-    /// it (also what `QUARTO_NO_RSCONNECT_PYTHON` gives).
-    pub rsconnect_servers_file: Option<PathBuf>,
+    /// The posit CLI (`posit connect token`); `None` = don't run it
+    /// (also what `QUARTO_NO_POSIT_CLI` gives).
+    pub posit_tokens: Option<Arc<dyn PositTokenSource>>,
 }
 
 impl CredentialEnvironment {
-    /// The process environment, the Quarto data dir, and
-    /// rsconnect-python's config dir.
+    /// The process environment, the Quarto data dir, and the `posit`
+    /// command.
     pub fn from_process() -> Self {
         Self {
             server: std::env::var(SERVER_ENV).ok(),
@@ -122,7 +124,8 @@ impl CredentialEnvironment {
             accounts_file: quarto_util::data_dir::quarto_data_dir()
                 .ok()
                 .map(|d| accounts::accounts_path(&d)),
-            rsconnect_servers_file: rsconnect_python::servers_file_from_process(),
+            posit_tokens: PositCli::from_process()
+                .map(|cli| Arc::new(cli) as Arc<dyn PositTokenSource>),
         }
     }
 }
@@ -159,7 +162,8 @@ impl Default for PositConnectProvider {
 /// State carried from `prepare` to `commit`.
 struct ConnectState {
     server: String,
-    api_key: String,
+    /// The `Authorization` header value.
+    authorization: String,
     /// Existing content being updated; `None` creates new content.
     existing: Option<Content>,
     title: String,
@@ -248,38 +252,19 @@ impl PublishProvider for PositConnectProvider {
         let opts = options(input)?;
         let target = self.publish_record(input, host).await?;
         let env = self.credential_environment();
-        let mut saved: Vec<SavedCredential> = match &env.accounts_file {
-            Some(path) => accounts::read_accounts(path)
-                .map_err(|m| unable_to_publish(PROVIDER_NAME, m))?
-                .into_iter()
-                .map(SavedCredential::from)
-                .collect(),
+        let accounts = match &env.accounts_file {
+            Some(path) => {
+                accounts::read_accounts(path).map_err(|m| unable_to_publish(PROVIDER_NAME, m))?
+            }
             None => Vec::new(),
         };
-        // rsconnect-python's file belongs to another tool: if it is
-        // broken, warn and go on without it (Q-29-2).
-        let mut oauth_only = Vec::new();
-        if let Some(path) = &env.rsconnect_servers_file {
-            match rsconnect_python::read_servers(path) {
-                Ok(found) => {
-                    saved.extend(found.servers.into_iter().map(SavedCredential::from));
-                    oauth_only = found.oauth_only;
-                }
-                Err(reason) => {
-                    host.emit(PublishEvent::diagnostic(
-                        diagnostics::rsconnect_python_unreadable(path, &reason),
-                    ))
-                    .await;
-                }
-            }
-        }
         let credential = resolve_credential(&CredentialSources {
             cli_server: opts.server.clone(),
             cli_api_key: opts.api_key.clone(),
             env_server: env.server.clone(),
             env_api_key: env.api_key.clone(),
-            saved,
-            oauth_only,
+            posit: env.posit_tokens.clone(),
+            accounts,
             target_url: target.and_then(|r| r.url),
         })
         .map_err(|m| PublishError::Unauthorized {
@@ -287,8 +272,7 @@ impl PublishProvider for PositConnectProvider {
             source: anyhow::anyhow!(m),
         })?;
 
-        let client = ConnectClient::new(host, &credential.server, &credential.api_key);
-        let user = client.whoami().await?;
+        let (auth, user) = check_credential(host, &env, &credential).await?;
         if user.user_role.as_deref() == Some("viewer") {
             return Err(PublishError::Unauthorized {
                 provider: PROVIDER_NAME,
@@ -299,38 +283,26 @@ impl PublishProvider for PositConnectProvider {
                 ),
             });
         }
-        // Say so when the key came from rsconnect-python (Q-29-1), once
-        // the server has accepted it.
-        if let CredentialOrigin::Saved(SavedSource::RsconnectPython {
-            nickname,
-            insecure,
-            has_ca_cert,
-            ..
-        }) = &credential.origin
-        {
-            host.emit(PublishEvent::diagnostic(
-                diagnostics::rsconnect_python_credential(nickname, &credential.server),
-            ))
+        // Say so when the credential came from the posit CLI (Q-29-1),
+        // once the server has accepted it.
+        if matches!(credential.origin, CredentialOrigin::PositCli { .. }) {
+            host.emit(PublishEvent::diagnostic(diagnostics::posit_cli_credential(
+                &credential.server,
+            )))
             .await;
-            let ignored: Vec<&str> = [(*insecure, "insecure"), (*has_ca_cert, "ca_cert")]
-                .into_iter()
-                .filter_map(|(set, name)| set.then_some(name))
-                .collect();
-            if !ignored.is_empty() {
-                host.emit(PublishEvent::diagnostic(
-                    diagnostics::rsconnect_python_tls_ignored(nickname, &ignored),
-                ))
-                .await;
-            }
         }
         let name = match &credential.origin {
             CredentialOrigin::Environment => API_KEY_ENV.to_string(),
-            CredentialOrigin::CommandLine | CredentialOrigin::Saved { .. } => user.username,
+            CredentialOrigin::CommandLine
+            | CredentialOrigin::PositCli { .. }
+            | CredentialOrigin::Quarto1 { .. } => user.username,
         };
+        // For this provider the token is the whole `Authorization`
+        // header value, so `prepare` keeps the scheme (`Key`/`Bearer`).
         Ok(Some(AccountToken::Authorized {
             name,
             server: Some(credential.server),
-            token: credential.api_key,
+            token: auth.header_value(),
         }))
     }
 
@@ -459,7 +431,7 @@ impl PublishProvider for PositConnectProvider {
         let destination_url = existing.as_ref().and_then(|c| c.content_url.clone());
         let state = ConnectState {
             server: server.clone(),
-            api_key: token.clone(),
+            authorization: token.clone(),
             existing,
             title,
             retitle,
@@ -502,7 +474,7 @@ impl PublishProvider for PositConnectProvider {
             .map_err(|_| {
                 PublishError::Other(anyhow::anyhow!("posit-connect: wrong prepared state"))
             })?;
-        let client = ConnectClient::new(host, &state.server, &state.api_key);
+        let client = ConnectClient::new(host, &state.server, &state.authorization);
 
         let content = match &state.existing {
             Some(c) => c.clone(),
@@ -618,6 +590,52 @@ async fn source_bundle_parts(
 }
 
 /// `--write-manifest`: write the source manifest to
+/// Check `credential` with `GET user`. When the server refuses a token
+/// from the posit CLI, get a new one with `--refresh` and try once more:
+/// `posit connect token` prints the stored token without checking it,
+/// so it may have expired.
+async fn check_credential(
+    host: &dyn PublishHost,
+    env: &CredentialEnvironment,
+    credential: &Credential,
+) -> Result<(ConnectAuth, client::User), PublishError> {
+    let server = &credential.server;
+    let whoami = |auth: &ConnectAuth| {
+        let authorization = auth.header_value();
+        async move {
+            ConnectClient::new(host, server, &authorization)
+                .whoami()
+                .await
+        }
+    };
+    let first = whoami(&credential.auth).await;
+    let (
+        CredentialOrigin::PositCli { cli_server },
+        Err(PublishError::Unauthorized { .. }),
+        Some(posit),
+    ) = (&credential.origin, &first, &env.posit_tokens)
+    else {
+        return Ok((credential.auth.clone(), first?));
+    };
+    let bare = server.trim_end_matches('/');
+    let token = posit.token(Some(cli_server), true).map_err(|e| {
+        let said = match e {
+            PositTokenError::LoginRequired(said) | PositTokenError::Failed(said) => said,
+            PositTokenError::NotInstalled => "`posit` is no longer on PATH".to_string(),
+        };
+        PublishError::Unauthorized {
+            provider: PROVIDER_NAME,
+            source: anyhow::anyhow!(
+                "{bare} refused the posit CLI's access token, and it could not get a new one \
+                 ({said}); run `posit connect login --server {bare}`"
+            ),
+        }
+    })?;
+    let auth = ConnectAuth::Bearer(token.access_token);
+    let user = whoami(&auth).await?;
+    Ok((auth, user))
+}
+
 /// `<project>/manifest.json` (rsconnect's `writeManifest()`), without
 /// credentials or network. Committed, it lets Connect publish the
 /// project from git. Returns the path written and the plan.

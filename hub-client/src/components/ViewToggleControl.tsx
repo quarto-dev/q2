@@ -7,7 +7,7 @@ import './ViewToggleControl.css';
  * Split presets for the editor/preview divider — clicking a button is
  * exactly equivalent to dragging the pane divider to that position
  * (markup = the drag's editor-max clamp, preview = its editor-min
- * clamp), except the move is animated (Editor's split-animating class).
+ * clamp), except the move is animated (SplitFrame's animating class).
  */
 export const SPLIT_PRESETS = {
   markup: 0.85,

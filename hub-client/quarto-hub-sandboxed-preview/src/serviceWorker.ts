@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-declare var self: ServiceWorkerGlobalScope;
+declare let self: ServiceWorkerGlobalScope;
 
 import {
     isBinaryPath,

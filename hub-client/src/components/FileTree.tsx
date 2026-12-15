@@ -8,7 +8,7 @@
  * - Context menu for file operations
  */
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { isImageExtension, normalizeProjectPath } from '@quarto/preview-renderer/types/project';
 import {
@@ -205,8 +205,8 @@ export default function FileTree({
   });
   const [renamingFile, setRenamingFile] = useState<FileEntry | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    new Set()
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() =>
+    computeExpandedFolders(new Set(), currentFile?.path ?? null)
   );
   // Roving-tabindex focus for the file tree / search results (APG
   // treeview/listbox): exactly one row is tabbable at a time.
@@ -268,13 +268,13 @@ export default function FileTree({
   }, []);
 
   // Auto-expand folders when selected file changes
-  useEffect(() => {
-    if (currentFile) {
-      setExpandedFolders((prev) =>
-        computeExpandedFolders(prev, currentFile.path)
-      );
-    }
-  }, [currentFile?.path]);
+  const [lastCurrentFilePath, setLastCurrentFilePath] = useState(currentFile?.path);
+  if (lastCurrentFilePath !== currentFile?.path) {
+    setLastCurrentFilePath(currentFile?.path);
+    setExpandedFolders((prev) =>
+      computeExpandedFolders(prev, currentFile?.path ?? null)
+    );
+  }
 
   // Flatten the visible tree (expanded folders only) into keyboard-
   // navigation order — the same order the rows render in.
@@ -693,9 +693,7 @@ export default function FileTree({
   const handleDelete = useCallback(
     (file: FileEntry) => {
       closeContextMenu();
-      if (onDeleteFile && window.confirm(fileSidebar.confirmDelete(file.path))) {
-        onDeleteFile(file);
-      }
+      onDeleteFile?.(file);
     },
     [onDeleteFile, closeContextMenu]
   );
@@ -924,7 +922,7 @@ export default function FileTree({
   return (
     <div
       ref={sidebarRef}
-      className={`file-sidebar ${isDragOver ? 'drag-over' : ''}`}
+      className={`qh-scope file-sidebar ${isDragOver ? 'drag-over' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

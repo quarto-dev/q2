@@ -58,7 +58,8 @@ import {
 // firing `LOAD_CUSTOM_COMPONENTS` setup messages. `React`, `katex`,
 // and `RevealReact` stay lazy in `loadCustomComponents` since they're
 // tied to dynamic user-TSX imports (the right time to set them).
-(window as any).__REACT_AST_DEBUG_RENDERER__ = {
+Object.assign(window, {
+  __REACT_AST_DEBUG_RENDERER__: {
     renderChildren, renderNode, Node,
     inlinesToPlainText, blocksToPlainText,
     Block, Inline,
@@ -67,10 +68,11 @@ import {
     Str, Space, SoftBreak, LineBreak,
     Emph, Strong, Code, Link, Image, Span, Quoted,
     q2DebugRegistry, blockStyle, inlineStyle,
-};
+  },
+});
 
 let root: ReturnType<typeof createRoot> | null = null;
-let customRegistry: Record<string, React.ComponentType<any>> = {};
+let customRegistry: ComponentExports = {};
 
 interface UpdateAstPayload {
   astJson: string;
@@ -101,9 +103,7 @@ async function loadCustomComponents(componentsCode: Record<string, string>) {
   // (see above); these three remain lazy because they're tied to
   // dynamic user-TSX imports — `loadCustomComponents` is the right
   // moment to materialize them.
-  (window as any).React = React;
-  (window as any).RevealReact = { Deck, Slide };
-  (window as any).katex = katex;
+  Object.assign(window, { React, RevealReact: { Deck, Slide }, katex });
 
   const loadedModules: ComponentExports[] = [];
   for (const [componentName, code] of Object.entries(componentsCode)) {

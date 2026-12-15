@@ -1,4 +1,10 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import { RepoContext } from '@automerge/automerge-repo-react-hooks'
 import {
   isValidAutomergeUrl,
@@ -22,6 +28,50 @@ import { useDebugAuthGate } from './hooks/useDebugAuthGate'
 import { parseDebugHashSeed } from './utils/hashSeed'
 
 type StorageMode = 'server' | 'local'
+
+type RepoInstance = {
+  repo: Repo
+  shutdown: () => void
+}
+
+type BuildServerRepo = () => RepoInstance
+
+function createRepoStore(buildInitialServerRepo: BuildServerRepo) {
+  let current: RepoInstance | null = null
+  const listeners = new Set<() => void>()
+
+  const publish = () => {
+    for (const listener of listeners) listener()
+  }
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      if (!current) {
+        current = buildInitialServerRepo()
+        publish()
+      }
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size === 0) {
+          current?.shutdown()
+          current = null
+        }
+      }
+    },
+    getSnapshot() {
+      return current
+    },
+    rebuild(nextMode: StorageMode, buildServerRepo: BuildServerRepo) {
+      current?.shutdown()
+      const next =
+        nextMode === 'server' ? buildServerRepo() : createLocalStorageRepo()
+      current = next
+      publish()
+      return next
+    },
+  }
+}
 
 function GateShell({ children }: { children: React.ReactNode }) {
   return (
@@ -110,14 +160,11 @@ function toAutomergeUrlOrNull(raw: string): AutomergeUrl | null {
 function Inspector({ authNotice }: { authNotice?: string }) {
   const [mode, setMode] = useState<StorageMode>('server')
   const [syncServerUrl, setSyncServerUrl] = useState(defaultSyncServerUrl)
-  const [connection, setConnection] = useState<ConnectionInfo>({
-    state: 'disconnected',
-  })
   const [subscribedDocs, setSubscribedDocs] = useState<AutomergeUrl[]>([])
   const { messages, addMessage, clearMessages } = useMessageLog()
-
-  const repoRef = useRef<{ repo: Repo; shutdown: () => void } | null>(null)
-  const [repo, setRepo] = useState<Repo | null>(null)
+  const [connection, setConnection] = useState<ConnectionInfo>({
+    state: 'connecting',
+  })
 
   const buildServerRepo = useCallback(() => {
     const inspector = createInspectorRepo({
@@ -132,37 +179,30 @@ function Inspector({ authNotice }: { authNotice?: string }) {
         }))
       },
     })
-    setConnection({
-      state: 'connecting',
-      peerId: inspector.repo.peerId,
-      remotePeerId: undefined,
-    })
     return inspector
   }, [syncServerUrl, addMessage])
 
-  const rebuild = useCallback(() => {
-    repoRef.current?.shutdown()
-    repoRef.current = null
+  const [repoStore] = useState(() => createRepoStore(buildServerRepo))
+  const repoInstance = useSyncExternalStore(
+    repoStore.subscribe,
+    repoStore.getSnapshot,
+  )
+  const repo = repoInstance?.repo ?? null
+  const connectionInfo = {
+    ...connection,
+    peerId: connection.peerId ?? repo?.peerId,
+  }
 
-    const next =
-      mode === 'server' ? buildServerRepo() : createLocalStorageRepo()
-    repoRef.current = next
-    setRepo(next.repo)
-  }, [mode, buildServerRepo])
-
-  // Build / rebuild the Repo whenever the mode changes.
-  useEffect(() => {
-    rebuild()
-    return () => {
-      repoRef.current?.shutdown()
-      repoRef.current = null
+  const rebuild = useCallback((nextMode: StorageMode = mode) => {
+    const next = repoStore.rebuild(nextMode, buildServerRepo)
+    if (nextMode === 'server') {
+      setConnection({
+        state: 'connecting',
+        peerId: next.repo.peerId,
+        remotePeerId: undefined,
+      })
     }
-    // `rebuild` captures mode; reloading on mode change is the entire
-    // point of this effect. Adding `rebuild` to the deps would also
-    // reload when its other captures (syncServerUrl, addMessage) change
-    // identity — mode is the only intended trigger in this debug tool.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode])
+  }, [mode, repoStore, buildServerRepo])
 
   // One-shot hash seed: if the page was opened as debug.html#doc=<url>,
   // subscribe to that document once the repo is ready. Ignored on reload
@@ -194,6 +234,7 @@ function Inspector({ authNotice }: { authNotice?: string }) {
     if (next === mode) return
     setSubscribedDocs([])
     clearMessages()
+    rebuild(next)
     setMode(next)
   }
 
@@ -219,7 +260,7 @@ function Inspector({ authNotice }: { authNotice?: string }) {
           {mode === 'server' ? (
             <ConnectionStatus
               url={syncServerUrl}
-              connection={connection}
+              connection={connectionInfo}
               onUrlChange={setSyncServerUrl}
               onReconnect={handleReconnect}
             />

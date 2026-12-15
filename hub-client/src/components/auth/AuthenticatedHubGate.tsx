@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/refs -- Retain the previous session during render until teardown finishes. */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useAuthProvider } from '../../auth/AuthProvider';
+import { useAuthProvider } from '../../auth/authProviderContext';
 import { readAuthErrorReason } from '../../auth/authError';
 import { useAuth } from '../../hooks/useAuth';
 import type { AuthState } from '../../services/authService';

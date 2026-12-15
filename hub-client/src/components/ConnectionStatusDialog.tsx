@@ -23,7 +23,8 @@ import fastDiff from 'fast-diff';
 import ModalDialog from './ModalDialog';
 import { useNow } from '../hooks/useNow';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import SignInStatus, { useSignInStatus } from './auth/SignInStatus';
+import SignInStatus from './auth/SignInStatus';
+import { useSignInStatus } from './auth/signInStatusContext';
 import { dialogs } from '../strings';
 import './ConnectionStatusDialog.css';
 

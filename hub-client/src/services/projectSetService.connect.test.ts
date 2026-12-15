@@ -46,8 +46,8 @@ const control = vi.hoisted(() => ({
   hooks: {
     forceReadyMs: 10,
     openAfterMs: null as number | null,
-    server: null as unknown,
-  },
+    server: null as ServerHarness | null,
+  } satisfies FakeAdapterHooks,
 }));
 
 vi.mock('@automerge/automerge-repo-network-websocket', async () => {

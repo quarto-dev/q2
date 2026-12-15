@@ -1,11 +1,11 @@
-.sign-in-status {
+:where(.qh-scope) .sign-in-status, :where(.qh-scope):is(.sign-in-status) {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.sign-in-status-text {
+:where(.qh-scope) .sign-in-status-text, :where(.qh-scope):is(.sign-in-status-text) {
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -14,13 +14,13 @@
   text-overflow: ellipsis;
 }
 
-.sign-in-status.stacked {
+:where(.qh-scope) .sign-in-status.stacked, :where(.qh-scope):is(.sign-in-status.stacked) {
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
 }
 
-.sign-in-status.stacked .sign-in-status-text {
+:where(.qh-scope) .sign-in-status.stacked .sign-in-status-text, :where(.qh-scope):is(.sign-in-status.stacked) .sign-in-status-text {
   max-width: none;
   white-space: normal;
   text-align: end;

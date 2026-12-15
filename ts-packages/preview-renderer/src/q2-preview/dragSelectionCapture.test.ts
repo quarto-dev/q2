@@ -152,6 +152,7 @@ describe('classifyOpenSelection', () => {
             kind: 'range',
             anchor: { x: 40, y: 110 },
             head: { x: 190, y: 110 },
+            text: { block: 'the quick brown fox jumps', anchorOffset: 4, headOffset: 19 },
         });
     });
 
@@ -162,6 +163,23 @@ describe('classifyOpenSelection', () => {
             kind: 'range',
             anchor: { x: 190, y: 110 },
             head: { x: 40, y: 110 },
+            text: { block: 'the quick brown fox jumps', anchorOffset: 19, headOffset: 4 },
+        });
+    });
+
+    it('captures text offsets across segmented inline nodes', () => {
+        block.replaceChildren();
+        const quick = document.createTextNode('quick');
+        const bold = document.createElement('strong');
+        bold.textContent = 'brown';
+        block.append(document.createTextNode('the '), quick, document.createTextNode(' '), bold);
+        setSelection(quick, 0, bold.firstChild as Text, 5);
+
+        expect(classifyOpenSelection(block, CLICK)).toEqual({
+            kind: 'range',
+            anchor: { x: 0, y: 110 },
+            head: { x: 50, y: 110 },
+            text: { block: 'the quick brown', anchorOffset: 4, headOffset: 15 },
         });
     });
 

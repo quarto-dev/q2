@@ -305,8 +305,8 @@ enum Command {
         #[arg(long)]
         skip_hub_mcp_tests: bool,
 
-        /// Skip the hub-client CSS lint (npm run lint:css). Independent of
-        /// --skip-hub-build: it runs in step 1 with the other fail-fast lints.
+        /// Skip the hub-client CSS and embed-contract lints. Independent of
+        /// --skip-hub-build: they run in step 1 with the other fail-fast lints.
         #[arg(long)]
         skip_css_lint: bool,
 

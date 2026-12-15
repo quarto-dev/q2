@@ -640,7 +640,7 @@ mod tests {
             message: "m".into()
         }));
         assert!(!host.should_emit(&info("Q-29-1")));
-        assert!(host.should_emit(&warning("Q-29-2")));
+        assert!(host.should_emit(&warning("Q-29-999")));
         let loud = NativeHost::new(false);
         assert!(loud.should_emit(&PublishEvent::RenderStart));
         assert!(loud.should_emit(&info("Q-29-1")));
@@ -650,7 +650,7 @@ mod tests {
     fn the_diagnostics_policy_drops_codes_it_turns_off() {
         let host = NativeHost::new(false).with_diagnostic_policy(policy_turning_off("Q-29-1"));
         assert!(!host.should_emit(&info("Q-29-1")));
-        assert!(host.should_emit(&warning("Q-29-2")));
+        assert!(host.should_emit(&warning("Q-29-999")));
         assert!(host.should_emit(&PublishEvent::RenderStart));
         // Errors are never suppressed.
         let error = PublishEvent::diagnostic(DiagnosticMessage::error("e").with_code("Q-29-1"));
@@ -662,7 +662,7 @@ mod tests {
         let (host, captured) = NativeHost::recording();
         let host = host.with_quiet(true);
         pollster::block_on(host.emit(info("Q-29-1")));
-        pollster::block_on(host.emit(warning("Q-29-2")));
+        pollster::block_on(host.emit(warning("Q-29-999")));
         let codes: Vec<_> = captured
             .lock()
             .unwrap()
@@ -672,7 +672,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(codes, vec!["Q-29-2"]);
+        assert_eq!(codes, vec!["Q-29-999"]);
     }
 
     #[test]

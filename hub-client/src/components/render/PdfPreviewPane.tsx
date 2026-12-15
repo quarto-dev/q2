@@ -144,7 +144,7 @@ export default function PdfPreviewPane({
   const warnings = status.phase === 'done' && status !== dismissed ? status.warnings : [];
 
   return (
-    <div className="pdf-preview-pane" data-testid="pdf-preview-pane">
+    <div className="qh-scope pdf-preview-pane" data-testid="pdf-preview-pane">
       <div ref={hostRef} className="pdf-preview-host" />
       {status.phase === 'working' && !hasPdf && (
         <div className="pdf-preview-loading" data-testid="pdf-preview-loading">

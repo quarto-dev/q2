@@ -33,7 +33,6 @@ export function StoredLocalDocs({ documents, onAdd }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
     listLocalStoredDocumentIds()
       .then((result) => {
         if (cancelled) return
@@ -107,7 +106,13 @@ export function StoredLocalDocs({ documents, onAdd }: Props) {
               )
             })}
           </ul>
-          <button onClick={() => setReloadKey((k) => k + 1)} style={{ alignSelf: 'flex-start' }}>
+          <button
+            onClick={() => {
+              setLoading(true)
+              setReloadKey((k) => k + 1)
+            }}
+            style={{ alignSelf: 'flex-start' }}
+          >
             Reload list
           </button>
         </>

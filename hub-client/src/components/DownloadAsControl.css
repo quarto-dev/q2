@@ -1,5 +1,5 @@
 /* "Download as" control (pandoc-host H5). Solid colors only (hub-client-theme rule). */
-.download-btn-box {
+:where(.qh-scope) .download-btn-box, :where(.qh-scope):is(.download-btn-box) {
   align-self: stretch;
   width: 35px;
   display: flex;
@@ -9,12 +9,12 @@
   border-inline-start: 1px solid var(--editor-header-border);
 }
 
-.download-btn.is-disabled {
+:where(.qh-scope) .download-btn.is-disabled, :where(.qh-scope):is(.download-btn.is-disabled) {
   opacity: 0.5;
   cursor: default;
 }
 
-.download-visually-hidden {
+:where(.qh-scope) .download-visually-hidden, :where(.qh-scope):is(.download-visually-hidden) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -26,7 +26,7 @@
   border: 0;
 }
 
-.download-status {
+:where(.qh-scope) .download-status, :where(.qh-scope):is(.download-status) {
   position: absolute;
   top: calc(100% + 6px);
   inset-inline-end: 0;
@@ -46,11 +46,11 @@
   gap: 8px;
 }
 
-.download-warnings-body {
+:where(.qh-scope) .download-warnings-body, :where(.qh-scope):is(.download-warnings-body) {
   position: relative;
 }
 
-.download-copy-btn {
+:where(.qh-scope) .download-copy-btn, :where(.qh-scope):is(.download-copy-btn) {
   position: absolute;
   top: 0;
   inset-inline-end: 0;
@@ -58,35 +58,35 @@
 }
 
 /* Keep the first warning clear of the copy button. */
-.download-warnings-body .download-diagnostics {
+:where(.qh-scope) .download-warnings-body .download-diagnostics, :where(.qh-scope):is(.download-warnings-body) .download-diagnostics {
   padding-inline-end: 24px;
 }
 
-.download-status-error {
+:where(.qh-scope) .download-status-error, :where(.qh-scope):is(.download-status-error) {
   color: var(--editor-error-text);
   font-weight: 600;
 }
 
-.download-progress {
+:where(.qh-scope) .download-progress, :where(.qh-scope):is(.download-progress) {
   width: 100%;
 }
 
-.download-note {
+:where(.qh-scope) .download-note, :where(.qh-scope):is(.download-note) {
   font-size: 12px;
   color: var(--text-secondary);
 }
 
-.download-status-actions {
+:where(.qh-scope) .download-status-actions, :where(.qh-scope):is(.download-status-actions) {
   display: flex;
   justify-content: flex-end;
 }
 
-.download-warnings summary {
+:where(.qh-scope) .download-warnings summary, :where(.qh-scope):is(.download-warnings) summary {
   cursor: pointer;
   color: var(--editor-warning-text);
 }
 
-.download-diagnostics {
+:where(.qh-scope) .download-diagnostics, :where(.qh-scope):is(.download-diagnostics) {
   margin: 4px 0 0;
   padding-inline-start: 18px;
   font-size: 12px;
@@ -94,29 +94,31 @@
   overflow: auto;
 }
 
-.download-diagnostic-error {
+:where(.qh-scope) .download-diagnostic-error, :where(.qh-scope):is(.download-diagnostic-error) {
   color: var(--editor-error-text);
 }
 
-.download-diagnostic-warning {
+:where(.qh-scope) .download-diagnostic-warning, :where(.qh-scope):is(.download-diagnostic-warning) {
   color: var(--editor-warning-text);
 }
 
-.download-diagnostic-info,
-.download-diagnostic-note {
+:where(.qh-scope) .download-diagnostic-info,
+:where(.qh-scope):is(.download-diagnostic-info),
+:where(.qh-scope) .download-diagnostic-note,
+:where(.qh-scope):is(.download-diagnostic-note) {
   color: var(--text-secondary);
 }
 
-.download-diagnostic-code {
+:where(.qh-scope) .download-diagnostic-code, :where(.qh-scope):is(.download-diagnostic-code) {
   font-weight: 600;
 }
 
 /* A hint is one line under its diagnostic; a block (a TeX `!` message, a detail) keeps its line breaks. */
-.download-diagnostic-hint {
+:where(.qh-scope) .download-diagnostic-hint, :where(.qh-scope):is(.download-diagnostic-hint) {
   color: var(--text-secondary);
 }
 
-.download-diagnostic-block {
+:where(.qh-scope) .download-diagnostic-block, :where(.qh-scope):is(.download-diagnostic-block) {
   margin: 4px 0;
   font-family: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 11px;
@@ -125,7 +127,7 @@
 }
 
 /* The "no preview" pane (class "download") and the "neither" pane. */
-.download-only-pane {
+:where(.qh-scope) .download-only-pane, :where(.qh-scope):is(.download-only-pane) {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -138,12 +140,12 @@
   color: var(--text-primary);
 }
 
-.download-only-pane h2 {
+:where(.qh-scope) .download-only-pane h2, :where(.qh-scope):is(.download-only-pane) h2 {
   margin: 0;
   font-size: 16px;
 }
 
-.download-only-pane p {
+:where(.qh-scope) .download-only-pane p, :where(.qh-scope):is(.download-only-pane) p {
   margin: 0;
   max-width: 44ch;
   font-size: 13px;

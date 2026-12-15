@@ -42,8 +42,11 @@ test('file deletion reclaims unreferenced documents and branch records after rel
   expect(hasAutomergeDocument(before, fileDocId)).toBe(true);
 
   await page.getByRole('button', { name: 'Actions for index.qmd', exact: true }).click();
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Delete index.qmd?', exact: true })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
   await expect(page.locator('.file-name', { hasText: 'index.qmd' })).toHaveCount(0);
   await expect
     .poll(

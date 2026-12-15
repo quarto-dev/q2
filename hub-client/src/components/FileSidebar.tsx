@@ -14,7 +14,7 @@ export type FileSidebarProps = FileTreeProps & Omit<FileSidebarToolbarProps, 'cu
 
 export default function FileSidebar({ onNewFile, onOpenSearch, importDocument, ...tree }: FileSidebarProps) {
   return (
-    <div className="file-sidebar-shell">
+    <div className="qh-scope file-sidebar-shell">
       <FileSidebarToolbar
         currentFile={tree.currentFile}
         onNewFile={onNewFile}

@@ -1,15 +1,15 @@
 /* PDF preview pane (pandoc-host H9). Solid colors only (hub-client-theme rule). */
-.pdf-preview-pane {
+:where(.qh-scope) .pdf-preview-pane, :where(.qh-scope):is(.pdf-preview-pane) {
   position: relative;
   height: 100%;
   background: var(--editor-bg);
 }
 
-.pdf-preview-host {
+:where(.qh-scope) .pdf-preview-host, :where(.qh-scope):is(.pdf-preview-host) {
   height: 100%;
 }
 
-.pdf-preview-loading {
+:where(.qh-scope) .pdf-preview-loading, :where(.qh-scope):is(.pdf-preview-loading) {
   position: absolute;
   inset: 0;
   display: flex;
@@ -18,7 +18,7 @@
   pointer-events: none;
 }
 
-.pdf-preview-status {
+:where(.qh-scope) .pdf-preview-status, :where(.qh-scope):is(.pdf-preview-status) {
   position: absolute;
   top: 8px;
   inset-inline-end: 16px;
@@ -29,7 +29,7 @@
   font-size: 12px;
 }
 
-.pdf-preview-error {
+:where(.qh-scope) .pdf-preview-error, :where(.qh-scope):is(.pdf-preview-error) {
   position: absolute;
   inset-inline: 12px;
   top: 8px;
@@ -43,7 +43,7 @@
 }
 
 /* The warnings of a successful build: a dismissible strip under the PDF. */
-.pdf-preview-warnings {
+:where(.qh-scope) .pdf-preview-warnings, :where(.qh-scope):is(.pdf-preview-warnings) {
   position: absolute;
   inset-inline: 12px;
   bottom: 8px;
@@ -56,7 +56,7 @@
   font-size: 13px;
 }
 
-.pdf-preview-warnings-head {
+:where(.qh-scope) .pdf-preview-warnings-head, :where(.qh-scope):is(.pdf-preview-warnings-head) {
   display: flex;
   align-items: center;
   justify-content: space-between;

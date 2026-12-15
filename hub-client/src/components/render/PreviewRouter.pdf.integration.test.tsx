@@ -14,13 +14,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import type { ResolvePandocFormatsOptions } from '@quarto/preview-runtime';
+import type PdfPreviewPane from './PdfPreviewPane';
 
 let embed = false;
-const resolveOptions: any[] = [];
-const paneProps: any[] = [];
+const resolveOptions: (ResolvePandocFormatsOptions | undefined)[] = [];
+const paneProps: React.ComponentProps<typeof PdfPreviewPane>[] = [];
 
 vi.mock('@quarto/preview-runtime', () => ({
-  resolvePandocFormats: vi.fn((_path: string, options: any) => {
+  resolvePandocFormats: vi.fn((_path: string, options?: ResolvePandocFormatsOptions) => {
     resolveOptions.push(options);
     const cls = options?.nativeRender ? 'download' : 'neither';
     return { success: true, source: 'document', key: 'latex-pdf', class: cls, pseudoFormat: null, scope: 'chapter', formats: [{ key: 'latex-pdf', class: cls }] };
@@ -38,7 +40,7 @@ vi.mock('../../pandoc/downloadService', () => ({
   texSourceViewAvailable: () => embed,
 }));
 vi.mock('./PdfPreviewPane', () => ({
-  default: (props: any) => {
+  default: (props: React.ComponentProps<typeof PdfPreviewPane>) => {
     paneProps.push(props);
     return <div data-testid="pdf-pane" />;
   },
@@ -50,13 +52,13 @@ import PreviewRouter from './PreviewRouter';
 
 const props = () => ({
   content: '---\nformat: pdf\n---\n\nHello.\n',
-  currentFile: { path: 'doc.qmd', name: 'doc.qmd' } as any,
+  currentFile: { path: 'doc.qmd', docId: 'doc-1' },
   files: [],
   fileContents: new Map([['doc.qmd', 'x']]),
   scrollSyncEnabled: false,
-  editorRef: { current: null } as any,
+  editorRef: { current: null },
   editorReady: true,
-  editorHasFocusRef: { current: false } as any,
+  editorHasFocusRef: { current: false },
   onFileChange: () => {},
   onOpenNewFileDialog: () => {},
   onDiagnosticsChange: () => {},
@@ -76,7 +78,7 @@ describe('PreviewRouter, a format: pdf document', () => {
     render(<PreviewRouter {...props()} />);
     await waitFor(() => expect(screen.getByTestId('pdf-pane')).toBeTruthy());
     expect(resolveOptions.at(-1)).toMatchObject({ nativeRender: true });
-    expect(paneProps.at(-1).formatKey).toBe('latex-pdf');
+    expect(paneProps.at(-1)?.formatKey).toBe('latex-pdf');
   });
 
   it('in the browser-only host never sets the capability and mounts the neither pane with the LaTeX message', async () => {

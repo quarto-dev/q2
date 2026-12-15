@@ -23,48 +23,9 @@ import { usePreference } from '../../hooks/usePreference';
 import { useScrollSync } from '../../hooks/useScrollSync';
 import { perfNow, perfSegment, perfMark } from '../../utils/perfCounters';
 import type { Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
 import ReactRenderer from './ReactRenderer';
-
-/**
- * P3.2: Referentially stable empty object returned by the nestedEditBuffers
- * memo when unlockNestingCursor is off (or inputs are unavailable). A module-
- * level constant avoids creating a new object on every render, which would
- * churn the iframe's UPDATE_AST effect even when nothing has changed.
- */
-const EMPTY_NESTED_BUFFERS: Record<string, string> = {};
-
-/**
- * P3.2: Pure gating helper for the nested-edit-buffer table.
- *
- * Returns EMPTY_NESTED_BUFFERS (referentially stable) when:
- *   - `unlock` is false (flag is off — the WASM pass must not run), OR
- *   - `content` is absent/empty, OR
- *   - `ast` is absent/empty.
- *
- * The `regen` callback is required — pass `regenerateNestedBuffers` at
- * production call sites; pass a `vi.fn()` in tests. This avoids a
- * problematic default-parameter reference to the import (which breaks when
- * other test files mock @quarto/preview-runtime without the export).
- *
- * Exported so unit tests can call it directly, giving a genuine
- * fail-on-revert: removing `!unlock` from the guard causes the "flag off"
- * assertion to call regen and turn RED.
- */
-export function computeNestedEditBuffers(
-  unlock: boolean,
-  content: string | undefined,
-  ast: string | null | undefined,
-  regen: (c: string, a: string) => Record<string, string>,
-): Record<string, string> {
-  if (!unlock || !content || !ast) {
-    return EMPTY_NESTED_BUFFERS;
-  }
-  try {
-    return regen(content, ast);
-  } catch {
-    return EMPTY_NESTED_BUFFERS;
-  }
-}
+import { classifyCommitOutcome, computeNestedEditBuffers } from './reactPreviewUtils';
 
 // Preview pane state machine:
 // START: Initial blank page
@@ -88,8 +49,9 @@ interface PreviewProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   /**
    * Reports the active page's outstanding editorial comments
@@ -111,6 +73,7 @@ interface PreviewProps {
    * lands once against the fresh DOM instead of racing the async render.
    */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  onRegisterRestoreScroll?: (fn: (line: number) => void) => void;
   format: string; // 'q2-slides', 'q2-debug', or 'q2-preview'
   /**
    * Automerge actor → display identity (name + colour). Consumed
@@ -373,14 +336,6 @@ async function doRender(
   }
 }
 
-// Exported for unit test. SPURIOUS = the edit round-tripped to identical QMD.
-export function classifyCommitOutcome(
-  newQmd: string,
-  renderedContent: string,
-): 'change' | 'spurious' {
-  return newQmd === renderedContent ? 'spurious' : 'change';
-}
-
 /**
  * G22: commit-status indicator — a translucent "glass" status dot in the
  * preview's bottom-right corner that glows out of the page and fades to nothing.
@@ -493,6 +448,7 @@ export default function ReactPreview({
   editorRef,
   editorReady,
   editorHasFocusRef,
+  onExplicitEditorNavigation,
   onFileChange,
   onOpenNewFileDialog,
   onDiagnosticsChange,
@@ -502,6 +458,7 @@ export default function ReactPreview({
   onSlideChange,
   onContentRewrite,
   onRegisterReplayScroll,
+  onRegisterRestoreScroll,
   format,
   identities,
   captures,
@@ -579,7 +536,7 @@ export default function ReactPreview({
   // leave the handle unattached.
   const previewScrollRef = useRef<Q2PreviewIframeHandle>(null);
 
-  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred } = useScrollSync({
+  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred, scrollToLineAfterRender } = useScrollSync({
     editorRef,
     scrollPreviewToLine: (line: number) => {
       previewScrollRef.current?.scrollToLine(line);
@@ -588,8 +545,10 @@ export default function ReactPreview({
       return previewScrollRef.current?.getScrollRatio() ?? null;
     },
     enabled: scrollSyncEnabled && editorReady,
+    restoreEnabled: scrollSyncEnabled,
     editorHasFocusRef,
     deferToRender: true,
+    onExplicitEditorNavigation,
   });
 
   // Register the deferred scroll-to-line with the parent (Editor.tsx) so
@@ -600,6 +559,10 @@ export default function ReactPreview({
       scrollToLineDeferred(line);
     });
   }, [onRegisterReplayScroll, scrollToLineDeferred]);
+
+  useEffect(() => {
+    onRegisterRestoreScroll?.(scrollToLineAfterRender);
+  }, [onRegisterRestoreScroll, scrollToLineAfterRender]);
 
   // Three-way theme fingerprint (Plan 2A item 11):
   //   `undefined` → pre-first-render or render failed; iframe keeps
@@ -708,6 +671,12 @@ export default function ReactPreview({
     if (commitStatusTimerRef.current !== null) clearTimeout(commitStatusTimerRef.current);
   }, []);
 
+  const projectLinkPolicy = useMemo(() => ({
+    currentFilePath: currentFile?.path ?? '',
+    projectFilePaths: files.map((file) => file.path),
+    allowCreateDocument: onOpenNewFileDialog !== undefined,
+  }), [currentFile?.path, files, onOpenNewFileDialog]);
+
   // Handler for cross-document navigation
   const handleNavigateToDocument = useCallback(
     (targetPath: string, anchor: string | null) => {
@@ -722,7 +691,7 @@ export default function ReactPreview({
         // Non-existent file - open create dialog with pre-filled name
         // Strip leading slash for the dialog
         const filename = targetPath.startsWith('/') ? targetPath.slice(1) : targetPath;
-        onOpenNewFileDialog(filename);
+        onOpenNewFileDialog?.(filename);
       }
     },
     [files, onFileChange, onOpenNewFileDialog]
@@ -819,11 +788,11 @@ export default function ReactPreview({
   }, [scrollSyncEnabled, onDiagnosticsChange, onCommentsChange, onAstChange, format, attributionPayload, captureBytes, previewEditing, commentsMode]);
 
   // Immediate render update (no debounce)
-  const updatePreview = useCallback((newContent: string, documentPath?: string) => {
+  const updatePreview = useCallback(async (newContent: string, documentPath?: string) => {
     if (renderTimeoutRef.current) {
       clearTimeout(renderTimeoutRef.current);
     }
-    doRenderWithStateManagement(newContent, documentPath);
+    await doRenderWithStateManagement(newContent, documentPath);
   }, [doRenderWithStateManagement]);
 
   // Re-render when the active page's content changes, a sibling file's
@@ -843,14 +812,18 @@ export default function ReactPreview({
   // stale result of the one render that was in flight — so a burst
   // settles on the latest content.
   useEffect(() => {
-    // Authors overlay on, replay seek: wait for the step's attribution, so
-    // it is drawn once and never with the runs of another text. The effect
-    // runs again when `attributionPending` clears.
-    if (attributionPending) return;
-    const fxT0 = perfNow();
-    // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
-    updatePreview(content, currentFile?.path);
-    perfSegment('effect.react-preview-rerender', fxT0);
+    async function renderPreview() {
+      // Authors overlay on, replay seek: wait for the step's attribution, so
+      // it is drawn once and never with the runs of another text. The effect
+      // runs again when `attributionPending` clears.
+      if (attributionPending) return;
+      const fxT0 = perfNow();
+      // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
+      const rendering = updatePreview(content, currentFile?.path);
+      perfSegment('effect.react-preview-rerender', fxT0);
+      await rendering;
+    }
+    void renderPreview();
   }, [
     content,
     fileContents,
@@ -864,10 +837,12 @@ export default function ReactPreview({
   ]);
 
   // Reset preview state when file changes
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(currentFile?.path);
+  if (previousPath !== currentFile?.path) {
+    setPreviousPath(currentFile?.path);
     setPreviewState('START');
     setCurrentError(null);
-  }, [currentFile?.path]);
+  }
 
   // Handler for AST modifications - converts AST back to QMD and updates content.
   //
@@ -878,7 +853,7 @@ export default function ReactPreview({
   // For other formats (q2-debug, q2-slides): expects a full PandocAST
   // and calls incrementalWriteQmd as before.
   const handleSetAst = useCallback(
-    (newAst: any) => {
+    (newAst: unknown) => {
       if (usesPreviewPipeline(format)) {
         const edit = newAst as PreviewNodeEditPayload;
         if (!edit.__isPreviewNodeEdit) {
@@ -940,7 +915,7 @@ export default function ReactPreview({
         return;
       }
       try {
-        const newQmd = incrementalWriteQmd(content, newAst);
+        const newQmd = incrementalWriteQmd(content, newAst as Parameters<typeof incrementalWriteQmd>[1]);
         onContentRewrite(newQmd);
       } catch (err) {
         console.error('Failed to write AST back to QMD:', err);
@@ -956,31 +931,33 @@ export default function ReactPreview({
       <CommitStatusBulb status={commitError ? 'idle' : commitStatus} />
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden', background: '#f4f4f4' }}>
         {rendered.astJson && (previewState === 'GOOD' || previewState === 'ERROR_FROM_GOOD') ? (
-          <ReactRenderer
-            astJson={rendered.astJson}
-            currentFilePath={currentFile?.path ?? ''}
-            files={files}
-            fileContents={fileContents}
-            onNavigateToDocument={handleNavigateToDocument}
-            setAst={handleSetAst}
-            currentSlideIndex={currentSlideIndex}
-            onSlideChange={onSlideChange}
-            format={format}
-            themeFingerprint={themeFingerprint}
-            renderedContent={rendered.renderedContent}
-            untransformedAstJson={rendered.untransformedAstJson}
-            currentActor={getAuthorId()}
-            commentsMode={commentsMode}
-            renderComponents={renderComponents}
-            unlockNestingCursor={unlockNestingCursor}
-            richText={richText}
-            editingDisabled={!previewEditing}
-            nestedEditBuffers={nestedEditBuffers}
-            scrollHandleRef={previewScrollRef}
-            onPreviewScroll={handlePreviewScroll}
-            onPreviewClickAtLine={revealEditorLine}
-            onAstRendered={handleAstRendered}
-          />
+          <ProjectLinkPolicyProvider value={projectLinkPolicy}>
+            <ReactRenderer
+              astJson={rendered.astJson}
+              currentFilePath={currentFile?.path ?? ''}
+              files={files}
+              fileContents={fileContents}
+              onNavigateToDocument={handleNavigateToDocument}
+              setAst={handleSetAst}
+              currentSlideIndex={currentSlideIndex}
+              onSlideChange={onSlideChange}
+              format={format}
+              themeFingerprint={themeFingerprint}
+              renderedContent={rendered.renderedContent}
+              untransformedAstJson={rendered.untransformedAstJson}
+              currentActor={getAuthorId()}
+              commentsMode={commentsMode}
+              renderComponents={renderComponents}
+              unlockNestingCursor={unlockNestingCursor}
+              richText={richText}
+              editingDisabled={!previewEditing}
+              nestedEditBuffers={nestedEditBuffers}
+              scrollHandleRef={previewScrollRef}
+              onPreviewScroll={handlePreviewScroll}
+              onPreviewClickAtLine={revealEditorLine}
+              onAstRendered={handleAstRendered}
+            />
+          </ProjectLinkPolicyProvider>
         ) : previewState === 'ERROR_AT_START' && currentError ? (
           <div style={{ padding: '20px', color: 'red' }}>
             <strong>Render Error</strong>

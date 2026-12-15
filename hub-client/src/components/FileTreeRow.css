@@ -6,8 +6,8 @@
    A folder differs only by the chevron ahead of its icon. The height is
    fixed (and mirrored by FILE_TREE_ROW_HEIGHT_PX in FileTree.tsx) so
    pinned folder headers stack at exact multiples. */
-.file-item,
-.folder-header {
+:where(.qh-scope) .file-item,
+:where(.qh-scope) .folder-header {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -20,7 +20,7 @@
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
-.file-icon {
+:where(.qh-scope) .file-icon {
   display: inline-flex;
   align-items: center;
   color: var(--editor-text-muted);
@@ -28,26 +28,26 @@
 }
 
 /* Per-type tints. */
-.file-icon--qmd {
+:where(.qh-scope) .file-icon--qmd {
   color: var(--editor-info);
 }
 
-.file-icon--image {
+:where(.qh-scope) .file-icon--image {
   color: var(--editor-success);
 }
 
-.file-icon--config {
+:where(.qh-scope) .file-icon--config {
   color: var(--editor-warning);
 }
 
-.file-name,
-.folder-name {
+:where(.qh-scope) .file-name,
+:where(.qh-scope) .folder-name {
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--editor-text-dim);
 }
 
-.folder-chevron {
+:where(.qh-scope) .folder-chevron {
   font-size: 8px;
   width: 10px;
   text-align: center;
@@ -55,7 +55,7 @@
   flex-shrink: 0;
 }
 
-.folder-icon {
+:where(.qh-scope) .folder-icon {
   display: inline-flex;
   align-items: center;
   color: var(--editor-text-muted);

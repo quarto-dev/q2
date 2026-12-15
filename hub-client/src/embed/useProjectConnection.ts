@@ -1,12 +1,7 @@
 /**
- * useProjectConnection — open one hub project and keep its React state
- * current: the wiring between the preview runtime's sync client and the
- * props `Editor` takes.
- *
- * PROTOTYPE. `App.tsx` does this inline (`setSyncHandlers` in an effect,
- * `connectAndLoadContents`, a `useState` per field) and the Connect
- * satellite's shell copies it. This is the same wiring as one hook; `App`
- * is not converted yet.
+ * Open one hub project for a self-connecting host and keep its React state
+ * current. Applications that own their connection lifecycle pass the resulting
+ * snapshot to a controlled ProjectProvider instead of using this hook.
  */
 
 import { useEffect, useState } from 'react';

@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import html2canvas from 'html2canvas';
-import { renderSlide, type Slide } from '../components/render/ReactAstSlideRenderer';
+import { renderSlide, type Slide } from '../components/render/slideAst';
 import type { BlockNode, DivBlock, PandocAST } from '@quarto/preview-renderer/framework';
 import { slideSourceLines } from './slideStartLines';
 
@@ -67,9 +67,10 @@ export function useSlideThumbnails({
 
   // Clear thumbnails when disabled (e.g., switching away from slide format)
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled) return;
+    return () => {
       setThumbnails(new Map());
-    }
+    };
   }, [enabled]);
 
   const captureThumbnails = useCallback(async () => {

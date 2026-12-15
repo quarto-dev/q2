@@ -54,11 +54,8 @@ jobs:
         with:
           binaryen-version: ${{ env.BINARYEN_VERSION }}
 
-      - name: Set up Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          targets: wasm32-unknown-unknown
-          components: rust-src
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - name: Set up Clang
         uses: egor-tensin/setup-clang@v2
@@ -68,12 +65,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
           # Only main saves: per-PR saves overflowed the repo's 10 GB cache
           # and evicted main's entries, the only ones every PR can restore.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@wasm-pack
 
       - name: Install wasm-bindgen-cli
         if: steps.wasm.outputs.cache-hit != 'true'

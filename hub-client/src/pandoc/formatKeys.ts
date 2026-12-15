@@ -4,6 +4,9 @@
  */
 export const TYPST_PDF_KEY = 'typst-pdf' as const;
 
+/** Formats that offer a whole-book download from a chapter. */
+export const BOOK_FORMATS: readonly string[] = ['docx', 'typst', TYPST_PDF_KEY, 'epub'];
+
 /**
  * The key for "the TeX family's PDF" (`format: pdf`, `beamer`, `context` built to a PDF). Only the native
  * render route produces it; the browser-only host reports it unavailable (D32, D48).

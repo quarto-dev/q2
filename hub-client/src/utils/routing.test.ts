@@ -841,14 +841,14 @@ describe('savePreAuthHash / restorePreAuthHash', () => {
   it('matches main.tsx usage: restore-or-save short-circuit', () => {
     // Phase 1: first visit with share link — restore returns null, save captures hash
     mockHash = '#/share/4XyZabc123?server=wss%3A%2F%2Fsync.automerge.org';
-    restorePreAuthHash() || savePreAuthHash();
+    if (!restorePreAuthHash()) savePreAuthHash();
 
     expect(mockStorage.get('quarto-hub-pre-auth-hash'))
       .toBe('#/share/4XyZabc123?server=wss%3A%2F%2Fsync.automerge.org');
 
     // Phase 2: return from auth redirect — restore succeeds, save is skipped
     mockHash = '';
-    restorePreAuthHash() || savePreAuthHash();
+    if (!restorePreAuthHash()) savePreAuthHash();
 
     expect(mockHash).toBe('#/share/4XyZabc123?server=wss%3A%2F%2Fsync.automerge.org');
     // sessionStorage should be clean and not re-saved

@@ -2,8 +2,9 @@
 //! (`/__api__/v1/…`). All requests go through [`PublishHost::http`], so
 //! tests drive the whole flow against canned responses.
 //!
-//! Auth header: `Authorization: Key <api key>` (Connect also accepts
-//! `Bearer`; `Key` is what Q1 and rsconnect send).
+//! Auth header: `Authorization: Key <api key>` for an API key (what Q1
+//! and rsconnect send), `Authorization: Bearer <token>` for an OAuth
+//! access token from `posit connect token`. See [`ConnectAuth`].
 
 use serde::Deserialize;
 
@@ -66,19 +67,50 @@ pub enum CreateResult {
     NameTaken,
 }
 
+/// What a request authenticates with.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ConnectAuth {
+    /// A Connect API key.
+    ApiKey(String),
+    /// An OAuth access token.
+    Bearer(String),
+}
+
+impl ConnectAuth {
+    /// The `Authorization` header value.
+    pub fn header_value(&self) -> String {
+        match self {
+            ConnectAuth::ApiKey(key) => format!("Key {key}"),
+            ConnectAuth::Bearer(token) => format!("Bearer {token}"),
+        }
+    }
+}
+
+impl std::fmt::Debug for ConnectAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ConnectAuth::ApiKey(_) => "ApiKey(<redacted>)",
+            ConnectAuth::Bearer(_) => "Bearer(<redacted>)",
+        })
+    }
+}
+
 pub struct ConnectClient<'h> {
     host: &'h dyn PublishHost,
     /// Normalized server URL (scheme, trailing slash).
     server: String,
-    api_key: String,
+    /// The `Authorization` header value ([`ConnectAuth::header_value`]).
+    authorization: String,
 }
 
 impl<'h> ConnectClient<'h> {
-    pub fn new(host: &'h dyn PublishHost, server: &str, api_key: &str) -> Self {
+    /// `authorization` is the whole `Authorization` header value, as
+    /// [`ConnectAuth::header_value`] gives it.
+    pub fn new(host: &'h dyn PublishHost, server: &str, authorization: &str) -> Self {
         Self {
             host,
             server: server.to_string(),
-            api_key: api_key.to_string(),
+            authorization: authorization.to_string(),
         }
     }
 
@@ -88,7 +120,7 @@ impl<'h> ConnectClient<'h> {
 
     fn request(&self, method: HttpMethod, path: &str) -> HttpRequest {
         HttpRequest::new(method, format!("{}__api__/v1/{path}", self.server))
-            .header("Authorization", format!("Key {}", self.api_key))
+            .header("Authorization", self.authorization.clone())
             .header("Accept", "application/json")
     }
 
@@ -103,15 +135,20 @@ impl<'h> ConnectClient<'h> {
             })
     }
 
-    /// The account the API key belongs to.
+    /// The account the credential belongs to.
     pub async fn whoami(&self) -> Result<User, PublishError> {
         let resp = self.send(self.request(HttpMethod::Get, "user")).await?;
         if resp.status == 401 {
             return Err(PublishError::Unauthorized {
                 provider: PROVIDER_NAME,
                 source: anyhow::anyhow!(
-                    "Posit Connect at {} rejected the API key (HTTP 401)",
-                    self.server
+                    "Posit Connect at {} rejected the {} (HTTP 401)",
+                    self.server,
+                    if self.authorization.starts_with("Bearer ") {
+                        "access token"
+                    } else {
+                        "API key"
+                    }
                 ),
             });
         }

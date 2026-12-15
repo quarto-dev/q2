@@ -32,6 +32,11 @@ const FIXTURE = [
     '',
 ].join('\n');
 
+const SOFT_BREAK_FIXTURE = FIXTURE.replace(
+    'The quick brown fox',
+    'A leading line\nThe quick brown fox',
+);
+
 /** Page-viewport coordinates of a word edge inside a preview block (the
  *  preview renders in an iframe, so the iframe offset is added). `inset`
  *  nudges the point INTO the word so the drag press lands on a glyph, not on
@@ -120,10 +125,10 @@ async function editorState(page: Page) {
     });
 }
 
-async function dragOpen(page: Page): Promise<void> {
+async function dragOpen(page: Page, fixture = FIXTURE): Promise<void> {
     server = await startPreviewServer({
         allowEdit: true,
-        fixtureFiles: [{ path: 'index.qmd', content: FIXTURE }],
+        fixtureFiles: [{ path: 'index.qmd', content: fixture }],
     });
     await page.goto(server.url);
     await page.waitForFunction(() => {
@@ -195,6 +200,24 @@ test.describe('bd-abo9m23f — drag selection carries into the rich-text editor'
         expect(state.selText).toContain('brown fox jumps');
         expect(state.selInEditor).toBe(true);
         expect(state.backward, 'a right-to-left drag must stay backward in the editor').toBe(true);
+    });
+
+    test('a soft break elsewhere in the paragraph does not perturb the dragged selection', async ({ page }) => {
+        await dragOpen(page, SOFT_BREAK_FIXTURE);
+
+        const from = await wordPoint(page, 0, 'quick', 'start');
+        const to = await wordPoint(page, 0, 'lazy', 'end');
+        await drag(page, from, to);
+
+        await page.frameLocator('iframe').locator('.ProseMirror').waitFor({ timeout: 10_000 });
+        await expect
+            .poll(async () => (await editorState(page)).collapsed, { timeout: 5_000 })
+            .toBe(false);
+
+        const state = await editorState(page);
+        expect(state.selText).toBe(state.recordedAtPointerup);
+        expect(state.selText).toContain('brown fox jumps');
+        expect(state.selInEditor).toBe(true);
     });
 
     test('cross-block drag opens no editor and leaves the selection intact', async ({ page }) => {
