@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-15
+
+- [`14e6d2bff`](https://github.com/quarto-dev/q2/commits/14e6d2bff): Show the error on the projects home when a project fails to open, instead of returning there silently
+
 ### 2026-12-10
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
