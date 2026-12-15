@@ -202,27 +202,45 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
     if (kind === 'explicit') expect(navigateToProjectSelector).toHaveBeenCalledWith({ replace: true });
   });
 
-  // Workspace reports a failed open by setting the error and navigating to
-  // the selector; the route change then calls disconnectForRoute. With no
-  // project open, that error is the only record of the failure (bd-e1x239z5).
-  it('keeps the open error when the route disconnect follows a failed open', async () => {
+  // Workspace reports an open failure by setting the error and navigating
+  // to the selector; the route change then calls disconnectForRoute with
+  // keepError, which must still close the open project (bd-e1x239z5).
+  it('keeps the error but closes the open project on a keepError route disconnect', async () => {
     const { result } = renderLifecycle();
     await openProject(result);
-    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+    seedConnectionSnapshot(result);
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
 
     await act(async () => {
-      await expect(
-        result.current.openProject(projectB, result.current.operationGenerationRef.current),
-      ).rejects.toThrow('index document is unavailable');
-    });
-    act(() => result.current.setConnectionError('index document is unavailable'));
-    await act(async () => {
-      await result.current.disconnectForRoute(result.current.operationGenerationRef.current);
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { keepError: true });
     });
 
     expect(h.disconnect).toHaveBeenCalledTimes(1);
     expect(result.current.project).toBeNull();
+    expect(result.current.files).toEqual([]);
+    expect(result.current.isOnline).toBe(false);
+    expect(result.current.connectionError).toBe('Project not found. It may have been deleted.');
+  });
+
+  // A failed open started from a URL has no selector click behind it; the
+  // recorded attempt is what gives the home's error banner a Retry, so it
+  // must survive the route disconnect too.
+  it('records a failed open as the retry target and keeps it on a keepError route disconnect', async () => {
+    const { result } = renderLifecycle();
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectB, result.current.operationGenerationRef.current, 'docs/intro.qmd'),
+      ).rejects.toThrow('index document is unavailable');
+    });
+    act(() => result.current.setConnectionError('index document is unavailable'));
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { keepError: true });
+    });
+
     expect(result.current.connectionError).toBe('index document is unavailable');
+    expect(result.current.lastOpenAttempt).toEqual({ project: projectB, filePathOverride: 'docs/intro.qmd' });
   });
 });
 

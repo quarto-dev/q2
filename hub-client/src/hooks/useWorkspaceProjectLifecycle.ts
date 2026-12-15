@@ -129,14 +129,7 @@ export function useWorkspaceProjectLifecycle({
   const [lastOpenAttempt, setLastOpenAttempt] = useState<
     { project: ProjectEntry; filePathOverride?: string } | null
   >(null);
-  const projectRef = useRef(project);
-  const connectionErrorRef = useRef(connectionError);
-  useLayoutEffect(() => {
-    projectRef.current = project;
-    connectionErrorRef.current = connectionError;
-  }, [project, connectionError]);
-
-  const clearConnectionSnapshot = useCallback(() => {
+  const clearSyncSnapshot = useCallback(() => {
     setProject(null);
     setFiles([]);
     setFolders([]);
@@ -145,8 +138,11 @@ export function useWorkspaceProjectLifecycle({
     setBinaryFileVersions(new Map());
     setFileContents(new Map());
     setIsOnline(false);
-    setConnectionError(null);
   }, []);
+  const clearConnectionSnapshot = useCallback(() => {
+    clearSyncSnapshot();
+    setConnectionError(null);
+  }, [clearSyncSnapshot]);
   const resetConnectionSnapshot = useCallback(() => {
     clearConnectionSnapshot();
     setLastOpenAttempt(null);
@@ -176,17 +172,26 @@ export function useWorkspaceProjectLifecycle({
     onTeardown?.(teardownWorkspace);
   }, [onTeardown, teardownWorkspace]);
 
-  const openProject = useCallback(async (targetProject: ProjectEntry, generation: number) => {
+  // A failed open is recorded as the retry target for the home's error
+  // banner, whether the open came from a selector click or a URL.
+  const openProject = useCallback(async (targetProject: ProjectEntry, generation: number, filePathOverride?: string) => {
     const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
     if (!operationIsCurrent(generation) || newAuthorId === null) return false;
     clearConnectionSnapshot();
-    const { files: loadedFiles, contents } = await connectAndLoadContents(
-      targetProject.syncServer,
-      targetProject.indexDocId,
-      newAuthorId,
-      screenName,
-      cursorColor,
-    );
+    let loaded: Awaited<ReturnType<typeof connectAndLoadContents>>;
+    try {
+      loaded = await connectAndLoadContents(
+        targetProject.syncServer,
+        targetProject.indexDocId,
+        newAuthorId,
+        screenName,
+        cursorColor,
+      );
+    } catch (err) {
+      if (operationIsCurrent(generation)) setLastOpenAttempt({ project: targetProject, filePathOverride });
+      throw err;
+    }
+    const { files: loadedFiles, contents } = loaded;
     if (!operationIsCurrent(generation)) return false;
     setProject(targetProject);
     setFiles(loadedFiles);
@@ -194,17 +199,15 @@ export function useWorkspaceProjectLifecycle({
     return true;
   }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent, clearConnectionSnapshot]);
 
-  // With no project open, connectionError reports a failed open (Workspace
-  // navigates to the selector after setting it), so the route disconnect
-  // keeps it for the selector to show.
-  const disconnectForRoute = useCallback(async (generation: number) => {
-    const failedOpenError = projectRef.current === null ? connectionErrorRef.current : null;
+  // keepError: Workspace set connectionError and then navigated to the
+  // selector to report it, so keep the error and its retry target there.
+  const disconnectForRoute = useCallback(async (generation: number, options?: { keepError?: boolean }) => {
     if (isLocalEditor()) await disconnectProjectForRuntime();
     else await disconnect();
     if (!operationIsCurrent(generation)) return;
-    resetConnectionSnapshot();
-    if (failedOpenError !== null) setConnectionError(failedOpenError);
-  }, [operationIsCurrent, resetConnectionSnapshot]);
+    if (options?.keepError) clearSyncSnapshot();
+    else resetConnectionSnapshot();
+  }, [operationIsCurrent, clearSyncSnapshot, resetConnectionSnapshot]);
 
   const connectToSharedProject = useCallback(
     async (
@@ -316,7 +319,7 @@ export function useWorkspaceProjectLifecycle({
     setLastOpenAttempt({ project: selectedProject, filePathOverride });
 
     try {
-      const opened = await openProject(selectedProject, generation);
+      const opened = await openProject(selectedProject, generation, filePathOverride);
       if (!opened) return;
       setLastOpenAttempt(null);
 

@@ -410,6 +410,7 @@ function Workspace({
   // Track if we've done the initial URL-based navigation
   const initialLoadRef = useRef(false);
   const skipShareScrubDisconnectRef = useRef(false);
+  const keepErrorOnSelectorRef = useRef(false);
 
   // Choose between the collections-based projects home and the classic modal
   // selector. Persisted so the choice survives reloads.
@@ -636,6 +637,15 @@ function Workspace({
   // circular dependencies (the callback would need navigateToProjectSelector
   // which isn't defined until after useRouting returns).
   const prevRouteRef = useRef<Route>(route);
+
+  // Report a project-route failure on the selector: the route change that
+  // follows disconnects with keepError, so the message survives it.
+  const showErrorOnSelector = useCallback((message: string) => {
+    setConnectionError(message);
+    keepErrorOnSelectorRef.current = true;
+    navigateToProjectSelector({ replace: true });
+  }, [setConnectionError, navigateToProjectSelector]);
+
   useEffect(() => {
     const prevRoute = prevRouteRef.current;
     prevRouteRef.current = route;
@@ -665,7 +675,9 @@ function Workspace({
       const generation = operationGenerationRef.current;
       if (!operationIsCurrent(generation) || unsupportedLocalRoute) return;
       if (route.type === 'project-selector') {
-        await disconnectForRoute(generation);
+        const keepError = keepErrorOnSelectorRef.current;
+        keepErrorOnSelectorRef.current = false;
+        await disconnectForRoute(generation, { keepError });
       } else if (route.type === 'project' || route.type === 'file') {
         // Navigating to a project (possibly different from current)
         const currentProjectId = project?.id;
@@ -676,16 +688,14 @@ function Workspace({
           if (targetProject) {
             setConnectionError(null);
             try {
-              await openProject(targetProject, generation);
+              await openProject(targetProject, generation, route.type === 'file' ? route.filePath : undefined);
             } catch (err) {
               if (!operationIsCurrent(generation)) return;
-              setConnectionError(err instanceof Error ? err.message : String(err));
-              navigateToProjectSelector({ replace: true });
+              showErrorOnSelector(err instanceof Error ? err.message : String(err));
             }
           } else {
             // Project not found in IndexedDB
-            setConnectionError(`Project not found. It may have been deleted.`);
-            navigateToProjectSelector({ replace: true });
+            showErrorOnSelector(`Project not found. It may have been deleted.`);
           }
         }
         // If same project, file navigation will be handled by Editor (Phase 2)
@@ -693,7 +703,7 @@ function Workspace({
     };
 
     handleRouteChange();
-  }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError]);
+  }, [route, project, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError, showErrorOnSelector]);
 
   // Handle initial URL-based navigation
   const { linkProjectSet, mergeIntoProjectSet } = projectSetActions;
@@ -778,11 +788,10 @@ function Workspace({
         if (targetProject) {
           setConnectionError(null);
           try {
-            await openProject(targetProject, generation);
+            await openProject(targetProject, generation, route.type === 'file' ? route.filePath : undefined);
           } catch (err) {
             if (!operationIsCurrent(generation)) return;
-            setConnectionError(err instanceof Error ? err.message : String(err));
-            navigateToProjectSelector({ replace: true });
+            showErrorOnSelector(err instanceof Error ? err.message : String(err));
           }
         } else if (isEphemeralStorage()) {
           // Ephemeral storage mode (bd-sw4xy1vw) keeps no project
@@ -802,19 +811,17 @@ function Workspace({
             });
             return;
           }
-          setConnectionError(`Project not found. It may have been deleted.`);
-          navigateToProjectSelector({ replace: true });
+          showErrorOnSelector(`Project not found. It may have been deleted.`);
         } else {
           // Project not found - show error and stay on project selector
-          setConnectionError(`Project not found. It may have been deleted.`);
-          navigateToProjectSelector({ replace: true });
+          showErrorOnSelector(`Project not found. It may have been deleted.`);
         }
       }
       // If route is 'project-selector', do nothing - we're already there
     };
 
     loadFromUrl();
-  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError, linkProjectSet, mergeIntoProjectSet]);
+  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError, linkProjectSet, mergeIntoProjectSet, showErrorOnSelector]);
 
   const handleSaveRequest = useCallback(async () => {
     if (!isLocalEditor()) {
