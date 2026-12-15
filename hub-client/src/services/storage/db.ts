@@ -11,6 +11,7 @@ import { DB_NAME, STORES } from './types';
 import { CURRENT_DB_VERSION, getStructuralMigrations } from './migrations';
 import { logMigration, runMigrations } from './migrationRunner';
 import { isEphemeralStorage } from '../ephemeralStorage';
+import { persistenceReporter } from '../indexedDbPersistence';
 import { createMemoryHubDatabase } from './memoryDb';
 
 /**
@@ -42,6 +43,54 @@ export async function getDb(): Promise<IDBPDatabase> {
       : openRealDb();
   }
   return dbPromise;
+}
+
+export async function putRecord(
+  db: IDBPDatabase,
+  store: string,
+  value: unknown,
+): Promise<void> {
+  try {
+    const tx = db.transaction(store, 'readwrite');
+    if (!('done' in tx)) {
+      await db.put(store, value);
+      return;
+    }
+    try {
+      await tx.objectStore(store).put(value);
+      await tx.done;
+    } catch (error) {
+      await tx.done.catch(() => {});
+      throw error;
+    }
+  } catch (error) {
+    persistenceReporter.report({ operation: 'save', error });
+    throw error;
+  }
+}
+
+export async function deleteRecord(
+  db: IDBPDatabase,
+  store: string,
+  key: IDBValidKey,
+): Promise<void> {
+  try {
+    const tx = db.transaction(store, 'readwrite');
+    if (!('done' in tx)) {
+      await db.delete(store, key);
+      return;
+    }
+    try {
+      await tx.objectStore(store).delete(key);
+      await tx.done;
+    } catch (error) {
+      await tx.done.catch(() => {});
+      throw error;
+    }
+  } catch (error) {
+    persistenceReporter.report({ operation: 'remove', error });
+    throw error;
+  }
 }
 
 async function openRealDb(): Promise<IDBPDatabase> {

@@ -16,6 +16,8 @@ clap.workspace = true
 # Global allocator for the native CLI; see the `#[global_allocator]` in main.rs.
 mimalloc = "0.1"
 anyhow.workspace = true
+# Split `q2 hub --token-command` into a program and its arguments.
+shlex = "2"
 async-trait.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -114,6 +116,9 @@ dunce = "1"
 # lmd fixture snapshots (tests/integration/lmd_snapshots.rs).
 insta.workspace = true
 tempfile = "3"
+# Reading back the text of the PDF a real TeX engine builds (tests/integration/tex_pdf_render.rs);
+# the same pin quarto-test uses.
+pdf-extract = { git = "https://github.com/gordonwoodhull/pdf-extract", rev = "b1371931381491fe2557c013d99cc3671f6e28c3" }
 pampa.workspace = true
 sha2 = "0.11"
 walkdir.workspace = true

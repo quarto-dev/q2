@@ -7,7 +7,7 @@
 //!
 //! This drives the real `q2` binary the way a user would, isolating
 //! kernel connection files via `JUPYTER_RUNTIME_DIR` (honored by
-//! `runtimelib::dirs::runtime_dir()`). A watcher thread records each
+//! `jupyter_zmq_client::dirs::runtime_dir()`). A watcher thread records each
 //! kernel's ports while the render runs; after the process exits the
 //! test asserts every observed kernel is dead and its connection file
 //! removed.
@@ -43,7 +43,7 @@ pub(crate) fn jupyter_available() -> bool {
 /// test. The error message names the kernel, the searched dirs, and
 /// the kernels that *were* found.
 pub(crate) fn python3_kernel_available() -> bool {
-    // find_kernelspec is async and runtimelib's `jupyter --paths`
+    // find_kernelspec is async and jupyter-zmq-client's `jupyter --paths`
     // probe needs a Tokio reactor; pollster provides none. This test
     // is deliberately not #[tokio::test], so build a short-lived
     // current-thread runtime for the probe (same pattern as
@@ -282,7 +282,7 @@ fn assert_no_kernel_left_behind(r: &Rendered) {
 #[test]
 fn render_leaves_no_kernel_behind() {
     if !jupyter_available() {
-        eprintln!("Skipping test: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "Skipping test: jupyter not available");
         return;
     }
     if !python3_kernel_available() {
@@ -319,7 +319,7 @@ sys.exit(subprocess.call(argv))
 #[test]
 fn a_kernel_start_retried_after_a_port_conflict_leaves_no_kernel_behind() {
     if !jupyter_available() {
-        eprintln!("Skipping test: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "Skipping test: jupyter not available");
         return;
     }
     if !python3_kernel_available() {

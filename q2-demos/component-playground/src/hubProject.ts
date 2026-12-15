@@ -8,14 +8,9 @@
 import { useEffect, useState } from 'react';
 import type { Repo } from '@automerge/automerge-repo';
 import { connect, getFileContent, getFileHandle, isConnected, type FileEntry } from '@quarto/preview-runtime';
+import { INDEX_DOC_ID, SYNC_SERVER_URL } from './hubConfig';
 
-// This page's own origin, which the dev server proxies to the hub
-// (vite.config.ts). The hub refuses a WebSocket whose Origin differs from
-// its Host, and its session cookie is only sent same-site, so the demos
-// cannot connect to a hub on another origin directly.
-export const SYNC_SERVER_URL = `${window.location.origin.replace(/^http/, 'ws')}/ws`;
-export const INDEX_DOC_ID = 'automerge:2t9ZYdN85oy3ubaoEUrJB6rcpEYc';
-export const FILE_PATH = 'a.qmd';
+export { FILE_PATH, INDEX_DOC_ID, SYNC_SERVER_URL } from './hubConfig';
 
 // One project load per server, shared across demos and React's dev
 // double-mount: two overlapping `connect` calls on the runtime's single

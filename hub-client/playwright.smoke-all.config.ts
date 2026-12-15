@@ -6,7 +6,7 @@ import baseConfig from './playwright.config';
  *
  * ## Why this is a separate config
  *
- * The base config (`playwright.config.ts`) lists `**​/smoke-all.spec.ts` in
+ * The base config (`playwright.config.ts`) lists `smoke-all.spec.ts` in
  * `testIgnore` so the per-push/PR gate runs only the fast custom specs. A
  * positional path argument on the CLI (`npx playwright test e2e/smoke-all.spec.ts`)
  * is applied as a *filter* on the candidate set that survives `testIgnore` — it

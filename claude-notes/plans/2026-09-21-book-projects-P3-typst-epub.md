@@ -40,7 +40,7 @@ Wire P2's merge mechanism through the two real single-file book formats end-to-e
 - [x] Test: `book.cover-image` set, no explicit `epub-cover-image` — the rendered `.epub`\'s OPF manifest marks the derived cover with `properties="cover-image"`.
   - `book_epub.rs::book_cover_image_derives_epub_cover_image_opf_property` GREEN. RED-state verified: with the derivation temporarily disabled the test fails (the `cover-image` marker comes from the derivation wiring, not from `cover.png`\'s presence as a media file).
   - Implementation (item below) landed in `single_file_render.rs` post-merge: EPUB-only, `book.cover-image` → top-level `epub-cover-image` (project-root-relative after stripping a leading `/`), skipped when the author set `epub-cover-image` explicitly. The consumer (`pandoc_write.rs::epub_extra_args`) resolves it doc-relative against the synthetic merged input, whose doc dir *is* the project root.
-- [x] Test: `q2 render <book> --to docx` produces a clear diagnostic naming the unsupported combination, not a silent per-chapter render and not a panic.
+- [x] Test: `q2 render <book> --to docx` produces a clear diagnostic naming the unsupported combination, not a silent per-chapter render and not a panic. *(Superseded for docx by the [DOCX book output epic](2026-12-05-docx-book-output.md).)*
   - `crates/quarto/tests/integration/book_docx_diagnostic_e2e.rs::e2e_book_to_docx_fails_with_q_5_33_diagnostic` — drives the real `q2` binary (`CARGO_BIN_EXE_q2`): non-zero exit, no panic, `Q-5-33` + the named target format in the output, no `.docx` produced. GREEN.
   - **E2E record (manual probe, `cargo run --bin q2 -- render .tmp-unnum-app-probe --to docx`):** exit 1, stderr exactly —
     ``Error [Q-5-33]: Book projects cannot render to `docx` `` /

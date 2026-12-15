@@ -116,8 +116,9 @@ export interface PreviewContextValue {
      *    activated block; recreate it (direction-aware) in the editor.
      * Written by `useBlockEditHover`'s `activate()` (the single activation
      * site that opens a block — both fresh-open and click-switch flow through
-     * it) and read exactly ONCE by `RichTextEditor` at mount, which replays
-     * the coords through `posAtCoords` instead of focusing end-of-block.
+     * it) and read exactly ONCE by `RichTextEditor` at mount, which uses exact
+     * text offsets when possible and `posAtCoords` otherwise instead of
+     * focusing end-of-block.
      *
      * The reader CLEARS it after consuming so a self-heal re-anchor remount
      * can't reuse stale coordinates (after a reflow they point at the wrong

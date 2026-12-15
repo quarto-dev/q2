@@ -50,6 +50,8 @@ interface FormatSpec {
   assertions: AssertionFn[];
   checkWarnings: boolean;
   expectsError: boolean;
+  /** The Rust runner's `expect-fail` tag: this format's spec is known not to pass yet (plan 6.12). */
+  expectFail: boolean;
 }
 
 type AssertionFn = (result: WasmRenderResult) => void;
@@ -99,6 +101,7 @@ function parseFormatSpec(format: string, value: Record<string, unknown>, options
   const assertions: AssertionFn[] = [];
   let checkWarnings = true;
   let expectsError = false;
+  let expectFail = false;
 
   if (value && typeof value === 'object') {
     for (const [key, assertionValue] of Object.entries(value)) {
@@ -155,13 +158,20 @@ function parseFormatSpec(format: string, value: Record<string, unknown>, options
           // Parse but don't check — filesystem assertions are no-ops in WASM
           break;
         case 'ensureTypstFileRegexMatches':
+        case 'ensureLatexFileRegexMatches':
         case 'ensurePdfRegexMatches':
         case 'ensurePdfTextPositions':
         case 'ensurePdfMetadata':
-          // Parse but don't check — Typst/PDF-only assertions. WASM only
+          // Parse but don't check — Typst/LaTeX/PDF-only assertions. WASM only
           // renders HTML (see the `spec.format !== 'html'` skip below), so
           // these never actually run; they just need to be recognized here
           // so a `typst:` tests block doesn't throw before that skip fires.
+          break;
+        case 'expect-fail':
+          // Rust-runner tag (plan 6.12): this format's spec is known not to pass yet. Like the Rust
+          // runner, invert it: an HTML spec that fails is the expected outcome, and one that passes
+          // fails the run, so the tag comes off when a fix lands.
+          expectFail = true;
           break;
         case 'dom-parity':
           // Opt-in flag for the preview <-> render DOM parity runner
@@ -174,7 +184,7 @@ function parseFormatSpec(format: string, value: Record<string, unknown>, options
     }
   }
 
-  return { format, assertions, checkWarnings, expectsError };
+  return { format, assertions, checkWarnings, expectsError, expectFail };
 }
 
 // ---------------------------------------------------------------------------
@@ -427,6 +437,7 @@ describe('smoke-all WASM tests', () => {
           continue;
         }
 
+        const failuresBefore = failures.length;
         try {
           wasm.vfs_clear();
           const { vfsPath, projectFiles } = await populateVfs(wasm, testFile);
@@ -461,6 +472,14 @@ describe('smoke-all WASM tests', () => {
           passed++;
         } catch (e) {
           failures.push(`${relPath} [${spec.format}]: ${(e as Error).message}`);
+        } finally {
+          if (spec.expectFail) {
+            // Known not to pass yet: its failures are the expected outcome; a clean pass is the failure.
+            const failedAsExpected = failures.splice(failuresBefore).length > 0;
+            if (!failedAsExpected) {
+              failures.push(`${relPath} [${spec.format}]: tagged expect-fail but passed; remove the tag`);
+            }
+          }
         }
       }
     }

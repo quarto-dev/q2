@@ -1,0 +1,47 @@
+---
+title: "Test"
+format: 
+  beamer:
+    variant: -smart
+    # this is is needed to not triggered pdf recipe
+    output-ext: tex
+  beamer+without: 
+    # this is is needed to not triggered pdf recipe
+    output-ext: tex
+  beamer-smart: 
+    # this is is needed to not triggered pdf recipe
+    output-ext: tex
+_quarto:
+  # Quarto 1 also asserts an INFO message `to: <format>` per spec. That line is Quarto 1's
+  # echo of the Pandoc defaults file, which q2 omits on purpose (plan 3.5), so it is dropped.
+  tests:
+    beamer:
+      ensureFileRegexMatches:
+        - []
+        - 
+          # beamer should be detected and not trigger colorlinks by default
+          - 'linkcolor=\{blue\}'
+          - "``marks''"
+          - "`here'"
+    beamer-smart:
+      ensureFileRegexMatches:
+        - []
+        - 
+          # beamer should be detected and not trigger colorlinks by default
+          - 'linkcolor=\{blue\}'
+          # setting extensions to format works
+          - "``marks''"
+          - "`here'"
+    beamer+without:
+      ensureFileRegexMatches:
+        - 
+          - "``marks''"
+          - "`here'"
+        - 
+          - 'linkcolor=\{blue\}'
+---
+
+## Quarto
+
+
+Test the quotation "marks" here and 'here'.

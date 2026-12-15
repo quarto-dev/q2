@@ -1405,6 +1405,21 @@ fn table_can_use_pipe_format(table: &Table) -> bool {
         return false;
     }
 
+    // Nor for foot rows (`footer-rows`) or cell attributes (bd-j3azqw1a,
+    // bd-ujmhufrf).
+    if !table.foot.rows.is_empty() {
+        return false;
+    }
+    let mut all_cells = table
+        .head
+        .rows
+        .iter()
+        .chain(table.bodies.iter().flat_map(|b| b.body.iter()))
+        .flat_map(|row| row.cells.iter());
+    if all_cells.any(|cell| !is_empty_attr(&cell.attr)) {
+        return false;
+    }
+
     // Check header rows
     for row in &table.head.rows {
         for cell in &row.cells {
@@ -1547,6 +1562,12 @@ fn write_list_table(
         attrs.push(format!("header-rows=\"{}\"", header_row_count));
     }
 
+    // bd-j3azqw1a: the foot rows are written last, after the body rows;
+    // `footer-rows` tells the reader to move them back into the foot.
+    if !table.foot.rows.is_empty() {
+        attrs.push(format!("footer-rows=\"{}\"", table.foot.rows.len()));
+    }
+
     // GH #1335: the reader stores `header-cols` (default 0) as the
     // body's `rowhead_columns`.
     let header_cols = table_rowhead_columns(table);
@@ -1661,25 +1682,34 @@ fn write_list_table(
             }
             write!(buf, "- ")?;
 
-            // Check if we need to add cell attributes (colspan, rowspan, align)
-            let needs_attrs =
-                cell.col_span > 1 || cell.row_span > 1 || cell.alignment != Alignment::Default;
+            // Cell attributes (colspan, rowspan, align, and the cell's own
+            // id/classes/kvs, bd-ujmhufrf) go in a leading empty span.
+            let needs_attrs = cell.col_span > 1
+                || cell.row_span > 1
+                || cell.alignment != Alignment::Default
+                || !is_empty_attr(&cell.attr);
 
             if needs_attrs {
-                write!(buf, "[]")?;
-                write!(buf, "{{")?;
-                let mut attr_parts: Vec<String> = Vec::new();
+                let (id, classes, own_kvs) = &*cell.attr;
+                let mut kvs: LinkedHashMap<String, String> = LinkedHashMap::new();
                 if cell.col_span > 1 {
-                    attr_parts.push(format!("colspan=\"{}\"", cell.col_span));
+                    kvs.insert("colspan".to_string(), cell.col_span.to_string());
                 }
                 if cell.row_span > 1 {
-                    attr_parts.push(format!("rowspan=\"{}\"", cell.row_span));
+                    kvs.insert("rowspan".to_string(), cell.row_span.to_string());
                 }
                 if cell.alignment != Alignment::Default {
-                    attr_parts.push(format!("align=\"{}\"", alignment_to_char(&cell.alignment)));
+                    kvs.insert(
+                        "align".to_string(),
+                        alignment_to_char(&cell.alignment).to_string(),
+                    );
                 }
-                write!(buf, "{}", attr_parts.join(" "))?;
-                write!(buf, "}} ")?;
+                for (k, v) in own_kvs {
+                    kvs.insert(k.clone(), v.clone());
+                }
+                write!(buf, "[]")?;
+                write_attr(&(id.clone(), classes.clone(), kvs), buf, ctx)?;
+                write!(buf, " ")?;
             }
 
             // Write cell content. Three shapes:

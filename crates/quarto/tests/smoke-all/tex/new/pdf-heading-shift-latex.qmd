@@ -1,0 +1,20 @@
+---
+title: Heading shift in the PDF
+format:
+  pdf:
+    keep-tex: true
+number-sections: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfRegexMatches:
+        - ['\b1\s+HSHIFTONE', '\b1\.1\s+HSHIFTTWO', '\b2\s+HSHIFTTHREE']
+        - ['\b0\s+HSHIFTONE', '\b0\.1\s+HSHIFTTWO', '\b1\.2\s+HSHIFTTHREE']
+---
+
+## HSHIFTONE
+
+### HSHIFTTWO
+
+## HSHIFTTHREE

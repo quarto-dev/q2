@@ -662,7 +662,7 @@ fn key_or_uses_the_callers_default_only_when_nothing_decided() {
 
 /// The resolver is called per keystroke with the editor buffer, so it must
 /// read the front matter only. By construction: the module reads documents
-/// through `document_layer_from_content` and never names a document parser.
+/// through `EarlyMetadata::build` (front matter only) and never names a document parser.
 #[test]
 fn the_resolver_never_runs_the_document_parser() {
     let source = include_str!("../format_resolution.rs");
@@ -673,7 +673,7 @@ fn the_resolver_never_runs_the_document_parser() {
             "format_resolution.rs must not call the document parser ({parser})"
         );
     }
-    assert!(production.contains("DocumentLayer::Content"));
+    assert!(production.contains("EarlyMetadata::build"));
 }
 
 /// A body the markdown parser would spend its time on (or reject) does not
@@ -700,4 +700,46 @@ fn the_body_of_the_buffer_is_never_read() {
         "resolve_document_format on a {} byte buffer: {elapsed:?}",
         content.len()
     );
+}
+
+// ── the early view is the only layer source ──────────────────────────────
+
+/// `book-scope` is read at the top level only: the format depends on the
+/// scope, so the scope cannot depend on `format.<x>`. A value nested under
+/// any format, in any layer, never decides the scope.
+#[test]
+fn book_scope_is_never_read_under_a_format_in_any_layer() {
+    let nested = "format:\n  typst:\n    book-scope: chapter\n";
+    let quarto = format!("{BOOK}{nested}");
+    let f = Fixture::new(
+        &quarto,
+        &[
+            ("index.qmd", "# I\n"),
+            ("sub/_metadata.yml", nested),
+            ("sub/doc.qmd", &ch(nested.trim_end())),
+        ],
+    );
+    let rt = MetaRuntime::new(Some(
+        json!({"format": {"typst": {"book-scope": "chapter"}}}),
+    ));
+    let p = f.project(&rt);
+    let r = resolve_render_scope(&p, &active(&f, "sub/doc.qmd"), &rt);
+    assert_eq!((r.value, r.explicit), (BookScope::Chapter, None));
+    let r = resolve_render_scope(&p, &RenderMode::Full, &rt);
+    assert_eq!((r.value, r.explicit), (BookScope::Book, None));
+}
+
+/// Layers come from `EarlyMetadata` (plan 1.1): this module neither collects
+/// them nor builds `MetadataLayer`s by hand.
+#[test]
+fn the_resolver_takes_its_layers_from_the_early_view() {
+    let source = include_str!("../format_resolution.rs");
+    let production = source.split("#[cfg(test)]").next().unwrap();
+    for forbidden in ["collect_metadata_layers", "MetadataLayer {", "LayerInputs"] {
+        assert!(
+            !production.contains(forbidden),
+            "format_resolution.rs must not build layers itself ({forbidden})"
+        );
+    }
+    assert!(production.contains("EarlyMetadata::"));
 }

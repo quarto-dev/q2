@@ -46,6 +46,7 @@ mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
 mod check_feature_sets;
 mod check_noop_rebuild;
+mod check_skip_ledger;
 mod create_worktree;
 mod dev_setup;
 mod docs_offline_check;
@@ -56,9 +57,13 @@ mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
 mod seed_target;
+mod setup_tex_install;
+mod setup_tex_verify;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
+mod tex_sandbox;
+mod tex_tools;
 mod tree_sitter;
 mod treesitter_crlf;
 mod ts_packages;
@@ -300,8 +305,8 @@ enum Command {
         #[arg(long)]
         skip_hub_mcp_tests: bool,
 
-        /// Skip the hub-client CSS lint (npm run lint:css). Independent of
-        /// --skip-hub-build: it runs in step 1 with the other fail-fast lints.
+        /// Skip the hub-client CSS and embed-contract lints. Independent of
+        /// --skip-hub-build: they run in step 1 with the other fail-fast lints.
         #[arg(long)]
         skip_css_lint: bool,
 
@@ -322,7 +327,7 @@ enum Command {
         #[arg(long)]
         skip_feature_sets: bool,
 
-        /// Include hub-client e2e tests (slower, requires browser).
+        /// Include hub-client and static local-editor e2e tests (slower, requires browsers).
         #[arg(long)]
         e2e: bool,
 
@@ -458,6 +463,42 @@ enum Command {
         /// Copy in full where a copy-on-write clone is not possible.
         #[arg(long)]
         allow_copy: bool,
+    },
+
+    /// Fail if a test skipped itself for a reason the allowlist does not permit.
+    ///
+    /// Reads the skip ledger that tests append to (`QUARTO_SKIP_LEDGER`) and
+    /// fails on any `gate=<id>` line whose id is not in the allowlist. CI runs
+    /// it after nextest.
+    CheckSkipLedger {
+        /// The ledger file (`QUARTO_SKIP_LEDGER`); a missing file is an empty ledger.
+        ledger: std::path::PathBuf,
+
+        /// An allowlist of gates whose skips are permitted. Repeat it to combine several;
+        /// the gates of every list are allowed.
+        #[arg(long, default_value = check_skip_ledger::DEFAULT_ALLOWLIST)]
+        allowlist: Vec<std::path::PathBuf>,
+    },
+
+    /// Build a disposable copy of the TeX tree for the tests that install or
+    /// remove packages, and optionally run them against it.
+    ///
+    /// With no arguments after `--`: create a copy and print `TINYTEX_DIR=` and
+    /// `TINYTEX_SANDBOX_NONCE=` lines to export. With arguments: create a copy,
+    /// run `cargo nextest run <args>` against it with `QUARTO_REQUIRE_SANDBOX=1`,
+    /// and delete it. See `dev-docs/tex.md`.
+    TexSandbox {
+        /// Leave the copy after a failing run (a passing run always deletes it).
+        #[arg(long)]
+        keep: bool,
+
+        /// Delete stale copies (a crash, or a copy that was never deleted).
+        #[arg(long)]
+        clean: bool,
+
+        /// Arguments for `cargo nextest run`.
+        #[arg(last = true)]
+        nextest_args: Vec<String>,
     },
 
     /// Fail if a second `cargo build --bin q2` recompiles anything.
@@ -760,6 +801,18 @@ fn main() -> Result<()> {
             tests,
             rustflags,
         } => check_noop_rebuild::run(profile.as_deref(), tests, rustflags.as_deref()),
+        Command::CheckSkipLedger { ledger, allowlist } => {
+            check_skip_ledger::run(&ledger, &allowlist)
+        }
+        Command::TexSandbox {
+            keep,
+            clean,
+            nextest_args,
+        } => tex_sandbox::run(tex_sandbox::Args {
+            keep,
+            clean,
+            nextest_args,
+        }),
         Command::BuildTraceViewer {} => build_trace_viewer::run(),
         Command::PullExtensionSubtree { name, table } => {
             pull_extension_subtree::run(pull_extension_subtree::Args { name, table })

@@ -1,0 +1,12 @@
+---
+title: Refs div under biblatex
+bibliography: refs.bib
+cite-method: biblatex
+---
+
+As Knuth wrote [@knuth84].
+
+# References
+
+::: {#refs}
+:::

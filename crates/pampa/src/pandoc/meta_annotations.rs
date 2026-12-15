@@ -118,6 +118,35 @@ const ANNOTATIONS: &[(&[&str], Interpretation)] = &[
         &["format", "*", "link-external-filter"],
         Interpretation::PlainString,
     ),
+    // Command-line options and command names for external tools. Read as
+    // markdown, smart typography turned `--debug` into `–debug` (U+2013)
+    // before it reached `texindy`, and would do the same to `--usermode` and
+    // `--repository` in `latex-tlmgr-opts` (bd-hcyzeuc2).
+    (&["latex-makeindex"], Interpretation::PlainString),
+    (&["latex-makeindex-opts"], Interpretation::PlainString),
+    (&["latex-tlmgr-opts"], Interpretation::PlainString),
+    (&["pdf-engine-opts"], Interpretation::PlainString),
+    (&["pdf-engine-opt"], Interpretation::PlainString),
+    (
+        &["format", "*", "latex-makeindex"],
+        Interpretation::PlainString,
+    ),
+    (
+        &["format", "*", "latex-makeindex-opts"],
+        Interpretation::PlainString,
+    ),
+    (
+        &["format", "*", "latex-tlmgr-opts"],
+        Interpretation::PlainString,
+    ),
+    (
+        &["format", "*", "pdf-engine-opts"],
+        Interpretation::PlainString,
+    ),
+    (
+        &["format", "*", "pdf-engine-opt"],
+        Interpretation::PlainString,
+    ),
 ];
 
 /// Interpretation annotated for the value at `path`, if any.
@@ -277,6 +306,27 @@ mod tests {
             annotated_interpretation(&path(&["my", "_quarto", "tests"])),
             None
         );
+    }
+
+    #[test]
+    fn external_tool_options_are_plain_string_top_level_and_per_format() {
+        for key in [
+            "latex-makeindex",
+            "latex-makeindex-opts",
+            "latex-tlmgr-opts",
+            "pdf-engine-opts",
+            "pdf-engine-opt",
+        ] {
+            for p in [path(&[key]), path(&["format", "pdf", key])] {
+                assert_eq!(
+                    annotated_interpretation(&p),
+                    Some(Interpretation::PlainString),
+                    "{p:?}"
+                );
+            }
+        }
+        // Similar keys are not captured.
+        assert_eq!(annotated_interpretation(&path(&["latex-clean"])), None);
     }
 
     #[test]

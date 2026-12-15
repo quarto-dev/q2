@@ -542,6 +542,9 @@ impl ProjectType for WebsiteProjectType {
     ///    (user-provided file wins; otherwise auto-generate when
     ///    `website.site-url` is set).
     ///
+    /// The last, **`write_root_index_redirect`** (GH #1509), writes a
+    /// root `index.html` redirect when the site has no root page.
+    ///
     /// Each hook short-circuits cleanly when its triggering config
     /// is absent, so a website project that opts in to none of
     /// these features just runs the project-artifact flush.
@@ -563,7 +566,7 @@ impl ProjectType for WebsiteProjectType {
         {
             use super::website_post_render::{
                 copy_favicon, copy_footer_images, copy_navbar_logo, write_alias_redirects,
-                write_robots_txt, write_sitemap,
+                write_robots_txt, write_root_index_redirect, write_sitemap,
             };
             copy_favicon(project, runtime, diagnostics)?;
             copy_navbar_logo(project, runtime, diagnostics)?;
@@ -599,6 +602,10 @@ impl ProjectType for WebsiteProjectType {
             // is finalized before the L9 reader extractors read
             // sibling content.
             super::listing::feed::complete_staged_feeds(project, runtime, diagnostics)?;
+            // Root `index.html` redirect when no page rendered there
+            // (GH #1509). Last, as in Q1's `websitePostRender`, which
+            // calls `ensureIndexPage` after everything else.
+            write_root_index_redirect(project, index, output_paths, runtime)?;
         }
         // Suppress unused-warnings on WASM where the cfg block above
         // is empty. The signature is fixed by the trait, and these
@@ -1363,13 +1370,13 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             // Books render only to formats with book support. Unknown
             // (extension) format identifiers fall through — they may
             // be html-based; gating known identifiers is the general
-            // rule P3's docx/pptx diagnostic is one instance of. The gate
+            // rule the pptx diagnostic is one instance of. The gate
             // judges the whole-book format, so it applies only when the
             // requested scope is the book (a chapter may render to any
             // format: FR11).
             // Scope is explicit (P3-D1): the whole book, or the page named on
             // the command line as a standalone document. Only formats that
-            // consolidate a book into one file (typst, epub) have a
+            // consolidate a book into one file (typst, epub, docx) have a
             // whole-book output; `None` behaves as `Book` there. An html
             // Subset render (`q2 render ch1.qmd`) stays on the ordinary
             // per-document path (pinned by book_project_type::
@@ -1446,7 +1453,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             (
                 format!(
                     "The requested `{format}` format has no book support. Book projects \
-                     render only to `html`, `typst`, and `epub`."
+                     render only to `html`, `typst`, `epub`, `docx`, `latex`, and `pdf`."
                 ),
                 "Render to a supported format (`q2 render --to html`), or name a chapter \
                  to render it on its own.",
@@ -1455,7 +1462,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             (
                 format!(
                     "This book project's `format:` is `{format}`, which has no book \
-                     support. Book projects render only to `html`, `typst`, and `epub`."
+                     support. Book projects render only to `html`, `typst`, `epub`, `docx`, `latex`, and `pdf`."
                 ),
                 "Change the project's `format:` key, render to a supported format \
                  (`q2 render --to html`), or name a chapter to render it on its own.",
@@ -1495,7 +1502,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 requested.as_deref(),
                 self.runtime.as_ref(),
             );
-            let format = Format::from_format_string(&resolution.key)
+            let format = Format::resolve(&resolution.key, &crate::early::EarlySettings::default())
                 .map_err(|e| QuartoError::other(format!("format `{}`: {e}", resolution.key)))?;
             entries.push(NamedFile {
                 path: path.clone(),
@@ -1722,7 +1729,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         notices
     }
 
-    /// A book rendered to a format that consolidates it (typst, epub):
+    /// A book rendered to a format that consolidates it (typst, epub, docx):
     /// resolve the explicit scope against the one page named, if any, then
     /// either merge the whole book or render that page alone through
     /// [`crate::project::book::render_chapter_alone`]'s mechanism. A render
@@ -1809,7 +1816,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
     }
 
     /// book-projects P2: the single-file-merge dispatch
-    /// (`run_with_book_support`'s Typst/EPUB branch).
+    /// (`run_with_book_support`'s Typst/EPUB/docx branch).
     ///
     /// Pass 1 and `pre_render()` still run exactly as [`Self::run_inner`]
     /// runs them (plan Decision 2, corrected after reading `run_inner`

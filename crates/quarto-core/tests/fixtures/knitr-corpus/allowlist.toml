@@ -51,3 +51,24 @@ reason = "live knitr indents the whole cell by the option's value (two spaces); 
 name = "s5/01_odd_chunks"
 class = "blocker"
 reason = "the fixture's `listeng` chunk uses a custom knitr engine defined in a setup chunk. knitr runs it, and so does the product (a plain and a recorded `q2 render` of the same document are identical, and Quarto 1 runs it too), but `knitr_claims` claims no custom language, so the cell is unowned and this harness presents an unowned cell as the author's text, a raw fence. The harness presents through `present_document`, not the engine's skeleton path, so the difference is the harness's, not the product's (Gordon, 2026-11-05). Needs `RSQLite`; the case was unavailable until it was installed"
+
+# Plan 9.4: the LaTeX targets. Both entries are a deliberate improvement on knitr's own
+# markdown, recorded for Gordon's review (epic decision 26).
+
+[[entry]]
+name = "options/fig.show/header/02_animate"
+formats = ["pdf", "latex", "beamer"]
+class = "blocker"
+reason = "under a LaTeX target the record holds the `\\animategraphics` block (plan 9.3); knitr's own markdown under capture-off keeps the frames as separate figures with no animation"
+
+[[entry]]
+name = "options/fig.show/yaml/02_animate"
+formats = ["pdf", "latex", "beamer"]
+class = "blocker"
+reason = "under a LaTeX target the record holds the `\\animategraphics` block (plan 9.3); knitr's own markdown under capture-off keeps the frames as separate figures with no animation"
+
+[[entry]]
+name = "rich-output/kable_raw_latex"
+formats = ["pdf", "latex", "beamer"]
+class = "blocker"
+reason = "the presenter fences raw TeX as ```{=tex} (plan 9.2, D54), where knitr leaves `\\begin{tabular}` bare for pandoc's raw_tex extension; both reach the TeX writer as the same RawBlock"

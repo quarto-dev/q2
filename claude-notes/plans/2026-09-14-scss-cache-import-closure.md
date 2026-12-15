@@ -2,7 +2,7 @@
 title: 'SCSS cache key ignores `@import`ed partials (bd-m3hga05o)'
 date: 2026-09-14
 description: 'Makes the sass cache key cover the files a custom theme pulls in through `@import`, so editing a partial such as `_colors.scss` invalidates cached CSS instead of serving stale output.'
-status: in-progress  # Implemented on the branch (2026-09-15); Phase 2 measurement partly done. Rebased onto `main` after PR #679 merged (`f0bcb9538`).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #682 (sass cache import-closure manifest, loaded_files); Connect-docs warm-perf measurement never recorded
 braid:
   strand: bd-m3hga05o
   priority: P2

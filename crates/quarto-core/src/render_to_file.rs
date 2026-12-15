@@ -82,11 +82,13 @@ use crate::render::{BinaryDependencies, RenderContext};
 use crate::resource_resolver::ResourceResolverContext;
 use crate::resources;
 
-/// What a typst render produces (epic E8). Unset (`None` on
-/// [`RenderToFileOptions::typst_target`]) keeps `q2 render` semantics:
+/// Which artifact a caller asks a compile-capable format to produce
+/// (epic E8; generalized from the typst-only option by TeX epic plan 1.7).
+/// Today typst is the only format that consumes it. Unset (`None` on
+/// [`RenderToFileOptions::requested_artifact`]) keeps `q2 render` semantics:
 /// `output-ext` decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypstTarget {
+pub enum RequestedArtifact {
     /// Compile to a PDF whatever `output-ext` says (the browser's
     /// `typst-pdf` never refuses).
     Pdf,
@@ -187,6 +189,20 @@ pub struct RenderToFileOptions {
     /// `None` (the default) never times out, so `q2 render` lets a long
     /// run finish.
     pub child_deadline: Option<std::time::Duration>,
+    /// Budget for one whole TeX compile (engines and tools together); `None` is unbounded.
+    pub tex_deadline: Option<std::time::Duration>,
+    /// A preview render: the TeX compile ignores `keep-tex` and `latex-output-dir`, because the
+    /// server owns where a preview writes (D33). `latex-clean` is still honored.
+    pub tex_preview: bool,
+    /// Receives the TeX compile's progress reports (the preview's progress endpoint, plan 8.3);
+    /// `None` keeps the logging sink of `q2 render`. Native only: the crate's `Event` is not
+    /// compiled for wasm.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub tex_progress: Option<crate::stage::stages::TexProgressSink>,
+    /// Which TeX settings a document may choose (plan 8.4, D34): permissive for `q2 render`,
+    /// shared for a `--share` preview. Native only, as `tex_progress` is.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub tex_policy: crate::stage::stages::TexPolicy,
 
     /// Directory holding materialized capture outputs (plots) that the
     /// pandoc writers should be able to find, as an extra
@@ -197,7 +213,7 @@ pub struct RenderToFileOptions {
     /// Typst only: force a PDF or the typst source regardless of
     /// `output-ext` (epic E8). `None` (the default) leaves `q2 render`
     /// unchanged. Ignored for other formats.
-    pub typst_target: Option<TypstTarget>,
+    pub requested_artifact: Option<RequestedArtifact>,
 
     /// Server-recorded engine captures spliced into the AST in place of
     /// running engines (epic E10); only the Pandoc-hybrid leg (typst,
@@ -395,14 +411,28 @@ pub fn render_document_to_file(
     // `output-ext` (Q1 semantics): for typst, `pdf` (the default) means
     // compile; any other value is literal and means "pandoc output only".
     // Resolved once, here, so path computation and the stages agree.
-    let output_ext = typst_output_ext(
+    // The TeX family reads `output-ext`, `pdf-engine` and `latex-auto-mk` from the document and
+    // the project (plan 2.2's early settings), so the dispatch that picks the route, the writer
+    // and the output extension sees what the document asked for (plan 6.5a).
+    let tex_early = tex_early_settings(
         &input_bytes,
         project,
         runtime.as_ref(),
         input_path,
         format,
-        options.typst_target,
+        options.requested_artifact,
     );
+    let output_ext = match &tex_early {
+        Some(early) => early.output_ext.clone(),
+        None => typst_output_ext(
+            &input_bytes,
+            project,
+            runtime.as_ref(),
+            input_path,
+            format,
+            options.requested_artifact,
+        ),
+    };
     let (output_path, output_dir, output_stem) = determine_output_paths_with_ext(
         input_path,
         format,
@@ -425,7 +455,12 @@ pub fn render_document_to_file(
         resources::prepare_html_resources(&output_dir, &output_stem, runtime.as_ref())?;
 
     // Set up render context
-    let mut render_format = format_from_name(format)?;
+    let mut render_format = match &tex_early {
+        Some(early) => {
+            Format::resolve(format, early).map_err(|e| QuartoError::other(e.to_string()))?
+        }
+        None => format_from_name(format)?,
+    };
     if let Some(ext) = &output_ext {
         render_format.output_extension = ext.clone();
     }
@@ -488,7 +523,7 @@ pub fn render_document_to_file(
     // computed against the *source* location instead of the project's
     // output directory (see `source_mirroring_resolver`).
     let resolver = source_mirroring_resolver(
-        &render_format.identifier,
+        &render_format,
         project,
         input_path,
         &output_path,
@@ -542,6 +577,13 @@ pub fn render_document_to_file(
     ctx.execution_policy = options.execution_policy.clone();
     ctx.cancellation = options.cancellation.clone();
     ctx.child_deadline = options.child_deadline;
+    ctx.tex_deadline = options.tex_deadline;
+    ctx.tex_preview = options.tex_preview;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        ctx.tex_progress = options.tex_progress.clone();
+        ctx.tex_policy = options.tex_policy.clone();
+    }
     ctx.capture_materialize_dir = options.capture_materialize_dir.clone();
 
     // OPR-6: read `execute: record-sources` for this document. A fresh record is spliced and the
@@ -761,7 +803,7 @@ pub(crate) fn finalize_rendered_output(
 
 /// Resolver for formats whose written output is consumed relative to the
 /// *source* rather than served from the project output directory
-/// (docx, odt, epub, pptx, typst; epic P2-D1), when the output is not
+/// (docx, odt, epub, pptx, typst; epic P2-D1; the TeX family on route Ours, plan 3.8), when the output is not
 /// [`ProjectContext::output_in_place`](crate::project::ProjectContext::output_in_place).
 ///
 /// `LinkRewriteTransform` rewrites every image target relative to the
@@ -778,12 +820,14 @@ pub(crate) fn finalize_rendered_output(
 /// - typst: the `.typ` is compiled where it is written, so `page_output`
 ///   stays the real output file and only `site_root` moves to `project.dir`:
 ///   hrefs climb from the output directory to the source file.
+/// - TeX route Ours: as the Pandoc binary formats (the `.tex` is written beside the
+///   source and the engine runs there).
 ///
 /// `None` for every other format (html, revealjs, gfm, ...) and for
 /// in-place renders: their hrefs keep the stock resolver.
 #[cfg(not(target_arch = "wasm32"))]
 fn source_mirroring_resolver(
-    identifier: &crate::format::FormatIdentifier,
+    format: &crate::format::Format,
     project: &crate::project::ProjectContext,
     input_path: &Path,
     output_path: &Path,
@@ -794,7 +838,7 @@ fn source_mirroring_resolver(
     if project.output_in_place(input_path, output_path) {
         return None;
     }
-    match identifier {
+    match format.identifier {
         F::Docx | F::Odt | F::Epub | F::Pptx => {
             // Mirror the source under the project; `with_extension` keeps
             // the stem so the page directory equals the source directory.
@@ -812,6 +856,19 @@ fn source_mirroring_resolver(
             lib_dir,
             output_stem,
         )),
+        // The TeX family, route Ours (D43): the `.tex` is written beside the source and the
+        // engine runs there, so references must be source-relative, like the Pandoc binary
+        // formats, not climbed from the output directory like typst. Route None and route
+        // Pandoc keep the stock resolver.
+        _ if format.tex_route() == Some(crate::tex_dispatch::TexRoute::Ours) => {
+            let mirror = input_path.with_extension("out");
+            Some(ResourceResolverContext::website(
+                &project.dir,
+                mirror,
+                lib_dir,
+                output_stem,
+            ))
+        }
         _ => None,
     }
 }
@@ -880,7 +937,8 @@ pub(crate) fn determine_output_paths_with_ext(
     // gate. `output_extension_for` (`format.rs`) is the single source of
     // truth for every `FormatIdentifier` variant; `render_format` already
     // carries its result, so reuse it instead of duplicating the mapping.
-    let render_format = Format::from_format_string(format).unwrap_or_else(|_| Format::html());
+    let render_format = Format::resolve(format, &crate::early::EarlySettings::default())
+        .unwrap_or_else(|_| Format::html());
     let extension =
         extension_override.map_or_else(|| render_format.output_extension.clone(), str::to_string);
 
@@ -957,26 +1015,28 @@ fn typst_output_ext(
     runtime: &dyn SystemRuntime,
     input_path: &Path,
     format: &str,
-    target: Option<TypstTarget>,
+    target: Option<RequestedArtifact>,
 ) -> Option<String> {
-    let render_format = Format::from_format_string(format).ok()?;
+    let render_format = Format::resolve(format, &crate::early::EarlySettings::default()).ok()?;
     if render_format.identifier != FormatIdentifier::Typst {
         return None;
     }
-    if target == Some(TypstTarget::Pdf) {
+    if target == Some(RequestedArtifact::Pdf) {
         return Some(crate::output_ext::TYPST_COMPILE_EXT.to_string());
     }
     let content = std::str::from_utf8(input_bytes).ok()?;
-    let ext = crate::output_ext::resolve_output_ext(
-        crate::output_ext::DocumentLocation {
+    let ext = crate::early::resolve(
+        Some(crate::early::DocumentLocation {
             project,
             runtime,
             path: input_path,
-        },
+        }),
         content,
-        &render_format.target_format,
-    );
-    if target == Some(TypstTarget::Source) {
+        Some(&render_format.target_format),
+        None,
+    )
+    .output_ext;
+    if target == Some(RequestedArtifact::Source) {
         return Some(match ext {
             Some(e) if !crate::output_ext::is_typst_compile_ext(Some(&e)) => e,
             _ => "typ".to_string(),
@@ -985,9 +1045,42 @@ fn typst_output_ext(
     ext
 }
 
+/// The early settings of a TeX-family render, `None` for every other format.
+fn tex_early_settings(
+    input_bytes: &[u8],
+    project: &ProjectContext,
+    runtime: &dyn SystemRuntime,
+    input_path: &Path,
+    format: &str,
+    target: Option<RequestedArtifact>,
+) -> Option<crate::early::EarlySettings> {
+    let render_format = Format::resolve(format, &crate::early::EarlySettings::default()).ok()?;
+    if !crate::tex_dispatch::is_tex_family(render_format.identifier) {
+        return None;
+    }
+    let content = std::str::from_utf8(input_bytes).unwrap_or_default();
+    let mut early = crate::early::resolve(
+        Some(crate::early::DocumentLocation {
+            project,
+            runtime,
+            path: input_path,
+        }),
+        content,
+        Some(&render_format.target_format),
+        None,
+    );
+    // The requested artifact wins over what the document asks for (plan 8.1): a PDF is built
+    // whatever `output-ext` says.
+    if target == Some(RequestedArtifact::Pdf) {
+        early.output_ext = Some(crate::output_ext::TYPST_COMPILE_EXT.to_string());
+    }
+    Some(early)
+}
+
 /// Convert a format name to a Format instance.
 fn format_from_name(name: &str) -> Result<Format> {
-    Format::from_format_string(name).map_err(QuartoError::other)
+    Format::resolve(name, &crate::early::EarlySettings::default())
+        .map_err(|e| QuartoError::other(e.to_string()))
 }
 
 #[cfg(test)]
@@ -996,6 +1089,83 @@ mod tests {
     use quarto_system_runtime::NativeRuntime;
     use std::fs;
     use tempfile::TempDir;
+
+    /// Characterization of `typst_output_ext` (plan 1.1): typst-only, the
+    /// `target` override, project layers, and the non-typst `None`.
+    #[test]
+    fn typst_output_ext_characterization() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        fs::write(
+            root.join("_quarto.yml"),
+            "project:\n  type: default\nformat:\n  typst:\n    output-ext: proj\n",
+        )
+        .unwrap();
+        let runtime = NativeRuntime::new();
+        let project = ProjectContext::discover(&root, &runtime).unwrap();
+        let doc = root.join("doc.qmd");
+        let ext = |content: &str, format: &str, target: Option<RequestedArtifact>| {
+            typst_output_ext(content.as_bytes(), &project, &runtime, &doc, format, target)
+        };
+        // Project layer applies; the document overrides it.
+        assert_eq!(ext("", "typst", None).as_deref(), Some("proj"));
+        assert_eq!(
+            ext("---\noutput-ext: typ\n---\n", "typst", None).as_deref(),
+            Some("typ")
+        );
+        // Only typst reads it, even when a layer sets it for another format.
+        assert_eq!(ext("---\noutput-ext: typ\n---\n", "html", None), None);
+        assert_eq!(ext("---\noutput-ext: typ\n---\n", "pdf", None), None);
+        // `target` overrides what the document asks for.
+        assert_eq!(
+            ext(
+                "---\noutput-ext: typ\n---\n",
+                "typst",
+                Some(RequestedArtifact::Pdf)
+            )
+            .as_deref(),
+            Some("pdf")
+        );
+        assert_eq!(
+            ext(
+                "---\noutput-ext: pdf\n---\n",
+                "typst",
+                Some(RequestedArtifact::Source)
+            )
+            .as_deref(),
+            Some("typ")
+        );
+        assert_eq!(
+            ext(
+                "---\noutput-ext: foo\n---\n",
+                "typst",
+                Some(RequestedArtifact::Source)
+            )
+            .as_deref(),
+            Some("foo")
+        );
+    }
+
+    /// Plan 8.1: the requested artifact forces a TeX PDF whatever `output-ext` says, and
+    /// leaves every other setting alone.
+    #[test]
+    fn a_requested_pdf_overrides_a_tex_output_ext() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        fs::write(root.join("_quarto.yml"), "project:\n  type: default\n").unwrap();
+        let runtime = NativeRuntime::new();
+        let project = ProjectContext::discover(&root, &runtime).unwrap();
+        let doc = root.join("doc.qmd");
+        let content = b"---\nformat:\n  pdf:\n    output-ext: tex\n    pdf-engine: xelatex\n---\n";
+        let early =
+            |target| tex_early_settings(content, &project, &runtime, &doc, "pdf", target).unwrap();
+        assert_eq!(early(None).output_ext.as_deref(), Some("tex"));
+        let forced = early(Some(RequestedArtifact::Pdf));
+        assert_eq!(forced.output_ext.as_deref(), Some("pdf"));
+        assert_eq!(forced.pdf_engine.as_deref(), Some("xelatex"));
+        // Not a TeX format: no early settings at all.
+        assert!(tex_early_settings(content, &project, &runtime, &doc, "html", None).is_none());
+    }
 
     #[test]
     fn test_determine_output_paths_default() {
@@ -1642,5 +1812,69 @@ Content.
         // The resource report left the context inside the result.
         assert!(ctx.resource_report.entries.is_empty());
         assert_eq!(result.output_path, output_path);
+    }
+
+    /// Plan 3.8 (D43): the source-mirroring resolver keys on the TeX route, not the `Pdf`
+    /// identifier. Route Ours with the output away from the source mirrors the source path (the
+    /// docx branch); route None and route Pandoc, and any in-place output, keep the stock
+    /// resolver.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn source_mirroring_resolver_follows_the_tex_route() {
+        use crate::tex_dispatch::TexRoute;
+        let project = crate::project::ProjectContext {
+            dir: PathBuf::from("/project"),
+            output_dir: PathBuf::from("/project/_site"),
+            ..Default::default()
+        };
+        let input = Path::new("/project/deep/doc.qmd");
+        let away = Path::new("/elsewhere/doc.tex");
+        let in_place = Path::new("/project/_site/deep/doc.tex");
+        let resolve = |format: &crate::format::Format, output: &Path| {
+            source_mirroring_resolver(format, &project, input, output, "site_libs", "doc")
+        };
+
+        let ours = crate::format::Format::latex_with_route(TexRoute::Ours);
+        let resolver = resolve(&ours, away).expect("route Ours mirrors the source");
+        assert_eq!(
+            resolver.page_dir(),
+            Path::new("/project/deep"),
+            "page directory equals the source directory, like the docx branch"
+        );
+        assert!(
+            resolve(&ours, in_place).is_none(),
+            "in place: the stock resolver is right"
+        );
+
+        for route in [TexRoute::None, TexRoute::Pandoc] {
+            let format = crate::format::Format::latex_with_route(route);
+            assert!(resolve(&format, away).is_none(), "{route:?}");
+        }
+        let bare = crate::format::Format::from_format_string("latex").unwrap();
+        assert!(resolve(&bare, away).is_none(), "no attached target");
+    }
+
+    /// Typst keeps its own branch: `page_output` stays the real output file.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn source_mirroring_resolver_typst_is_unchanged() {
+        let project = crate::project::ProjectContext {
+            dir: PathBuf::from("/project"),
+            output_dir: PathBuf::from("/project/_site"),
+            ..Default::default()
+        };
+        let format =
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap();
+        let resolver = source_mirroring_resolver(
+            &format,
+            &project,
+            Path::new("/project/deep/doc.qmd"),
+            Path::new("/elsewhere/doc.pdf"),
+            "site_libs",
+            "doc",
+        )
+        .expect("typst mirrors");
+        assert_eq!(resolver.page_dir(), Path::new("/elsewhere"));
     }
 }

@@ -3,19 +3,40 @@ on:
   workflow_dispatch:
     inputs:
       runners:
-        description: 'JSON array of runner labels. Add "windows-latest" to run the suite on Windows; push and PR runs always use the default.'
+        description: 'JSON array of runner labels. Add "windows-latest" to run the suite on Windows. Push and scheduled runs use this default; PR runs use ubuntu-latest alone.'
         required: false
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
       filter:
-        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything"
+        description: "nextest filter expression (e.g. 'package(pampa)'); empty runs everything but the network-only tests (NETWORK_ONLY_TESTS, left out of any filter given here too), or the default network selection (NETWORK_FILTER) when `network` is set ('all()' runs everything then)"
         required: false
         type: string
         default: ""
+      pk-repro:
+        description: "Windows only: after the tests, delete the bitmap-font cache and run pdflatex concurrently on a T1 document, cold then warm (the ecrm1000 race, run 47201891987)"
+        required: false
+        type: boolean
+        default: false
+      network:
+        description: "Require the network and run the default network selection (NETWORK_FILTER: the tests that download, plus the TeX golden corpus module whole), as the scheduled Ubuntu run does (the scheduled macOS run is `filter: all()`); a `filter` given here replaces that selection. Push and PR runs close the network gate."
+        required: false
+        type: boolean
+        default: false
+      lua-repro:
+        description: "Windows only: run ONLY a short job that stresses concurrent lualatex runs, alone and beside pk-cache churn, to reproduce `module 'lualatexquotejobname.lua' not found` (runs 47138974063, 47269572324, 47425615558). Skips the test suite."
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
       - kyoto
+  # The daily run of the tests that need the network (bd-eo2yetnp): the TeX auto-install
+  # fixtures download from the CTAN mirror, and push and PR runs skip them. Ubuntu runs only
+  # those tests (NETWORK_FILTER); macOS, which PR runs skip, runs the whole suite. red-main.yml
+  # watches scheduled runs, but files nothing while it is in its dry-run rollout.
+  schedule:
+    - cron: '30 9 * * *'
   pull_request:
     branches:
       - main
@@ -33,56 +54,73 @@ env:
   # rig proj is experimental, so keep the CLI at the version that generated
   # rproj.lock. Release assets and the Chocolatey package use this same pin.
   RIG_VERSION: "0.11.1"
+  # TeX for the PDF tests (plan 6.1). TINYTEX_VERSION is the authority for the
+  # pin: `cargo xtask lint` (tinytex-pin-agreement) requires it to equal the
+  # constant in crates/xtask/src/dev_setup.rs and the setup section of
+  # dev-docs/tex.md. Bump procedure: dev-docs/tex.md.
+  TINYTEX_VERSION: "v2026.12"
+  # The TeX Live package repository tlmgr uses: one pinned mirror host, never
+  # the mirror.ctan.org redirector (it sent a run to a mirror that served a
+  # corrupt `ocgx2` and exited 0; `cargo xtask lint` rejects a redirector).
+  # tlnet.yihui.org, TinyTeX's own mirror: one origin that syncs from CTAN
+  # daily, served through Cloudflare's CDN, so a single university host going
+  # down no longer stalls CI (Princeton Math, pinned until 2026-12-09, stopped
+  # answering that day; bd-eo2yetnp). TeX Live freezes yearly: a
+  # 2026 TinyTeX installs from this mirror until the 2027 release, after
+  # which switch to the frozen archive,
+  # https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2026/tlnet-final
+  # (confirm the URL when switching; the archive exists only after the next
+  # release).
+  TINYTEX_REPOSITORY: "https://tlnet.yihui.org"
+  # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
+  # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
+  TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"
+  TECTONIC_VERSION: "0.17.0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
+  # "1" when this run requires the network: the scheduled run, or a dispatch with `network`.
+  # Every other run closes the network gate, so a stalled CTAN mirror cannot fail or stall a
+  # push or a PR (bd-eo2yetnp; plan claude-notes/plans/2026-12-08-tex-ci-mirror-relief.md).
+  NETWORK_TESTS: ${{ (github.event_name == 'schedule' || inputs.network) && '1' || '' }}
+  # The tests such a run is for: every test that takes the network gate. The tex_goldens
+  # corpus module runs whole, because one test there renders every fixture, the
+  # network-gated ones included. Keep in step with the callers of quarto_test::network and
+  # skip_network.
+  NETWORK_FILTER: >-
+    binary(integration) & (test(/(^|::)tex_mutates_tree::/)
+    | test(/^tex_matrix::a_remote_image_is_fetched_and_the_pdf_builds$/)
+    | (package(quarto-core) & test(/^tex_goldens::corpus::/)))
+  # The tests every other run leaves out: with the network gate closed they skip at once, yet
+  # their nextest group (threads-required = num-cpus) first waits for every running test to end.
+  NETWORK_ONLY_TESTS: 'binary(integration) & test(/(^|::)tex_mutates_tree::/)'
 
 jobs:
   test-suite:
     strategy:
       fail-fast: false
       matrix:
-        # Push/PR runs have no inputs and get the default; a manual run can pick
-        # any runner set, e.g. '["windows-latest"]'.
-        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest", "macos-latest"]') }}
+        # Push and scheduled runs have no inputs and get the default. PR runs skip
+        # macOS, the slower leg; a manual run on the PR branch can add it back, or
+        # pick any runner set, e.g. '["windows-latest"]'.
+        os: ${{ fromJSON(inputs.runners || (github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]')) }}
     runs-on: ${{ matrix.os }}
 
     name: Run test suite (${{ matrix.os }})
-    if: github.repository == 'quarto-dev/q2'
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro
     
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
-
-      # Fix mtimes IMMEDIATELY after checkout, before anything else
-      - name: Restore file modification times
-        shell: bash
-        run: |
-          git ls-files | while read file; do
-            time=$(git log -1 --format='@%ct' -- "$file" 2>/dev/null || echo '@0')
-            [ "$time" != "@0" ] && touch -d "$time" "$file" 2>/dev/null || true
-          done
 
       - name: Set up Homebrew
         if: runner.os == 'macOS'
         id: set-up-homebrew
         uses: Homebrew/actions/setup-homebrew@main
 
-      # Consistent Rust setup for both platforms: install the toolchain pinned
-      # in rust-toolchain.toml, the only one the build uses, and remove the
-      # rest. rust-cache hashes every installed toolchain into its key, so an
-      # unused stable on the runner image changed the key and missed the cache
-      # (bd-ejomahfu). Don't use add-rust-environment-hash-key: false for this:
-      # it also drops the lockfile hash, and the cache then never updates.
+      # Only the toolchain pinned in rust-toolchain.toml, so the rust-cache key
+      # stays stable (bd-ejomahfu); see the action.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
-          rustup --version
-          rustc --version
+        uses: ./.github/actions/setup-rust
 
       # Cache Rust AFTER toolchain is set up
       - name: Cache Rust dependencies
@@ -97,6 +135,9 @@ jobs:
           # action's prebuilts each run, which is cheap (~1-2s).
           cache-bin: false
           shared-key: "rust-test-suite"
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Cache cargo-nextest and insta separately to avoid reinstalling
       - name: Install nextest
@@ -153,30 +194,27 @@ jobs:
           7z x typst.zip -o"$RUNNER_TEMP/typst" -y
           echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
         shell: bash
+      # TeX tooling (plans 6.1, 6.2, 6.10): rsvg-convert, tectonic and the
+      # pinned TinyTeX with its cache. The steps live in a composite action
+      # that q2-preview-spa-e2e.yml shares (plan 6.11); the pins stay in this
+      # file's env.
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
 
-      # tree-sitter setup
-      - name: Set up tree-sitter CLI (Linux)
+      # Plan 6.1's disk budget: what the TeX tooling adds to a 14 GB runner. Compare
+      # this line with the one printed after the tests ("Report disk use").
+      - name: Report disk use before the build (Linux)
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libc6-dev gcc-multilib
-          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
-          gunzip tree-sitter-linux-x86.gz
-          chmod +x tree-sitter-linux-x86
-          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
-    
-      - name: Set up tree-sitter CLI (macOS)
-        if: runner.os == 'macOS'
-        run: brew install tree-sitter-cli
-
-      - name: Set up tree-sitter CLI (Windows)
-        if: runner.os == 'Windows'
         shell: bash
         run: |
-          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
-          mkdir -p "$RUNNER_TEMP/tree-sitter"
-          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
-          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
+          df -h /
+          du -sh "$HOME/.TinyTeX" "$HOME/.local/bin/tectonic" 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" 2>&1 || true
 
       # The installer test suite (crates/quarto/tests/integration/
       # bootstrap_sh.rs) REQUIRES minisign — signature verification is
@@ -184,7 +222,9 @@ jobs:
       # rather than skipping (bd-c6l13j79).
       - name: Set up minisign (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
 
       - name: Set up minisign (macOS)
         if: runner.os == 'macOS'
@@ -300,52 +340,8 @@ jobs:
         shell: bash
         run: npm ci
 
-      # Formatting gate (before build to fail fast). rustfmt and clippy are
-      # orthogonal — clippy can pass on code rustfmt would rewrite — so a fmt
-      # check is needed to stop external PRs landing unformatted code. No
-      # `rustfmt.toml` in-tree → nightly defaults (the toolchain set up above),
-      # matching the local `cargo fmt` post-edit hook. Linux-only: formatting is
-      # platform-independent, so running it once is enough.
-      - name: Rustfmt (check)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo fmt --all -- --check
-
-      # Custom lint checks (before build to fail fast)
-      - name: Run custom lints
-        shell: bash
-        run: cargo xtask lint
-        env:
-          # Must match the later xtask steps: RUSTFLAGS is part of cargo's
-          # fingerprint, so without it they build xtask a second time.
-          RUSTFLAGS: "-D warnings"
-
-      # Clippy gate: the workspace clippy policy lives in the root Cargo.toml
-      # `[workspace.lints.clippy]` table (architectural lints allowed, the rest
-      # warned); `-D warnings` makes any remaining lint a hard failure. Keep
-      # this green by fixing lints or adding a justified `#[allow]`.
-      - name: Clippy (deny warnings)
-        shell: bash
-        run: cargo clippy --workspace --all-targets --profile ci -- -D warnings
-        env:
-          RUSTFLAGS: "-D warnings"
-
-      # The wasm crates build pampa with `default-features = false` outside
-      # the workspace, so neither Clippy nor the tests compile their feature
-      # sets. This checks pampa natively under every such set (derived from
-      # the consumers' manifests), so a feature-gating mistake fails here
-      # instead of in the nightly/release wasm build (bd-yt3x1gwk).
-      - name: Check pampa consumer feature sets
-        shell: bash
-        run: cargo xtask check-feature-sets --profile ci
-        env:
-          RUSTFLAGS: "-D warnings"
-
-      - name: Test block tree-sitter grammar
-        shell: bash
-        run: |
-          cd crates/tree-sitter-qmd/tree-sitter-markdown
-          tree-sitter test
+      # fmt, the custom lints, clippy, the feature-set check and the grammar
+      # test run in the `lint` job below, beside this one.
 
       # A locked Jupyter runtime plus a Python kernelspec, so the jupyter-gated
       # integration tests (python_kernel_available / require_kernel!) run
@@ -372,7 +368,7 @@ jobs:
           uv sync --locked
           # Keep the kernelspec inside .venv so a user python3 is not replaced.
           python -m ipykernel install --sys-prefix --name python3
-          # The daemon resolves the selected kernel again by name. runtimelib
+          # The daemon resolves the selected kernel again by name. jupyter-zmq-client
           # searches this single path before user kernelspecs (bd-6ecz7jt7).
           export JUPYTER_PATH="$GITHUB_WORKSPACE/.venv/share/jupyter"
           echo "JUPYTER_PATH=$JUPYTER_PATH" >> "$GITHUB_ENV"
@@ -388,22 +384,188 @@ jobs:
           cd "$RUNNER_TEMP"
           Rscript -e 'lib <- normalizePath(file.path(Sys.getenv("GITHUB_WORKSPACE"), ".rvenv", "lib"), winslash = "/"); for (p in c("knitr", "rmarkdown", "jsonlite")) { d <- normalizePath(dirname(find.package(p)), winslash = "/"); if (d != lib) stop(p, " found in ", d, ", expected ", lib) }; cat("R project library OK:", lib, "\n")'
 
+      # The tests in `tex_mutates_tree` modules install and remove TeX packages,
+      # so they run only inside a disposable copy of the tree (dev-docs/tex.md,
+      # "Package-mutating tests"). The `setup-tex` action's cache was saved
+      # before this step, so the copy never reaches it. The step is here and not
+      # in the shared action because only this workflow runs those tests. It
+      # prints TINYTEX_DIR and the nonce, which `$GITHUB_ENV` carries to the test
+      # step only; the install steps above must not see TINYTEX_DIR (the TinyTeX
+      # installer reads it as the parent of `.TinyTeX`, the crate as the root).
+      #
+      # Not on Windows: the sandbox gate refuses there (it copies symlinks and the
+      # helper is Unix-first), so the `tex_mutates_tree` tests skip on that leg.
+      - name: Copy TinyTeX for the package-mutating tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: cargo xtask tex-sandbox >> "$GITHUB_ENV"
+
+      # A baseline of the sandbox's format files and LuaLaTeX font database for the
+      # failure report below: an engine that dies with "Could not undump" read a
+      # truncated file, and one whose time changed during the run was rewritten while
+      # tests were reading it.
+      - name: Record the TeX format files before the tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 scripts/list-tex-formats.py "$TINYTEX_DIR" | tee "$RUNNER_TEMP/tex-formats-before.txt"
+
       # `ci` profile + `--tests` makes a separate `cargo build` redundant.
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
       # See claude-notes/2026-04-28-ci-disk-space-and-profile-ci.md.
       - name: Test Rust code
         shell: bash
-        run: cargo nextest run --tests --cargo-profile ci ${NO_FAIL_FAST} ${FILTER:+-E "$FILTER"}
+        run: cargo nextest run --tests --cargo-profile ci ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
-          FILTER: ${{ inputs.filter }}
-          # A Windows run is for surveying: report every failure, not the first few.
-          NO_FAIL_FAST: ${{ runner.os == 'Windows' && '--no-fail-fast' || '' }}
+          # A run that requires the network runs NETWORK_FILTER, unless a filter was
+          # given. The scheduled macOS leg runs everything ('all()', not '', which the
+          # expression treats as false): it is macOS's daily full run, since PR runs
+          # skip macOS. Every other run leaves NETWORK_ONLY_TESTS out of its selection.
+          FILTER: >-
+            ${{ env.NETWORK_TESTS == '1'
+            && (inputs.filter || (github.event_name == 'schedule' && runner.os == 'macOS') && 'all()' || env.NETWORK_FILTER)
+            || (inputs.filter && format('({0}) - ({1})', inputs.filter, env.NETWORK_ONLY_TESTS)
+            || format('not ({0})', env.NETWORK_ONLY_TESTS)) }}
+          # A Windows run and a manual dispatch are for surveying: report every failure,
+          # not the first few (run 46783727890 stopped with 15014 tests unrun). So is the
+          # scheduled run: a CTAN outage must not leave the macOS daily suite unrun.
+          # Push and PR runs stop at the first failure and kill running tests, so the
+          # long tests started first (.config/nextest.toml) don't delay a red check.
+          FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '--no-fail-fast' || '--max-fail=1:immediate' }}
           RUSTFLAGS: "-D warnings"
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
           QUARTO_CI: "1"
+          # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
+          # the TeX tests red instead of skipping them (plan 6.1).
+          QUARTO_REQUIRE_TEX: "1"
+          # The network gate (quarto_test::network): closed without probing on push and PR
+          # runs, whose skips the PR allowlist permits; required on the scheduled run.
+          QUARTO_NO_NETWORK: ${{ env.NETWORK_TESTS != '1' && '1' || '' }}
+          QUARTO_REQUIRE_NETWORK: ${{ env.NETWORK_TESTS }}
+          # A gate refusal fails the package-mutating tests instead of skipping
+          # them: the copy step above must have produced a tree the gate accepts.
+          QUARTO_REQUIRE_SANDBOX: ${{ runner.os != 'Windows' && '1' || '' }}
+          # Every self-skipping test appends a `gate=<id>` line here; the next step
+          # fails on a gate the allowlist does not permit. An absolute path: nextest
+          # runs each test with its crate directory as the working directory. Set
+          # only on this step, so no other step writes to it.
+          QUARTO_SKIP_LEDGER: ${{ runner.temp }}/skip-ledger.txt
+          # A failed smoke-all render copies its output and TeX files here before it deletes
+          # them; the upload step below keeps them.
+          QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
+
+      - name: Report disk use after the tests (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h /
+          # The sandbox copy is the tree the tests use; `~/.TinyTeX` is the cached original.
+          du -sh "$HOME/.TinyTeX" ${TINYTEX_DIR:+"$TINYTEX_DIR"} target 2>&1 || true
+          du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
+
+      - name: Report the TeX format files after a failed run
+        if: failure() && runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 scripts/list-tex-formats.py "$TINYTEX_DIR" > "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::group::Format files after the tests"
+          cat "$RUNNER_TEMP/tex-formats-after.txt"
+          echo "::endgroup::"
+          echo "Format files that changed during the run (empty means none did):"
+          diff "$RUNNER_TEMP/tex-formats-before.txt" "$RUNNER_TEMP/tex-formats-after.txt" || true
+          # Who else was running TeX or tlmgr when this step started.
+          ps -eo pid,etime,args | grep -E 'tlmgr|fmtutil|latex|luatex|xetex|tectonic' | grep -v grep || true
+
+      - name: Keep the failed TeX renders
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tex-failures-${{ matrix.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tex-failures
+            ${{ runner.temp }}/tex-formats-before.txt
+            ${{ runner.temp }}/tex-formats-after.txt
+          if-no-files-found: ignore
+
+      # Diagnostics for the Windows `Font ecrm1000 at 600 not found` failure in
+      # latex_pdf_tests (run 47201891987): are the generated bitmap fonts
+      # missing, partial, or empty, and can mktexpk run at all?
+      - name: Diagnose the TeX bitmap-font cache (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          echo "--- pk cache (size, mtime, path) ---"
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\n' 2>&1 | sort -k3 | head -100
+          echo "--- empty pk files ---"
+          find "$root/texmf-var/fonts/pk" -type f -size 0 2>&1 | head
+          echo "--- tools ---"
+          for v in MKTEXPK TEXMFVAR TEXMFSYSVAR; do echo "$v=$(kpsewhich -var-value=$v)"; done
+          which mktexpk mf-nowin mf cm-super 2>&1 || true
+          find "$root/texmf-dist/fonts/type1/public/cm-super" -maxdepth 1 2>&1 | head -3 || true
+          tlmgr list --only-installed cm-super 2>&1 | head -5 || true
+          # Run 47269572324: lualatex failed with `module 'lualatexquotejobname.lua' not
+          # found` (the file ships in the tex-ini-files package). Is it on disk, in ls-R,
+          # and does kpathsea find it from here?
+          echo "--- lualatexquotejobname.lua ---"
+          find "$root/texmf-dist/tex/latex/tex-ini-files" -maxdepth 1 -name 'lualatexquotejobname.lua' 2>&1 | head -3
+          grep -c 'lualatexquotejobname.lua' "$root/texmf-dist/ls-R" 2>&1 || true
+          kpsewhich lualatexquotejobname.lua 2>&1 || echo "kpsewhich: not found"
+          kpsewhich -var-value=LUAINPUTS 2>&1 | head -3
+          ls -la "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | head -4
+
+      # Opt-in (the pk-repro input). Decides whether concurrent first-time
+      # bitmap-font generation fails: run N pdflatex processes at once with the
+      # cache deleted (cold), then again with it populated (warm).
+      - name: Reproduce the bitmap-font race (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.pk-repro }}
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/pk-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          run_round() {
+            round="$1"; n=6; pids=()
+            for i in $(seq 1 $n); do
+              d="$work/$round-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'The office offers fi, fl and ffi ligatures.' '\end{document}' > "$d/doc.tex"
+              # `set +e`: the step runs with `-e`, which ends this subshell on a pdflatex
+              # failure before `status` is written (run 47269572324 lost the exit code
+              # and the failure that way).
+              ( set +e; cd "$d"; pdflatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 $n); do
+              st=$(cat "$work/$round-$i/status" 2>/dev/null || echo missing)
+              echo "$round $i: exit $st"
+              if [ "$st" != 0 ]; then fails=$((fails+1)); tail -15 "$work/$round-$i/doc.log" 2>/dev/null || tail -15 "$work/$round-$i/out.txt"; fi
+            done
+            echo "== $round: $fails of $n failed"
+          }
+          echo "--- cold: pk cache deleted ---"
+          rm -rf "$root/texmf-var/fonts/pk"
+          run_round cold
+          echo "--- warm: cache as the cold round left it ---"
+          run_round warm
+          find "$root/texmf-var/fonts/pk" -type f -printf '%s\t%p\n' 2>&1 | head -50
+
+      # `if: always()` so a skip is judged even when a test failed. A run that
+      # skipped nothing wrote no ledger, which the check reads as empty.
+      - name: Check the skip ledger
+        if: always()
+        shell: bash
+        run: |
+          # Push and PR runs close the network gate on purpose, so its skips are allowed there;
+          # a run that requires the network uses the default allowlist alone.
+          extra=()
+          if [ "$NETWORK_TESTS" != 1 ]; then
+            extra=(--allowlist .github/skip-ledger-allowlist.txt --allowlist .github/skip-ledger-allowlist-pr.txt)
+          fi
+          cargo xtask check-skip-ledger "${extra[@]}" "${{ runner.temp }}/skip-ledger.txt"
 
       # The engine test gates return normally when a runtime is missing, so
       # their pass/skip totals cannot prove provisioning. Exercise both engines
@@ -528,48 +690,180 @@ jobs:
           # (836 crates, 12 min, in PR #809) and xtask too.
           RUSTFLAGS: "-D warnings"
 
-  # Windows clippy-only leg (no tests): the same gate as the matrix job's
-  # "Clippy (deny warnings)" step, on windows-latest. Compile-only —
+  # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
+  # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
+  lua-repro:
+    runs-on: windows-latest
+    name: Reproduce the lualatex lookup failure (Windows)
+    if: github.repository == 'quarto-dev/q2' && inputs.lua-repro
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+      - name: Stress concurrent lualatex runs
+        shell: bash
+        run: |
+          root="$(cygpath -u "$APPDATA")/TinyTeX"
+          work="$RUNNER_TEMP/lua-repro"
+          rm -rf "$work"; mkdir -p "$work"
+          lsr() { ls -l --time-style=full-iso "$root/texmf-dist/ls-R" "$root/texmf-var/ls-R" 2>&1 | sed 's/^/    /'; }
+          echo "ls-R before:"; lsr
+          # One round: n concurrent lualatex runs on a trivial document. Each run logs
+          # every kpathsea lookup (TEXMFLOG) so a failure shows what was searched.
+          run_round() {
+            tag="$1"; n="$2"; pids=()
+            for i in $(seq 1 "$n"); do
+              d="$work/$tag-$i"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\begin{document}' 'Hello.' '\end{document}' > "$d/doc.tex"
+              ( set +e; cd "$d"; TEXMFLOG="$d/kpse.log" lualatex -interaction=nonstopmode -halt-on-error doc.tex > out.txt 2>&1; echo $? > status ) &
+              pids+=($!)
+            done
+            wait "${pids[@]}"
+            fails=0
+            for i in $(seq 1 "$n"); do
+              st=$(cat "$work/$tag-$i/status" 2>/dev/null || echo missing)
+              if [ "$st" != 0 ]; then
+                fails=$((fails+1))
+                echo "FAIL $tag-$i: exit $st"
+                grep -m3 -n "not found\|kpse" "$work/$tag-$i/out.txt" | head -5
+                echo "  kpse lookups of the module:"; grep -i "quotejobname" "$work/$tag-$i/kpse.log" 2>&1 | head -5
+                echo "  ls-R now:"; lsr
+              fi
+            done
+            echo "$tag: $fails of $n failed"
+            total_fails=$((total_fails+fails))
+          }
+          total_fails=0
+          echo "=== A: 300 rounds of 8 concurrent lualatex runs, no churn ==="
+          for r in $(seq 1 300); do run_round "a$r" 8; done
+          echo "=== B: 300 rounds beside pk-cache churn (cold pdflatex T1 runs, which rewrite ls-R) ==="
+          churn() {
+            while [ ! -e "$work/stop" ]; do
+              rm -rf "$root/texmf-var/fonts/pk"
+              d="$work/churn"; mkdir -p "$d"
+              printf '%s\n' '\documentclass{article}' '\usepackage[T1]{fontenc}' '\begin{document}' 'Roman \textbf{b} \textit{i} \textsc{c} \texttt{m}' '\end{document}' > "$d/doc.tex"
+              ( cd "$d" && pdflatex -interaction=nonstopmode doc.tex >/dev/null 2>&1 )
+            done
+          }
+          churn & churn_pid=$!
+          for r in $(seq 1 300); do run_round "b$r" 8; done
+          touch "$work/stop"; wait "$churn_pid" 2>/dev/null || true
+          echo "TOTAL failed runs: $total_fails"
+
+  # The fast-fail lints, in parallel with the test suite: they need only Rust,
+  # git and a C compiler, so they report in minutes instead of waiting behind
+  # the suite's R/TeX/Jupyter setup. Not a `needs:` gate for the suite, which
+  # would add their time to every green run. The Windows leg is compile-only:
   # --all-targets also compiles test code, which is where Unix-only APIs
   # (std::os::unix, OsStringExt::from_vec, ...) and asymmetric #[cfg] gates
-  # hide; Linux/macOS clippy cannot see them (.claude/rules/cross-platform.md).
-  # Needs none of the matrix job's pandoc/typst/tree-sitter/node setup:
-  # verified green on a fresh Windows checkout. A full Windows test leg is
-  # deliberately out of scope here.
-  windows-clippy:
-    name: Clippy (Windows)
-    runs-on: windows-latest
-    if: github.repository == 'quarto-dev/q2'
+  # hide; Linux clippy cannot see them (.claude/rules/cross-platform.md).
+  # The macOS leg is compile-only too: PR runs have no macOS test leg, so it is
+  # the PR check that compiles the target_os = "macos" branches with -D warnings.
+  # The OS matrix is fixed: the `runners` input picks test-suite legs only.
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    name: Lint (${{ matrix.os }})
+    # Not on the daily schedule: that run is for the network tests and the macOS suite.
+    if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro && github.event_name != 'schedule'
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
+      # Same setup as the test-suite job, so the toolchain part of the
+      # rust-cache key matches.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
+        uses: ./.github/actions/setup-rust
 
+      # Restores the test-suite job's cache (same shared-key). Only the Windows
+      # leg saves, on main: push runs have no Windows test leg (only a manual
+      # dispatch adds one, which then races this save), while on Linux a save
+      # here would race the test-suite leg's on every push and could leave PRs
+      # a clippy-only target/ in place of the test build's.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-          # See the matrix job: don't clobber ~/.cargo/bin with stale proxies.
+          # See the test-suite job: don't clobber ~/.cargo/bin with stale proxies.
           cache-bin: false
           shared-key: "rust-test-suite"
+          save-if: ${{ github.ref == 'refs/heads/main' && runner.os == 'Windows' }}
 
+      # rustfmt and clippy are orthogonal — clippy can pass on code rustfmt
+      # would rewrite — so a fmt check is needed to stop external PRs landing
+      # unformatted code. No `rustfmt.toml` in-tree → nightly defaults (the
+      # toolchain set up above), matching the local `cargo fmt` post-edit hook.
+      # Linux-only: formatting is platform-independent, so running it once is
+      # enough.
+      - name: Rustfmt (check)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo fmt --all -- --check
+
+      # Linux-only: the rules read files and shell out to git, nothing
+      # platform-specific.
+      - name: Run custom lints
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo xtask lint
+        env:
+          # Must match the later xtask step: RUSTFLAGS is part of cargo's
+          # fingerprint, so without it that step builds xtask a second time.
+          RUSTFLAGS: "-D warnings"
+
+      # Clippy gate: the workspace clippy policy lives in the root Cargo.toml
+      # `[workspace.lints.clippy]` table (architectural lints allowed, the rest
+      # warned); `-D warnings` makes any remaining lint a hard failure. Keep
+      # this green by fixing lints or adding a justified `#[allow]`.
       - name: Clippy (deny warnings)
         shell: bash
         run: cargo clippy --workspace --all-targets --profile ci -- -D warnings
         env:
           RUSTFLAGS: "-D warnings"
 
+      # The wasm crates build pampa with `default-features = false` outside
+      # the workspace, so neither Clippy nor the tests compile their feature
+      # sets. This checks pampa natively under every such set (derived from
+      # the consumers' manifests), so a feature-gating mistake fails here
+      # instead of in the nightly/release wasm build (bd-yt3x1gwk).
+      - name: Check pampa consumer feature sets
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo xtask check-feature-sets --profile ci
+        env:
+          RUSTFLAGS: "-D warnings"
+
+      - name: Set up tree-sitter CLI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc6-dev gcc-multilib
+          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
+          gunzip tree-sitter-linux-x86.gz
+          chmod +x tree-sitter-linux-x86
+          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Test block tree-sitter grammar
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd crates/tree-sitter-qmd/tree-sitter-markdown
+          tree-sitter test
+
   wasm-tests:
     name: WASM Tests
     runs-on: ubuntu-latest
+    # Not on the daily schedule: that run is for the network tests and the macOS suite.
+    if: github.event_name != 'schedule'
     # Uses the pinned toolchain from rust-toolchain.toml, which is already a
     # nightly with rust-src (required by -Zbuild-std) and the wasm32 target.
     # Do NOT override with latest nightly: bd-at72 pinned the toolchain because
@@ -590,18 +884,14 @@ jobs:
 
       # See the matrix job: rust-cache hashes every installed toolchain.
       - name: Set up pinned Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          active=$(rustup show active-toolchain | cut -d' ' -f1)
-          for t in $(rustup toolchain list | cut -d' ' -f1); do
-            [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
-          done
+        uses: ./.github/actions/setup-rust
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust-wasm-tests
+          # Only main saves; see the matrix job.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-bindgen-cli
         run: cargo xtask dev-setup

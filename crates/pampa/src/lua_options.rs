@@ -114,6 +114,11 @@ pub struct LuaOptions {
     pub typst: Option<PathBuf>,
     /// The document, project, and environment the scripts run for.
     pub host: HostContext,
+    /// Keep each resolved `Cite` node (its content the rendered citation)
+    /// when q2's citeproc runs, instead of splicing the text in its place.
+    /// The host sets it when a later handler needs the nodes: the TeX
+    /// family's `citation-location: margin` (plan 3.1). Not used by Lua.
+    pub keep_resolved_cites: bool,
 }
 
 impl LuaOptions {
@@ -124,6 +129,7 @@ impl LuaOptions {
             module_roots: ModuleRoots::default(),
             typst: None,
             host: HostContext::default(),
+            keep_resolved_cites: false,
         }
     }
 }

@@ -17,6 +17,7 @@
 import { createBinaryFile, createFileIfAbsent, deleteFile, getIndexHandle } from '@quarto/preview-runtime';
 import type { ImportDiagnostic, ImportHostCode, ImportOutcome } from '../pandoc/importService';
 import { importDoc } from '../strings';
+import { flushLocalProject, isLocalEditor } from './localDurability';
 
 export interface ImportStorageDeps {
   createBinaryFile(path: string, bytes: Uint8Array, mimeType: string): Promise<{ docId: string; path: string; deduplicated: boolean }>;
@@ -24,6 +25,7 @@ export interface ImportStorageDeps {
   deleteFile(path: string): void;
   /** The document id the project's index holds for `path` right now, if any. */
   indexedDocId(path: string): string | undefined;
+  flush?(): Promise<void>;
 }
 
 export type CommitResult =
@@ -86,6 +88,7 @@ export async function commitImport(
     return { ok: false, diagnostics: [failure, ...rollback(created, deps), ...outcome.diagnostics] };
   }
 
+  await deps.flush?.();
   return { ok: true, qmdPath, qmdDocId: qmdResult?.docId ?? '', qmd: outcome.qmd, diagnostics: outcome.diagnostics };
 }
 
@@ -114,5 +117,6 @@ export function defaultImportStorageDeps(): ImportStorageDeps {
     createFileIfAbsent,
     deleteFile,
     indexedDocId: (path) => getIndexHandle()?.doc()?.files?.[path],
+    flush: isLocalEditor() ? flushLocalProject : undefined,
   };
 }

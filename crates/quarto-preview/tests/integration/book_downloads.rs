@@ -187,16 +187,70 @@ async fn a_page_outside_the_book_renders_alone_with_a_notice() {
     assert_eq!(stats(&reply)["book"]["scope"], "none");
 }
 
+// Decision D16: the docx tests hard-fail when pandoc is missing, so they skip nothing.
+fn needs_pandoc() {
+    let ok = std::process::Command::new("pandoc")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(ok, "pandoc is required for the docx book tests");
+}
+
+fn docx_text(reply: &Reply) -> String {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(reply.body.clone())).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    xml
+}
+
+/// Fails first (before plan 3.1): an explicit `book` scope was chapter-only with `Q-5-42`.
 #[tokio::test]
-async fn docx_on_a_chapter_stays_chapter_only_without_a_notice() {
-    if !require(&["pandoc"]) {
-        return;
-    }
+async fn a_docx_book_scope_downloads_the_whole_book() {
+    needs_pandoc();
     let server = book_server(CH1).await;
-    let reply = download(&server, "ch1.qmd", "docx", None).await;
+    let planted = UserOutputs::plant(&server.root);
+    let reply = download(&server, "ch1.qmd", "docx", Some("book")).await;
     assert_eq!(reply.status, 200, "{}", reply.text());
-    assert!(codes(&reply).is_empty(), "{}", codes(&reply));
-    assert_eq!(stats(&reply)["book"]["scope"], "chapter");
+    assert!(
+        reply.disposition().contains(".docx\""),
+        "{}",
+        reply.disposition()
+    );
+    assert!(!codes(&reply).contains("Q-5-42"), "{}", codes(&reply));
+    assert_eq!(
+        stats(&reply)["book"],
+        json!({ "scope": "book", "chapters": 3 })
+    );
+    let xml = docx_text(&reply);
+    for text in [
+        "Welcome to the book",
+        "Chapter one text",
+        "Chapter two text",
+    ] {
+        assert!(xml.contains(text), "{text} missing");
+    }
+    planted.assert_untouched(&server.root);
+    assert!(preview_out_is_clean(&server.root));
+}
+
+/// Characterization: nothing chosen is the chapter, as for typst and epub (R7, R9).
+#[tokio::test]
+async fn a_docx_with_no_scope_or_chapter_scope_stays_the_chapter_without_a_notice() {
+    needs_pandoc();
+    let server = book_server(CH1).await;
+    for scope in [None, Some("chapter")] {
+        let reply = download(&server, "ch1.qmd", "docx", scope).await;
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert!(codes(&reply).is_empty(), "{}", codes(&reply));
+        assert_eq!(stats(&reply)["book"]["scope"], "chapter");
+        let xml = docx_text(&reply);
+        assert!(xml.contains("Chapter one text"));
+        assert!(!xml.contains("Chapter two text"));
+    }
 }
 
 #[tokio::test]

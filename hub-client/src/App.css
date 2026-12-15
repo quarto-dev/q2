@@ -20,3 +20,35 @@
 
 .ui-variant-toggle:hover { background: var(--btn-accent-hover-bg); }
 .ui-variant-toggle:active { background: var(--btn-accent-active-bg); }
+
+.local-persistence-status {
+  position: fixed;
+  inset-block-end: var(--space-4, 16px);
+  inset-inline-start: var(--space-4, 16px);
+  z-index: var(--z-skip);
+  display: grid;
+  gap: var(--space-1, 4px);
+  max-width: 360px;
+  padding: var(--space-3, 12px);
+  color: var(--text-primary);
+  background: var(--bg-page);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 14px var(--alpha-black-20);
+}
+
+.local-persistence-status span,
+.local-persistence-status p {
+  font-size: var(--text-sm);
+}
+
+.local-persistence-status p {
+  margin: 0;
+  color: var(--text-error, var(--text-primary));
+}
+
+.local-storage-error {
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-3, 12px);
+}

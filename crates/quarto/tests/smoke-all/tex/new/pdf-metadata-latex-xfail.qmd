@@ -1,0 +1,24 @@
+---
+title: Metadata title
+author:
+  - Ada Lovelace
+  - Charles Babbage
+subject: Metadata subject
+keywords: [alpha, beta]
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      ensurePdfMetadata:
+        title: Metadata title
+        author: "Ada Lovelace; Charles Babbage"
+        keywords: [alpha, beta]
+      ensureLatexFileRegexMatches:
+        -
+          - 'pdfauthor=\{Ada Lovelace; Charles Babbage\}'
+        - []
+---
+
+Body.

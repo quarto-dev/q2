@@ -585,6 +585,13 @@ fn build_format_config(ctx: &ExecutionContext) -> KnitrFormatConfig {
     if let Some(scope) = ctx.execute_scope.as_ref() {
         config.execute.overlay_document_scope(scope);
     }
+    // A document-level or format-level `fig-pos` is `format$render[["fig-pos"]]` in Q1 (hooks.R
+    // `defaultFigPos`): its presence suppresses the `fig-pos='H'` default for LaTeX output.
+    if let Some(crate::engine::ts_protocol::TsMetadataValue::String(pos)) =
+        ctx.metadata.get("fig-pos")
+    {
+        config.render.fig_pos = Some(pos.clone());
+    }
     if let Some(knitr) = ctx.metadata.get("knitr") {
         config.metadata = serde_json::to_value(knitr)
             .ok()
@@ -1216,6 +1223,29 @@ mod tests {
         .with_metadata(metadata);
 
         assert!(build_format_config(&ctx).metadata.is_none());
+    }
+
+    /// Plan 9.2: a document-level or format-level `fig-pos` reaches the R hook as
+    /// `format$render[["fig-pos"]]` (its `defaultFigPos`), which suppresses the `H` default. It
+    /// was never set before, so the option was inert in the hook.
+    #[test]
+    fn test_build_format_config_forwards_a_document_fig_pos() {
+        let make = |metadata: HashMap<String, crate::engine::ts_protocol::TsMetadataValue>| {
+            let ctx = ExecutionContext::new(
+                PathBuf::from("/tmp"),
+                PathBuf::from("/project"),
+                PathBuf::from("/project/doc.qmd"),
+                "pdf",
+            )
+            .with_metadata(metadata);
+            serde_json::to_value(build_format_config(&ctx)).unwrap()
+        };
+        let json = make(HashMap::from([(
+            "fig-pos".to_string(),
+            crate::engine::ts_protocol::TsMetadataValue::String("htbp".to_string()),
+        )]));
+        assert_eq!(json["render"]["fig-pos"], "htbp");
+        assert!(make(HashMap::new())["render"].get("fig-pos").is_none());
     }
 
     #[test]

@@ -218,8 +218,11 @@ fn preview_test_project() -> ProjectContext {
 fn render_preview_ast(content: &[u8], pseudo_format: &str) -> String {
     let project = preview_test_project();
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = quarto_core::format::Format::from_format_string(pseudo_format)
-        .expect("pseudo-format resolves");
+    let format = quarto_core::format::Format::resolve(
+        pseudo_format,
+        &quarto_core::early::EarlySettings::default(),
+    )
+    .expect("pseudo-format resolves");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     pollster::block_on(render_qmd_to_preview_ast(

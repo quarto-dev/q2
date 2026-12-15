@@ -730,7 +730,7 @@ pub fn render_stub(stub: &PlannedStub) -> String {
 /// place, a JS string literal. Candidate B's three attribute contexts
 /// make it necessary: an unescaped `&` in a path silently truncates
 /// the href at the entity boundary.
-fn html_escape(s: &str) -> String {
+pub(crate) fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
         match ch {

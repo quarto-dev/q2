@@ -1,0 +1,42 @@
+---
+title: Executable cell options
+format: latex
+_quarto:
+  tests:
+    run:
+      requires: [jupyter]
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'SHOWNCODE'
+          - '\\begin\{verbatim\}\s*SHOWNOUT\s*\\end\{verbatim\}'
+          - 'EVALFALSECODE'
+          - 'OUTPUTFALSECODE'
+          - '\\begin\{verbatim\}\s*ECHOFALSEOUT\s*\\end\{verbatim\}'
+        -
+          - 'ECHOFALSECODE'
+          - 'EVALFALSEOUT'
+          - 'OUTPUTFALSEOUT'
+          - 'cell-output'
+          - 'cell-code'
+---
+
+```{python}
+x = "SHOWNCODE"
+print("SHOWNOUT")
+```
+
+```{python}
+#| echo: false
+print("ECHOFALSECODE".replace("CODE", "OUT"))
+```
+
+```{python}
+#| eval: false
+print("EVALFALSECODE".replace("CODE", "OUT"))
+```
+
+```{python}
+#| output: false
+print("OUTPUTFALSECODE".replace("CODE", "OUT"))
+```

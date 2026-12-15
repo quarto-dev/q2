@@ -125,7 +125,6 @@ fn a_render_naming_no_file_can_still_warn_about_an_unhonourable_book() {
     let runtime_book = request(BookScope::Book, Some(LayerKind::Runtime));
     for (fmt, want) in [
         ("html", vec!["Q-5-42"]),
-        ("docx", vec!["Q-5-42"]),
         ("pptx", vec!["Q-5-42"]),
         ("typst", vec![]),
         ("epub", vec![]),
@@ -188,7 +187,7 @@ fn q_5_39_is_a_warning_worded_for_the_flag() {
     let got = scope_notices(
         &request(BookScope::Book, Some(LayerKind::Runtime)),
         Some(&MEMBER),
-        &format("docx"),
+        &format("pptx"),
         Some(Path::new("/p/a.qmd")),
         Path::new("/p"),
     );
@@ -251,7 +250,7 @@ fn a_member_follows_the_request_on_a_consolidating_format() {
 fn a_member_is_a_chapter_on_a_format_with_no_whole_book_output() {
     let (_g, project, root) = book();
     let one = root.join("one.qmd");
-    for fmt in ["html", "docx", "pptx"] {
+    for fmt in ["html", "pptx"] {
         for value in [BookScope::Book, BookScope::Chapter] {
             let got = resolve(&project, &one, &request(value, None), fmt);
             assert_eq!(got.scope, ResolvedBookScope::Chapter, "{fmt} {value:?}");
@@ -313,5 +312,38 @@ fn a_project_that_is_not_a_book_is_no_book_and_silent() {
         assert_eq!(got.scope, ResolvedBookScope::NoBook, "{fmt}");
         assert!(got.diagnostics.is_empty(), "{fmt}");
         assert!(got.membership.is_none(), "{fmt}");
+    }
+}
+
+// ── format_consolidates_book ─────────────────────────────────────────────
+
+/// docx consolidates a book into one file; pptx and odt do not.
+#[test]
+fn docx_consolidates_and_pptx_odt_do_not() {
+    assert!(format_consolidates_book(&format("docx")));
+    assert!(!format_consolidates_book(&format("pptx")));
+    assert!(!format_consolidates_book(&format("odt")));
+    assert!(!format_consolidates_book(&format("html")));
+}
+
+/// Plan 4.1: `latex` and `pdf` consolidate a book (one `.tex` / one PDF); `beamer` has no
+/// book extension in Quarto 1; html and pptx have no whole-book output.
+#[test]
+fn format_consolidates_book_covers_the_tex_family_except_beamer() {
+    for (key, expected) in [
+        ("typst", true),
+        ("epub", true),
+        ("latex", true),
+        ("pdf", true),
+        ("beamer", false),
+        ("html", false),
+        ("docx", true),
+        ("pptx", false),
+    ] {
+        assert_eq!(
+            format_consolidates_book(&format(key)),
+            expected,
+            "format_consolidates_book({key})"
+        );
     }
 }

@@ -278,7 +278,8 @@ async function newAuthedContext(browser: Browser, session: string): Promise<Brow
   // Force the build-time AUTH_ENABLED flag on (App.tsx): this build has no
   // VITE_GOOGLE_CLIENT_ID, but the hub IS auth-on. Must run before page JS.
   await context.addInitScript(() => {
-    (window as any).__QUARTO_TEST_AUTH_ENABLED__ = true;
+    (window as Window & { __QUARTO_TEST_AUTH_ENABLED__?: boolean })
+      .__QUARTO_TEST_AUTH_ENABLED__ = true;
   });
   return context;
 }

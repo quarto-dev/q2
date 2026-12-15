@@ -2,7 +2,7 @@
 title: 'Website TOC title uses `toc-title-document` instead of `toc-title-website` (bd-website-toc-title-wn80ymab)'
 date: 2026-08-14
 description: 'Makes the page TOC heading on website projects use the localized `toc-title-website` term, so pages read On this page instead of Table of contents, matching Quarto 1.'
-status: done  # **Complete** — all phases done. Full `cargo xtask verify` green (14/14 steps, 12077/12077 tests). Ready for PR.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #533 (toc-title-website selection in transforms/toc_generate.rs)
 braid:
   strand: bd-website-toc-title-wn80ymab
   priority: P3

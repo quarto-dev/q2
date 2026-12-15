@@ -1,0 +1,29 @@
+---
+title: Margin text position in the PDF
+format:
+  pdf:
+    keep-tex: true
+    include-in-header:
+      text: !str |
+        \usepackage{marginnote}
+_quarto:
+  tests:
+    pdf:
+      ensurePdfRegexMatches:
+        -
+          - 'Marginalia'
+        -
+          - '\(Smith 2020\)'
+      ensurePdfTextPositions:
+        - - subject:
+              text: Marginalia
+              role: Decoration
+            relation: rightOf
+            object:
+              text: CITE_MARKER
+              role: Decoration
+            byMin: 5
+            byMax: 80
+---
+
+CITE_MARKER opens a paragraph that is long enough to fill the line, so that the text block reaches its right edge before the sentence ends, and the citation follows `\marginnote{Smith, John. 2020. Marginalia. Test Press.}`{=latex} at the end of it.

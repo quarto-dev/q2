@@ -34,7 +34,8 @@
 
 import { useEffect, useRef } from 'react';
 import type { CollectionsStatus } from './useCollectionSets';
-import { DEFAULT_SYNC_SERVER } from '../utils/routing';
+import { defaultRepositorySyncServer } from '../services/repositoryPolicy';
+import { resolveEditorRuntime } from '../services/editorRuntime';
 
 export interface AutoEstablishRootOptions {
   status: CollectionsStatus;
@@ -53,6 +54,8 @@ export function useAutoEstablishRoot({
   migrateProjects,
   onFreshRoot,
 }: AutoEstablishRootOptions): void {
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const syncServer = defaultRepositorySyncServer();
   const firedRef = useRef(false);
   // Set when this cycle's root was created from `needs-setup`; cleared once
   // `onFreshRoot` has run (or the cycle re-arms through `loading`).
@@ -67,7 +70,7 @@ export function useAutoEstablishRoot({
     if (!enabled) return;
     if (status === 'connected' && freshRootPendingRef.current) {
       freshRootPendingRef.current = false;
-      void onFreshRoot?.();
+      if (!localEditor) void onFreshRoot?.();
       return;
     }
     if (status === 'error') {
@@ -78,15 +81,16 @@ export function useAutoEstablishRoot({
     if (firedRef.current) return;
     if (status === 'needs-setup') {
       firedRef.current = true;
-      freshRootPendingRef.current = true;
-      void createProjectSet(DEFAULT_SYNC_SERVER);
+      freshRootPendingRef.current = !localEditor;
+      void createProjectSet(syncServer);
     } else if (status === 'needs-migration') {
       firedRef.current = true;
-      void migrateProjects(DEFAULT_SYNC_SERVER);
+      if (localEditor) void createProjectSet(syncServer);
+      else void migrateProjects(syncServer);
     }
     // The ref guards above make re-runs idempotent, so the callbacks can
     // be honest deps: a re-entry from an identity change either returns
     // early (firedRef / freshRootPendingRef) or fires onFreshRoot with the
     // freshest closure.
-  }, [status, enabled, createProjectSet, migrateProjects, onFreshRoot]);
+  }, [status, enabled, createProjectSet, migrateProjects, onFreshRoot, localEditor, syncServer]);
 }

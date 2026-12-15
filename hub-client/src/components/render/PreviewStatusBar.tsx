@@ -68,19 +68,18 @@ export function PreviewStatusBar({
 
   // Disarm both local state machines when the active document changes, so a
   // pending run or a mid-confirm clear never carries over to a different file.
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(path);
+  if (previousPath !== path) {
+    setPreviousPath(path);
     setPendingSnapshot(null);
     setConfirming(false);
-  }, [path]);
+  }
 
   // Clear the pending flag once a run resolves: a new capture arrived (doc id
   // changed) or the provider reported an error.
-  useEffect(() => {
-    if (pendingSnapshot === null) return;
-    if (state === 'error' || (captureDocId ?? '') !== pendingSnapshot) {
-      setPendingSnapshot(null);
-    }
-  }, [captureDocId, state, pendingSnapshot]);
+  if (pendingSnapshot !== null && (state === 'error' || (captureDocId ?? '') !== pendingSnapshot)) {
+    setPendingSnapshot(null);
+  }
 
   // Safety net: an ephemeral request may find no executor, so never stay
   // "Executing…" forever.

@@ -13,6 +13,7 @@ import {
   BASELINE_SCHEMA_VERSION,
   CURRENT_SCHEMA_VERSION,
 } from './migrations';
+import { putRecord } from './db';
 
 /**
  * Progress logging for migrations. Silent under Vitest: every test that
@@ -45,23 +46,17 @@ export class MigrationFailedError extends Error {
  * Returns null if the _meta store doesn't exist or has no schema record.
  */
 async function getSchemaMeta(db: HubDatabase): Promise<SchemaMeta | null> {
-  try {
-    // Check if _meta store exists
-    if (!db.objectStoreNames.contains(STORES.META)) {
-      return null;
-    }
-    return await db.get(STORES.META, 'schema') ?? null;
-  } catch {
-    // Store might not exist yet (pre-migration database)
+  if (!db.objectStoreNames.contains(STORES.META)) {
     return null;
   }
+  return await db.get(STORES.META, 'schema') ?? null;
 }
 
 /**
  * Initialize or update the schema metadata.
  */
 async function setSchemaMeta(db: HubDatabase, meta: SchemaMeta): Promise<void> {
-  await db.put(STORES.META, meta);
+  await putRecord(db, STORES.META, meta);
 }
 
 /**

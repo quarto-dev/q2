@@ -1,0 +1,48 @@
+---
+title: Executable cell options with knitr
+format: latex
+_quarto:
+  tests:
+    run:
+      requires: [knitr]
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'SHOWNCODE'
+          - '\\begin\{verbatim\}\s*\[1\] "SHOWNOUT"\s*\\end\{verbatim\}'
+          - 'EVALFALSECODE'
+          - 'OUTPUTFALSECODE'
+          - '\\begin\{verbatim\}\s*\[1\] "ECHOFALSEOUT"\s*\\end\{verbatim\}'
+        -
+          - 'ECHOFALSECODE'
+          - 'EVALFALSEOUT'
+          - 'OUTPUTFALSEOUT'
+          - 'INCLUDEFALSE'
+          - 'cell-output'
+          - 'cell-code'
+---
+
+```{r}
+x <- "SHOWNCODE"
+print("SHOWNOUT")
+```
+
+```{r}
+#| echo: false
+print(sub("CODE", "OUT", "ECHOFALSECODE"))
+```
+
+```{r}
+#| eval: false
+print(sub("CODE", "OUT", "EVALFALSECODE"))
+```
+
+```{r}
+#| output: false
+print(sub("CODE", "OUT", "OUTPUTFALSECODE"))
+```
+
+```{r}
+#| include: false
+print("INCLUDEFALSE")
+```

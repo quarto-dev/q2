@@ -53,7 +53,18 @@ the same PR; the two never move separately.
    newer pandoc shows up as a `pandoc_goldens` diff; record it in
    `crates/quarto-core/tests/fixtures/pandoc-goldens/DIVERGENCES.md` with native `parity/`
    references (see the pandoc ≥ 3.12 entry there) rather than editing the Q1 snapshots.
-10. Rebuild the hub-client wasm (`npm run build:wasm`) before `npm run test:wasm`: the
+10. Refresh the seven Pandoc-division latex partials in
+    `resources/pandoc-filters/latex-template/` (`after-header-includes`, `common`,
+    `document-metadata`, `font-settings`, `fonts`, `hypersetup`, `passoptions`, all
+    `.latex`) against the new pandoc's `data/templates/*.latex`, keep Quarto's one tweak
+    in `common.latex`, then rewrite `resources/pandoc-filters/latex-template.sha256`
+    (`cd resources/pandoc-filters/latex-template && shasum -a 256 *`, two spaces) and run
+    `cargo nextest run -p quarto-core latex_template_manifest`.
+11. Do the same for the six `.latex` partials in
+    `resources/pandoc-filters/beamer-template/` (no `document-metadata`), then rewrite
+    `resources/pandoc-filters/beamer-template.sha256` and run
+    `cargo nextest run -p quarto-core beamer_template_manifest`.
+12. Rebuild the hub-client wasm (`npm run build:wasm`) before `npm run test:wasm`: the
     expected `wasm_sha256` is compiled in, so a stale build fails every pandoc test with a
     checksum mismatch.
 

@@ -14,6 +14,17 @@
 import React, { useState } from 'react';
 import { Menu, MenuItem, MenuDivider, MenuLabel, MenuSubmenu } from './Menu';
 import Tooltip from './Tooltip';
+import Toast from './Toast';
+import { Q2DebugIframe } from './render/q2-debug/Q2DebugIframe';
+import SplitFrame from './SplitFrame';
+import ConfirmDialog from './ConfirmDialog';
+import FileActionErrorNotification from './FileActionErrorNotification';
+import FileActionHostFixture from '../embed/FileActionHostFixture';
+import { PartPlaceholder } from '../embed/ProjectPart';
+import { ProjectConnectionStatus, ProjectSyncStatus } from '../embed/parts';
+import { ProjectProvider } from '../embed/ProjectProvider';
+import type { ProjectConnection } from '../embed/useProjectConnection';
+import './notifications.css';
 import {
   FilePlusIcon,
   UploadIcon,
@@ -43,8 +54,38 @@ import {
   SkipForwardIcon,
   XIcon,
   UndoIcon,
+  FileTextIcon,
+  GearIcon,
+  ImageFileIcon,
+  QmdFileIcon,
+  QuartoFolderIcon,
 } from './icons';
 import '../ui.css';
+
+const galleryDebugAst = JSON.stringify({
+  'pandoc-api-version': [1, 23, 1],
+  meta: {},
+  blocks: [{ t: 'Para', c: [{ t: 'Str', c: 'Debug renderer content' }] }],
+});
+
+const galleryConnection: ProjectConnection = {
+  project: {
+    id: 'gallery-project',
+    indexDocId: 'gallery-project-index',
+    syncServer: '/ws',
+    description: 'Gallery project',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    lastAccessed: '2026-12-09T00:00:00.000Z',
+  },
+  files: [{ path: 'index.qmd', docId: 'gallery-index' }],
+  folders: [],
+  fileContents: new Map([['index.qmd', '# Gallery']]),
+  binaryFileVersions: new Map(),
+  identities: {},
+  captures: {},
+  isOnline: true,
+  error: null,
+};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -147,6 +188,53 @@ function MenuDemo() {
   );
 }
 
+function ConfirmDialogDemo() {
+  const [kind, setKind] = useState<'success' | 'pending' | 'failure' | null>(null);
+  return (
+    <Row label="destructive action">
+      <button className="qh-btn outline" onClick={() => setKind('success')}>Confirm delete</button>
+      <button className="qh-btn outline" onClick={() => setKind('pending')}>Pending confirmation</button>
+      <button className="qh-btn outline" onClick={() => setKind('failure')}>Failed confirmation</button>
+      {kind !== null && (
+        <ConfirmDialog
+          title="Delete chapter.qmd?"
+          body="This action cannot be undone."
+          onClose={() => setKind(null)}
+          onConfirm={async () => {
+            if (kind === 'failure') throw new Error('The file could not be deleted.');
+            if (kind === 'pending') await new Promise<never>(() => {});
+          }}
+        />
+      )}
+    </Row>
+  );
+}
+
+function ErrorNotificationDemo() {
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const messages = [
+    { id: 'move', message: 'Could not move chapter.qmd.', count: 1 },
+    { id: 'upload', message: 'Could not upload diagram.png.', count: 3 },
+  ].filter((notification) => !dismissed.includes(notification.id));
+  return (
+    <>
+      <Row label="persistent errors">
+        <button className="qh-btn outline" onClick={() => setDismissed([])}>Reset error notifications</button>
+      </Row>
+      <div className="qh-scope file-action-notifications" data-testid="gallery-error-notifications">
+        {messages.map((notification) => (
+          <FileActionErrorNotification
+            key={notification.id}
+            message={notification.message}
+            count={notification.count}
+            onDismiss={() => setDismissed((current) => [...current, notification.id])}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default function DevGalleryPage() {
   const [inputValue, setInputValue] = useState('Editable text');
   return (
@@ -223,6 +311,101 @@ export default function DevGalleryPage() {
         </Row>
       </Section>
 
+      <Section title="Split frame">
+        <div
+          style={{
+            display: 'flex',
+            height: 160,
+            overflow: 'hidden',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-md)',
+          }}
+        >
+          <SplitFrame
+            left={
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: 'var(--editor-bg)' }}>
+                Document pane
+              </div>
+            }
+            right={
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: 'var(--bg-modal)' }}>
+                Preview pane
+              </div>
+            }
+          />
+        </div>
+      </Section>
+
+      <Section title="File sidebar">
+        <div style={{ height: 260, overflow: 'auto', border: '1px solid var(--border-color)' }}>
+          <FileActionHostFixture variant="sidebar" />
+        </div>
+      </Section>
+
+      <Section title="Project editor composition">
+        <div
+          data-testid="gallery-project-editor"
+          style={{ height: 600, overflow: 'auto', border: '1px solid var(--border-color)' }}
+        >
+          <FileActionHostFixture variant="editor" />
+        </div>
+      </Section>
+
+      <Section title="Selective project sidebar">
+        <div
+          data-testid="gallery-custom-sidebar"
+          style={{ height: 300, overflow: 'auto', border: '1px solid var(--border-color)' }}
+        >
+          <FileActionHostFixture variant="custom" />
+        </div>
+      </Section>
+
+      <Section title="Project part states">
+        <div data-testid="gallery-project-parts">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-3)', height: 100 }}>
+            <PartPlaceholder part="document" state="connecting" />
+            <PartPlaceholder part="preview" state="error" />
+            <PartPlaceholder part="outline" state="empty" />
+          </div>
+          <div
+            data-testid="gallery-connection-status"
+            aria-label="Connection status example"
+            tabIndex={0}
+            style={{ height: 280, marginTop: 'var(--space-4)', overflow: 'auto' }}
+          >
+            <ProjectProvider connection={galleryConnection}>
+              <ProjectConnectionStatus />
+            </ProjectProvider>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Audited production parts">
+        <div data-testid="gallery-production-parts">
+          <div data-testid="gallery-inline-production-parts">
+            <Row label="toast">
+              <Toast message="Gallery changes saved." visible onHide={() => undefined} duration={60_000} />
+            </Row>
+            <Row label="sync status">
+              <ProjectProvider connection={galleryConnection}>
+                <ProjectSyncStatus scope="document" verbose />
+              </ProjectProvider>
+            </Row>
+          </div>
+          <div style={{ height: 160, border: '1px solid var(--border-color)' }}>
+            <Q2DebugIframe astJson={galleryDebugAst} currentFilePath="index.qmd" setAst={() => undefined} />
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Confirmation dialog">
+        <ConfirmDialogDemo />
+      </Section>
+
+      <Section title="Error notifications">
+        <ErrorNotificationDemo />
+      </Section>
+
       <Section title="Form controls">
         <Row label="text input">
           <input
@@ -268,6 +451,15 @@ export default function DevGalleryPage() {
       </Section>
 
       <Section title="Icons">
+        <Row label="file icons">
+          <div data-testid="gallery-audited-icons" style={{ display: 'flex', gap: 'var(--space-2)' }}>
+            <FileTextIcon />
+            <GearIcon />
+            <ImageFileIcon />
+            <QmdFileIcon />
+            <QuartoFolderIcon />
+          </div>
+        </Row>
         <Row label="stroke icons">
           <FilePlusIcon />
           <UploadIcon />

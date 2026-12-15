@@ -93,7 +93,7 @@ fn observed_execute_scope(content: &str, to_format: &str) -> Option<ConfigValue>
     let format = if to_format == "html" {
         Format::html()
     } else {
-        Format::from_format_string(to_format)
+        Format::resolve(to_format, &quarto_core::early::EarlySettings::default())
             .unwrap_or_else(|e| panic!("failed to build Format for {to_format}: {e}"))
     };
     let binaries = BinaryDependencies::new();

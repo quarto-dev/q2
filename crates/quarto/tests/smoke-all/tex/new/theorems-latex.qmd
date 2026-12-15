@@ -1,0 +1,31 @@
+---
+title: Theorems
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage\{amsthm\}'
+          - '\\newtheorem\{theorem\}\{Theorem\}\[section\]'
+          - '\\newtheorem\{lemma\}\{Lemma\}\[section\]'
+          - '\\begin\{theorem\}\[Line\]\\protect\\hypertarget\{thm-line\}\{\}\\label\{thm-line\}'
+          - '\\end\{theorem\}'
+          - '\\begin\{lemma\}'
+          - '\\label\{lem-line\}'
+          - '\\end\{lemma\}'
+        -
+          - '#theorem'
+          - 'theorion'
+          - 'class="theorem'
+---
+
+::: {#thm-line}
+## Line
+
+THEOREM_BODY: two points determine a line.
+:::
+
+::: {#lem-line}
+LEMMA_BODY: a lemma.
+:::

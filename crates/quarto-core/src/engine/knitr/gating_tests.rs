@@ -106,7 +106,7 @@ fn a_fallback_target_writes_fallback_cells_and_says_so_once() {
     if !r_available("a_fallback_target_writes_fallback_cells_and_says_so_once") {
         return;
     }
-    let (result, _dir) = run("pdf", true);
+    let (result, _dir) = run("odt", true);
     let record = result.record.expect("a record");
     assert_eq!(record.cells.len(), 2);
     assert!(record.cells.iter().all(|c| !is_structured(c)));
@@ -114,7 +114,10 @@ fn a_fallback_target_writes_fallback_cells_and_says_so_once() {
     let notes: Vec<_> = result
         .warnings
         .iter()
-        .filter(|w| w.to_text(None).contains("LaTeX"))
+        .filter(|w| {
+            w.to_text(None)
+                .contains("not presented from the execution record")
+        })
         .collect();
     assert_eq!(notes.len(), 1, "{:?}", result.warnings);
 }
@@ -124,7 +127,7 @@ fn no_record_wanted_means_no_capture_and_no_diagnostic() {
     if !r_available("no_record_wanted_means_no_capture_and_no_diagnostic") {
         return;
     }
-    let (result, _dir) = run("pdf", false);
+    let (result, _dir) = run("odt", false);
     assert!(result.record.is_none());
     assert!(result.warnings.is_empty(), "{:?}", result.warnings);
 }
@@ -354,15 +357,17 @@ fn the_fallback_table() {
             vec![true, false, false],
             Some("Q-18-13"),
         ),
-        ("latex target", "latex", DOC, &[], vec![false, false], None),
-        // knitr treats context as a TeX target (pandoc.R maps it to the pdf device), so it
-        // follows the LaTeX family and keeps knitr's markdown.
+        // The LaTeX family joined the structured set in plan 9.4 (corpus goldens frozen for
+        // `latex`, `beamer`, `pdf` and `context`).
+        ("latex target", "latex", DOC, &[], vec![true, true], None),
+        ("beamer target", "beamer", DOC, &[], vec![true, true], None),
+        ("pdf target", "pdf", DOC, &[], vec![true, true], None),
         (
             "context target",
             "context",
             DOC,
             &[],
-            vec![false, false],
+            vec![true, true],
             None,
         ),
         (

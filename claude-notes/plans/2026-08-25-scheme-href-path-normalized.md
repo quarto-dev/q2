@@ -1,6 +1,7 @@
 ---
 title: 'Non-http URI schemes are path-normalized (bd-scheme-href-path-normalized-w5zya82r)'
 date: 2026-08-25
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed via #599 (shared scheme classifier in navigation_href.rs and six other sites; smoke-all navigation/scheme-hrefs fixture); src-side sweep is bd-pa394mk7
 description: 'Stops non-http URI schemes such as `positron://` and `javascript:` from being path-normalized in navigation, body, sidebar, listing and llms links, replacing seven hand-written scheme allowlists with one shared classifier.'
 braid:
   strand: bd-scheme-href-path-normalized-w5zya82r

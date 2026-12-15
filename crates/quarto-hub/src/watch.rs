@@ -64,7 +64,9 @@ impl WatchFilter {
     pub fn accepts(self, path: &Path) -> bool {
         match self {
             Self::SourcesOnly => is_source_file(path) && !in_preview_out(path),
-            Self::PreviewBroad => is_preview_relevant(path) && !in_preview_out(path),
+            Self::PreviewBroad => {
+                is_preview_relevant(path) && !in_preview_out(path) && !in_tex_mediabag(path)
+            }
             Self::All => true,
         }
     }
@@ -84,6 +86,25 @@ fn in_preview_out(path: &Path) -> bool {
             return true;
         }
         prev_is_quarto = name == ".quarto";
+    }
+    false
+}
+
+/// Whether `path` is under a `<stem>_files/mediabag/` directory (plan 8.2).
+/// An in-place TeX build (D44) writes the images that `pdf-images.lua` fetches
+/// there, beside the source, and `PreviewBroad` accepts images by extension
+/// alone, so without this the build would raise watcher events for its own
+/// output and re-render in a loop. Matched as the two adjacent components
+/// (`*_files` then `mediabag`), like [`in_preview_out`], so a project under a
+/// hidden or oddly named directory keeps working.
+fn in_tex_mediabag(path: &Path) -> bool {
+    let mut prev_is_files = false;
+    for c in path.components() {
+        let name = c.as_os_str();
+        if prev_is_files && name == "mediabag" {
+            return true;
+        }
+        prev_is_files = name.to_str().is_some_and(|n| n.ends_with("_files"));
     }
     false
 }
@@ -702,6 +723,66 @@ mod all_filter_tests {
             "_site/index.html",
         ] {
             assert!(WatchFilter::All.accepts(Path::new(p)), "{p}");
+        }
+    }
+
+    /// Plan 8.2: an in-place TeX build writes fetched images under
+    /// `<stem>_files/mediabag/`; they must not raise viewer or editor events,
+    /// while a project image beside them still does.
+    #[test]
+    fn tex_mediabag_images_never_surface_but_project_images_do() {
+        let f = WatchFilter::PreviewBroad;
+        assert!(!f.accepts(Path::new("/p/sub/paper_files/mediabag/a1b2.png")));
+        assert!(!f.accepts(Path::new("/p/paper_files/mediabag/deep/x.svg")));
+        assert!(f.accepts(Path::new("/p/sub/img.png")));
+        assert!(f.accepts(Path::new("/p/sub/paper_files/figure.png")));
+        assert!(f.accepts(Path::new("/p/mediabag/x.png")));
+        assert!(f.accepts(Path::new("/home/u/.worktrees/w/sub/img.png")));
+    }
+
+    /// Plan 8.2 (characterization): no TeX build file is on the allow-list of
+    /// the viewer and editor (`PreviewBroad`) or of the hub sync
+    /// (`SourcesOnly`), so neither can loop on an in-place build.
+    #[test]
+    fn no_tex_build_file_is_accepted_by_the_narrow_filters() {
+        for ext in [
+            "aux",
+            "log",
+            "toc",
+            "out",
+            "bbl",
+            "blg",
+            "idx",
+            "ind",
+            "ilg",
+            "lof",
+            "lot",
+            "fls",
+            "fdb_latexmk",
+            "synctex.gz",
+            "nav",
+            "snm",
+            "vrb",
+            "xdv",
+            "bcf",
+            "run.xml",
+            "tex",
+            "pdf",
+            "lol",
+            "listing",
+            "pdf_tex",
+        ] {
+            let p = format!("/p/sub/paper.{ext}");
+            assert!(!WatchFilter::PreviewBroad.accepts(Path::new(&p)), "{p}");
+            assert!(!WatchFilter::SourcesOnly.accepts(Path::new(&p)), "{p}");
+        }
+        for p in [
+            "/p/sub/texput.log",
+            "/p/sub/paper-blx.bib",
+            "/p/sub/_minted-paper/x.pygtex",
+        ] {
+            assert!(!WatchFilter::PreviewBroad.accepts(Path::new(p)), "{p}");
+            assert!(!WatchFilter::SourcesOnly.accepts(Path::new(p)), "{p}");
         }
     }
 

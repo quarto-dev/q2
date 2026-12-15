@@ -1,0 +1,13 @@
+---
+title: Margin table
+---
+
+Body text.
+
+::: {.column-margin}
+
+| Column | Other |
+|--------|-------|
+| a      | b     |
+
+:::

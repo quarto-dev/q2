@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import ProjectsHome from './ProjectsHome';
-import { ThemeProvider } from './ThemeContext';
+import { ThemeProvider } from './ThemeProvider';
 import { decodeInvitePreview } from '../utils/invitePreview';
 import type { CollectionSnapshot } from '../services/projectSetService';
 

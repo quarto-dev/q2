@@ -2,6 +2,7 @@
 title: 'repo-actions footer copy ships no CSS'
 date: 2026-08-25
 description: 'Ports the missing `.toc-actions` stylesheet rules from Quarto 1 into the page-footer section of the Bootstrap rules, so the footer copy of the repo-actions links renders as a centred horizontal row.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in bdd68207a (.nav-footer .toc-actions rules in resources/scss/bootstrap/_bootstrap-rules.scss; tests in repo_actions_pipeline.rs)
 braid:
   strand: bd-repo-actions-footer-unstyled-80xtt35y
   priority: P2

@@ -107,7 +107,8 @@ async fn try_preview_ast(path: &Path, record: &Record) -> Result<String, String>
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(path, runtime.as_ref()).unwrap();
     let doc_info = DocumentInfo::from_path(path);
-    let format = Format::from_format_string("q2-preview").unwrap();
+    let format =
+        Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default()).unwrap();
     let bins = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc_info, &format, &bins);
     let mut registry = EngineRegistry::empty();

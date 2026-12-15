@@ -22,15 +22,26 @@
 
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
+import { useEffect } from 'react';
 import { Ast } from '@quarto/preview-renderer/framework';
-import type { PandocAST } from '@quarto/preview-renderer/framework';
+import type {
+  BlockNode,
+  BulletListBlock,
+  FigureBlock,
+  HeaderBlock,
+  InlineNode,
+  NodeArgs,
+  PandocAST,
+  ParaBlock,
+  StrInline,
+} from '@quarto/preview-renderer/framework';
 import { q2DebugRegistry } from './registry';
 
-function astJson(blocks: any[], meta: Record<string, unknown> = {}): string {
+function astJson(blocks: BlockNode[], meta: Record<string, unknown> = {}): string {
   const ast: PandocAST = {
     'pandoc-api-version': [1, 23, 0],
     meta,
-    blocks: blocks as any,
+    blocks,
   };
   return JSON.stringify(ast);
 }
@@ -38,7 +49,7 @@ function astJson(blocks: any[], meta: Record<string, unknown> = {}): string {
 const noopNav = () => {};
 const noopSet = () => {};
 
-function mount(blocks: any[]) {
+function mount(blocks: BlockNode[]) {
   return render(
     <Ast
       astJson={astJson(blocks)}
@@ -64,14 +75,14 @@ function slots(container: HTMLElement): string[] {
 // Block / inline fixtures
 // ---------------------------------------------------------------------------
 
-const STR = (c: string) => ({ t: 'Str', c });
-const PARA = (text: string) => ({ t: 'Para', c: [STR(text)] });
-const HEADER = (level: number, text: string) => ({
+const STR = (c: string): StrInline => ({ t: 'Str', c });
+const PARA = (text: string): ParaBlock => ({ t: 'Para', c: [STR(text)] });
+const HEADER = (level: number, text: string): HeaderBlock => ({
   t: 'Header',
   c: [level, ['', [], []], [STR(text)]],
 });
-const BULLET_LIST = (items: any[][]) => ({ t: 'BulletList', c: items });
-const FIGURE_WITH_SHORT_CAPTION = (shortCaption: string, body: any[]) => ({
+const BULLET_LIST = (items: BlockNode[][]): BulletListBlock => ({ t: 'BulletList', c: items });
+const FIGURE_WITH_SHORT_CAPTION = (shortCaption: string, body: BlockNode[]): FigureBlock => ({
   t: 'Figure',
   c: [
     ['', [], []],
@@ -180,8 +191,10 @@ describe('q2-debug override path', () => {
   it('user-registered Para overrides q2-debug Para', () => {
     const overrideRegistry = {
       ...q2DebugRegistry,
-      Para: ({ node }: any) => (
-        <p data-testid="user-para">{node.c.map((n: any) => n.c).join('')}</p>
+      Para: ({ node }: NodeArgs<ParaBlock>) => (
+        <p data-testid="user-para">
+          {node.c.map((n) => (n.t === 'Str' ? n.c : '')).join('')}
+        </p>
       ),
     };
 
@@ -220,11 +233,13 @@ describe('q2-debug atomic-gate parity (framework gate fires regardless of format
     // Capture the setLocalAst the Inline dispatcher receives. The
     // framework's atomic gate replaces it with NOOP for atomic
     // descendants; calling NOOP must not propagate to setAst.
-    let captured: ((n: unknown) => void) | null = null;
-    const CapturingInline = (args: any) => {
-      if (args.node.t === 'CustomInline') {
-        captured = args.setLocalAst;
-      }
+    let captured: NodeArgs<BlockNode | InlineNode>['setLocalAst'] | null = null;
+    const CapturingInline = (args: NodeArgs<BlockNode | InlineNode>) => {
+      useEffect(() => {
+        if (args.node.t === 'CustomInline') {
+          captured = args.setLocalAst;
+        }
+      }, [args.node.t, args.setLocalAst]);
       return <span>captured</span>;
     };
     const setAstSpy = vi.fn();

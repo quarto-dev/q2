@@ -54,4 +54,11 @@ describe('usePreviewSession', () => {
     rerender();
     expect(mockFetchConfig).toHaveBeenCalledTimes(1);
   });
+
+  it('does not fetch when the runtime disables preview session discovery', () => {
+    const { result } = renderHook(() => usePreviewSession(false));
+
+    expect(result.current).toBeNull();
+    expect(mockFetchConfig).not.toHaveBeenCalled();
+  });
 });

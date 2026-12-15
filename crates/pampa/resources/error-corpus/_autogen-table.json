@@ -18709,6 +18709,448 @@
     "name": "Q-2-32/basic-18"
   },
   {
+    "column": 0,
+    "row": 0,
+    "state": 1,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start"
+  },
+  {
+    "column": 0,
+    "row": 2,
+    "state": 320,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-1"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 2715,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-2"
+  },
+  {
+    "column": 1,
+    "row": 0,
+    "state": 556,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-3"
+  },
+  {
+    "column": 2,
+    "row": 0,
+    "state": 565,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-4"
+  },
+  {
+    "column": 3,
+    "row": 0,
+    "state": 572,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-5"
+  },
+  {
+    "column": 4,
+    "row": 0,
+    "state": 552,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-6"
+  },
+  {
+    "column": 5,
+    "row": 0,
+    "state": 625,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-7"
+  },
+  {
+    "column": 6,
+    "row": 0,
+    "state": 553,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-8"
+  },
+  {
+    "column": 2,
+    "row": 0,
+    "state": 159,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-9"
+  },
+  {
+    "column": 2,
+    "row": 0,
+    "state": 171,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-10"
+  },
+  {
+    "column": 2,
+    "row": 0,
+    "state": 168,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-11"
+  },
+  {
+    "column": 3,
+    "row": 0,
+    "state": 151,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-12"
+  },
+  {
+    "column": 3,
+    "row": 0,
+    "state": 150,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-13"
+  },
+  {
+    "column": 4,
+    "row": 0,
+    "state": 152,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-14"
+  },
+  {
+    "column": 6,
+    "row": 0,
+    "state": 193,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-15"
+  },
+  {
+    "column": 2,
+    "row": 2,
+    "state": 441,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-16"
+  },
+  {
+    "column": 2,
+    "row": 1,
+    "state": 2726,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-17"
+  },
+  {
+    "column": 2,
+    "row": 0,
+    "state": 64,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-18"
+  },
+  {
+    "column": 2,
+    "row": 1,
+    "state": 2726,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-19"
+  },
+  {
+    "column": 2,
+    "row": 2,
+    "state": 442,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-20"
+  },
+  {
+    "column": 4,
+    "row": 0,
+    "state": 76,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-21"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 280,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-22"
+  },
+  {
+    "column": 0,
+    "row": 3,
+    "state": 285,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-23"
+  },
+  {
+    "column": 2,
+    "row": 1,
+    "state": 845,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-24"
+  },
+  {
+    "column": 6,
+    "row": 0,
+    "state": 464,
+    "sym": "_triple_star_error",
+    "errorInfo": {
+      "code": "Q-2-32",
+      "title": "Triple star emphasis disallowed",
+      "message": "Quarto Markdown doesn't support `***`. Consider using `*__` instead.",
+      "captures": [],
+      "notes": [],
+      "hints": [],
+      "guard": null,
+      "desynchronizes": false
+    },
+    "name": "Q-2-32/block-start-25"
+  },
+  {
     "column": 10,
     "row": 0,
     "state": 3974,
@@ -23303,6 +23745,63 @@
       "desynchronizes": true
     },
     "name": "Q-2-62/heading"
+  },
+  {
+    "column": 10,
+    "row": 0,
+    "state": 1947,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/simple"
+  },
+  {
+    "column": 0,
+    "row": 0,
+    "state": 1,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/start-of-block"
+  },
+  {
+    "column": 12,
+    "row": 0,
+    "state": 1947,
+    "sym": "_close_block",
+    "errorInfo": {
+      "code": "Q-2-63",
+      "title": "Unmatched Closing Bracket",
+      "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+      ],
+      "guard": "^\\]",
+      "desynchronizes": false
+    },
+    "name": "Q-2-63/escaped-open-bracket"
   },
   {
     "column": 1,

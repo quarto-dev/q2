@@ -1,0 +1,7 @@
+---
+lang: en
+---
+
+# First chapter {#sec-one}
+
+CHAPONE_TEXT cites [@marginalia2020].

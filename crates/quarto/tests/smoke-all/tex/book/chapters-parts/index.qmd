@@ -1,0 +1,20 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\chapter\{First chapter\}'
+          - '\\chapter\{Second chapter\}'
+          - '\\part\{Part One\}'
+          - '\\appendix'
+          - '\\chapter\{Extra\}'
+          - '\\section\{Sub\}'
+        -
+          - '\\section\{First chapter\}'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

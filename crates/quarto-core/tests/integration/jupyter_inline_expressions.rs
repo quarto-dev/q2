@@ -43,7 +43,10 @@ fn knitr_available() -> bool {
 macro_rules! require_kernel {
     ($name:literal) => {
         if !python_kernel_available() {
-            eprintln!("SKIP: no jupyter runtime or Python kernelspec — {}", $name);
+            quarto_test::skip_allowed(
+                "jupyter",
+                &format!("SKIP: no jupyter runtime or Python kernelspec — {}", $name),
+            );
             return;
         }
     };
@@ -215,7 +218,10 @@ fn jupyter_inline_in_display_fence_is_not_run() {
 fn jupyter_inline_in_ceded_block_is_not_run() {
     require_kernel!("jupyter_inline_in_ceded_block_is_not_run");
     if !knitr_available() {
-        eprintln!("SKIP: no Rscript — jupyter_inline_in_ceded_block_is_not_run");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: no Rscript — jupyter_inline_in_ceded_block_is_not_run",
+        );
         return;
     }
     // A `{python}` span inside a braced `{r}` fence: literal (divergence 8).
@@ -347,7 +353,10 @@ fn q1_equivalence_fixtures() {
     for case in cases {
         // The r-fence case declares knitr; skip just that case where R is absent.
         if case == "r-fence" && !knitr_available() {
-            eprintln!("SKIP: no Rscript — q1_equivalence_fixtures case r-fence");
+            quarto_test::skip_allowed(
+                "r-knitr",
+                "SKIP: no Rscript — q1_equivalence_fixtures case r-fence",
+            );
             continue;
         }
         let qmd = std::fs::read_to_string(dir.join(format!("{case}.qmd"))).unwrap();

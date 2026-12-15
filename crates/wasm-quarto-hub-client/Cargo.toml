@@ -37,7 +37,7 @@ wasm-bindgen = "0.2"
 # Exact-pinned to match the vendored `wasm-bindgen-futures-patch` (see
 # `[patch.crates-io]` below and `quarto-system-runtime/Cargo.toml` for
 # the rationale). To upgrade, bump the vendored patch first.
-wasm-bindgen-futures = "=0.4.58"
+wasm-bindgen-futures = "=0.4.64"
 web-sys = { version = "0.3", features = ["console", "MessageChannel", "MessagePort"] }
 js-sys = "0.3"
 serde = { version = "1.0", features = ["derive"] }

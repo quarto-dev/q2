@@ -280,6 +280,7 @@ describe('PreviewApp untransformed-AST capture gating (Phase 3B1)', () => {
 
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls[0]?.[3]).toEqual({
       captureUntransformedAst: true,
+      nativeRender: true,
     });
   });
 
@@ -291,6 +292,7 @@ describe('PreviewApp untransformed-AST capture gating (Phase 3B1)', () => {
 
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls[0]?.[3]).toEqual({
       captureUntransformedAst: false,
+      nativeRender: true,
     });
     expect(props.editingDisabled).toBe(true);
     expect(props.commentingDisabled).toBe(true);

@@ -207,7 +207,7 @@ fn mounted_files_count_against_the_total_limit() {
 fn prepared_request(doc_path: &Path, temp_root: &Path) -> PandocRequest {
     let runtime = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(doc_path, runtime.as_ref()).unwrap();
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let rel = doc_path.strip_prefix(&project.dir).unwrap();
     let output_path = project
         .output_dir

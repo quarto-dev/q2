@@ -19,7 +19,7 @@ use quarto_core::book_download::{
 };
 use quarto_core::format::Format;
 use quarto_core::pandoc_request::captures::CapturePayload;
-use quarto_core::render_to_file::TypstTarget;
+use quarto_core::render_to_file::RequestedArtifact;
 use quarto_core::stage::Cancellation;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 use quarto_trace::{CaptureFile, EngineCapture};
@@ -102,21 +102,22 @@ fn download(
     active: &str,
     content: Option<&str>,
     format: &str,
-    target: Option<TypstTarget>,
+    target: Option<RequestedArtifact>,
     captures: &HashMap<String, CapturePayload>,
     cancellation: Cancellation,
 ) -> Result<BookDownloadResult, BookDownloadFailure> {
-    let format = Format::from_format_string(format).unwrap();
+    let format = Format::resolve(format, &quarto_core::early::EarlySettings::default()).unwrap();
     render_book_download(BookDownloadParams {
         path: &fx.root.join(active),
         content: content.map(str::to_string),
         format: &format,
-        typst_target: target,
+        requested_artifact: target,
         request_dir: &fx.request_dir(),
         hub_root: &fx.root,
         captures,
         cancellation,
         child_deadline: Some(std::time::Duration::from_secs(120)),
+        tex_deadline: None,
         metadata: None,
         runtime: native(),
     })
@@ -125,7 +126,7 @@ fn download(
 fn simple(
     fx: &Fixture,
     format: &str,
-    target: Option<TypstTarget>,
+    target: Option<RequestedArtifact>,
 ) -> Result<BookDownloadResult, BookDownloadFailure> {
     download(
         fx,
@@ -163,7 +164,7 @@ fn a_typst_book_downloads_as_source() {
     require!("pandoc");
     let fx = Fixture::new();
     let planted = plant_user_outputs(&fx.root);
-    let result = ok(simple(&fx, "typst", Some(TypstTarget::Source)));
+    let result = ok(simple(&fx, "typst", Some(RequestedArtifact::Source)));
     assert_eq!(result.file.extension().unwrap(), "typ");
     assert!(result.file.starts_with(fx.request_dir()));
     assert_eq!(result.chapters, 3);
@@ -190,18 +191,19 @@ fn a_typst_book_downloads_as_source() {
 fn request_metadata_reaches_the_book_render() {
     require!("pandoc");
     let fx = Fixture::new();
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let render = |metadata: Option<serde_json::Value>| {
         let result = render_book_download(BookDownloadParams {
             path: &fx.root.join("ch1.qmd"),
             content: None,
             format: &format,
-            typst_target: Some(TypstTarget::Source),
+            requested_artifact: Some(RequestedArtifact::Source),
             request_dir: &fx.request_dir(),
             hub_root: &fx.root,
             captures: &HashMap::new(),
             cancellation: Cancellation::new(),
             child_deadline: Some(std::time::Duration::from_secs(120)),
+            tex_deadline: None,
             metadata,
             runtime: native(),
         });
@@ -228,18 +230,19 @@ fn the_runtime_in_the_params_carries_the_profile() {
         &fx.root.join("_quarto-pt.yml"),
         "book:\n  title: \"ZZPROFILETITLE\"\n",
     );
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let render = |runtime: Arc<dyn SystemRuntime>| {
         let result = render_book_download(BookDownloadParams {
             path: &fx.root.join("ch1.qmd"),
             content: None,
             format: &format,
-            typst_target: Some(TypstTarget::Source),
+            requested_artifact: Some(RequestedArtifact::Source),
             request_dir: &fx.request_dir(),
             hub_root: &fx.root,
             captures: &HashMap::new(),
             cancellation: Cancellation::new(),
             child_deadline: Some(std::time::Duration::from_secs(120)),
+            tex_deadline: None,
             metadata: None,
             runtime,
         });
@@ -261,7 +264,7 @@ fn a_typst_book_downloads_as_pdf_with_its_chapter_image() {
     require!("pandoc", "typst");
     let fx = Fixture::new();
     let planted = plant_user_outputs(&fx.root);
-    let result = ok(simple(&fx, "typst", Some(TypstTarget::Pdf)));
+    let result = ok(simple(&fx, "typst", Some(RequestedArtifact::Pdf)));
     assert_eq!(result.file.extension().unwrap(), "pdf");
     assert!(std::fs::read(&result.file).unwrap().starts_with(b"%PDF"));
     // The image flushed into the request directory, not `_book/`.
@@ -277,6 +280,35 @@ fn a_typst_book_downloads_as_pdf_with_its_chapter_image() {
             .any(|d| d.code.as_deref() == Some("Q-21-3")),
         "typst could not find a source or image"
     );
+}
+
+// Characterization (passes before plan 3.1): `run_book_download` never reaches the
+// `Q-5-33` format gate, so a docx download was already whole-book. Plan 4.1 pins it.
+// Decision D16: docx tests hard-fail when Pandoc is missing, so no `require!`.
+#[test]
+fn a_docx_book_downloads_as_one_merged_file() {
+    assert!(have("pandoc"), "pandoc is required for the docx book tests");
+    let fx = Fixture::new();
+    let planted = plant_user_outputs(&fx.root);
+    let result = ok(simple(&fx, "docx", None));
+    assert_eq!(result.file.extension().unwrap(), "docx");
+    assert_eq!(result.chapters, 3, "the whole book, not the chapter");
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&result.file).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    for text in [
+        "Welcome to the book",
+        "Chapter one text",
+        "Chapter two text",
+    ] {
+        assert!(xml.contains(text), "{text} missing from the merged docx");
+    }
+    for (path, bytes) in planted {
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{path:?} changed");
+    }
 }
 
 #[test]
@@ -317,7 +349,7 @@ fn the_active_chapter_comes_from_the_editor_and_the_others_from_disk() {
         "ch1.qmd",
         Some(edited),
         "typst",
-        Some(TypstTarget::Source),
+        Some(RequestedArtifact::Source),
         &HashMap::new(),
         Cancellation::new(),
     ));
@@ -336,7 +368,7 @@ fn the_active_chapter_comes_from_the_editor_and_the_others_from_disk() {
 fn an_unrecorded_chapter_counts_as_unexecuted() {
     require!("pandoc");
     let fx = Fixture::with_ch1(CAPTURE_CH1);
-    let result = ok(simple(&fx, "typst", Some(TypstTarget::Source)));
+    let result = ok(simple(&fx, "typst", Some(RequestedArtifact::Source)));
     assert_eq!(result.unexecuted_cells, 1);
 }
 
@@ -365,7 +397,7 @@ fn a_chapters_captures_are_spliced_and_its_plot_lands_in_the_request_directory()
         "ch2.qmd",
         None,
         "typst",
-        Some(TypstTarget::Source),
+        Some(RequestedArtifact::Source),
         &captures,
         Cancellation::new(),
     ));
@@ -388,14 +420,14 @@ fn a_cancelled_token_stops_the_download_and_a_retry_succeeds() {
         "ch1.qmd",
         None,
         "typst",
-        Some(TypstTarget::Source),
+        Some(RequestedArtifact::Source),
         &HashMap::new(),
         token,
     )
     .unwrap_err();
     assert!(matches!(err, BookDownloadFailure::Cancelled), "{err:?}");
     // The in-flight guard was released.
-    ok(simple(&fx, "typst", Some(TypstTarget::Source)));
+    ok(simple(&fx, "typst", Some(RequestedArtifact::Source)));
 }
 
 #[test]
@@ -404,19 +436,20 @@ fn a_file_outside_a_book_is_refused() {
     let root = tmp.path().canonicalize().unwrap();
     write(&root.join("_quarto.yml"), "project:\n  title: x\n");
     write(&root.join("a.qmd"), "hello\n");
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let dir = root.join(".quarto/preview-out/r");
     std::fs::create_dir_all(&dir).unwrap();
     let err = render_book_download(BookDownloadParams {
         path: &root.join("a.qmd"),
         content: None,
         format: &format,
-        typst_target: None,
+        requested_artifact: None,
         request_dir: &dir,
         hub_root: &root,
         captures: &HashMap::new(),
         cancellation: Cancellation::new(),
         child_deadline: None,
+        tex_deadline: None,
         metadata: None,
         runtime: native(),
     })

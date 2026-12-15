@@ -1069,7 +1069,7 @@ mod tests {
 
     /// T1.4: drive `ConditionalContentTransform::transform` itself — not
     /// the `Walker`/`run` test helper, which bypasses `lua_format_for`
-    /// entirely — with a real `Format::from_format_string("docx")`. This
+    /// entirely — with a real `Format::resolve("docx", &crate::early::EarlySettings::default())`. This
     /// is the only test in the plan that would notice `conditional_content.rs:142`
     /// being hardcoded to `"html"`.
     #[test]
@@ -1082,7 +1082,9 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = crate::format::Format::from_format_string("docx").unwrap();
+        let format =
+            crate::format::Format::resolve("docx", &crate::early::EarlySettings::default())
+                .unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -1129,7 +1131,9 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/test.qmd");
-        let format = crate::format::Format::from_format_string("dashboard").unwrap();
+        let format =
+            crate::format::Format::resolve("dashboard", &crate::early::EarlySettings::default())
+                .unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         let mut ast = Pandoc {

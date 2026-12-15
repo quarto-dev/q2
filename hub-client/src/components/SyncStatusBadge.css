@@ -1,6 +1,6 @@
 /* SyncStatusBadge — dot + status line in the bottom bars. */
 
-.sync-status-badge {
+:where(.qh-scope) .sync-status-badge, :where(.qh-scope):is(.sync-status-badge) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -15,16 +15,16 @@
   min-height: 28px;
 }
 
-.sync-status-badge:hover {
+:where(.qh-scope) .sync-status-badge:hover, :where(.qh-scope):is(.sync-status-badge:hover) {
   color: var(--editor-text);
 }
 
-.sync-status-badge:focus-visible {
+:where(.qh-scope) .sync-status-badge:focus-visible, :where(.qh-scope):is(.sync-status-badge:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-.sync-status-dot {
+:where(.qh-scope) .sync-status-dot, :where(.qh-scope):is(.sync-status-dot) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -42,7 +42,7 @@
   initial-value: 25%;
 }
 
-.sync-status-dot.green {
+:where(.qh-scope) .sync-status-dot.green, :where(.qh-scope):is(.sync-status-dot.green) {
   background: radial-gradient(circle,
       var(--editor-success) var(--sync-pulse-stop),
       yellowgreen 100%);
@@ -65,30 +65,30 @@
   }
 }
 
-.sync-status-dot.yellow {
+:where(.qh-scope) .sync-status-dot.yellow, :where(.qh-scope):is(.sync-status-dot.yellow) {
   background-color: var(--editor-warning);
   box-shadow: 0 0 4px color-mix(in srgb, var(--editor-warning) 60%, transparent);
 }
 
-.sync-status-dot.yellow-green {
+:where(.qh-scope) .sync-status-dot.yellow-green, :where(.qh-scope):is(.sync-status-dot.yellow-green) {
   background-color: yellowgreen;
   box-shadow: 0 0 4px color-mix(in srgb, yellowgreen 60%, transparent);
 }
 
 /* Truncate rather than overflow when the cell has a fixed width. */
-.sync-status-text {
+:where(.qh-scope) .sync-status-text, :where(.qh-scope):is(.sync-status-text) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sync-status-text em {
+:where(.qh-scope) .sync-status-text em, :where(.qh-scope):is(.sync-status-text) em {
   font-style: italic;
 }
 
 /* Verbose (document bottom bar) disconnected state: "Offline" as a
    warning chip, same look as the sign-in status warning. */
-.sync-status-offline {
+:where(.qh-scope) .sync-status-offline, :where(.qh-scope):is(.sync-status-offline) {
   padding: 8px;
   border-radius: 4px;
   background: var(--warning-bg);

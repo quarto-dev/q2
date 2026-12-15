@@ -1,17 +1,17 @@
-.status-tab {
+:where(.qh-scope) .status-tab, :where(.qh-scope):is(.status-tab) {
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-.status-tab-section {
+:where(.qh-scope) .status-tab-section, :where(.qh-scope):is(.status-tab-section) {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.status-tab .section-label {
+:where(.qh-scope) .status-tab .section-label, :where(.qh-scope):is(.status-tab) .section-label {
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -19,7 +19,7 @@
   color: var(--editor-text-muted);
 }
 
-.status-indicator {
+:where(.qh-scope) .status-indicator, :where(.qh-scope):is(.status-indicator) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -28,29 +28,29 @@
   font-size: 13px;
 }
 
-.status-indicator.loading {
+:where(.qh-scope) .status-indicator.loading, :where(.qh-scope):is(.status-indicator.loading) {
   background: var(--warning-bg);
   color: var(--editor-warning-text);
 }
 
-.status-indicator.ready {
+:where(.qh-scope) .status-indicator.ready, :where(.qh-scope):is(.status-indicator.ready) {
   background: var(--success-bg-subtle);
   color: var(--editor-success-text);
 }
 
-.status-indicator.error {
+:where(.qh-scope) .status-indicator.error, :where(.qh-scope):is(.status-indicator.error) {
   background: var(--error-bg-subtle);
   color: var(--editor-error-text);
 }
 
-.status-dot {
+:where(.qh-scope) .status-dot, :where(.qh-scope):is(.status-dot) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.status-error {
+:where(.qh-scope) .status-error, :where(.qh-scope):is(.status-error) {
   font-size: 12px;
   color: var(--editor-error-text);
   padding: 8px;
@@ -59,19 +59,19 @@
   word-break: break-word;
 }
 
-.no-users {
+:where(.qh-scope) .no-users, :where(.qh-scope):is(.no-users) {
   font-size: 13px;
   color: var(--editor-text-muted);
   padding: 8px 0;
 }
 
-.user-list {
+:where(.qh-scope) .user-list, :where(.qh-scope):is(.user-list) {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.user-count-summary {
+:where(.qh-scope) .user-count-summary, :where(.qh-scope):is(.user-count-summary) {
   font-size: 13px;
   color: var(--editor-accent-text);
   padding: 8px 12px;
@@ -79,7 +79,7 @@
   border-radius: var(--radius-sm);
 }
 
-.user-names {
+:where(.qh-scope) .user-names, :where(.qh-scope):is(.user-names) {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -88,7 +88,7 @@
   gap: 4px;
 }
 
-.user-names li {
+:where(.qh-scope) .user-names li, :where(.qh-scope):is(.user-names) li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -97,14 +97,14 @@
   border-radius: var(--radius-xs);
 }
 
-.user-color-dot {
+:where(.qh-scope) .user-color-dot, :where(.qh-scope):is(.user-color-dot) {
   width: 10px;
   height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.user-name {
+:where(.qh-scope) .user-name, :where(.qh-scope):is(.user-name) {
   font-size: 13px;
   color: var(--editor-text-dim);
 }

@@ -1,0 +1,32 @@
+---
+title: "TeX Compile Stopped"
+description: "The TeX compile was cancelled or ran out of time."
+code: Q-28-10
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-10` — TeX Compile Stopped
+
+> The TeX compile was cancelled or ran out of time.
+
+## What this means
+
+The build was stopped before it finished. Quarto stops a build when you cancel the render (Ctrl+C), when a newer render supersedes it in `q2 preview`, or when a preview render exceeds its time budget. The message says whether the build was cancelled or timed out.
+
+## Why this happens
+
+- You pressed Ctrl+C during the render.
+- In `q2 preview`, a newer edit started another render.
+- In `q2 preview`, the render ran longer than the time budget.
+
+## How to fix
+
+Render again. `q2 render` has no time limit, so a timeout can occur only in a preview. If a preview render times out, render the document with `q2 render` instead.
+
+## Related errors
+
+- [`Q-28-6`](Q-28-6.qmd): the engine reported an error.

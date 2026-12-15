@@ -273,15 +273,14 @@ pub async fn apply_filter_with(
     base_dir: &Path,
     options: &crate::lua_options::LuaOptions,
 ) -> Result<FilterOutput, FilterError> {
-    #[cfg(not(feature = "lua-filter"))]
-    let _ = options;
     match filter {
         FilterSpec::Citeproc => {
             let (new_pandoc, new_context, diagnostics, citation_manifest) =
-                crate::citeproc_filter::apply_citeproc_filter(
+                crate::citeproc_filter::apply_citeproc_filter_with(
                     pandoc,
                     context,
                     target_format,
+                    options.keep_resolved_cites,
                     base_dir,
                     runtime.as_ref(),
                 )?;

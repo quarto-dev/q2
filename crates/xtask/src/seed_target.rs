@@ -49,7 +49,7 @@
 //! 3. **Build-script inputs that are not tracked sources are compared**
 //!    ([`unverified_packages`]). A build script may watch a generated,
 //!    gitignored tree (an SPA `dist/`), or something outside the checkout
-//!    or under `.git` (the commit hash `quarto-trace` embeds). Step 1 does
+//!    or under `.git` (as a build script embedding the commit hash would). Step 1 does
 //!    not see those. A generated tree identical to the seed's takes the
 //!    seed's mtimes; in every other case the watching package's units are
 //!    dropped, so its build script runs again here.

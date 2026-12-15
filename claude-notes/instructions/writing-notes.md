@@ -90,6 +90,9 @@ comment, not in a `**Status:**` line. `braid.strand` is a bare strand id (the
 key tools look the strand up by), never a formatted string; relationships to
 other strands go in its comment or in the body. Dates are ISO `YYYY-MM-DD`.
 
+Set `status: done` in the PR that completes the plan. If the work spans
+several PRs, set it in the final one.
+
 Single-quote the title (write a `'` inside it as `''`): in single quotes a
 backslash escape such as `\@` reaches the markdown parser unchanged, while in
 double quotes YAML rejects it. The title is markdown, so code spans work.
@@ -125,7 +128,13 @@ q2 render --strict claude-notes/plans/2026-10-07-my-plan.md
 ```
 
 It reports each problem with a location, and for "unclosed" errors the opening
-delimiter. `--strict` makes warnings exit non-zero too, which is what CI does:
+delimiter. Rendering a plan also renders the plans listing; in a checkout where
+the other plans have not been rendered yet, the listing reports
+`Error [Q-12-13]: Listing item from plans/<other>.html produced no preview content`
+for each of them and the command exits non-zero (bd-qpnuafn0). If a partial
+render reports only Q-12-13 for other plans whose HTML hasn't been generated,
+run `q2 render --strict claude-notes` from the repository root to verify the
+full site. The errors stop once a full render has given the listing a preview for every plan. `--strict` makes warnings exit non-zero too, which is what CI does:
 the test suite (`.github/workflows/test-suite.yml`, Linux leg) runs
 `q2 render --strict claude-notes` with the `q2` it built from the branch, so a
 note that fails to parse or warns fails the PR. `cargo xtask verify` runs the

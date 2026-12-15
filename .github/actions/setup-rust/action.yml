@@ -1,0 +1,23 @@
+name: Set up pinned Rust toolchain
+description: >-
+  Installs the toolchain pinned in rust-toolchain.toml (with its targets and
+  components), the only one the build uses, and removes every other toolchain.
+  Swatinem/rust-cache hashes every installed toolchain into its key, so an
+  unused toolchain (the floating nightly, the runner image's stable) changes
+  the key and misses the cache (bd-ejomahfu, bd-xostyaa2). Run it before
+  rust-cache. Don't use rust-cache's add-rust-environment-hash-key: false for
+  this: it also drops the lockfile hash, and the cache then never updates.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned toolchain and remove the others
+      shell: bash
+      run: |
+        rustup toolchain install --no-self-update
+        active=$(rustup show active-toolchain | cut -d' ' -f1)
+        for t in $(rustup toolchain list | cut -d' ' -f1); do
+          [ "$t" = "$active" ] || rustup toolchain uninstall "$t"
+        done
+        rustup --version
+        rustc --version

@@ -1,0 +1,23 @@
+---
+title: Section numbers in the PDF
+format:
+  pdf:
+    keep-tex: true
+number-sections: true
+number-depth: 2
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfRegexMatches:
+        - ['1\s+SECALPHA', '1\.1\s+SECBETA', '2\s+SECGAMMA', 'SECDELTA']
+        - ['1\.1\.1\s+SECDELTA', '\b3\s+SECALPHA']
+---
+
+# SECALPHA
+
+## SECBETA
+
+### SECDELTA
+
+# SECGAMMA

@@ -92,3 +92,12 @@ resources/graphviz/viz-global.js -text
 # checkout a test that imports one (pruneEmbedDist.test.ts) fails to load with
 # "SyntaxError: Invalid or unexpected token" (GH #1344).
 scripts/**/*.mjs text eol=lf
+
+# TeX golden fixtures: a CRLF checkout puts a `\r` at the end of every code line, which the
+# highlighter carries into the `.tex`, so the snapshots (LF) differ on Windows.
+crates/quarto-core/tests/fixtures/tex/** text eol=lf
+# ...except the binary fixtures (images, PDF) and the EPS (its bytes are compared), which the
+# rule above would otherwise treat as text and rewrite on checkout.
+crates/quarto-core/tests/fixtures/tex/**/*.png binary
+crates/quarto-core/tests/fixtures/tex/**/*.eps binary
+crates/quarto-core/tests/fixtures/tex/**/*.pdf binary

@@ -1,0 +1,21 @@
+---
+title: A float table that contains a citation
+bibliography: refs.bib
+cite-method: natbib
+---
+
+A citation inside a table that shares a float div with other content is
+written as a GUID placeholder and defined before the table.
+
+::: {#tbl-cite}
+
+| Book | Source |
+|------|--------|
+| The TeXbook | [@knuth84] |
+
+Text beside the table.
+
+A table with a citation
+:::
+
+See @tbl-cite.

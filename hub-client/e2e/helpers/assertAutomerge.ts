@@ -14,8 +14,8 @@ export async function assertAutomerge(
 ): Promise<void> {
     await expect(async () => {
         const text = await page.evaluate(async (f) => {
-            await (window as any).__quartoTestReady;
-            return (window as any).__quartoTest?.wasmRenderer.getFileContent(f) as string | null;
+            await window.__quartoTestReady;
+            return window.__quartoTest?.wasmRenderer.getFileContent(f) ?? null;
         }, filename);
         expect(text, `getFileContent(${filename}) must return a string`).not.toBeNull();
         for (const s of contains) expect(text, `QMD must contain "${s}"`).toContain(s);

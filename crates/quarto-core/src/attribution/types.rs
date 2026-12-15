@@ -283,3 +283,28 @@ pub fn attribution_viewer_enabled_from_meta(meta: &quarto_pandoc_types::ConfigVa
     }
     true
 }
+
+#[cfg(test)]
+mod format_support_tests {
+    use super::*;
+    use crate::early::EarlySettings;
+
+    /// Plan 3.2: `latex` is pandoc-hybrid, so its pampa-side Lua filters get the attribution
+    /// data, like docx and typst; plan 6.5a admits `pdf`, plan 7.2 `beamer` and plan 7.3 `context`
+    /// the same way.
+    #[test]
+    fn latex_supports_attribution_once_admitted() {
+        for (key, want) in [
+            ("html", true),
+            ("typst", true),
+            ("latex", true),
+            ("pdf", true),
+            ("beamer", true),
+            ("context", true),
+            ("revealjs", false),
+        ] {
+            let format = Format::resolve(key, &EarlySettings::default()).unwrap();
+            assert_eq!(format_supports_attribution(&format), want, "{key}");
+        }
+    }
+}

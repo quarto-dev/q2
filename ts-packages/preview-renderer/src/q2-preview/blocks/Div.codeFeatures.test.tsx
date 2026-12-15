@@ -2,7 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { Div } from './Div';
+import { RegistryContext } from '../../framework';
 import type { DivBlock, NodeArgs } from '../../framework';
+import { previewRegistry } from '../registry';
 
 /**
  * The preview forms of the code fold and the annotation list. The native
@@ -15,7 +17,11 @@ import type { DivBlock, NodeArgs } from '../../framework';
 function renderDiv(classes: string[], kvs: [string, string][], content: unknown[] = []) {
     const node = { t: 'Div', c: [['', classes, kvs], content] } as unknown as DivBlock;
     const args = { node, setLocalAst: () => {} } as NodeArgs<DivBlock>;
-    return render(<Div {...args} />).container;
+    return render(
+        <RegistryContext.Provider value={{ registry: previewRegistry }}>
+            <Div {...args} />
+        </RegistryContext.Provider>,
+    ).container;
 }
 
 describe('Div code fold', () => {
@@ -35,6 +41,25 @@ describe('Div code fold', () => {
         const details = c.querySelector('details')!;
         expect(details.open).toBe(true);
         expect(details.className).toBe('code-fold hidden');
+    });
+
+    it('renders the summary child as markdown inside summary (GH #1519)', () => {
+        const summary = {
+            t: 'Plain',
+            c: [
+                { t: 'Str', c: 'How' },
+                { t: 'Space' },
+                { t: 'Code', c: [['', [], []], 'x'] },
+            ],
+        };
+        const code = { t: 'CodeBlock', c: [['', ['r'], []], 'x <- 1'] };
+        const c = renderDiv(['code-fold'], [['data-code-summary', 'How x']], [summary, code]);
+        const details = c.querySelector('details')!;
+        const summaryEl = details.querySelector(':scope > summary')!;
+        expect(summaryEl.querySelector('code')!.textContent).toBe('x');
+        expect(summaryEl.textContent).toBe('How x');
+        // The summary is not rendered a second time in the body.
+        expect(details.querySelectorAll('code').length).toBe(2);
     });
 
     it('leaves a user Div that merely has the class alone', () => {

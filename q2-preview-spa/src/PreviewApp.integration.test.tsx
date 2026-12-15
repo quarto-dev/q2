@@ -93,6 +93,7 @@ vi.mock('@quarto/preview-runtime', () => ({
 import PreviewApp from './PreviewApp';
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/');
   vi.clearAllMocks();
   capturedIframeProps.length = 0;
   capturedPdfProps.length = 0;
@@ -250,6 +251,40 @@ describe('PreviewApp boot path', () => {
     expect(screen.queryByTestId('q2-preview-iframe-mock')).toBeNull();
   }, 15000);
 
+  it('uses guest wording for a terminal boot failure without restart advice', async () => {
+    window.history.replaceState({}, '', '/?role=guest');
+    let healthCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/health')) {
+          healthCalls++;
+          if (healthCalls === 1) {
+            return new Response(
+              JSON.stringify({ status: 'ok', index_document_id: 'automerge:test-index-doc' }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          return new Response('gone', { status: 500 });
+        }
+        return new Response('not found', { status: 404 });
+      }),
+    );
+    runtimeMockState.connectError = 'WebSocket is not connected';
+
+    render(<PreviewApp />);
+
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/host preview session is not reachable/i)).not.toBeNull();
+      },
+      { timeout: 8000 },
+    );
+    expect(screen.queryByText(/restart/i)).toBeNull();
+    expect(screen.queryByTestId('q2-preview-iframe-mock')).toBeNull();
+  }, 15000);
+
   it('unmounting during a pending boot neither crashes nor updates state afterwards', async () => {
     // connect() hangs (the indefinite peer wait), the component
     // unmounts (tab navigation / StrictMode remount), then the
@@ -385,6 +420,40 @@ describe('PreviewApp boot path', () => {
       { timeout: 8000 },
     );
   }, 20000);
+
+  it('uses guest wording for the steady-state server-gone banner', async () => {
+    window.history.replaceState({}, '', '/?role=guest');
+    let healthAlive = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/health')) {
+          return healthAlive
+            ? new Response(
+                JSON.stringify({ status: 'ok', index_document_id: 'automerge:test-index-doc' }),
+                { status: 200, headers: { 'content-type': 'application/json' } },
+              )
+            : new Response('gone', { status: 500 });
+        }
+        return new Response('not found', { status: 404 });
+      }),
+    );
+    const { handlers } = await bootToReady();
+    healthAlive = false;
+    runtimeMockState.connectError = 'WebSocket is not connected';
+
+    act(() => handlers.onConnectionChange?.(false));
+
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/host preview session is not reachable/i)).not.toBeNull();
+      },
+      { timeout: 8000 },
+    );
+    expect(screen.queryByText(/restart/i)).toBeNull();
+    expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull();
+  }, 15000);
 
   it('re-fetches the index docId on reconnect (server restarts serve a NEW doc id)', async () => {
     // q2 preview keeps samod state in a per-process temp dir, so a
@@ -885,7 +954,8 @@ describe('PreviewApp boot path', () => {
     ]);
   });
 
-  it('handleNavigate updates activeFile and pushes a fresh history entry', async () => {
+  it('handleNavigate updates activeFile and preserves the guest role in history', async () => {
+    window.history.replaceState({}, '', '/?role=guest');
     runtimeMockState.files = [
       { path: 'index.qmd', docId: 'automerge:i' },
       { path: 'about.qmd', docId: 'automerge:a' },
@@ -917,6 +987,7 @@ describe('PreviewApp boot path', () => {
       expect(pushSpy).toHaveBeenCalled();
       const lastPush = pushSpy.mock.calls[pushSpy.mock.calls.length - 1];
       expect(lastPush[2]).toContain('page=about.qmd');
+      expect(lastPush[2]).toContain('role=guest');
     } finally {
       pushSpy.mockRestore();
     }
@@ -1702,26 +1773,27 @@ describe('PreviewApp: the session’s --to / -M (F8)', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('sends the render block and read-only capture gate to wasm, and only the render block to the resolver', async () => {
+  it('sends the render block, the capture gate, and the native capability to wasm, and the render block plus the native capability to the resolver', async () => {
     stubConfig(() => ok({ allowEdit: false, render: FLAGS }));
     const runtime = await import('@quarto/preview-runtime');
     render(<PreviewApp />);
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     const renderMock = runtime.renderPageForPreview as ReturnType<typeof vi.fn>;
-    expect(renderMock.mock.calls.at(-1)?.[3]).toEqual({ ...FLAGS, captureUntransformedAst: false });
+    expect(renderMock.mock.calls.at(-1)?.[3]).toEqual({ ...FLAGS, captureUntransformedAst: false, nativeRender: true });
     const resolveMock = runtime.resolvePandocFormats as ReturnType<typeof vi.fn>;
-    expect(resolveMock.mock.calls.at(-1)?.[1]).toEqual(FLAGS);
+    expect(resolveMock.mock.calls.at(-1)?.[1]).toEqual({ ...FLAGS, nativeRender: true });
   });
 
-  it('with no render flags only the read-only capture gate reaches wasm', async () => {
+  it('with no render flags only the capture gate and the native capability reach wasm', async () => {
     stubConfig(() => ok({ allowEdit: false }));
     const runtime = await import('@quarto/preview-runtime');
     render(<PreviewApp />);
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[3]).toEqual({
       captureUntransformedAst: false,
+      nativeRender: true,
     });
-    expect((runtime.resolvePandocFormats as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toBeUndefined();
+    expect((runtime.resolvePandocFormats as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toEqual({ nativeRender: true });
   });
 
   it('an older server (config 404) is also read-only and capture-off', async () => {
@@ -1731,6 +1803,7 @@ describe('PreviewApp: the session’s --to / -M (F8)', () => {
     await waitFor(() => expect(screen.queryByTestId('q2-preview-iframe-mock')).not.toBeNull());
     expect((runtime.renderPageForPreview as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[3]).toEqual({
       captureUntransformedAst: false,
+      nativeRender: true,
     });
   });
 

@@ -992,7 +992,11 @@ mod tests {
     #[tokio::test]
     async fn revealjs_format_is_converted() {
         let mut ast = doc(vec![make_codeblock(&["dot"], DIGRAPH)]);
-        run_transform(&mut ast, Format::from_format_string("revealjs").unwrap()).await;
+        run_transform(
+            &mut ast,
+            Format::resolve("revealjs", &crate::early::EarlySettings::default()).unwrap(),
+        )
+        .await;
         assert!(matches!(&ast.blocks[0], Block::RawBlock(_)));
         assert_eq!(after_body_includes(&ast.meta).len(), 1);
     }

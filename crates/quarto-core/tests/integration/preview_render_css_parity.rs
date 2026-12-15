@@ -101,7 +101,8 @@ fn html_theme_css(content: &[u8]) -> (String, String) {
 fn preview_theme_css(content: &[u8]) -> (String, String) {
     let project = test_project();
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = Format::from_format_string("q2-preview").expect("q2-preview format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview format");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     pollster::block_on(render_qmd_to_preview_ast(

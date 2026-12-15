@@ -325,6 +325,78 @@ describe('createSyncClient clearCapture (D6 / bd-sfet3264)', () => {
   });
 });
 
+describe('createSyncClient deleteFileAndCapture', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('removes the file and same-path capture in one guarded index change', async () => {
+    const indexDoc: IndexDocument = {
+      files: { 'index.qmd': 'doc1', 'other.qmd': 'doc2' },
+      version: 3,
+      identities: {},
+      captures: {
+        'index.qmd': { captureDocId: 'cap-1', state: 'idle' },
+        'other.qmd': { captureDocId: 'cap-2', state: 'idle' },
+      },
+    };
+    const { handle, getDoc } = createMockHandle(indexDoc);
+    const change = vi.spyOn(handle, 'change');
+    installMockRepo(handle, handle);
+    const client = createSyncClient(noopCallbacks());
+    await client.connect('ws://localhost:9999', 'mock-doc-id', 'actor-1', 'Alice', '#FF0000');
+    change.mockClear();
+
+    client.deleteFileAndCapture('index.qmd', 'doc1');
+
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(getDoc().files).toEqual({ 'other.qmd': 'doc2' });
+    expect(getDoc().captures).toEqual({
+      'other.qmd': { captureDocId: 'cap-2', state: 'idle' },
+    });
+  });
+
+  it('changes neither reference when the current file ID differs from the snapshot', async () => {
+    const indexDoc: IndexDocument = {
+      files: { 'index.qmd': 'replacement' },
+      version: 3,
+      identities: {},
+      captures: { 'index.qmd': { captureDocId: 'cap-1', state: 'idle' } },
+    };
+    const { handle, getDoc } = createMockHandle(indexDoc);
+    const change = vi.spyOn(handle, 'change');
+    installMockRepo(handle, handle);
+    const client = createSyncClient(noopCallbacks());
+    await client.connect('ws://localhost:9999', 'mock-doc-id', 'actor-1', 'Alice', '#FF0000');
+    change.mockClear();
+
+    expect(() => client.deleteFileAndCapture('index.qmd', 'original')).toThrow(
+      'index.qmd changed before deletion',
+    );
+    expect(change).not.toHaveBeenCalled();
+    expect(getDoc().files['index.qmd']).toBe('replacement');
+    expect(getDoc().captures?.['index.qmd']?.captureDocId).toBe('cap-1');
+  });
+
+  it('keeps ordinary deleteFile capture semantics unchanged', async () => {
+    const indexDoc: IndexDocument = {
+      files: { 'index.qmd': 'doc1' },
+      version: 3,
+      identities: {},
+      captures: { 'index.qmd': { captureDocId: 'cap-1', state: 'idle' } },
+    };
+    const { handle, getDoc } = createMockHandle(indexDoc);
+    installMockRepo(handle, handle);
+    const client = createSyncClient(noopCallbacks());
+    await client.connect('ws://localhost:9999', 'mock-doc-id', 'actor-1', 'Alice', '#FF0000');
+
+    client.deleteFile('index.qmd');
+
+    expect(getDoc().files['index.qmd']).toBeUndefined();
+    expect(getDoc().captures?.['index.qmd']?.captureDocId).toBe('cap-1');
+  });
+});
+
 // ─── bd-4uvv: getBinaryDocById prefix normalization ──────────────────
 //
 // samod's TS `repo.find()` rejects bare docIds with

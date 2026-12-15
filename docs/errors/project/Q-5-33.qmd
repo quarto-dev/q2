@@ -1,6 +1,6 @@
 ---
 title: "Format Not Supported by Book Projects"
-description: "Book projects render only to formats with book support (`html`, `typst`, `epub`)."
+description: "Book projects render only to formats with book support (`html`, `typst`, `epub`, `docx`, `latex`, `pdf`)."
 code: Q-5-33
 subsystem: project
 status: complete
@@ -24,6 +24,9 @@ book. In this version of Quarto those are:
 - **`html`** — each chapter renders as its own page (multi-file).
 - **`typst`** — chapters merge into a single compiled PDF.
 - **`epub`** — chapters merge into a single e-book.
+- **`docx`** — chapters merge into a single Word document.
+- **`latex`** — chapters merge into a single `.tex` file.
+- **`pdf`** — chapters merge into a single PDF, compiled through LaTeX.
 
 The format you asked for is not one of these, so the render is
 rejected rather than silently producing disconnected per-chapter
@@ -31,7 +34,7 @@ files with no book structure.
 
 ## Why this happens
 
-- **`--to docx` or `--to pptx` on a book.** Quarto 1 produced one
+- **`--to pptx` or `--to beamer` on a book.** Quarto 1 produced one
   disconnected file per chapter for these formats — no shared
   numbering, no cross-chapter references — which Quarto 2 treats as
   "not a book format" rather than reproducing.
@@ -46,7 +49,10 @@ Render to a supported format:
 q2 render my-book --to html
 q2 render my-book --to typst
 q2 render my-book --to epub
+q2 render my-book --to docx
+q2 render my-book --to latex
+q2 render my-book --to pdf
 ```
 
-If you need the chapters as standalone DOCX files, render the
+If you need the chapters as standalone PPTX files, render the
 individual chapter documents directly rather than the book project.

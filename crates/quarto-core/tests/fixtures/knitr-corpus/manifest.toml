@@ -147,6 +147,7 @@ group = "options"
 option = "fig.show"
 values = ['"asis"', '"hold"', '"animate"', '"hide"']
 body_ref = "plot_body"
+formats = ["html", "pdf", "latex", "beamer", "context"]
 
 [[sweep]]
 group = "options"
@@ -529,12 +530,42 @@ Prose in the middle.
 [[document]]
 group = "structure"
 name = "several_figures"
+formats = ["html", "pdf", "latex", "beamer", "context"]
 text = '''
 ```{r}
 set.seed(1)
 plot(1:3)
 plot(3:1)
 hist(rnorm(20))
+```
+'''
+
+# LaTeX targets (plan 9.3): figures as PDF files, set explicitly so the goldens do not depend
+# on plan 3.3's default, and once left to the default.
+[[document]]
+group = "structure"
+name = "several_figures_pdf"
+formats = ["pdf", "latex", "beamer", "context"]
+text = '''
+---
+fig-format: pdf
+---
+
+```{r}
+set.seed(1)
+plot(1:3)
+plot(3:1)
+hist(rnorm(20))
+```
+'''
+
+[[document]]
+group = "structure"
+name = "several_figures_default_format"
+formats = ["pdf", "latex", "beamer", "context"]
+text = '''
+```{r}
+plot(1:3)
 ```
 '''
 
@@ -545,17 +576,43 @@ hist(rnorm(20))
 [[document]]
 group = "rich-output"
 name = "kable"
-formats = ["html", "typst", "docx", "gfm", "revealjs", "epub", "pptx"]
+formats = ["html", "typst", "docx", "gfm", "revealjs", "epub", "pptx", "pdf", "latex", "beamer", "context"]
 text = '''
 ```{r}
 knitr::kable(head(data.frame(a = 1:3, b = c("x", "y", "z"))))
 ```
 '''
 
+# A labeled table: the pipe-table dialect goes the ordinary markdown cross-reference way,
+# `kable(format = "latex")` is the raw-LaTeX dialect (plan 9.3, the `tbl-` check).
+[[document]]
+group = "rich-output"
+name = "kable_tbl_label"
+formats = ["html", "pdf", "latex", "beamer", "context"]
+text = '''
+```{r}
+#| label: tbl-x
+#| tbl-cap: "A table"
+knitr::kable(head(data.frame(a = 1:3, b = c("x", "y", "z"))))
+```
+
+See @tbl-x.
+'''
+
+[[document]]
+group = "rich-output"
+name = "kable_raw_latex"
+formats = ["pdf", "latex", "beamer"]
+text = '''
+```{r}
+knitr::kable(head(data.frame(a = 1:3, b = c("x", "y", "z"))), format = "latex")
+```
+'''
+
 [[document]]
 group = "rich-output"
 name = "df_print_default"
-formats = ["html", "typst", "docx", "gfm", "revealjs", "epub", "pptx"]
+formats = ["html", "typst", "docx", "gfm", "revealjs", "epub", "pptx", "pdf", "latex", "beamer", "context"]
 text = '''
 ```{r}
 data.frame(a = 1:3, b = c("x", "y", "z"))

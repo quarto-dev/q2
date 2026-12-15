@@ -417,8 +417,8 @@ mod tests {
     /// where the banner matters most (an author previewing a site).
     #[test]
     fn preview_pseudo_format_supports_the_banner() {
-        let format =
-            Format::from_format_string("q2-preview").expect("q2-preview is a known format");
+        let format = Format::resolve("q2-preview", &crate::early::EarlySettings::default())
+            .expect("q2-preview is a known format");
         assert!(format_supports_draft_alert(&format));
     }
 
@@ -427,7 +427,8 @@ mod tests {
     /// the second term.
     #[test]
     fn revealjs_does_not_support_the_banner() {
-        let format = Format::from_format_string("revealjs").expect("revealjs is a known format");
+        let format = Format::resolve("revealjs", &crate::early::EarlySettings::default())
+            .expect("revealjs is a known format");
         assert!(
             format.is_html(),
             "guard would be vacuous if reveal were not html-based"
@@ -437,13 +438,15 @@ mod tests {
 
     #[test]
     fn slides_pseudo_format_does_not_support_the_banner() {
-        let format = Format::from_format_string("q2-slides").expect("q2-slides is a known format");
+        let format = Format::resolve("q2-slides", &crate::early::EarlySettings::default())
+            .expect("q2-slides is a known format");
         assert!(!format_supports_draft_alert(&format));
     }
 
     #[test]
     fn pdf_does_not_support_the_banner() {
-        let format = Format::from_format_string("pdf").expect("pdf is a known format");
+        let format = Format::resolve("pdf", &crate::early::EarlySettings::default())
+            .expect("pdf is a known format");
         assert!(!format_supports_draft_alert(&format));
     }
 }

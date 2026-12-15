@@ -1,0 +1,56 @@
+---
+title: "Using the posit CLI's Login"
+description: "The publish uses the Posit Connect login of the posit CLI (`posit connect login`)."
+code: Q-29-1
+subsystem: publish
+status: complete
+since: "99.9.9"
+categories:
+  - publish
+---
+
+# `Q-29-1` — Using the posit CLI's Login
+
+> The publish uses the Posit Connect login of the posit CLI (`posit connect login`).
+
+## What this means
+
+This is an informational message, not a problem. `quarto publish posit-connect`
+found no `--api-key` and no `CONNECT_SERVER` / `CONNECT_API_KEY` environment
+variables, so it used the login you saved earlier with the
+[posit CLI](https://docs.posit.co/connect/user/publishing-cli/):
+
+```bash
+posit connect login --server https://connect.example.com
+```
+
+Quarto gets an access token for it from `posit connect token`. That command
+must be on your `PATH`:
+
+- When the content was published before, or you pass `--server`, Quarto asks
+  for that server's login.
+- Otherwise it uses the posit CLI's default server, which is the last one you
+  signed in to unless you change it with `posit connect server set-default`.
+
+The message names the server, so you can tell where the content is published.
+When the server refuses the token, Quarto asks the posit CLI for a fresh one
+once. If that fails too, sign in again with `posit connect login`.
+
+Quarto only uses logins. It does not use API keys saved with
+`posit connect add` or `rsconnect add`. Pass those with `--api-key` or
+`CONNECT_API_KEY` instead.
+
+## How to quiet it
+
+Turn the message off for a project in `_quarto.yml`:
+
+```yaml
+diagnostics:
+  Q-29-1: off
+```
+
+Or pass `--quiet` to `quarto publish`, which hides all informational
+messages and progress, and keeps warnings and errors.
+
+To stop Quarto from running `posit` at all, set `QUARTO_NO_POSIT_CLI=1` in the
+environment.

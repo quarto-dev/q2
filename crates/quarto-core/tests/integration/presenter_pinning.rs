@@ -322,7 +322,10 @@ const KNITR_SCOPED: &str = "---\nengine: knitr\nexecute:\n  record: true\n  outp
 #[test]
 fn knitr_bakes_the_document_output_scope_into_the_record() {
     if !knitr_available() {
-        eprintln!("SKIP: knitr (Rscript + knitr package) not available");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + knitr package) not available",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();

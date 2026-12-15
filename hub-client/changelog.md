@@ -23,6 +23,48 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-14
+
+- [`30bc5c994`](https://github.com/quarto-dev/q2/commits/30bc5c994): When a `q2 preview` session ends, the editor page now stays open instead of returning to the project selector
+- [`6ccbb1940`](https://github.com/quarto-dev/q2/commits/6ccbb1940): The markup, split, and preview buttons in the document header are disabled when no file is open
+- [`71543078e`](https://github.com/quarto-dev/q2/commits/71543078e): Embedded hosts can now use the responsive sidebar drawer and its controller hook in their own layouts
+
+### 2026-12-10
+
+- [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button
+- [`96d94ba0e`](https://github.com/quarto-dev/q2/commits/96d94ba0e): Embedded editors now preserve project and replay state correctly, restore dialog focus reliably, and fit narrow hosts more consistently
+- [`53e728c7f`](https://github.com/quarto-dev/q2/commits/53e728c7f): Fullscreen preview now focuses the main content without revealing the skip-to-content link until keyboard navigation reaches it
+- [`708494bc9`](https://github.com/quarto-dev/q2/commits/708494bc9): Embedded hosts can now compose the editor from reusable parts with isolated styles, accessible controls, and browser-verified preview editing and collaboration
+
+### 2026-12-09
+
+- [`f3d5906b6`](https://github.com/quarto-dev/q2/commits/f3d5906b6): `build:wasm` skips the build when CI restored the WASM from cache
+- [`5dae90da9`](https://github.com/quarto-dev/q2/commits/5dae90da9): Embedded hosts can now compose the full editor or selected sections, with responsive container layouts, accessible sidebar disclosures, and fewer unnecessary chrome updates
+- [`4269da984`](https://github.com/quarto-dev/q2/commits/4269da984): Embedded editor parts now share document, preview, outline, and history behavior, with labelled empty states and unresolved project links rendered as text when file creation is unavailable
+- [`0c88c826f`](https://github.com/quarto-dev/q2/commits/0c88c826f): File creation, import, upload, move, and deletion now share consistent in-app confirmation and error feedback across the editor and embedded components
+- [`16378fbc6`](https://github.com/quarto-dev/q2/commits/16378fbc6): The editor now restores cursor, selection, scroll, and folding when switching files or branches or leaving fullscreen, and shares project session state across embedded components
+- [`41941314e`](https://github.com/quarto-dev/q2/commits/41941314e): Editor split panes can now be resized with the keyboard, and fullscreen preview moves focus into the preview and restores it to the header on exit
+
+### 2026-12-07
+
+- [`dafa41cc2`](https://github.com/quarto-dev/q2/commits/dafa41cc2): Auto-save notifications now disappear on schedule even while other interface updates continue
+- [`52d0c7f32`](https://github.com/quarto-dev/q2/commits/52d0c7f32): Browser-local branch merges and new project creation now wait for IndexedDB saves, preventing lost changes on immediate reloads
+- [`49f30175e`](https://github.com/quarto-dev/q2/commits/49f30175e): The browser-local editor can now be built as a standalone static site with bundled document conversion, PDF preview, persistent browser projects, and cross-origin preview isolation
+- [`b6fb05977`](https://github.com/quarto-dev/q2/commits/b6fb05977): `q2 preview` now previews TeX output: a `format: pdf` document shows as a live PDF, a `format: latex` document shows its LaTeX source read-only, and "Download as" offers both the `.tex` source and the PDF, labeled "PDF via Typst (.pdf)" and "PDF via LaTeX (.pdf)". While the PDF builds, the pane shows the current stage, and a failed build lists its hints and diagnostics. The browser-only editor does not offer these formats.
+
+### 2026-12-06
+
+- [`b7c08ae2f`](https://github.com/quarto-dev/q2/commits/b7c08ae2f): Browser-local projects now support safe create/edit/reload workflows with sandboxed previews, browser conversion, single-tab locking, and rescue downloads when persistence fails
+- [`30fac33f1`](https://github.com/quarto-dev/q2/commits/30fac33f1): Preview editor sessions now open shared projects instead of cancelling the connection while removing the document ID from the URL
+- [`c171e63c9`](https://github.com/quarto-dev/q2/commits/c171e63c9): Browser-local projects now use fewer IndexedDB reads and transactions when saving, loading branches, and deleting data
+
+### 2026-12-04
+
+- [`bad8ce5d2`](https://github.com/quarto-dev/q2/commits/bad8ce5d2): Browser-local editing now flushes project, collection, and branch writes to IndexedDB at save and close boundaries, and safely reclaims deleted local data without removing shared documents
+- [`fe39a6761`](https://github.com/quarto-dev/q2/commits/fe39a6761): Signing out now stops pending project, collection, and example-seeding work without duplicate disconnects or follow-up authentication probes
+- [`e6836edf2`](https://github.com/quarto-dev/q2/commits/e6836edf2): Hubs with authentication configured now require sign-in before opening projects or sync connections, while signed-out invite links preserve their destination without exposing the document ID in the URL
+- [`09fb5d388`](https://github.com/quarto-dev/q2/commits/09fb5d388): With `crossref: {chapters: true}`, figure and section numbers restart at each chapter (Figure 2.1 rather than Figure 3), and a chapter page's Download menu offers `Download book as Word`, which saves the whole book as one .docx numbered the same way
+
 ### 2026-11-24
 
 - [`d1ef77b2e`](https://github.com/quarto-dev/q2/commits/d1ef77b2e): The preview now renders code folding (`code-fold`, `code-summary`), line numbers (`code-line-numbers`, `.number-lines`) and code annotations; clicking an annotation number highlights its lines

@@ -1,0 +1,24 @@
+---
+title: Landscape in PDF
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\usepackage\{pdflscape\}', '\\begin\{landscape\}', '\\end\{landscape\}']
+        - []
+      ensurePdfRegexMatches:
+        - ['PORTRAIT_TEXT', 'LANDSCAPE_TEXT', 'PORTRAIT_AGAIN']
+        - []
+---
+
+PORTRAIT_TEXT here.
+
+::: {.landscape}
+LANDSCAPE_TEXT here.
+:::
+
+PORTRAIT_AGAIN here.

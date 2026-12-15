@@ -1,0 +1,16 @@
+---
+title: "SVG without rsvg-convert and no pre-converted PDF"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 3; format latex, no TeX run)
+format: latex
+use-rsvg-convert: false
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage(\[.*?\])?\{svg\}'
+          - '\\includesvg(\[.*?\])?\{[^}]*test-no-pdf[^}]*\}'
+        - []
+---
+
+![Test SVG image without pre-converted PDF](test-no-pdf.svg)

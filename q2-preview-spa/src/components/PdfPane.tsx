@@ -1,5 +1,5 @@
 /**
- * Live PDF preview for `format: typst` pages (Plan 11, E5).
+ * Live PDF preview for `format: typst` and `format: pdf` pages (Plan 11, E5; TeX output epic plan 8.5b).
  *
  * The server compiles with native typst (`POST /api/preview/pdf`, Plan 9) and the bytes show in
  * the bundled pdf.js (`@quarto/pdf-viewer`). Each edit recompiles after a debounce; the previous
@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { mountPdfViewer, type PdfViewerHandle } from '@quarto/pdf-viewer';
 import { vfsReadFile } from '@quarto/preview-runtime';
+import { startTexStatusPoll, texStatusText } from '@quarto/preview-runtime/texProgress';
 import { stripAnsi } from '@quarto/preview-renderer/utils/stripAnsi';
 import type { Diagnostic } from '@quarto/preview-renderer/types/diagnostic';
 import { installBackButton } from '../pdfBackButton';
@@ -49,6 +50,12 @@ function decodeHeader<T>(response: Response, name: string, fallback: T): T {
   }
 }
 
+/** One diagnostic as the pane's preformatted text: the pre-rendered snippet when there is one, else code, title, problem, hints and detail blocks. */
+function diagnosticText(d: Diagnostic): string {
+  const detail = (d.details ?? []).map((x) => x.content);
+  return stripAnsi(d.rendered ?? [d.code, d.title, d.problem, ...(d.hints ?? []), ...detail].filter(Boolean).join('\n'));
+}
+
 function pdfFileName(path: string): string {
   const base = path.split('/').pop() ?? path;
   return base.replace(/\.[^.]*$/, '') + '.pdf';
@@ -65,9 +72,12 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
   const seqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const hasPdfRef = useRef(false);
+  const stopPollRef = useRef<(() => void) | null>(null);
 
   const [hasPdf, setHasPdf] = useState(false);
   const [updating, setUpdating] = useState(false);
+  /** What the TeX build says it is doing (the status endpoint's poll); undefined shows the fixed text. */
+  const [progressText, setProgressText] = useState<string | undefined>(undefined);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [warnings, setWarnings] = useState<Diagnostic[]>([]);
   const [unexecuted, setUnexecuted] = useState(0);
@@ -83,6 +93,7 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
       handle.dispose();
       handleRef.current = null;
       abortRef.current?.abort();
+      stopPollRef.current?.();
       seqRef.current++; // an answer still in flight is stale
     };
   }, []);
@@ -99,6 +110,13 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
       const seq = ++seqRef.current;
       const stale = () => seq !== seqRef.current;
       setUpdating(true);
+      // Progress is polled for as long as this request is in flight (plan 8.7); a newer compile replaces the poll.
+      stopPollRef.current?.();
+      setProgressText(undefined);
+      const stopPoll = startTexStatusPoll(path, (status) => {
+        if (!stale()) setProgressText(texStatusText(status));
+      });
+      stopPollRef.current = stopPoll;
       try {
         const snap = vfsReadFile(path);
         const response = await fetch(serverUrl(PDF_ROUTE), {
@@ -143,7 +161,11 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
           diagnostics: [],
         });
       } finally {
-        if (!stale()) setUpdating(false);
+        stopPoll();
+        if (!stale()) {
+          setUpdating(false);
+          setProgressText(undefined);
+        }
       }
     }
   }, [path, contentTick]);
@@ -153,12 +175,12 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
       <div ref={containerRef} className="q2-pdf-pane__viewer" />
       {!hasPdf && !banner && (
         <div className="q2-pdf-pane__spinner" role="status">
-          Compiling…
+          {progressText ?? 'Compiling…'}
         </div>
       )}
       {hasPdf && updating && (
         <div className="q2-pdf-pane__chip" role="status">
-          Updating…
+          {progressText ?? 'Updating…'}
         </div>
       )}
       {unexecuted > 0 && (
@@ -170,7 +192,7 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
         <div className="q2-pdf-pane__error" role="alert">
           <strong>{banner.message}</strong>
           {banner.diagnostics.map((d, i) => (
-            <pre key={i}>{stripAnsi(d.rendered ?? [d.code, d.title, d.problem, ...d.hints].filter(Boolean).join('\n'))}</pre>
+            <pre key={i}>{diagnosticText(d)}</pre>
           ))}
         </div>
       )}
@@ -180,7 +202,7 @@ export function PdfPane({ path, contentTick, onBack, render }: PdfPaneProps) {
             {warnings.length} warning{warnings.length === 1 ? '' : 's'}
           </summary>
           {warnings.map((d, i) => (
-            <pre key={i}>{stripAnsi(d.rendered ?? [d.code, d.title, d.problem].filter(Boolean).join('\n'))}</pre>
+            <pre key={i}>{diagnosticText(d)}</pre>
           ))}
         </details>
       )}

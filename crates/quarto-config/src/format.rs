@@ -2,7 +2,10 @@
 //!
 //! This module provides functionality for extracting format-specific configuration
 //! from metadata. Quarto documents can specify settings at the top level or nested
-//! under `format.{format_name}`. Format-specific settings override top-level settings.
+//! under `format.{format_name}`. Format-specific settings merge over top-level
+//! settings with the rules used between metadata layers: scalars override, lists
+//! join (top-level entries first), maps merge key by key, and a `!prefer` value
+//! replaces.
 //!
 //! # Example
 //!
@@ -34,7 +37,8 @@ use yaml_rust2::Yaml;
 /// Given a ConfigValue containing metadata and a target format name,
 /// returns a new ConfigValue with:
 /// - All top-level settings (except `format`)
-/// - Format-specific settings from `format.{target}` merged on top
+/// - Format-specific settings from `format.{target}` merged on top (lists
+///   join, maps merge, scalars override)
 ///
 /// # Arguments
 ///
@@ -45,7 +49,7 @@ use yaml_rust2::Yaml;
 ///
 /// A new ConfigValue containing the flattened configuration for the target format.
 /// The `format` key is removed from the result, and format-specific settings
-/// override top-level settings with the same key.
+/// merge over top-level settings with the same key (see [`merge_values`]).
 ///
 /// # Example
 ///
@@ -93,27 +97,16 @@ pub fn resolve_format_config(metadata: &ConfigValue, target_format: &str) -> Con
                 if let Some(target_entry) = format_map.iter().find(|e| e.key == target_format)
                     && let ConfigValueKind::Map(target_settings) = &target_entry.value.value
                 {
-                    // Merge target settings (override existing keys). The
-                    // sublevel is folded the same way as the top level.
-                    for setting in fold_execute_options(target_settings.clone()) {
-                        if setting.key == "execute"
-                            && let Some(merged) = merge_execute_maps(&result_entries, &setting)
-                        {
-                            // `execute:` merges one level deep, as in Q1:
-                            // a `format.<fmt>.execute` key overrides the
-                            // same top-level key and leaves the others.
-                            let existing = result_entries
-                                .iter_mut()
-                                .find(|e| e.key == "execute")
-                                .expect("merge_execute_maps found a top-level execute");
-                            *existing = merged;
-                            continue;
-                        }
-                        // Remove existing entry with same key
-                        result_entries.retain(|e| e.key != setting.key);
-                        // Add the format-specific entry
-                        result_entries.push(setting);
-                    }
+                    // Merge target settings over the top level with the
+                    // rules used between metadata layers, as Quarto 1
+                    // does: lists join (top level first), maps merge key
+                    // by key, anything else (or a `!prefer` value)
+                    // replaces. The sublevel is folded the same way as
+                    // the top level.
+                    merge_entries(
+                        &mut result_entries,
+                        fold_execute_options(target_settings.clone()),
+                    );
                 }
                 // If target_entry exists but isn't a map (e.g., format: { html: true }),
                 // we don't extract any settings from it
@@ -258,38 +251,60 @@ fn fold_execute_options(entries: Vec<ConfigMapEntry>) -> Vec<ConfigMapEntry> {
     folded
 }
 
-/// Merge a `format.<fmt>.execute` entry into the top level's `execute` map.
+/// Merge `overrides` into `base`, key by key, with [`merge_values`].
 ///
-/// Returns `None` (meaning "replace as usual") unless both values are maps
-/// and the format-level map is not tagged `!prefer`.
-fn merge_execute_maps(
-    top_level: &[ConfigMapEntry],
-    format_execute: &ConfigMapEntry,
-) -> Option<ConfigMapEntry> {
-    if format_execute.value.merge_op == crate::types::MergeOp::Prefer {
-        return None;
+/// A key already in `base` keeps its position; a new key is appended. This
+/// is the key order `MergedConfig` gives two layers.
+fn merge_entries(base: &mut Vec<ConfigMapEntry>, overrides: Vec<ConfigMapEntry>) {
+    for entry in overrides {
+        match base.iter_mut().find(|e| e.key == entry.key) {
+            Some(existing) => {
+                existing.value = merge_values(&existing.value, entry.value);
+                existing.key_source = entry.key_source;
+            }
+            None => base.push(entry),
+        }
     }
-    let base = top_level.iter().find(|e| e.key == "execute")?;
-    let ConfigValueKind::Map(base_entries) = &base.value.value else {
-        return None;
-    };
-    let ConfigValueKind::Map(override_entries) = &format_execute.value.value else {
-        return None;
-    };
-    let mut merged = base_entries.clone();
-    for entry in override_entries {
-        merged.retain(|e| e.key != entry.key);
-        merged.push(entry.clone());
+}
+
+/// Merge a format-level value over the top-level value of the same key.
+///
+/// The rules are `MergedConfig`'s for two layers (GH #1524): two lists
+/// join, two maps merge key by key (recursively), and in every other case,
+/// or when `over` is tagged `!prefer`, `over` replaces `base`. Unlike
+/// materializing a `MergedConfig`, this keeps the `!prefer` tags of the
+/// merged values, which the later merge between metadata layers reads. A
+/// merged list or map keeps `base`'s tag, so a top-level `!prefer` still
+/// replaces lower layers.
+fn merge_values(base: &ConfigValue, over: ConfigValue) -> ConfigValue {
+    if over.merge_op == crate::types::MergeOp::Prefer {
+        return over;
     }
-    Some(ConfigMapEntry {
-        key: "execute".to_string(),
-        key_source: format_execute.key_source.clone(),
-        value: ConfigValue {
-            value: ConfigValueKind::Map(merged),
-            source_info: format_execute.value.source_info.clone(),
-            merge_op: format_execute.value.merge_op,
+    match (&base.value, over.value) {
+        (ConfigValueKind::Array(base_items), ConfigValueKind::Array(over_items)) => {
+            let mut items = base_items.clone();
+            items.extend(over_items);
+            ConfigValue {
+                value: ConfigValueKind::Array(items),
+                source_info: over.source_info,
+                merge_op: base.merge_op,
+            }
+        }
+        (ConfigValueKind::Map(base_entries), ConfigValueKind::Map(over_entries)) => {
+            let mut entries = base_entries.clone();
+            merge_entries(&mut entries, over_entries);
+            ConfigValue {
+                value: ConfigValueKind::Map(entries),
+                source_info: over.source_info,
+                merge_op: base.merge_op,
+            }
+        }
+        (_, value) => ConfigValue {
+            value,
+            source_info: over.source_info,
+            merge_op: over.merge_op,
         },
-    })
+    }
 }
 
 /// Extract plain text from Pandoc inlines.
@@ -692,6 +707,158 @@ mod tests {
         let result = resolve_format_config(&metadata, "html");
         assert!(exec(&result, "fig-format").is_none());
         assert_eq!(exec(&result, "echo").unwrap().as_bool(), Some(false));
+    }
+
+    // ---- GH #1524: format-level settings merge with top-level ones ----
+
+    fn array(items: Vec<ConfigValue>) -> ConfigValue {
+        ConfigValue::new_array(items, SourceInfo::for_test())
+    }
+
+    fn strings(value: &ConfigValue) -> Vec<String> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn test_format_level_list_joins_top_level_list() {
+        let metadata = map(vec![
+            ("filters", array(vec![scalar("a.lua")])),
+            (
+                "format",
+                map(vec![(
+                    "html",
+                    map(vec![("filters", array(vec![scalar("b.lua")]))]),
+                )]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        assert_eq!(strings(result.get("filters").unwrap()), ["a.lua", "b.lua"]);
+    }
+
+    #[test]
+    fn test_format_level_map_merges_with_top_level_map() {
+        let metadata = map(vec![
+            (
+                "extra",
+                map(vec![("a", scalar("one")), ("shared", scalar("top"))]),
+            ),
+            (
+                "format",
+                map(vec![(
+                    "html",
+                    map(vec![(
+                        "extra",
+                        map(vec![("b", scalar("two")), ("shared", scalar("html"))]),
+                    )]),
+                )]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        let extra = result.get("extra").unwrap();
+        assert_eq!(extra.get("a").unwrap().as_str(), Some("one"));
+        assert_eq!(extra.get("b").unwrap().as_str(), Some("two"));
+        assert_eq!(extra.get("shared").unwrap().as_str(), Some("html"));
+    }
+
+    #[test]
+    fn test_format_level_nested_maps_merge_recursively() {
+        let metadata = map(vec![
+            (
+                "website",
+                map(vec![(
+                    "navbar",
+                    map(vec![("left", array(vec![scalar("a")]))]),
+                )]),
+            ),
+            (
+                "format",
+                map(vec![(
+                    "html",
+                    map(vec![(
+                        "website",
+                        map(vec![(
+                            "navbar",
+                            map(vec![("left", array(vec![scalar("b")]))]),
+                        )]),
+                    )]),
+                )]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        let left = result
+            .get("website")
+            .unwrap()
+            .get("navbar")
+            .unwrap()
+            .get("left");
+        assert_eq!(strings(left.unwrap()), ["a", "b"]);
+    }
+
+    #[test]
+    fn test_format_level_list_tagged_prefer_replaces() {
+        let mut preferred = array(vec![scalar("b.lua")]);
+        preferred.merge_op = crate::types::MergeOp::Prefer;
+        let metadata = map(vec![
+            ("filters", array(vec![scalar("a.lua")])),
+            (
+                "format",
+                map(vec![("html", map(vec![("filters", preferred)]))]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        let filters = result.get("filters").unwrap();
+        assert_eq!(strings(filters), ["b.lua"]);
+        // The tag survives, so the value still replaces lower layers.
+        assert_eq!(filters.merge_op, crate::types::MergeOp::Prefer);
+    }
+
+    #[test]
+    fn test_format_level_value_of_other_kind_replaces() {
+        // A scalar over a list (and a list over a scalar) replaces, as
+        // between metadata layers.
+        let metadata = map(vec![
+            ("css", array(vec![scalar("a.css")])),
+            ("theme", scalar("cosmo")),
+            (
+                "format",
+                map(vec![(
+                    "html",
+                    map(vec![
+                        ("css", scalar("b.css")),
+                        ("theme", array(vec![scalar("darkly")])),
+                    ]),
+                )]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        assert_eq!(result.get("css").unwrap().as_str(), Some("b.css"));
+        assert_eq!(strings(result.get("theme").unwrap()), ["darkly"]);
+    }
+
+    #[test]
+    fn test_nested_prefer_tag_survives_the_merge() {
+        // A `!prefer` inside a merged map keeps its tag for the merge
+        // with lower metadata layers.
+        let mut preferred = array(vec![scalar("b")]);
+        preferred.merge_op = crate::types::MergeOp::Prefer;
+        let metadata = map(vec![
+            ("extra", map(vec![("a", scalar("one"))])),
+            (
+                "format",
+                map(vec![(
+                    "html",
+                    map(vec![("extra", map(vec![("list", preferred)]))]),
+                )]),
+            ),
+        ]);
+        let result = resolve_format_config(&metadata, "html");
+        let list = result.get("extra").unwrap().get("list").unwrap();
+        assert_eq!(list.merge_op, crate::types::MergeOp::Prefer);
     }
 
     #[test]

@@ -199,6 +199,7 @@ test.describe('Edit pill — q2-preview editable / read-only toggle (real browse
 
         await expect(popup).toHaveURL(url);
         popup.once('dialog', (d) => void d.accept());
+        // eslint-disable-next-line no-alert -- The popup smoke check deliberately invokes the native dialog.
         expect(await popup.evaluate(() => confirm('x'))).toBe(true);
     });
 });

@@ -1,0 +1,52 @@
+---
+title: PDF_TITLE_UNIQUE
+author: Ada Lovelace
+format:
+  pdf:
+    keep-tex: true
+    toc: true
+    number-sections: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        -
+          - '\\tableofcontents'
+          - '\\section\{First section\}\\label\{sec-first\}'
+        - []
+      ensurePdfRegexMatches:
+        -
+          - 'PDF_TITLE_UNIQUE'
+          - 'Ada Lovelace'
+          - 'Table of contents'
+          - '1\s+First section'
+          - '1\.1\s+Sub section'
+          - '2\s+Second section'
+          - 'Figure 1: FIGURE_CAPTION_TEXT'
+          - 'Table 1: TABLE_CAPTION_TEXT'
+          - 'FOOTNOTE_BODY_TEXT'
+        -
+          - '@sec-first'
+          - '\?\?'
+---
+
+# First section {#sec-first}
+
+BODY_PARAGRAPH_ONE with a note.[^n]
+
+[^n]: FOOTNOTE_BODY_TEXT
+
+## Sub section
+
+![FIGURE_CAPTION_TEXT](img/elephant.jpg){#fig-elephant width=30%}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: TABLE_CAPTION_TEXT {#tbl-one}
+
+# Second section
+
+See @sec-first, @fig-elephant and @tbl-one.

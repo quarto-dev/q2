@@ -149,6 +149,9 @@ pub fn present_with_inputs(
     let code = inputs.echoed_code.as_deref().unwrap_or(code);
     let known = inputs.known_options.as_deref();
     let mut result = CellResult::from_nbformat(&cell.outputs, cell.execution_count);
+    // The recorded options replace the fallback's, but the output target is the caller's
+    // (plan 9.4: without it a LaTeX target loses the `fig-pos` default).
+    let target = fallback.0.target();
     let (options, visibility) = match &inputs.resolved_options {
         Some(recorded) => {
             let mut m = layer_options(recorded, header, known);
@@ -157,7 +160,9 @@ pub fn present_with_inputs(
                 result.outputs.iter().filter(|o| is_plot_output(o)).count(),
             );
             (
-                CellOptions::from_knitr_known(&m, known).with_engine_text(true),
+                CellOptions::from_knitr_known(&m, known)
+                    .with_engine_text(true)
+                    .with_target(target),
                 CellVisibility::from_flags(
                     |k| m.get(k).and_then(Value::as_bool),
                     !inputs.capture_enforced_warning,

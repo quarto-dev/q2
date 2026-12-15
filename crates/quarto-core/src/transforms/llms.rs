@@ -496,6 +496,18 @@ fn clean_block_into(mut block: Block, cx: &ViewContext, out: &mut Vec<Block>) {
             }
             sanitize_attr(&mut fig.attr, &mut fig.attr_source);
             fig.content = build_llms_view(std::mem::take(&mut fig.content), cx);
+            // crossref-render puts a standalone figure's lone image in a
+            // Para for the HTML theme (GH #1500); restore the source's
+            // Plain so the markdown writer emits `![caption](img)`.
+            if let [Block::Paragraph(_)] = fig.content.as_slice()
+                && let Some(Block::Paragraph(p)) = fig.content.pop()
+            {
+                fig.content
+                    .push(Block::Plain(quarto_pandoc_types::block::Plain {
+                        content: p.content,
+                        source_info: p.source_info,
+                    }));
+            }
             if let Some(short) = &mut fig.caption.short {
                 clean_inlines(short, cx);
             }
@@ -1581,7 +1593,7 @@ mod tests {
         let doc = DocumentInfo::from_path("/project/test.qmd");
         let binaries = BinaryDependencies::new();
 
-        let docx_format = Format::from_format_string("docx").unwrap();
+        let docx_format = Format::resolve("docx", &crate::early::EarlySettings::default()).unwrap();
         let docx_ctx = RenderContext::new(&project, &doc, &docx_format, &binaries);
         assert!(
             !llms_view_active(&meta, &docx_ctx),

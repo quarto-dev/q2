@@ -1094,6 +1094,12 @@ export interface ResolvePandocFormatsOptions {
   to?: string;
   /** This call's runtime metadata layer (`-M`); a scalar `format` in it selects, a map never does. */
   metadata?: Record<string, unknown>;
+  /**
+   * The host has the native render route (the `q2 preview` embed and viewer): a format only that
+   * route produces (`latex-pdf`) resolves as `download` instead of `neither`. The browser-only
+   * host and the `--hub-url` mirror leave it unset.
+   */
+  nativeRender?: boolean;
 }
 
 /**

@@ -1,0 +1,6 @@
+# Fixtures of the `babel` topic (plan 6.3b). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "babel.qmd"
+gates = ["compile"]
+plan = "6.3b"

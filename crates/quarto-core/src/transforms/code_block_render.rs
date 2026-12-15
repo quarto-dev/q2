@@ -51,7 +51,8 @@
 //!    `<div>`, so the open/close pair cannot enclose the code there.
 //!    For the preview profiles the fold is one wrapper instead,
 //!    `Div.code-fold[data-code-summary]` (plus `data-code-fold-open`
-//!    for `show`), which `Div.tsx` renders as the same
+//!    for `show`) whose first child is a `Plain` holding the summary,
+//!    which `Div.tsx` renders as the same
 //!    `<details class="code-fold"><summary>…</summary>…</details>`.
 //!
 //! Hover-vs-always visibility is controlled by the SCSS variable
@@ -63,7 +64,9 @@
 //! before [`AttributionRenderTransform`](super::AttributionRenderTransform).
 
 use quarto_pandoc_types::attr::AttrSourceInfo;
-use quarto_pandoc_types::block::{Block, Blocks, Div, RawBlock};
+use quarto_pandoc_types::block::{Block, Blocks, Div, Plain, RawBlock};
+use quarto_pandoc_types::config_value::inlines_to_plain_text;
+use quarto_pandoc_types::inline::{Inline, Inlines, RawInline, Str};
 use quarto_pandoc_types::pandoc::Pandoc;
 
 use crate::Result;
@@ -194,8 +197,9 @@ enum FoldShape {
 }
 
 /// Wrap `block` in the preview form of the fold: a `Div.code-fold` whose
-/// `data-code-summary` holds the summary text. `Div.tsx` renders it as
-/// `<details>`.
+/// first child is a `Plain` holding the summary inlines, followed by the
+/// block. `data-code-summary` holds the summary's plain text and marks
+/// the Div as a fold. `Div.tsx` renders it as `<details>`.
 fn wrap_with_fold_div(
     block: &mut Block,
     decoration: &CodeBlockDecoration,
@@ -211,23 +215,40 @@ fn wrap_with_fold_div(
     if decoration.fold_hidden {
         classes.push("hidden".to_string());
     }
+    let summary = summary_inlines(decoration, &source_info);
     let mut kvs = hashlink::LinkedHashMap::new();
     kvs.insert(
         "data-code-summary".to_string(),
-        decoration
-            .summary
-            .clone()
-            .unwrap_or_else(|| DEFAULT_CODE_SUMMARY.to_string()),
+        inlines_to_plain_text(&summary),
     );
     if decoration.fold == FoldMode::Show {
         kvs.insert("data-code-fold-open".to_string(), "true".to_string());
     }
     *block = Block::Div(Box::new(Div {
         attr: (String::new(), classes, kvs).into(),
-        content: vec![inner],
+        content: vec![
+            Block::Plain(Plain {
+                content: summary,
+                source_info: source_info.clone(),
+            }),
+            inner,
+        ],
         source_info,
         attr_source: AttrSourceInfo::empty(),
     }));
+}
+
+/// The summary inlines, or Q1's literal default when Generate left none.
+fn summary_inlines(
+    decoration: &CodeBlockDecoration,
+    source_info: &quarto_source_map::SourceInfo,
+) -> Inlines {
+    decoration.summary.clone().unwrap_or_else(|| {
+        vec![Inline::Str(Str {
+            text: DEFAULT_CODE_SUMMARY.to_string(),
+            source_info: source_info.clone(),
+        })]
+    })
 }
 
 /// Build the `<details class="code-fold"><summary>…</summary>` opener.
@@ -235,8 +256,10 @@ fn wrap_with_fold_div(
 /// `open` only for `code-fold: show`, and the `hidden` class carried
 /// over from the code block.
 ///
-/// The summary is written as escaped text. Q1 parses it as markdown;
-/// that is left for a follow-up.
+/// Like Q1's, the opener is a `Plain` that brackets the summary inlines
+/// (markdown, parsed by Generate) with raw `<details><summary>` and
+/// `</summary>`, so the writer renders `` How `x` `` as
+/// `How <code>x</code>` and escapes plain text as usual.
 fn make_fold_open(
     decoration: &CodeBlockDecoration,
     source_info: quarto_source_map::SourceInfo,
@@ -251,21 +274,20 @@ fn make_fold_open(
     } else {
         "code-fold"
     };
-    let summary = decoration
-        .summary
-        .as_deref()
-        .unwrap_or(DEFAULT_CODE_SUMMARY);
-    let text = format!(
-        "<details{} class=\"{}\">\n<summary>{}</summary>",
-        open,
-        class,
-        html_escape(summary)
-    );
-    Block::RawBlock(Box::new(RawBlock {
-        format: "html".to_string(),
-        text,
+    let raw = |text: String| {
+        Inline::RawInline(Box::new(RawInline {
+            format: "html".to_string(),
+            text,
+            source_info: source_info.clone(),
+        }))
+    };
+    let mut content = vec![raw(format!("<details{open} class=\"{class}\">\n<summary>"))];
+    content.extend(summary_inlines(decoration, &source_info));
+    content.push(raw("</summary>".to_string()));
+    Block::Plain(Plain {
+        content,
         source_info,
-    }))
+    })
 }
 
 /// The `</details>` that closes [`make_fold_open`].
@@ -543,6 +565,17 @@ mod tests {
         cell.content
     }
 
+    /// The fold opener as the HTML writer emits it.
+    fn opener_html(block: &Block) -> String {
+        assert!(
+            matches!(block, Block::Plain(_)),
+            "expected Plain; got {block:?}"
+        );
+        let mut out = Vec::new();
+        pampa::writers::html::write_blocks_to(std::slice::from_ref(block), &mut out).unwrap();
+        String::from_utf8(out).unwrap().trim_end().to_string()
+    }
+
     fn raw_text(block: &Block) -> &str {
         let Block::RawBlock(raw) = block else {
             panic!("expected RawBlock; got {:?}", block);
@@ -564,7 +597,7 @@ mod tests {
         // children of the cell, so `div.cell > details` holds as in Q1.
         assert_eq!(children.len(), 3, "got {:?}", children);
         assert_eq!(
-            raw_text(&children[0]),
+            opener_html(&children[0]),
             "<details class=\"code-fold\">\n<summary>Code</summary>"
         );
         let Block::Div(scaffold) = &children[1] else {
@@ -594,10 +627,31 @@ mod tests {
         )
         .await;
         assert_eq!(
-            raw_text(&children[0]),
+            opener_html(&children[0]),
             "<details open class=\"code-fold\">\n<summary>a &lt; b &amp; c</summary>"
         );
         assert!(matches!(children[1], Block::CodeBlock(_)));
+    }
+
+    /// GH #1519: the summary is markdown, as in Q1.
+    #[tokio::test]
+    async fn render_fold_summary_keeps_its_markdown() {
+        let children = render_cell(
+            meta_code_copy_false(),
+            vec![make_cell_code(
+                "x <- 1",
+                vec![
+                    ("code-fold", "true"),
+                    ("code-summary", "How `x` is **made**"),
+                ],
+            )],
+            None,
+        )
+        .await;
+        assert_eq!(
+            opener_html(&children[0]),
+            "<details class=\"code-fold\">\n<summary>How <code>x</code> is <strong>made</strong></summary>"
+        );
     }
 
     #[tokio::test]
@@ -630,11 +684,11 @@ mod tests {
         )
         .await;
         assert_eq!(children.len(), 7, "got {:?}", children);
-        assert!(raw_text(&children[0]).starts_with("<details"));
+        assert!(opener_html(&children[0]).starts_with("<details"));
         assert!(matches!(children[1], Block::CodeBlock(_)));
         assert_eq!(raw_text(&children[2]), "</details>");
         assert!(matches!(children[3], Block::Div(_)));
-        assert!(raw_text(&children[4]).starts_with("<details"));
+        assert!(opener_html(&children[4]).starts_with("<details"));
         assert!(matches!(children[5], Block::CodeBlock(_)));
         assert_eq!(raw_text(&children[6]), "</details>");
     }
@@ -651,7 +705,7 @@ mod tests {
         )
         .await;
         assert_eq!(children.len(), 3);
-        assert!(raw_text(&children[0]).starts_with("<details class=\"code-fold\">"));
+        assert!(opener_html(&children[0]).starts_with("<details class=\"code-fold\">"));
         let Block::Div(wrapper) = &children[1] else {
             panic!("expected filename wrapper; got {:?}", children[1]);
         };
@@ -665,7 +719,7 @@ mod tests {
             cb.attr.1.push("hidden".to_string());
         }
         let children = render_cell(meta_code_copy_false(), vec![block], None).await;
-        assert!(raw_text(&children[0]).starts_with("<details class=\"code-fold hidden\">"));
+        assert!(opener_html(&children[0]).starts_with("<details class=\"code-fold hidden\">"));
     }
 
     #[tokio::test]
@@ -681,7 +735,7 @@ mod tests {
                 meta_code_copy_false(),
                 vec![make_cell_code(
                     "x <- 1",
-                    vec![("code-fold", "show"), ("code-summary", "Peek")],
+                    vec![("code-fold", "show"), ("code-summary", "Peek at `x`")],
                 )],
                 Some(profile),
             )
@@ -693,13 +747,22 @@ mod tests {
             assert_eq!(fold.attr.1, vec!["code-fold".to_string()]);
             assert_eq!(
                 fold.attr.2.get("data-code-summary").map(String::as_str),
-                Some("Peek")
+                Some("Peek at x")
             );
             assert_eq!(
                 fold.attr.2.get("data-code-fold-open").map(String::as_str),
                 Some("true")
             );
-            let Block::CodeBlock(cb) = &fold.content[0] else {
+            // The summary inlines come first, then the block.
+            let Block::Plain(summary) = &fold.content[0] else {
+                panic!("expected the summary Plain; got {:?}", fold.content[0]);
+            };
+            assert!(
+                summary.content.iter().any(|i| matches!(i, Inline::Code(_))),
+                "{:?}",
+                summary.content
+            );
+            let Block::CodeBlock(cb) = &fold.content[1] else {
                 panic!("expected the CodeBlock inside the fold");
             };
             assert!(cb.attr.2.get("code-fold").is_none());

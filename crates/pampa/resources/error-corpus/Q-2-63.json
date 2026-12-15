@@ -1,0 +1,32 @@
+{
+  "code": "Q-2-63",
+  "title": "Unmatched Closing Bracket",
+  "message": "This ']' has no matching '[' before it. If you meant a literal bracket, escape it as '\\]'.",
+  "notes": [],
+  "hints": [
+    "Escaping only the opening bracket of a pair, as in '\\[value]', leaves the closing one unmatched. Escape both: '\\[value\\]'."
+  ],
+  "cases": [
+    {
+      "name": "simple",
+      "description": "A stray `]` in plain paragraph text.",
+      "content": "It shows a] then.\n",
+      "captures": [],
+      "guard": "^\\]"
+    },
+    {
+      "name": "start-of-block",
+      "description": "A stray `]` as the first character of a block reaches the block-start parser state.",
+      "content": "] then.\n",
+      "captures": [],
+      "guard": "^\\]"
+    },
+    {
+      "name": "escaped-open-bracket",
+      "description": "The spelling from GH #1549: only the opening bracket of a pair is escaped, leaving the `]` unmatched.",
+      "content": "n is \\[value] here.\n",
+      "captures": [],
+      "guard": "^\\]"
+    }
+  ]
+}

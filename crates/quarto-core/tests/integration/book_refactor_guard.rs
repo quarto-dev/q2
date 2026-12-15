@@ -429,7 +429,7 @@ fn render(fixture: impl FnOnce(&Path), fmt: &str) -> Rendered {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(&root, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string(fmt).unwrap();
+    let format = Format::resolve(fmt, &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions {
         execution_policy: ExecutionPolicy::None,
         ..Default::default()

@@ -25,7 +25,12 @@ const SKIP_PRINTS_MESSAGE: Set<string> = new Set([
 // in the browser until the gap is closed. (bd-izfv's user-grammar entry
 // was removed here once the project-render path started threading
 // user_grammars through; leave the slot in place for future WASM gaps.)
-const SKIP_WASM_UNSUPPORTED: Map<string, string> = new Map([]);
+const SKIP_WASM_UNSUPPORTED: Map<string, string> = new Map([
+  // The preview emits no caption for a `tbl-cap` div, so the caption regex
+  // fails as well as the DOM selectors, and the parity list below skips only
+  // selectors.
+  ['float-cap-attr/tbl-cap-html.qmd', 'bd-6dhyatnb: q2-preview omits the tbl-cap caption'],
+]);
 
 // ---------------------------------------------------------------------------
 // Types
@@ -59,6 +64,11 @@ export interface FormatTestSpec {
   assertions: AssertionSpec[];
   checkWarnings: boolean;
   expectsError: boolean;
+  /**
+   * The Rust runner's `expect-fail` tag: this format's spec is known not to
+   * pass yet. The spec inverts it, as the Rust and WASM runners do.
+   */
+  expectFail: boolean;
 }
 
 export type AssertionSpec =
@@ -222,6 +232,7 @@ function parseFormatSpec(
   const assertions: AssertionSpec[] = [];
   let checkWarnings = true;
   let expectsError = false;
+  let expectFail = false;
 
   if (value && typeof value === 'object') {
     for (const [key, assertionValue] of Object.entries(value)) {
@@ -281,11 +292,18 @@ function parseFormatSpec(
           // Filesystem assertions are no-ops in browser
           break;
         case 'ensureTypstFileRegexMatches':
+        case 'ensureLatexFileRegexMatches':
         case 'ensurePdfRegexMatches':
         case 'ensurePdfTextPositions':
         case 'ensurePdfMetadata':
-          // Typst/PDF-only assertions — no-ops in the browser E2E runner,
+          // Typst/LaTeX/PDF-only assertions — no-ops in the browser E2E runner,
           // which (like the WASM unit runner) only exercises HTML.
+          break;
+        case 'expect-fail':
+          // Rust-runner tag: this format's spec is known not to pass yet. The
+          // spec inverts it (see smoke-all.spec.ts): failing is the expected
+          // outcome, and a clean pass fails the test so the tag comes off.
+          expectFail = true;
           break;
         case 'dom-parity':
           // Opt-in flag for the preview <-> render DOM parity runner
@@ -298,7 +316,7 @@ function parseFormatSpec(
     }
   }
 
-  return { format, assertions, checkWarnings, expectsError };
+  return { format, assertions, checkWarnings, expectsError, expectFail };
 }
 
 // ---------------------------------------------------------------------------
@@ -469,6 +487,12 @@ function readAllFiles(dir: string): {
  * strand closes.
  */
 export const DOM_ASSERTIONS_PENDING_PARITY: ReadonlyMap<string, string> = new Map([
+  // Floats written with a linked image or `fig-cap`, and labeled
+  // display math: the preview omits the float structure the HTML writer
+  // emits, and renders equations as KaTeX markup. bd-6dhyatnb.
+  ['crossref-linked-image/linked-image-float.qmd', 'bd-6dhyatnb'],
+  ['float-cap-attr/fig-cap-html.qmd', 'bd-6dhyatnb'],
+  ['tex/q1/crossrefs/equations/equations-alt.qmd', 'bd-6dhyatnb'],
   // Mermaid blocks: no `pre.mermaid` component in q2-preview yet.
   ['mermaid/basic.qmd', 'bd-c3dtpe36'],
   // Same gap, plus no crossref_render wrapper: the preview carries

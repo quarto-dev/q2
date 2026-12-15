@@ -35,10 +35,7 @@ export function useExecutionChannel(
   const channelRef = useRef<ExecutionChannel | null>(null);
 
   useEffect(() => {
-    if (!isOnline || !indexDocId) {
-      setExecutors([]);
-      return;
-    }
+    if (!isOnline || !indexDocId) return;
     const channel = createExecutionChannel({
       getIndexHandle: () => getIndexHandle(),
       onExecutorsChange: setExecutors,

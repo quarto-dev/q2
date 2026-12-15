@@ -1,0 +1,28 @@
+---
+title: Document class and page geometry
+format:
+  latex:
+    documentclass: scrartcl
+    classoption: [oneside, 11pt]
+    papersize: a4
+    geometry:
+      - margin=2cm
+    fontsize: 11pt
+    linestretch: 1.25
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\documentclass\[[^\]]*\]\{scrartcl\}'
+          - '^\s*11pt'
+          - '^\s*a4paper'
+          - '^\s*oneside'
+          - '\\usepackage\[margin=2cm\]\{geometry\}'
+          - '\\setstretch\{1\.25\}'
+          - 'pdftitle=\{Document class and page geometry\}'
+        -
+          - '\{article\}'
+---
+
+Body.

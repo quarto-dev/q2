@@ -444,16 +444,21 @@ pub fn compile_default_css(
 /// `@use`/`@import` inside *user* theme files (built-in reveal SCSS needs none —
 /// it only uses the built-in `sass:color` / `sass:meta` modules and is otherwise
 /// self-contained).
+///
+/// `highlight` is the deck's syntax-highlight request (see
+/// [`crate::config::RevealHighlightStyle`]); `None` bundles q2's own default
+/// palette.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn compile_reveal_theme_css(
     runtime: &dyn SystemRuntime,
     minified: bool,
     theme_layers: &[crate::SassLayer],
     load_paths: &[PathBuf],
+    highlight: Option<&crate::config::RevealHighlightStyle>,
 ) -> Result<String, SassError> {
     use quarto_system_runtime::sass_native::compile_scss;
 
-    let scss = crate::bundle::assemble_reveal_scss(theme_layers)?;
+    let scss = crate::bundle::assemble_reveal_scss_with_highlight(theme_layers, highlight)?;
     compile_scss(runtime, &scss, load_paths, minified)
         .map(|out| out.css)
         .map_err(|e| SassError::CompilationFailed {
@@ -668,8 +673,9 @@ pub async fn compile_reveal_theme_css(
     minified: bool,
     theme_layers: &[crate::SassLayer],
     load_paths: &[PathBuf],
+    highlight: Option<&crate::config::RevealHighlightStyle>,
 ) -> Result<String, SassError> {
-    let scss = crate::bundle::assemble_reveal_scss(theme_layers)?;
+    let scss = crate::bundle::assemble_reveal_scss_with_highlight(theme_layers, highlight)?;
     runtime
         .compile_sass(&scss, load_paths, minified)
         .await
@@ -1403,7 +1409,7 @@ mod tests {
         // render/preview/hub-client all show plain (uncolored) code.
         let runtime = NativeRuntime::new();
         // Empty theme layers → the default (white-equivalent) reveal theme.
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         assert!(
             css.contains(".hl-keyword"),
             "reveal theme CSS must contain .hl-keyword from highlight.scss"
@@ -1412,6 +1418,85 @@ mod tests {
             css.contains(".hl-function-builtin"),
             "reveal theme CSS must contain the nested-capture .hl-function-builtin rule"
         );
+    }
+
+    fn reveal_css(
+        theme: Option<&str>,
+        highlight: Option<&crate::config::RevealHighlightStyle>,
+    ) -> String {
+        let runtime = NativeRuntime::new();
+        let layers: Vec<crate::SassLayer> = theme
+            .map(|t| vec![crate::bundle::load_reveal_theme_layer(t).unwrap()])
+            .unwrap_or_default();
+        // Lowercased and without spaces, so an assertion does not depend on
+        // how the minifier writes a custom property or a hex color.
+        compile_reveal_theme_css(&runtime, true, &layers, &[], highlight)
+            .unwrap()
+            .to_lowercase()
+            .replace(' ', "")
+    }
+
+    fn reveal_style(name: &str) -> crate::config::RevealHighlightStyle {
+        crate::config::RevealHighlightStyle::from_name(name)
+    }
+
+    /// A deck with no `highlight-style` gets Quarto 1's `arrow` palette:
+    /// the light half on a light deck theme, the dark half on a dark one.
+    #[test]
+    fn test_reveal_theme_default_highlight_is_arrow_by_deck_darkness() {
+        let arrow = crate::config::RevealHighlightStyle::default();
+        let light = reveal_css(None, Some(&arrow));
+        // arrow-light: DecVal, Function, Normal.
+        assert!(
+            light.contains(".hl-constant-numeric{color:#ad0000}"),
+            "{light}"
+        );
+        assert!(light.contains("--quarto-hl-fu-color:#4758ab"));
+        assert!(light.contains(".revealpre.sourcecodecode{color:#003b4f}"));
+        assert!(light.contains("--quarto-hl-line-number-color:#aaaaaa"));
+        // Neither the dark half nor q2's own default palette leaks in.
+        assert!(!light.contains("#d4d0ab") && !light.contains("#859900"));
+
+        let dark = reveal_css(Some("dark"), Some(&arrow));
+        assert!(
+            dark.contains(".hl-constant-numeric{color:#d4d0ab}"),
+            "{dark}"
+        );
+        assert!(dark.contains("--quarto-hl-fu-color:#ffa07a"));
+        assert!(dark.contains(".revealpre.sourcecodecode{color:#f8f8f2}"));
+        // arrow-dark names no line-number color: numbers take the text color.
+        assert!(dark.contains("--quarto-hl-line-number-color:#f8f8f2"));
+        assert!(!dark.contains("#ad0000") && !dark.contains("#859900"));
+    }
+
+    /// `highlight-style` reaches a deck. An adaptive name follows the deck
+    /// theme; a single-variant palette also sets the code block background.
+    #[test]
+    fn test_reveal_theme_honors_highlight_style() {
+        let github = reveal_css(None, Some(&reveal_style("github")));
+        assert!(github.contains("--quarto-hl-fu-color:#6f42c1"), "{github}");
+        assert!(!github.contains("#2e3440"));
+
+        let monokai = reveal_css(Some("dark"), Some(&reveal_style("monokai")));
+        assert!(
+            monokai.contains("--quarto-hl-fu-color:#a6e22e"),
+            "{monokai}"
+        );
+        assert!(
+            monokai.contains("background-color:#2e3440"),
+            "a single-variant palette sets the code block background"
+        );
+
+        // `default` keeps q2's own palette for anyone who asks for it.
+        let own = reveal_css(None, Some(&reveal_style("default")));
+        assert!(own.contains("#859900"));
+    }
+
+    /// Without a style request the bundle is what it was (q2's palette).
+    #[test]
+    fn test_reveal_theme_without_highlight_request_is_unchanged() {
+        let css = reveal_css(None, None);
+        assert!(css.contains("#859900") && !css.contains("--quarto-hl-fu-color:"));
     }
 
     /// bd-t3n1nghb: the external-link layer is unconditional, so a
@@ -1440,7 +1525,7 @@ mod tests {
     #[test]
     fn test_compile_reveal_theme_includes_link_external_rules() {
         let runtime = NativeRuntime::new();
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         assert!(
             css.contains("a.external:after{"),
             "missing a.external:after rule"
@@ -1462,7 +1547,7 @@ mod tests {
         // or render/preview/hub-client show an unstyled (or suppressed) button.
         let runtime = NativeRuntime::new();
         // Empty theme layers → the default (white-equivalent) reveal theme.
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         assert!(
             css.contains(".code-copy-button"),
             "reveal theme CSS must contain .code-copy-button from copy-code.scss"
@@ -1484,7 +1569,7 @@ mod tests {
     #[test]
     fn test_compile_reveal_theme_includes_equation_number_rules() {
         let runtime = NativeRuntime::new();
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         assert!(
             css.contains(".quarto-eq-sibling-number"),
             "reveal theme CSS must contain .quarto-eq-sibling-number from equation-number.scss"
@@ -2265,7 +2350,7 @@ mod tests {
     #[test]
     fn test_reveal_task_list_items_hide_bullet() {
         let runtime = NativeRuntime::new();
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         assert!(
             css.contains(".reveal ul>li.task-list-item{list-style-type:none}"),
             "reveal bullet task items must hide their marker per item"
@@ -2276,7 +2361,7 @@ mod tests {
             defaults: "$task-list-ordered-markers: false;".to_string(),
             ..Default::default()
         };
-        let css = compile_reveal_theme_css(&runtime, true, &[layer], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[layer], &[], None).unwrap();
         assert!(
             css.contains(".reveal ol>li.task-list-item{list-style-type:none}"),
             "the escape hatch applies to reveal decks too"
@@ -2346,7 +2431,7 @@ mod tests {
     #[test]
     fn test_reveal_mermaid_custom_properties_follow_theme_variables() {
         let runtime = NativeRuntime::new();
-        let css = compile_reveal_theme_css(&runtime, true, &[], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[], &[], None).unwrap();
         let vars = mermaid_vars(&css);
         for prop in MERMAID_PROPERTIES {
             assert!(vars.contains_key(*prop), "{prop} missing: {vars:?}");
@@ -2356,7 +2441,7 @@ mod tests {
             defaults: "$mermaid-edge-color: #00ff00;".to_string(),
             ..Default::default()
         };
-        let css = compile_reveal_theme_css(&runtime, true, &[layer], &[]).unwrap();
+        let css = compile_reveal_theme_css(&runtime, true, &[layer], &[], None).unwrap();
         assert_eq!(mermaid_vars(&css)["--mermaid-edge-color"], "lime");
     }
 }

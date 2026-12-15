@@ -2,7 +2,7 @@
 title: 'Draft pages render without Q1''s draft alert banner (bd-draft-banner-missing-hgx1gkqm)'
 date: 2026-08-13
 description: 'Investigates the missing Draft alert banner that Quarto 1 shows on `draft: true` pages, finding that the styles and localized term already ship, so only a small template change is needed.'
-status: draft  # Investigation — pending design alignment with user. **Do not start implementation until the user gives the go-ahead.**
+status: done  # verified 2026-12-15 against main 8a1eeafc2: render-side banner merged in PR #525 (1ce09c883, DraftAlertTransform + smoke-all fixtures); preview split to bd-3cpv7dah, revealjs to bd-4c7n9o1h
 braid:
   strand: bd-draft-banner-missing-hgx1gkqm
   priority: P3

@@ -1,6 +1,28 @@
 ---
 title: LaTeX
+description: Write LaTeX source with format latex, and control figure environments and positions in LaTeX output.
 ---
+
+## LaTeX source output {#latex-output}
+
+`format: latex` writes a `.tex` file and stops. It never compiles the file, so it needs no TeX installation. To get a PDF, use [`format: pdf`](../pdf/index.qmd).
+
+``` {.yaml filename="document.qmd"}
+---
+title: LaTeX source
+format: latex
+---
+```
+
+``` bash
+q2 render document.qmd
+```
+
+This writes `document.tex` beside the source. The example is in the repository as [`examples/tex/02-latex-source`](https://github.com/quarto-dev/q2/tree/main/examples/tex/02-latex-source).
+
+Because the `.tex` file is the deliverable, `format: latex` keeps it and treats other resources as an HTML render does: relative resources, such as images, are copied. Remote images are fetched into `<stem>_files/mediabag/` beside the `.tex`. The build keys of the [`pdf` format](../pdf/index.qmd#routes) have no effect, because nothing builds.
+
+The rest of this page covers options that apply to every LaTeX-family format.
 
 ## LaTeX Figures
 

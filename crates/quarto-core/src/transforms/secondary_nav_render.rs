@@ -66,7 +66,7 @@ use crate::language::LanguageTerms;
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
 use crate::transforms::navigation_active::page_relative_source;
-use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html};
+use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html, rewrite_config_text};
 use crate::transforms::{is_feature_disabled, resolve_website_bool};
 
 /// Fallback when the resolved language table has no `toggle-sidebar`
@@ -128,10 +128,13 @@ impl AstTransform for SecondaryNavRenderTransform {
         let html = if show_breadcrumbs {
             let page_source = page_relative_source(ctx);
             let mut crumbs = breadcrumb_trail(&sidebar, &page_source);
-            // Crumb hrefs are sidebar hrefs, already resolved and
-            // diagnosed by sidebar rendering; resolve through the same
-            // helper but discard the duplicate diagnostics. Same
-            // reasoning as `BreadcrumbsRenderTransform`.
+            // Crumb hrefs and text are sidebar hrefs and text, already
+            // resolved and diagnosed by sidebar rendering; resolve
+            // through the same helpers but discard the duplicate
+            // diagnostics. Same reasoning as `BreadcrumbsRenderTransform`.
+            let surface = NavSurface::Sidebar {
+                id: sidebar.id.as_deref(),
+            };
             let mut discarded = Vec::new();
             for crumb in &mut crumbs {
                 if let Some(href) = crumb.href.as_mut() {
@@ -139,10 +142,17 @@ impl AstTransform for SecondaryNavRenderTransform {
                         href,
                         ctx.resource_resolver.as_ref(),
                         ctx.project_index.as_deref(),
-                        NavSurface::Sidebar {
-                            id: sidebar.id.as_deref(),
-                        },
+                        surface.clone(),
                         None,
+                        &mut discarded,
+                    );
+                }
+                if let Some(text) = crumb.text.as_mut() {
+                    rewrite_config_text(
+                        text,
+                        ctx.resource_resolver.as_ref(),
+                        ctx.project_index.as_deref(),
+                        &surface,
                         &mut discarded,
                     );
                 }

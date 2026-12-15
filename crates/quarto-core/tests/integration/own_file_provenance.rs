@@ -53,7 +53,7 @@ async fn observe(files: &[(&str, &str)], doc: &str, format: &str) -> Observed {
 
     let content = std::fs::read(&doc_path).unwrap();
     let docinfo = DocumentInfo::from_path(&doc_path);
-    let format = Format::from_format_string(format).unwrap();
+    let format = Format::resolve(format, &quarto_core::early::EarlySettings::default()).unwrap();
     let mut ctx = StageContext::new(runtime.clone(), format, project, docinfo).unwrap();
     let input = PipelineData::LoadedSource(LoadedSource::new(doc_path, content));
     let out = pipeline.run(input, &mut ctx).await.expect("pipeline runs");

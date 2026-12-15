@@ -10,7 +10,7 @@ interface Q2SandboxedPreviewIframeProps {
   astJson: string;
   currentFilePath: string;
   onNavigateToDocument?: (path: string, anchor: string | null) => void;
-  setAst: (newAst: any) => void;
+  setAst: (newAst: unknown) => void;
   customComponentsCode?: Record<string, string>;
   /**
    * Three-way theme fingerprint, same semantics as `Q2PreviewIframe`:
@@ -29,6 +29,7 @@ interface Q2SandboxedPreviewIframeProps {
    */
   themeFingerprint?: string | null;
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
   pendingAnchor?: string | null;
   pendingAnchorEpoch?: number;
   renderedContent?: string;
@@ -102,6 +103,7 @@ export function Q2SandboxedPreviewIframe({
   customComponentsCode,
   themeFingerprint,
   projectFilePaths,
+  allowCreateDocument = true,
   pendingAnchor,
   pendingAnchorEpoch,
   renderedContent,
@@ -154,6 +156,7 @@ export function Q2SandboxedPreviewIframe({
       // postMessage the parent, and a forged SET_AST would otherwise
       // reach the document state. `event.source` cannot be spoofed.
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin !== sandboxTargetOrigin()) return;
       if (event.data.type === 'IFRAME_READY') {
         lastSentThemeFingerprintRef.current = undefined;
         lastSentSlideRef.current = undefined;
@@ -277,6 +280,7 @@ export function Q2SandboxedPreviewIframe({
           currentFilePath,
           assetManifest,
           projectFilePaths,
+          allowCreateDocument,
           pendingAnchor,
           pendingAnchorEpoch,
           renderedContent,
@@ -297,6 +301,7 @@ export function Q2SandboxedPreviewIframe({
     currentFilePath,
     assetManifest,
     projectFilePaths,
+    allowCreateDocument,
     pendingAnchor,
     pendingAnchorEpoch,
     renderedContent,

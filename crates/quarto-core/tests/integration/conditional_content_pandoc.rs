@@ -50,7 +50,7 @@ fn assert_pandoc_available() {
 }
 
 /// Parse `qmd`, run the real `ConditionalContentTransform` with a real
-/// `Format::from_format_string(target_format)`, and serialize the result
+/// `Format::resolve(target_format, &quarto_core::early::EarlySettings::default())`, and serialize the result
 /// to Pandoc JSON via the production streaming writer
 /// (`pampa::writers::json::write`).
 fn run_conditional_content(qmd: &str, target_format: &str) -> String {
@@ -73,8 +73,8 @@ fn run_conditional_content(qmd: &str, target_format: &str) -> String {
         ..Default::default()
     };
     let doc = DocumentInfo::from_path("/p/t.qmd");
-    let format = Format::from_format_string(target_format)
-        .unwrap_or_else(|e| panic!("Format::from_format_string({target_format:?}): {e}"));
+    let format = Format::resolve(target_format, &quarto_core::early::EarlySettings::default())
+        .unwrap_or_else(|e| panic!("Format::resolve({target_format:?}, &quarto_core::early::EarlySettings::default()): {e}"));
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 

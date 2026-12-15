@@ -1,0 +1,38 @@
+---
+title: Lists and quotes
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{itemize\}\s+\\tightlist\s+\\item\s+bullet one'
+          - '\\begin\{enumerate\}\s+\\def\\labelenumi\{\\arabic\{enumi\}\.\}'
+          - '\\def\\labelenumi\{\\arabic\{enumi\}\)\}\s+\\setcounter\{enumi\}\{2\}'
+          - '\\begin\{description\}\s+\\tightlist\s+\\item\[Term one\]'
+          - '\\begin\{quote\}\s+BLOCKQUOTE\\_TEXT here\.\s+\\end\{quote\}'
+          - '\\item\[\$\\boxtimes\$\]'
+          - '\\item\[\$\\square\$\]'
+          - 'line one\\\\\s+line two'
+        - []
+---
+
+- bullet one
+- bullet two
+  - nested bullet
+
+1. first
+2. second
+
+3) paren list
+
+Term one
+:   Definition one
+
+> BLOCKQUOTE_TEXT here.
+
+- [x] done task
+- [ ] open task
+
+| line one
+| line two

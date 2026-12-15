@@ -1,0 +1,39 @@
+---
+title: Index
+format:
+  pdf:
+    keep-tex: true
+header-includes: !str |
+  \usepackage{makeidx}
+  \makeindex
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\makeindex', '\\index\{Raw Index\}', '\\printindex']
+        - []
+      ensurePdfRegexMatches:
+        - ['Index', 'Raw Index, 1', 'Cool Index, 2']
+        - []
+---
+
+# Document with index
+
+This text has an entry `\index{Raw Index}`{=latex} here.
+
+```{=latex}
+\newpage
+```
+
+# Second page
+
+Another entry `\index{Cool Index}`{=latex} here.
+
+```{=latex}
+\newpage
+```
+
+```{=latex}
+\printindex
+```

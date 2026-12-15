@@ -18,6 +18,7 @@ import {
   type ResolvePandocFormatsResponse,
 } from '@quarto/preview-runtime';
 import type { ShareTree } from '@quarto/pandoc-host';
+import { startTexStatusPoll } from '@quarto/preview-runtime/texProgress';
 import { DownloadController, type DownloadDeps, type DownloadFormat, type PdfInfo, type TraceEvent } from './downloadController';
 import { pandocWasmEnabled, isPreviewEmbed } from './featureFlag';
 import { renderNatively, renderPdfNatively, type NativeRenderRequest, type NativeRenderOutcome } from './nativeRender';
@@ -30,21 +31,21 @@ import { splitTypstAssets } from '../typst/typstAssetSplit';
 import { TYPST_FONTS_SHA256 } from '../typst/typstAssets';
 import { createFontMemo } from '../typst/fontMemo';
 import type { FontListOutcome, TypstJob, TypstRunFailure, TypstRunOptions, TypstRunOutcome } from '../typst/typstRunner';
-import { TYPST_PDF_KEY } from './formatKeys';
+import { LATEX_PDF_KEY, LATEX_SOURCE_KEY, TYPST_PDF_KEY } from './formatKeys';
 import { bookScopeMetadata, type RenderMetadata } from './bookScope';
 
 /**
  * Formats the menu offers. The table in Rust says what *can* be produced; this list says
  * what the UI has been reviewed for. Every row the table has is wired (H5 plan, Close-out).
  */
-export const MENU_FORMATS: readonly string[] = ['docx', 'odt', 'pptx', 'epub', 'typst', TYPST_PDF_KEY];
+export const MENU_FORMATS: readonly string[] = ['docx', 'odt', 'pptx', 'epub', 'typst', TYPST_PDF_KEY, LATEX_SOURCE_KEY, LATEX_PDF_KEY];
 
 /**
  * What the preview server's `POST /api/preview/render` accepts: the rows of the Rust table that are available and
  * not hidden (docx, odt, pptx, epub, typst, typst-pdf; `render_download.rs`). The rule is the route's own, so the
  * menu follows the table and nothing is repeated here (E7).
  */
-const nativeSupported = (f: PandocFormatInfo): boolean => f.available && !f.hidden;
+const nativeSupported = (f: PandocFormatInfo): boolean => (f.available || f.native_only) && !f.hidden;
 
 /** "Download as" is offered at all: pandoc.wasm is shipped, or the embed has the native route. */
 export function downloadAvailable(): boolean {
@@ -55,11 +56,12 @@ const toFormat = (f: PandocFormatInfo): DownloadFormat => ({ key: f.key, label: 
 
 /**
  * The menu entries from the Rust table's rows, in its order: available, not hidden, in
- * `allowed`; and in the embed only what the native route accepts.
+ * `allowed`; and in the embed only what the native route accepts. A native-only row (`latex-pdf`)
+ * counts as available in the embed and nowhere else.
  */
 export function selectMenuFormats(rows: PandocFormatInfo[], embed: boolean, allowed: readonly string[] = MENU_FORMATS): DownloadFormat[] {
   return rows
-    .filter((f) => f.available && !f.hidden && allowed.includes(f.key) && (!embed || nativeSupported(f)))
+    .filter((f) => (f.available || (embed && f.native_only)) && !f.hidden && allowed.includes(f.key) && (!embed || nativeSupported(f)))
     .map(toFormat);
 }
 
@@ -69,9 +71,13 @@ export function menuFormats(): DownloadFormat[] {
   return selectMenuFormats(getPandocFormats(), isPreviewEmbed());
 }
 
-/** The row for one format key (a document's own format), or undefined. */
+/**
+ * The row for one format key (a document's own format), or undefined. A native-only row is found in
+ * the embed only: the browser-only host cannot produce it.
+ */
 export function formatByKey(key: string): DownloadFormat | undefined {
-  const row = getPandocFormats().find((f) => f.key === key && f.available);
+  const embed = isPreviewEmbed();
+  const row = getPandocFormats().find((f) => f.key === key && (f.available || (embed && f.native_only)));
   return row ? toFormat(row) : undefined;
 }
 
@@ -133,7 +139,7 @@ function previewFontFamilies(runner: NonNullable<ChainRunners['typst']>) {
 /**
  * The browser-side dependencies shared by the download controller and the PDF preview's. `defaults` is
  * the metadata every request carries: `bookScopeMetadata('chapter')` is the page alone, `'book'` the whole
- * book for typst, pdf and epub (R9); `undefined` sends none (the user did not choose; the active page is the
+ * book for docx, typst, pdf and epub (R9); `undefined` sends none (the user did not choose; the active page is the
  * target, so Rust treats it as the chapter). A click that carries its own metadata (the menu's "Download book
  * as" and "This chapter only") is merged over it through `buildRequest`'s sixth argument.
  */
@@ -164,6 +170,11 @@ function wasmDeps(defaults: RenderMetadata | undefined, runners: ChainRunners = 
     },
     classify: classifyPandocCompletion,
   };
+}
+
+/** A `format: latex` document gets the read-only source view only where the native render route exists (the embed). */
+export function texSourceViewAvailable(): boolean {
+  return isPreviewEmbed();
 }
 
 /** A `pdf` document gets the viewer when the browser chain is shipped, or in the embed through the native PDF route. */
@@ -209,6 +220,7 @@ const nativeWithAttribution =
 export function createNativePdfPreviewController(onPdf: (pdf: Uint8Array, info: PdfInfo) => void): DownloadController {
   return new DownloadController({
     native: nativeWithAttribution(renderPdfNatively),
+    pollStatus: startTexStatusPoll,
     save: () => {},
     onPdf,
     overlap: true,
@@ -223,12 +235,13 @@ export function getDownloadController(): DownloadController {
     controller = isPreviewEmbed()
       ? new DownloadController({
           native: nativeWithAttribution(renderNatively),
+          pollStatus: startTexStatusPoll,
           save: saveBlob,
           onPdf: (pdf, info) => pdfListeners.forEach((l) => l(pdf, info)),
         })
       : new DownloadController({
           // No default metadata: the menu sends a `book-scope` explicitly for the formats that consolidate a book
-          // ('book' for "Download book as", 'chapter' for the rest), and none for docx, odt, pptx, html.
+          // ('book' for "Download book as", 'chapter' for the rest), and none for odt, pptx, html.
           ...wasmDeps(undefined),
           save: saveBlob,
           onPdf: (pdf, info) => pdfListeners.forEach((l) => l(pdf, info)),

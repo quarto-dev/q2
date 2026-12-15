@@ -1,0 +1,35 @@
+---
+title: "TeX Auxiliary Tool Not Found"
+description: "A tool that builds the bibliography or index could not be found, so the PDF cannot be built."
+code: Q-28-16
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-16` — TeX Auxiliary Tool Not Found
+
+> A tool that builds the bibliography or index could not be found, so the PDF cannot be built.
+
+## What this means
+
+The document needs `biber`, `bibtex`, `makeindex`, or `texindy`, and the installation does not have it.
+
+## Why this happens
+
+- The tool is not part of your TeX installation.
+- Its directory is not on your `PATH`.
+
+## How to fix
+
+- Install the tool. In TinyTeX, `tlmgr install biber` (or the tool's name).
+- Or make sure its directory is on your `PATH`.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

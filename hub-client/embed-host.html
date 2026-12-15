@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Embed host contract</title>
+    <style>
+      body {
+        margin: 23px;
+        color: rgb(18, 52, 86);
+        background: rgb(247, 239, 228);
+        font-family: Georgia, serif;
+      }
+      a {
+        color: rgb(137, 61, 22);
+        text-decoration: underline dotted;
+      }
+      button {
+        cursor: crosshair;
+        font-family: Georgia, serif;
+        font-size: 19px;
+      }
+      #root {
+        min-height: 37px;
+      }
+      .dialog-header {
+        padding: 13px;
+        color: rgb(21, 92, 46);
+      }
+      .close-btn {
+        padding: 7px;
+        color: rgb(92, 21, 74);
+      }
+      .dialog-content {
+        padding: 17px;
+        color: rgb(38, 71, 104);
+      }
+      .dialog-actions {
+        padding: 11px;
+        color: rgb(83, 45, 19);
+      }
+      .toast {
+        position: static;
+        padding: 5px;
+        border: 3px solid currentColor;
+      }
+      .empty-state { padding: 6px; }
+      .empty-state p { margin: 4px; }
+      .empty-state .hint { font-size: 17px; }
+      .section-header { padding: 8px; }
+      .section-content { display: block; animation-name: host-pulse; }
+      .section-label { flex-grow: 0; }
+      .setting-toggle { padding: 9px; }
+      .warning-box { padding: 10px; }
+      .url-field { margin-top: 3px; }
+      .drop-zone { padding: 12px; }
+      .file-preview { display: block; padding: 4px; }
+      .project-header, .file-type-picker { display: block; }
+      .template-selector { margin-bottom: 3px; }
+      .file-action-notifications { position: static; }
+      .file-action-notification { border: 3px solid currentColor; }
+      .project-part, .project-settings, .project-part-placeholder { display: block; }
+      .pane { flex: none; }
+      .pane-divider { cursor: crosshair; }
+      .file-item, .folder-header, .file-list, .sidebar-header {
+        display: block;
+        position: static;
+        height: 37px;
+        padding: 14px;
+      }
+      .file-icon, .file-name, .folder-name, .folder-chevron, .folder-icon {
+        display: inline;
+        font-size: 18px;
+      }
+      .rename-input, .drop-overlay { display: block; position: static; padding: 15px; }
+      .sidebar-sections, .sidebar-section, .sidebar-section-header-row {
+        display: block;
+        position: static;
+        width: 37px;
+      }
+      .sidebar-sections--disabled { opacity: 1; pointer-events: auto; }
+      .host-motion-probe {
+        animation: host-pulse 2s infinite;
+        transition: color 2s;
+      }
+      @keyframes host-pulse {
+        to { color: rgb(18, 52, 86); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host-style-probes">
+      <a id="host-link" href="#host-target">Host link</a>
+      <button id="host-button" type="button">Host button</button>
+      <div id="host-dialog-header" class="dialog-header">Host dialog header</div>
+      <button id="host-close-button" class="close-btn" type="button">Host close</button>
+      <div id="host-dialog-content" class="dialog-content">Host dialog content</div>
+      <div id="host-dialog-actions" class="dialog-actions">Host dialog actions</div>
+      <div id="host-toast" class="toast">Host toast</div>
+      <div id="host-empty-state" class="empty-state"><p>Host empty state</p><span class="hint">Host hint</span></div>
+      <div id="host-section-header" class="section-header">Host section header</div>
+      <div id="host-section-content" class="section-content">Host section content</div>
+      <div id="host-section-label" class="section-label">Host section label</div>
+      <div id="host-setting-toggle" class="setting-toggle">Host setting toggle</div>
+      <div id="host-warning-box" class="warning-box">Host warning box</div>
+      <div id="host-url-field" class="url-field">Host URL field</div>
+      <div id="host-drop-zone" class="drop-zone">Host drop zone</div>
+      <div id="host-file-preview" class="file-preview">Host file preview</div>
+      <div id="host-project-header" class="project-header">Host project header</div>
+      <div id="host-file-type-picker" class="file-type-picker">Host file type picker</div>
+      <div id="host-template-selector" class="template-selector">Host template selector</div>
+      <div id="host-file-action-notifications" class="file-action-notifications">Host notifications</div>
+      <div id="host-file-action-notification" class="file-action-notification">Host notification</div>
+      <div id="host-project-part" class="project-part">Host project part</div>
+      <div id="host-project-settings" class="project-settings">Host project settings</div>
+      <div id="host-project-placeholder" class="project-part-placeholder">Host project placeholder</div>
+      <div id="host-pane" class="pane">Host pane</div>
+      <div id="host-pane-divider" class="pane-divider">Host pane divider</div>
+      <div id="host-file-item" class="file-item">Host file item</div>
+      <div id="host-folder-header" class="folder-header">Host folder header</div>
+      <div id="host-file-list" class="file-list">Host file list</div>
+      <div id="host-sidebar-header" class="sidebar-header">Host sidebar header</div>
+      <span id="host-file-icon" class="file-icon">Host file icon</span>
+      <span id="host-file-name" class="file-name">Host file name</span>
+      <span id="host-folder-name" class="folder-name">Host folder name</span>
+      <span id="host-folder-chevron" class="folder-chevron">Host folder chevron</span>
+      <span id="host-folder-icon" class="folder-icon">Host folder icon</span>
+      <div id="host-rename-input" class="rename-input">Host rename input</div>
+      <div id="host-drop-overlay" class="drop-overlay">Host drop overlay</div>
+      <div id="host-sidebar-sections" class="sidebar-sections">Host sidebar sections</div>
+      <div id="host-sidebar-section" class="sidebar-section">Host sidebar section</div>
+      <div id="host-sidebar-header-row" class="sidebar-section-header-row">Host sidebar header row</div>
+      <div id="host-sidebar-disabled" class="sidebar-sections--disabled">Host disabled sidebar</div>
+      <div id="host-motion-probe" class="host-motion-probe">Host motion</div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/embed-host.tsx"></script>
+  </body>
+</html>

@@ -76,7 +76,12 @@ async fn start_mirror_with(
         sync_interval_secs: None,
         watch_enabled: false,
         register_root_ws: false,
-        upstream: Some(UpstreamConfig { url, index_doc_id }),
+        upstream: Some(UpstreamConfig {
+            url,
+            index_doc_id,
+            token_source: None,
+            record: Default::default(),
+        }),
         disk_write_policy,
         ..HubConfig::default()
     };

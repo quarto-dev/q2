@@ -1,0 +1,34 @@
+---
+title: "TeX Auxiliary Tool Cannot Run"
+description: "A tool that builds the bibliography or index exists but cannot run on this system."
+code: Q-28-17
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-17` — TeX Auxiliary Tool Cannot Run
+
+> A tool that builds the bibliography or index exists but cannot run on this system.
+
+## What this means
+
+The tool starts and fails at once. On macOS, TinyTeX's `biber` 2.21 extracts its architecture with `lipo -extract_family`, which the `lipo` of newer macOS rejects, so it prints the usage of `lipo` instead of running (plk/biber#510).
+
+## Why this happens
+
+- Your macOS is newer than the `biber` build supports.
+
+## How to fix
+
+- Reinstalling does not change this. Build the bibliography without `biber`: set `backend=bibtex` in biblatex, or use natbib.
+- Use a `biber` fixed upstream once one is released.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

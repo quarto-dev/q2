@@ -1,0 +1,980 @@
+{
+  "group": "floats",
+  "features": [
+    {
+      "deepwiki_no": 1,
+      "name": "Cross-refs: floats/figures/tables/listings",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for labels, captions, float environments and PDF reference numbers; known-missing (expect-fail) for the Quarto 1 reference form Name~\\ref{id}, which q2 writes as hyperref[id]{Name~N} (bd-7sv0izmz)",
+      "tests": [
+        {
+          "path": "tex/new/pdf-crossref-numbers-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Compiles and reads the PDF: figure, table and equation references must read 'Figure 1', 'Table 1', 'Equation 1', with must-not-match on '??'. It checks what the reader sees, so it is the best end-to-end test of reference resolution. It has one float of each kind, so a counter that double-steps on the second table is not caught."
+        },
+        {
+          "path": "tex/new/ported/figure-div.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Asserts centering and caption with label for a figure div. Twin figure-div-xfail.qmd holds the 'See Figure~\\ref{fig-foo}' assertion."
+        },
+        {
+          "path": "tex/new/ported/figure-div-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Exact Quarto 1 form 'See Figure~\\ref{fig-foo} for more.' Whole-document twin with a single positive assertion, so it cannot mask anything else."
+        },
+        {
+          "path": "tex/new/tables-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts longtable caption+label then tabularnewline, endfirsthead/endlastfoot and tbl-colwidths p{} columns, with must-not-match on tabular. Twin tables-latex-xfail.qmd holds Table~\\ref."
+        },
+        {
+          "path": "tex/new/tables-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Exact 'Table~\\ref{tbl-align} and Table~\\ref{tbl-widths}'. Legitimate xfail (reference-prefix gap)."
+        },
+        {
+          "path": "tex/new/toc-lists-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Exercises refs to a section, figure and table but its passing assertions are about toc/lof/lot and headings, not references. The reference forms live in toc-lists-latex-xfail.qmd."
+        },
+        {
+          "path": "tex/new/toc-lists-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts 'Section~\\ref, Figure~\\ref, and Table~\\ref'. Legitimate."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-1.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Div floats with custom content: caption+label and begin{figure}/begin{table} present. Presence only; no check that the float body or the reference is right. Twin latex-float-1-xfail.qmd holds the ref form."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-2.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Only asserts that label{fig-foo} and label{tbl-foo} appear somewhere. A broken implementation that emitted the label without a float environment (or without the image) would still pass. Same for latex-float-3.qmd. Twins latex-float-2-xfail.qmd and latex-float-3-xfail.qmd hold the refs."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-3.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Implicit figure and table as image with id: only label presence is asserted (see latex-float-2)."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-4.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Linked image with id. The whole document is expect-fail, with no passing twin, so its label assertions are masked: a label regression would not be seen. Should be split like latex-float-1/2/3."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Unresolved cross-reference: the assertions are only must-not-match for \\ref{fig-elephant1} and label{tbl-elephant1}. It is hard to see how q2's hyperref form would trip those, so the stated reason looks copy-pasted and the xfail may fail for a different cause; investigate."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Raw begin{table} with a tbl- label: asserts the table env survives and 'See Table~\\ref{tbl-mod}'. Whole-document xfail, so the env assertion is masked; the reason also notes an unresolved-crossref warning."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Variant of env-1, also whole-document xfail with no passing twin."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Raw table with a non-tbl label passes through untouched (begin{table}[htbp], caption label) and the warning is printed."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-fig-title.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "crossref: fig-title option reaches \\figurename{Supplementary Figure}. One option only."
+        },
+        {
+          "path": "tex/q1/2026/02/04/issue-13992-figure.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Asserts the body text, the id string 'fig-cond' and begin{figure}. The id string appears wherever the source text '@fig-cond' leaks through, so a missing label would not fail it. Twin issue-13992-figure-xfail.qmd holds Figure~\\ref."
+        },
+        {
+          "path": "tex/q1/2026/02/04/issue-13992-listing.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "begin{codelisting} plus the id: a decent marker for the listing float. Twin issue-13992-listing-xfail.qmd holds Listing~\\ref."
+        },
+        {
+          "path": "tex/q1/2026/02/04/issue-13992-table.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Asserts cell text and the id string 'tbl-mytypes' only. A table with no caption/label but with the id leaked into text would pass. Compiles with noErrors."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-listings-1.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Asserts only 'Shaded'. Any highlighted code block emits Shaded, so a listing float lacking caption/codelisting would pass."
+        },
+        {
+          "path": "tex/new/code-listings-package-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "newfloat{codelisting} for a lst- div. The caption, label and Listing~\\ref assertions are in code-listings-package-latex-xfail.qmd (a larger gap that also includes the listings package)."
+        },
+        {
+          "path": "tex/new/callout-crossref-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Callout reference: quartocalloutnte{nte-ref} marker plus must-not on '?@nte-ref'. Twin callout-crossref-latex-xfail.qmd holds Note~\\ref."
+        },
+        {
+          "path": "tex/new/callout-crossref-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Exact 'Note~\\ref{nte-ref}'. Legitimate (bd-7sv0izmz)."
+        },
+        {
+          "path": "tex/new/pdf-crossref-section-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF text must read 'REFSEC Section 1' and not 'Section ,'. Real output defect (reference with no number), correctly held."
+        },
+        {
+          "path": "tex/q1/2026/02/04/issue-13992-figure-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Figure~\\ref{fig-cond}. Legitimate."
+        },
+        {
+          "path": "tex/q1/2023/11/02/7262-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Figure~\\ref and Table~\\ref for refs to a layout cell. Legitimate."
+        }
+      ],
+      "expect_fail_assessment": "Almost all xfails cite bd-7sv0izmz (hyperref[id]{Name~N} instead of Name~\\ref{id}); this is a real, documented difference from Quarto 1 and the twins isolate it well. Suspicious: latex-float-5 (reason does not fit its must-not assertions). Risk: latex-float-4 and latex-raw-table-env-1/2 are whole-document xfails without twins, so any passing assertions are masked. The 22 or so xfails sharing one reason also mean a different regression in those documents would be hidden until the gap is fixed.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-subfloat-1.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": false,
+          "note": "Already assertion-less in Quarto 1 (empty regex lists); only useful as compile smoke."
+        },
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-float-numbering-1.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "crossref fig-labels/tbl-labels/subref-labels options; no assertions in Quarto 1, so q2 would need its own (see new_test_spec)."
+        }
+      ],
+      "new_test_spec": "Two figures and two tables with refs, format: pdf, keep-tex; ensurePdfRegexMatches 'REFFIG2 Figure 2', 'REFTBL2 Table 2' (catches longtable counter double-stepping) and must-not 'Table 3'. Also a latex test: a float whose caption carries the label must sit inside begin{figure}...end{figure}, regex 'begin\\{figure\\}[\\s\\S]*?label\\{fig-foo\\}[\\s\\S]*?end\\{figure\\}', to replace the label-only assertions of latex-float-2/3.",
+      "notes": "Float labels and environments are well covered; the Quarto 1 reference form is held entirely by xfail twins, so no passing test pins the current hyperref form either (a change from hyperref to ref would flip many xfails at once, which is the desired signal). Listings coverage is thinner than figures or tables."
+    },
+    {
+      "deepwiki_no": 2,
+      "name": "Equation cross-refs",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified (equation env with phantomsection+label; PDF shows 'Equation 1'); the Equation~\\ref form is known-missing via expect-fail",
+      "tests": [
+        {
+          "path": "tex/new/math-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts begin{equation}, protect/phantomsection, label{eq-int}, the math body and end{equation}, with must-not-match on $$."
+        },
+        {
+          "path": "tex/new/math-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Exact 'Equation~\\ref{eq-int}'. Legitimate (reference-prefix gap)."
+        },
+        {
+          "path": "tex/q1/crossrefs/equations/equations-alt.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Seven labelled equations, including alt-text with quotes, each asserted as begin{equation} with phantomsection and its own label; also compiles with noErrors."
+        },
+        {
+          "path": "tex/q1/2025/03/31/383.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "A Lua filter edits the equation; asserts the label is emitted around the edited math and the original text is gone. Mostly tests filter interaction."
+        },
+        {
+          "path": "tex/q1/2025/03/31/383-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Equation~\\ref{eq-x} (latex spec) plus an HTML tag assertion. Two separate xfails in one file, so one fix could flip only part; fine."
+        },
+        {
+          "path": "tex/new/pdf-crossref-numbers-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF text 'REFEQ Equation 1', must-not 'Equation ??'."
+        }
+      ],
+      "expect_fail_assessment": "Both xfails name the reference-prefix gap (bd-7sv0izmz); legitimate.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Untested: unnumbered display math, multi-line align environments with ids, and equations inside numbered sections."
+    },
+    {
+      "deepwiki_no": 3,
+      "name": "Theorems (thm, lem, cor, prp, cnj, def, exm, exr, alg)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for theorem and lemma; the other seven types are unverified; cross-reference form and per-section numbering are known-missing via expect-fail (the latter a visible PDF defect)",
+      "tests": [
+        {
+          "path": "tex/new/theorems-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts amsthm, newtheorem for theorem and lemma with [section], titled begin{theorem}[Line] with hypertarget and label, lemma label, and must-not for Typst/HTML markers. Only 2 of 9 types."
+        },
+        {
+          "path": "tex/new/theorems-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Theorem~\\ref{thm-line} and Lemma~\\ref{lem-line}. Legitimate."
+        },
+        {
+          "path": "tex/new/pdf-theorem-ref-number-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF: with number-sections the theorem prints 'Theorem 1.1' but the reference reads 'Theorem 1'. A genuine user-visible bug, measured in Quarto 1 (plan 3.5)."
+        }
+      ],
+      "expect_fail_assessment": "Both legitimate. The pdf xfail is the more valuable: it shows q2 writing the number itself while LaTeX counts per section.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/crossrefs/theorem/theorem-1.qmd",
+          "formats": [
+            "typst",
+            "html",
+            "latex",
+            "markdown"
+          ],
+          "portable": true,
+          "note": "latex spec asserts begin{theorem}[Line], hypertarget, label and Theorem~\\ref{thm-line}; add format: latex to port."
+        },
+        {
+          "path": "tests/docs/smoke-all/crossrefs/theorem/theorem-2.qmd",
+          "formats": [
+            "typst",
+            "html",
+            "latex",
+            "markdown"
+          ],
+          "portable": true,
+          "note": "Untitled theorem: begin{theorem}[] with label and Theorem~\\ref."
+        },
+        {
+          "path": "tests/docs/smoke-all/2026/02/04/issue-13992-theorem.qmd",
+          "formats": [
+            "pdf",
+            "html",
+            "typst"
+          ],
+          "portable": true,
+          "note": "Theorem div with content-visible: asserts begin{theorem}, text and id."
+        }
+      ],
+      "new_test_spec": "One document with a div for each remaining type (cor, prp, cnj, def, exm, exr, alg); must-match newtheorem for corollary, proposition, conjecture, definition, example, exercise (and the algorithm env), theoremstyle{definition} before the definition-style ones, and begin{corollary} etc. in the body; compile with noErrors so an undeclared environment fails. Add one untitled theorem asserting begin{theorem}[] is not emitted with an empty title if q2 differs from Quarto 1 (theorem-2).",
+      "notes": "Only theorem and lemma are pinned. Definition-style theorems use a different theoremstyle in Quarto 1 and are the most likely place for a silent difference."
+    },
+    {
+      "deepwiki_no": 4,
+      "name": "Proofs, remarks, solutions",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for proof and remark (compiles); solution and cross-referenceable remark/solution are unknown (no test)",
+      "tests": [
+        {
+          "path": "tex/q1/crossrefs/theorem/proof-rendering.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Asserts begin/end{proof}, named proof [Of the main theorem], begin/end{remark}, and compiles with noErrors, which also proves the environments are declared. Does not check the empty proof case beyond presence, nor remark titles."
+        }
+      ],
+      "expect_fail_assessment": "No xfail in this area.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/10/18/7265.qmd",
+          "formats": [
+            "latex",
+            "html"
+          ],
+          "portable": true,
+          "note": "Pure markdown: solution env with names, '\\begin{solution}[Solution 1]', '[\\textbf{Solution} 2]', and '[Solution 3]' followed by leavevmode before a list. Not ported."
+        },
+        {
+          "path": "tests/docs/smoke-all/2023/10/04/6077.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": false,
+          "note": "QED symbol via a post-render Lua filter; asserts no blank line before end{proof}. Needs the filter file; port only if post-render filters on latex are supported."
+        },
+        {
+          "path": "tests/docs/smoke-all/2026/02/04/issue-13992-proof.qmd",
+          "formats": [
+            "pdf",
+            "html",
+            "typst"
+          ],
+          "portable": true,
+          "note": "Proof div with content-visible: begin/end{proof} and content."
+        }
+      ],
+      "new_test_spec": "Port 7265 as-is. Add a cross-referenceable remark (#rem-a) and solution (#sol-a) with a reference to each; must-match newtheorem*{remark}/newtheorem*{solution} (or refremark/refsolution when a label is present), '\\begin{refremark}' for the labelled one, and a compiled PDF text check 'Remark 1'.",
+      "notes": "Solution is entirely untested; the solution environment has a list-start quirk (leavevmode) that Quarto 1 tests."
+    },
+    {
+      "deepwiki_no": 9,
+      "name": "Caption location (cap-location, fig-cap-loc, tbl-cap-loc; margin to sidecaption)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for figure top/bottom and table top/bottom (PDF-positional); table bottom on longtable and div-float tables is partly known-missing via expect-fail; margin sidecaption, listing location and per-element overrides are unverified in smoke-all",
+      "tests": [
+        {
+          "path": "tex/new/caption-location-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "fig-cap-location: top; asserts caption directly after begin{figure} and before centering, with must-not for a caption after the image."
+        },
+        {
+          "path": "tex/new/caption-location-bottom-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Default bottom: caption after the image before end{figure}, must-not caption right after begin{figure}."
+        },
+        {
+          "path": "tex/new/pdf-table-caption-bottom-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF text positions: caption below the cell text. Verifies the rendered result independent of .tex shape."
+        },
+        {
+          "path": "tex/new/pdf-table-caption-top-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF positions: caption above the cell."
+        },
+        {
+          "path": "tex/q1/latex/table-captions-bottom.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Eight table shapes with tbl-cap-location: bottom; ordered regexes check each caption sits before endlastfoot in its own longtable, and T7 is excluded. Passing assertions cover T1-T6/T8; the T7 (raw kable) assertion is in the twin."
+        },
+        {
+          "path": "tex/q1/latex/table-captions-bottom-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "T7 raw kable longtable caption placement (caption inside the foot then tabularnewline end{longtable}). Legitimate: a specific, named gap."
+        },
+        {
+          "path": "tex/q1/2026/06/30/14575.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Bottom caption lands in the longtable foot (caption then tabularnewline then endlastfoot) for three input shapes; compiles."
+        },
+        {
+          "path": "tex/q1/2026/06/30/14575-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Cases 4-6 (div float with tbl-cap attribute, cell-output wrapper) not given the bottom caption. Legitimate and well isolated."
+        },
+        {
+          "path": "tex/new/pdf-margin-figure-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "A margin figure caption renders right of the body text. Related to sidecaption but does not set cap-location: margin and does not check the sidecaption environment."
+        },
+        {
+          "path": "tex/new/koma-options-latex.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "weak",
+          "assessment": "Sets fig-cap-location: top but asserts only documentclass and KOMAoption; the caption location is not measured here (captions=tableheading,figureheading is the class-level default)."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate and specific. The bottom-caption xfails name exactly which table shapes fail.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-lst-cap-location-1.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "lst-cap-location top/bottom for listings; Quarto 1 asserts nothing, so q2 must add regexes."
+        },
+        {
+          "path": "tests/docs/smoke-all/2024/01/05/8066.qmd",
+          "formats": [
+            "html"
+          ],
+          "portable": false,
+          "note": "fig-cap-location: margin asserted on HTML only; no Quarto 1 latex test covers sidecaption."
+        }
+      ],
+      "new_test_spec": "Document with fig-cap-location: margin (or cap-location: margin) and a figure; must-match 'figure\\*' and 'sidecaption' and 'usepackage\\{sidenotes\\}'; must-not match a plain caption after the image. Second document: lst-cap-location: bottom listing, caption must follow the code (regex 'end\\{Shaded\\}[\\s\\S]*?caption' or the codelisting equivalent) and not precede it.",
+      "notes": "The margin-to-sidecaption half of the feature has only a golden test in quarto-core (fixup-margin/side-caption), nothing in smoke-all."
+    },
+    {
+      "deepwiki_no": 10,
+      "name": "Panel layouts (grids, subcaptions)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for markdown image panels and a knitr figure+table cell; fig-pos on layout cells known-missing via expect-fail; row layouts and subtables unverified",
+      "tests": [
+        {
+          "path": "tex/new/subfigures-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "layout-ncol=2: minipage[t] at 0.50 linewidth, subcaption with label for each, overall caption with label, and must-not for a begin{figure}[H] on the outer float."
+        },
+        {
+          "path": "tex/new/subfigures-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Figure~\\ref for the group and both subfigures. Legitimate."
+        },
+        {
+          "path": "tex/q1/2023/09/19/issue-2492-b.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Subcaption and label presence for two named subfigures. Presence only."
+        },
+        {
+          "path": "tex/q1/2023/11/02/7262.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "knitr cell with layout-ncol and layout-valign=bottom: minipage[b], inner figure[H], longtable in the second minipage, captions with labels, must-not for begin{table} wrapping longtable. Strong for mixed figure/table panels."
+        },
+        {
+          "path": "tex/q1/2023/11/02/7262-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Figure~\\ref / Table~\\ref for the cell. Legitimate."
+        },
+        {
+          "path": "tex/q1/2023/12/19/7045.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Outer begin{figure}[t] expected for a layout-ncol cell with fig-pos: t. Legitimate, specific; no twin needed as it has one assertion."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate: the reasons name concrete gaps (Figure~\\ref for subfigures; fig-pos not forwarded to the outer figure of a layout cell).",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/10/23/issue-10001.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "Pure markdown subtables with tbl-pos=H and layout-ncol=2: asserts begin{table}[H]. Not ported."
+        },
+        {
+          "path": "tests/docs/smoke-all/2024/07/18/10324.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": true,
+          "note": "Subtable subcaption with label (subcaption{label{tbl-example-2}Pressure}); input is already rendered markdown with raw LaTeX tables, so no engine needed."
+        },
+        {
+          "path": "tests/docs/smoke-all/2024/01/19/8354.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": false,
+          "note": "knitr tbl-subcap layout-ncol cell; asserts minipage[t]; needs knitr (q2 already has a knitr requires gate)."
+        },
+        {
+          "path": "tests/docs/smoke-all/2025/11/08/9109.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": false,
+          "note": "minipage[b] / 9109-center minipage[c] for layout-valign; needs an engine."
+        }
+      ],
+      "new_test_spec": "Markdown-only: ::: {#fig-p layout=[[1,1],[1]]} with three images; must-match two rows of minipages (a 0.50 and a 1.00 linewidth block) with begin{minipage}[t]{0.50\\linewidth}, a subcaption for each, and one caption for the whole panel; must-not match a figure env around each panel member. Add layout-valign: bottom/center to assert [b]/[c].",
+      "notes": "Only equal-column layouts are exercised in markdown; subtable panels and row layouts have no q2 test."
+    },
+    {
+      "deepwiki_no": 20,
+      "name": "Figure alignment (fig-align)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified for left, center and right on a float figure; non-float images unverified",
+      "tests": [
+        {
+          "path": "tex/new/fig-align-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Three figures: left has no hfill/centering before the image, center is wrapped in centering braces, right has hfill before the image; cross-checking must-nots stop one alignment's marker from satisfying another, plus must-not on a leaked fig-align attribute."
+        },
+        {
+          "path": "tex/q1/2024/02/14/8733.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Right-aligned float image with width=4in asserts hfill directly before includegraphics (Quarto 1's own form)."
+        },
+        {
+          "path": "tex/q1/2024/06/21/10091.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Three non-float images (left, right, center) but only asserts the word 'hfill' exists. The right alignment alone satisfies it, so a missing left or center implementation would pass."
+        }
+      ],
+      "expect_fail_assessment": "No xfails.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/02/23/8785.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "Asserts 'centering' only; weak in Quarto 1 too."
+        }
+      ],
+      "new_test_spec": "Non-float images (no id) with fig-align=left/center/right and the layout-align variant on a panel; Quarto 1's post filter wraps center in begin{center}...end{center} and puts hfill after the image for left. Regexes: 'begin\\{center\\}[\\s\\S]*?includegraphics[\\s\\S]*?end\\{center\\}', 'includegraphics[^\\n]*\\n?\\\\hfill', 'hfill\\n?[^\\n]*includegraphics'.",
+      "notes": "Float alignment is strong; the non-float form (a different code path in Quarto 1) is only touched by the weak 10091 test."
+    },
+    {
+      "deepwiki_no": 21,
+      "name": "Figure caption footnote extraction",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified for one footnote in a figure caption; multi-footnote counter offset unverified",
+      "tests": [
+        {
+          "path": "tex/new/caption-footnote-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts the optional short caption without the note, the long caption with footnotemark{}, footnotetext after end{figure}, and must-nots for a footnote left in the caption."
+        },
+        {
+          "path": "tex/q1/2023/03/07/callout-footnote.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "adequate",
+          "assessment": "Footnote inside a callout becomes footnotemark (related mechanism, not figure captions)."
+        }
+      ],
+      "expect_fail_assessment": "No xfails.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/09/19/issue-6907.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": false,
+          "note": "Footnote in a figure caption with lof and xelatex; has an engine cell and assertion-free; compile smoke only."
+        }
+      ],
+      "new_test_spec": "A figure caption with two footnotes. Quarto 1 (processElementCaptionFootnotes) emits 'addtocounter{footnote}{-1}' before the first footnotetext and 'addtocounter{footnote}{1}' between them. Must-match: 'addtocounter\\{footnote\\}\\{-1\\}\\\\footnotetext\\{ONE\\}\\\\addtocounter\\{footnote\\}\\{1\\}\\\\footnotetext\\{TWO\\}'; and a PDF text check that the superscripts read 1 and 2. Also a footnote in a table caption (Quarto 1 only rewrites begin{figure}).",
+      "notes": "The golden test in quarto-core (fixup-margin caption-footnote) covers the same single-note case."
+    },
+    {
+      "deepwiki_no": 22,
+      "name": "Longtable counter fix",
+      "coverage": "none",
+      "q2_status": "unknown for the counter (no multi-table PDF number check); the related Pandoc 3.8 LTcaptype brace-group removal is implemented-and-verified",
+      "tests": [
+        {
+          "path": "tex/q1/2026/07/30/14741.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Related mechanism: no brace group around longtable and no LTcaptype definition for a cross-referenceable table, with must-not-matches. It is a .tex-shape check, not a counter check."
+        },
+        {
+          "path": "tex/q1/2026/07/30/14741-raw-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Author-written LTcaptype groups survive intact; compiles to confirm braces balance."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Captionless raw longtable becomes longtable*, regular longtable must not appear."
+        },
+        {
+          "path": "tex/new/pdf-crossref-numbers-latex.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "weak",
+          "assessment": "Has a single table, so a double-stepped table counter would still print 'Table 1' and pass."
+        }
+      ],
+      "expect_fail_assessment": "No xfails.",
+      "q1_candidates": [],
+      "new_test_spec": "Two or three markdown pipe tables with ids and captions in sequence, one captionless table between them (so a LTcaptype/counter leak would show), format: pdf. ensurePdfRegexMatches: 'REFA Table 1', 'REFB Table 2', 'REFC Table 3'; must-not 'Table 4' and 'Table ??'. Note: in Quarto 1 v1.11.9 the latex.lua comment still describes a decrement hack, but no addtocounter code remains (only footnote counters in format-pdf.ts); the mechanism is now Pandoc's LTcaptype handling.",
+      "notes": "DeepWiki item is stale for v1.11.9: the post-processor decrement no longer exists. The remaining risk (double-counted table numbers) is only observable in compiled output, and no test checks a second table number."
+    },
+    {
+      "deepwiki_no": 23,
+      "name": "Side-by-side table sidenote handling",
+      "coverage": "none",
+      "q2_status": "unknown in smoke-all; a quarto-core golden test pins q2 to Pandoc's footnotemark/footnotetext route for table notes (no sidenote reaches table environments), which may differ from Quarto 1 under reference-location: margin",
+      "tests": [
+        {
+          "path": "tex/new/footnotes-latex.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "weak",
+          "assessment": "Includes a footnote in a table cell but without reference-location: margin; it only asserts ordinary footnotes and no sidenote, so it does not test the table sidenote processor."
+        },
+        {
+          "path": "tex/new/footnotes-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": false,
+          "measures": "weak",
+          "assessment": "Expects an inline footnote in a table cell, but Pandoc writes footnotemark plus footnotetext; its reason says no open plan owns it. Not about margin notes."
+        },
+        {
+          "path": "tex/new/pdf-sidenote-latex.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "strong",
+          "assessment": "Body-paragraph sidenote placement in the PDF; no table involved."
+        },
+        {
+          "path": "tex/q1/article-layout/tables/compute-table-margin.qmd",
+          "run_status": "expected-fail",
+          "exercises": false,
+          "measures": "adequate",
+          "assessment": "Table in the margin (margintable) with Table~\\ref; no note inside the table."
+        }
+      ],
+      "expect_fail_assessment": "footnotes-latex-xfail is legitimate as a difference but is a different feature (plain table footnote); the 'no open plan owns it' reason signals an orphaned gap.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/03/03/article-layout/table-endnotes-4324.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": true,
+          "note": "Exactly the shape: reference-location: margin with notes in a table cell and caption. Quarto 1 has no assertions, only a compile; q2 needs its own regexes."
+        }
+      ],
+      "new_test_spec": "reference-location: margin; a pipe table with one inline note in a cell, one reference-style note in a cell, and a caption. Quarto 1 output: sidenotemark{} in the cell and sidenotetext{...} after end{longtable}. must-match 'sidenotemark\\{\\}' and 'end\\{longtable\\}\\s*\\\\sidenotetext\\{'; must-not '\\footnotemark' and '\\sidenote\\{\\\\footnotesize'. If q2 intentionally keeps footnotemark, record the difference in the manifest and assert that instead.",
+      "notes": "Only a unit-level golden test in quarto-core pins current behavior. The smoke-all tier says nothing, so a regression to bottom-of-page footnotes inside a margin-notes document would not be seen."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "fig-pos and fig-env",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified at the figure level; known-missing via expect-fail when set in front matter or by a knitr cell, and on layout cells",
+      "tests": [
+        {
+          "path": "tex/new/fig-pos-element-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Per-figure fig-pos=t gives begin{figure}[t]; fig-pos=b with fig-env=figure* gives begin{figure*}[b]; must-not leak of the attribute names."
+        },
+        {
+          "path": "tex/new/fig-pos-front-matter-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Document-level fig-pos: htb must give begin{figure}[htb]. Legitimate."
+        },
+        {
+          "path": "tex/new/fig-env-front-matter-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Document-level fig-env: figure* gives begin/end{figure*}. Legitimate."
+        },
+        {
+          "path": "tex/new/knitr-figure-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "knitr cell with fig-pos: t: graphic, caption, end{figure}; the position itself is in the xfail twin."
+        },
+        {
+          "path": "tex/new/knitr-figure-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Expects begin{figure}[t]. Legitimate."
+        },
+        {
+          "path": "tex/q1/2023/03/01/issue-4568.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "No positive assertion; its only check is a must-not for begin{figure}[htb]. Any output that lacks that exact string passes, including output with no figure at all. The real assertion is in the twin."
+        },
+        {
+          "path": "tex/q1/2023/03/01/issue-4568-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "begin{figure*}[htb] from front-matter fig-env and fig-pos. Legitimate."
+        },
+        {
+          "path": "tex/q1/2023/12/19/7045.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "fig-pos on a layout-ncol cell must reach the outer figure."
+        }
+      ],
+      "expect_fail_assessment": "All four xfails are legitimate and describe a coherent gap: option inheritance (front matter, knitr cell, layout cell) is not applied; only explicit element attributes work.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/09/19/issue-6907.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": false,
+          "note": "fig-pos H in front matter with lof; engine cell, no assertions."
+        }
+      ],
+      "new_test_spec": null,
+      "notes": "Same defect in four documents; fixing front-matter inheritance should flip several xfails at once. fig-pos: FALSE (Quarto 1 removes the position) is untested; tbl-pos is untested (see next entries)."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "tbl-pos and table float environment options",
+      "coverage": "none",
+      "q2_status": "unknown (no test)",
+      "tests": [],
+      "expect_fail_assessment": "none",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/10/23/issue-10001.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "Markdown-only: tbl-pos=H with two subtables; asserts begin{table}[H]. Not ported."
+        }
+      ],
+      "new_test_spec": "Port 10001; add a single table with tbl-pos=t (longtable has no position, so Quarto 1 uses table float only for subtables) and a table with fig-pos: FALSE equivalent. Regexes: 'begin\\{table\\}\\[H\\]', 'end\\{table\\}'; must-not 'tbl-pos'.",
+      "notes": "Missed by DeepWiki."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "tbl-colwidths",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for a markdown table with explicit widths; known-missing via expect-fail for knitr multiline-column tables, margin tables and the p{} spec with minipage headers",
+      "tests": [
+        {
+          "path": "tex/new/tables-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "tbl-colwidths=[30,70] gives p{(\\linewidth - 2\\tabcolsep) * \\real{0.3000}} and 0.7000 columns, with must-not match on tabular."
+        },
+        {
+          "path": "tex/q1/2023/11/21/7655-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "knitr table: p{} column spec and minipage headers expected. Legitimate; a passing twin keeps the caption/rule assertions alive."
+        },
+        {
+          "path": "tex/q1/2023/11/21/7655.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Caption with label and toprule/midrule/endhead/endlastfoot; checks the table is well-formed but not the widths."
+        },
+        {
+          "path": "tex/q1/article-layout/tables/compute-table-margin.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "tbl-colwidths on a margin table; whole-document xfail masks the other assertions."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate; compute-table-margin lacks a passing twin.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/03/27/9200.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": false,
+          "note": "Python cell with tbl-colwidths; asserts raggedleft in headers; needs Python and network data."
+        }
+      ],
+      "new_test_spec": null,
+      "notes": "Missed by DeepWiki."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Cross-reference prefix form (Figure~\\ref{...}) as a whole",
+      "coverage": "strong",
+      "q2_status": "known-missing via expect-fail (hyperref[id]{Name~N} instead of Name~\\ref{id}; bd-7sv0izmz), with PDF-level reference numbers implemented-and-verified",
+      "tests": [
+        {
+          "path": "tex/new/ported/figure-div-xfail.qmd (and the other -xfail twins listed under feature 1)",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "figure-div-xfail, tables-latex-xfail, subfigures-latex-xfail, math-latex-xfail, theorems-latex-xfail, callout-crossref-latex-xfail, toc-lists-latex-xfail, issue-13992-*-xfail, latex-float-1/2/3-xfail, 383-xfail, 7262-xfail all assert the exact Quarto 1 form."
+        }
+      ],
+      "expect_fail_assessment": "Systemic and legitimate. Note the many near-identical xfails make a single fix flip 15 or more documents; reviewers should expect that.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Quarto 1 writes the prefix literally and the number through \\ref (refs.lua), and custom categories use a hyperref command. A q2 hyperref form with a precomputed number also explains the theorem-per-section mismatch (see feature 3). No test pins the form q2 currently writes."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Custom float types and cross-reference option overrides (crossref: custom, fig-prefix, fig-title, fig-labels)",
+      "coverage": "weak",
+      "q2_status": "implemented-unverified for custom floats; fig-title verified for the caption name only",
+      "tests": [
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-fig-title.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "crossref fig-title becomes \\figurename{Supplementary Figure}. Covers the figure caption name only."
+        }
+      ],
+      "expect_fail_assessment": "none",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/01/08/8174.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": true,
+          "note": "Custom float apptbl with caption-location top: must-not begin{table*}. Markdown-only."
+        },
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-custom-categories.qmd",
+          "formats": [
+            "pdf"
+          ],
+          "portable": true,
+          "note": "Custom diagram and supplementary-table categories with list-of files; no assertions in Quarto 1 beyond compile."
+        },
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-float-options-1.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "fig-prefix, tbl-prefix, title-delim, ref-hyperlink: false; empty assertions in Quarto 1."
+        },
+        {
+          "path": "tests/docs/smoke-all/crossrefs/float/latex/latex-float-numbering-1.qmd",
+          "formats": [
+            "latex"
+          ],
+          "portable": true,
+          "note": "fig-labels alpha, tbl-labels alpha, subref-labels roman; empty assertions in Quarto 1."
+        }
+      ],
+      "new_test_spec": "crossref: custom with key dia, reference-prefix Diagram, latex-env diagram, plus a figure div #dia-1 and a reference. Must-match 'usepackage\\{float\\}', 'newfloat\\{diagram\\}\\{h\\}', 'floatname\\{diagram\\}\\{Diagram\\}', 'begin\\{diagram\\}', 'label\\{dia-1\\}', 'listofdiagrams' (when latex-list-of-file-extension is given); must-not 'begin\\{figure\\}' around the diagram. Second doc: crossref fig-prefix: F. and title-delim, assert the caption label text and the reference text in the PDF.",
+      "notes": "Missed by DeepWiki; Quarto 1 has dedicated code (custom.lua) and tests, and q2 has no document at all for custom floats."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Unresolved cross-reference output",
+      "coverage": "weak",
+      "q2_status": "unknown",
+      "tests": [
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Only must-not-match assertions; no positive check that the unresolved reference is rendered as '?@fig-elephant1' (Quarto 1's marker) and the xfail reason does not obviously match."
+        }
+      ],
+      "expect_fail_assessment": "Suspicious: reason cites hyperref/Name~ref, but assertions are must-not; likely stale or copied.",
+      "q1_candidates": [],
+      "new_test_spec": "Unresolved @fig-nope in a document: must-match '\\?\\\\textbf\\{@fig-nope\\}|\\?@fig-nope' (whatever Quarto 1 emits), must-not 'ref\\{fig-nope\\}'; and a printsMessage for the unresolved-reference warning.",
+      "notes": "Missed by DeepWiki."
+    }
+  ],
+  "cross_cutting": [
+    "Twin pattern works well: every Name~\\ref gap is held by a small whole-document xfail with one positive assertion, so the passing sibling keeps label and environment assertions live. Exceptions are latex-float-4, latex-raw-table-env-1/2 and compute-table-margin, which are whole-document xfails without twins and mask their passing assertions.",
+    "Weak assertions are concentrated in ported Quarto 1 documents: latex-float-2/3 (label presence only), issue-4568 (only a must-not), 10091 (the word hfill), latex-listings-1 (Shaded) and issue-13992-figure/table (an id string that also appears in leaked source text). These were weak in Quarto 1 too and were ported verbatim.",
+    "Many assertions check only presence of a marker string; few check ordering or containment (marker inside the right environment). Where ordering is asserted (subfigures-latex, caption-location, table-captions-bottom, 14575) the tests are markedly stronger.",
+    "PDF-level tests (ensurePdfRegexMatches, ensurePdfTextPositions) are the strongest evidence in this area (pdf-crossref-numbers, pdf-table-caption-*, pdf-theorem-ref-number) because they observe the reader-visible result; they found real defects (theorem number mismatch, section reference with no number). More of them for multi-table numbering and subfigure numbering would pay off.",
+    "Eight or more floats-area Quarto 1 smoke tests with real latex assertions are not ported at all: 7265 (solution), 10001 (tbl-pos), 10324 (subtable subcaption), theorem-1/2, issue-13992-theorem/proof, 8174 (custom float must-not), 9109/8354 (minipage valign, engine-dependent). The survey's selection appears to have missed documents without an explicit format key or with only a tests-block latex spec.",
+    "Only the first of several variants is typically pinned (2 of 9 theorem types, left/center/right but not non-float images, one caption footnote but not two). Breadth of variants is the main coverage gap, not depth.",
+    "The DeepWiki feature list is partly stale for v1.11.9: the longtable counter decrement (22) no longer has code, and table sidenote handling (23) depends on Pandoc's footnote output; q2 already pins a footnotemark route in a quarto-core golden test that has no smoke-all counterpart."
+  ]
+}

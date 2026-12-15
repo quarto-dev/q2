@@ -1,0 +1,40 @@
+---
+title: "Test"
+format: 
+  latex:
+    variant: -smart
+  latex+without: default
+  latex-smart: default
+_quarto:
+  # Quarto 1 also asserts an INFO message `to: <format>` per spec. That line is Quarto 1's
+  # echo of the Pandoc defaults file, which q2 omits on purpose (plan 3.5), so it is dropped.
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        - 
+         - 'linkcolor=\{blue\}'
+        - 
+          # setting extensions to format works
+          - "``marks''"
+          - "`here'"
+    latex-smart:
+      ensureFileRegexMatches:
+        - 
+         - 'linkcolor=\{blue\}'
+        - 
+          # setting extensions to format works
+          - "``marks''"
+          - "`here'"
+    latex+without:
+      ensureFileRegexMatches:
+        - 
+          - 'linkcolor=\{blue\}'
+          - "``marks''"
+          - "`here'"
+        - []
+---
+
+## Quarto
+
+
+Test the quotation "marks" here and 'here'.

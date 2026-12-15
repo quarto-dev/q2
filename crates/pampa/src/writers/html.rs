@@ -498,6 +498,48 @@ fn escape_html(s: &str) -> String {
         .collect()
 }
 
+/// Escape the text of an `Inline::Str` for HTML output.
+///
+/// Like [`escape_html`], and additionally appends U+FE0E (VARIATION
+/// SELECTOR-15, "text presentation") after each character for which
+/// [`needs_variation_selector`] holds, unless the source already has one
+/// there. This matches Pandoc's HTML writer (`strToHtml`, jgm/pandoc#5469):
+/// iOS otherwise renders `↩` and `↔` as colorful emoji.
+///
+/// Only prose goes through here. Unlike Pandoc, inline code does not get
+/// the selector: code is written exactly as the source has it (GH #1523).
+fn escape_html_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => {
+                out.push(c);
+                if needs_variation_selector(c) && chars.peek() != Some(&TEXT_VARIATION_SELECTOR) {
+                    out.push(TEXT_VARIATION_SELECTOR);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// U+FE0E VARIATION SELECTOR-15: requests the text (non-emoji)
+/// presentation of the preceding character.
+const TEXT_VARIATION_SELECTOR: char = '\u{FE0E}';
+
+/// Characters that some platforms render as emoji unless followed by
+/// [`TEXT_VARIATION_SELECTOR`]. Same list as Pandoc's
+/// `needsVariationSelector`.
+fn needs_variation_selector(c: char) -> bool {
+    matches!(c, '↩' | '↔')
+}
+
 /// Write HTML attributes (id, classes, key-value pairs)
 ///
 /// Standard HTML5 attributes (style, title, dir, lang, etc.) and ARIA attributes
@@ -1066,9 +1108,9 @@ fn write_inline<W: Write>(
             if needs_wrapper {
                 write!(ctx, "<span")?;
                 write_inline_source_attrs(inline, ctx)?;
-                write!(ctx, ">{}</span>", escape_html(&s.text))?;
+                write!(ctx, ">{}</span>", escape_html_text(&s.text))?;
             } else {
-                write!(ctx, "{}", escape_html(&s.text))?;
+                write!(ctx, "{}", escape_html_text(&s.text))?;
             }
         }
         Inline::Space(_) => {
@@ -1424,9 +1466,9 @@ fn emit_attribution_run<W: Write>(
                 if ctx.include_source_locations() {
                     write!(ctx, "<span")?;
                     write_inline_locations_only_attrs(x, ctx)?;
-                    write!(ctx, ">{}</span>", escape_html(&s.text))?;
+                    write!(ctx, ">{}</span>", escape_html_text(&s.text))?;
                 } else {
-                    write!(ctx, "{}", escape_html(&s.text))?;
+                    write!(ctx, "{}", escape_html_text(&s.text))?;
                 }
             }
             Inline::Space(_) => write!(ctx, " ")?,
@@ -1907,8 +1949,13 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             //
             // bd-12fpz: head rows get `class="header"`. Matches Quarto 1
             // / Pandoc's reference HTML writer.
+            //
+            // bd-v0ad7g2v: the head, each body and the foot carry their
+            // own attrs, as in Pandoc's writer.
             if !table.head.rows.is_empty() {
-                writeln!(ctx, "<thead>")?;
+                write!(ctx, "<thead")?;
+                write_attr(&table.head.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
                 for row in &table.head.rows {
                     write_table_row(
@@ -1929,9 +1976,26 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             // starting at "odd" for the first row. Matches Pandoc's reference
             // HTML writer. Striping is per-TableBody (a new tbody restarts
             // the cycle from "odd").
+            //
+            // bd-v0ad7g2v: a body's intermediate head rows come first in
+            // its `<tbody>`, all cells `<th>`, as Pandoc writes them. They
+            // get no stripe class (Quarto 1 adds stripes to body rows only)
+            // and don't count toward the body's odd/even cycle.
             for body in &table.bodies {
-                writeln!(ctx, "<tbody>")?;
+                write!(ctx, "<tbody")?;
+                write_attr(&body.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
+                for row in &body.head {
+                    write_table_row(
+                        row,
+                        &table.colspec,
+                        &mut pending,
+                        ctx,
+                        HeaderCells::All,
+                        None,
+                    )?;
+                }
                 for (i, row) in body.body.iter().enumerate() {
                     let cls = if i % 2 == 0 { "odd" } else { "even" };
                     write_table_row(
@@ -1953,7 +2017,9 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             // (no odd/even, no header); the fixture set we mirror doesn't
             // exercise tfoot, so we deliberately keep this minimal.
             if !table.foot.rows.is_empty() {
-                writeln!(ctx, "<tfoot>")?;
+                write!(ctx, "<tfoot")?;
+                write_attr(&table.foot.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
                 for row in &table.foot.rows {
                     write_table_row(
@@ -4186,6 +4252,84 @@ mod tests {
         );
     }
 
+    /// `table_with_rows`, with one intermediate head row in the body, one
+    /// foot row, and an attr on the head, the body and the foot.
+    fn table_with_sections() -> Block {
+        let mut block = table_with_rows(1, 2);
+        let Block::Table(table) = &mut block else {
+            unreachable!()
+        };
+        let attr = |id: &str, class: &str| {
+            let mut kvs = hashlink::LinkedHashMap::new();
+            kvs.insert("data-k".to_string(), id.to_string());
+            (id.to_string(), vec![class.to_string()], kvs).into()
+        };
+        let mut inthead = table.head.rows[0].clone();
+        let Block::Plain(plain) = &mut inthead.cells[0].content[0] else {
+            unreachable!()
+        };
+        plain.content = vec![Inline::Str(Str {
+            text: "group".to_string(),
+            source_info: dummy_source_info(),
+        })];
+        let mut foot_row = inthead.clone();
+        let Block::Plain(plain) = &mut foot_row.cells[0].content[0] else {
+            unreachable!()
+        };
+        plain.content = vec![Inline::Str(Str {
+            text: "total".to_string(),
+            source_info: dummy_source_info(),
+        })];
+        table.bodies[0].head = vec![inthead];
+        table.foot.rows = vec![foot_row];
+        table.head.attr = attr("hd", "head-cls");
+        table.bodies[0].attr = attr("bd", "body-cls");
+        table.foot.attr = attr("ft", "foot-cls");
+        block
+    }
+
+    /// bd-v0ad7g2v: a body's intermediate head rows are written at the
+    /// top of its `<tbody>` with `<th>` cells and no stripe class, and
+    /// the body rows still start the odd/even cycle at "odd".
+    #[test]
+    fn body_intermediate_head_rows_are_written() {
+        let html = render_block_to_html(table_with_sections());
+        let tbody = &html[html.find("<tbody").expect("tbody")..html.find("</tbody>").unwrap()];
+        assert!(
+            tbody.contains("<tr>\n<th>group\n</th>"),
+            "intermediate head row missing or not <th>:\n{html}"
+        );
+        let head_at = tbody.find("group").unwrap();
+        let first_body = tbody.find("<tr class=\"odd\">").expect("odd row");
+        assert!(
+            head_at < first_body,
+            "head row must precede body rows:\n{html}"
+        );
+        assert!(tbody.contains("<tr class=\"even\">"), "{html}");
+    }
+
+    /// bd-v0ad7g2v: the head, body and foot attrs reach their elements.
+    #[test]
+    fn table_section_attrs_are_written() {
+        let html = render_block_to_html(table_with_sections());
+        for expected in [
+            "<thead id=\"hd\" class=\"head-cls\" data-k=\"hd\">",
+            "<tbody id=\"bd\" class=\"body-cls\" data-k=\"bd\">",
+            "<tfoot id=\"ft\" class=\"foot-cls\" data-k=\"ft\">",
+        ] {
+            assert!(html.contains(expected), "missing {expected}:\n{html}");
+        }
+        assert!(html.contains("<td>total"), "foot row:\n{html}");
+    }
+
+    /// Sections without attrs keep their bare tags.
+    #[test]
+    fn table_sections_without_attrs_stay_bare() {
+        let html = render_block_to_html(table_with_rows(1, 1));
+        assert!(html.contains("<thead>\n"), "{html}");
+        assert!(html.contains("<tbody>\n"), "{html}");
+    }
+
     /// GH #1335: a list-table's `header-cols` makes the first N columns
     /// of each body row row heads, written as `<th>` as Pandoc does.
     #[test]
@@ -4213,5 +4357,56 @@ mod tests {
         );
         let body = &html[html.find("<tbody>").expect("tbody")..];
         assert!(!body.contains("<th"), "no row heads: {html}");
+    }
+
+    // GH #1523: Pandoc's HTML writer appends U+FE0E after `↩` and `↔` in
+    // text so iOS doesn't render them as emoji.
+
+    #[test]
+    fn test_text_variation_selector_added_after_arrows() {
+        let html = qmd_to_html("Plain \u{2194} arrow and \u{21A9} hook.\n");
+        assert!(
+            html.contains("<p>Plain \u{2194}\u{FE0E} arrow and \u{21A9}\u{FE0E} hook.</p>"),
+            "{html:?}"
+        );
+    }
+
+    #[test]
+    fn test_text_variation_selector_not_doubled() {
+        let html = qmd_to_html("Already \u{2194}\u{FE0E} and \u{21A9}\u{FE0E}.\n");
+        assert!(
+            html.contains("<p>Already \u{2194}\u{FE0E} and \u{21A9}\u{FE0E}.</p>"),
+            "{html:?}"
+        );
+        assert!(!html.contains("\u{FE0E}\u{FE0E}"), "{html:?}");
+    }
+
+    #[test]
+    fn test_text_variation_selector_repeated_and_adjacent() {
+        let html = qmd_to_html("\u{2194}\u{2194}\u{21A9}\n");
+        assert!(
+            html.contains("\u{2194}\u{FE0E}\u{2194}\u{FE0E}\u{21A9}\u{FE0E}</p>"),
+            "{html:?}"
+        );
+    }
+
+    #[test]
+    fn test_text_variation_selector_inside_emphasis() {
+        let html = qmd_to_html("*a \u{2194} b*\n");
+        assert!(html.contains("<em>a \u{2194}\u{FE0E} b</em>"), "{html:?}");
+    }
+
+    /// Deliberate divergence from Pandoc, which also adds the selector in
+    /// unhighlighted inline code: code is written exactly as written.
+    #[test]
+    fn test_text_variation_selector_not_added_in_code() {
+        let html = qmd_to_html("`a \u{2194} \u{21A9}`\n\n```\nb \u{2194}\n```\n");
+        assert!(!html.contains('\u{FE0E}'), "{html:?}");
+    }
+
+    #[test]
+    fn test_text_variation_selector_not_added_in_attributes() {
+        let html = qmd_to_html("[x](https://example.com \"t \u{2194}\"){data-k=\"\u{2194}\"}\n");
+        assert!(!html.contains('\u{FE0E}'), "{html:?}");
     }
 }

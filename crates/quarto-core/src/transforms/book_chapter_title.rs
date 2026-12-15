@@ -46,11 +46,13 @@ use quarto_pandoc_types::pandoc::Pandoc;
 use quarto_source_map::SourceInfo;
 
 use crate::Result;
+use crate::language::LanguageTerms;
 use crate::project::book::config::chapter_label_prefix;
 use crate::project::book::render_item::render_item_for_input;
 use crate::project::book::{BookRenderItem, BookRenderItemKind};
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
+use crate::transforms::docx_heading_numbers::appendix_prefix;
 
 /// What [`BookChapterTitleTransform`] took out of a chapter's body, for
 /// the transforms that used to read it from the chapter heading.
@@ -120,7 +122,15 @@ impl AstTransform for BookChapterTitleTransform {
             }
         };
 
-        let decorated = decorate(&item, title.clone(), id.as_deref(), &source_info);
+        let terms = LanguageTerms::from_meta(&ast.meta);
+        let decorated = decorate(
+            &item,
+            title.clone(),
+            id.as_deref(),
+            &source_info,
+            &ast.meta,
+            terms.as_ref(),
+        );
         ast.meta.insert_path(
             &["title"],
             ConfigValue::new_inlines(decorated, source_info.clone()),
@@ -156,6 +166,8 @@ fn decorate(
     title: Inlines,
     id: Option<&str>,
     source_info: &SourceInfo,
+    meta: &ConfigValue,
+    terms: Option<&LanguageTerms>,
 ) -> Inlines {
     let text = |text: &str| {
         Inline::Str(Str {
@@ -184,14 +196,7 @@ fn decorate(
 
     let decorated: Inlines = match chapter_label_prefix(item) {
         Some(letter) if item.kind == BookRenderItemKind::Appendix => {
-            let mut inlines = vec![
-                text("Appendix"),
-                space(),
-                text(&letter),
-                space(),
-                text("—"),
-                space(),
-            ];
+            let mut inlines = appendix_prefix(meta, terms, text(&letter), source_info);
             inlines.extend(title);
             inlines
         }
@@ -243,6 +248,8 @@ mod tests {
             title("Methods"),
             None,
             &SourceInfo::for_test(),
+            &ConfigValue::default(),
+            None,
         );
         assert_eq!(plain(&out), "2\u{a0} Methods");
         let Inline::Span(number) = &out[0] else {
@@ -258,8 +265,72 @@ mod tests {
             title("Extra"),
             None,
             &SourceInfo::for_test(),
+            &ConfigValue::default(),
+            None,
         );
         assert_eq!(plain(&out), "Appendix A — Extra");
+    }
+
+    fn option(key: &str, value: ConfigValue) -> ConfigValue {
+        use quarto_pandoc_types::config_value::ConfigMapEntry;
+        let entry = |key: &str, value| ConfigMapEntry {
+            key: key.to_string(),
+            key_source: SourceInfo::for_test(),
+            value,
+        };
+        let crossref = ConfigValue::new_map(vec![entry(key, value)], SourceInfo::for_test());
+        ConfigValue::new_map(vec![entry("crossref", crossref)], SourceInfo::for_test())
+    }
+
+    #[test]
+    fn appendix_title_honors_custom_title_and_delimiter() {
+        let mut meta = option(
+            "appendix-title",
+            ConfigValue::new_string("Annex", SourceInfo::for_test()),
+        );
+        meta.insert_path(
+            &["crossref", "appendix-delim"],
+            ConfigValue::new_string(":", SourceInfo::for_test()),
+        );
+        let out = decorate(
+            &item(BookRenderItemKind::Appendix, Some(1)),
+            title("Extra"),
+            None,
+            &SourceInfo::for_test(),
+            &meta,
+            None,
+        );
+        assert_eq!(plain(&out), "Annex A: Extra");
+    }
+
+    #[test]
+    fn appendix_title_uses_the_localized_apx_term() {
+        use quarto_pandoc_types::config_value::ConfigMapEntry;
+        let entry = |key: &str, value| ConfigMapEntry {
+            key: key.to_string(),
+            key_source: SourceInfo::for_test(),
+            value,
+        };
+        let language = ConfigValue::new_map(
+            vec![entry(
+                "crossref-apx-prefix",
+                ConfigValue::new_string("Anhang", SourceInfo::for_test()),
+            )],
+            SourceInfo::for_test(),
+        );
+        let quarto =
+            ConfigValue::new_map(vec![entry("language", language)], SourceInfo::for_test());
+        let meta = ConfigValue::new_map(vec![entry("quarto", quarto)], SourceInfo::for_test());
+        let terms = LanguageTerms::from_meta(&meta);
+        let out = decorate(
+            &item(BookRenderItemKind::Appendix, Some(1)),
+            title("Extra"),
+            None,
+            &SourceInfo::for_test(),
+            &meta,
+            terms.as_ref(),
+        );
+        assert_eq!(plain(&out), "Anhang A — Extra");
     }
 
     #[test]
@@ -269,6 +340,8 @@ mod tests {
             title("References"),
             Some("sec-refs"),
             &SourceInfo::for_test(),
+            &ConfigValue::default(),
+            None,
         );
         assert_eq!(plain(&out), "References");
         let Inline::Span(wrapper) = &out[0] else {

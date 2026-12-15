@@ -12,10 +12,8 @@ import type { IndexDocument } from '@quarto/quarto-automerge-schema';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import FileTree from 'hub-client/src/components/FileTree';
 import DemoFrame from './DemoFrame';
-import { SYNC_SERVER_URL } from './hubProject';
+import { INDEX_DOC_ID, SYNC_SERVER_URL } from './hubConfig';
 import './ProjectDemo.css';
-
-const INDEX_DOC_ID = 'automerge:2t9ZYdN85oy3ubaoEUrJB6rcpEYc' as AnyDocumentId;
 
 const noop = () => {};
 
@@ -46,7 +44,7 @@ export default function ProjectDemo() {
       setFiles(filesOf(index));
       setFolders(Object.keys(index?.folders ?? {}));
     };
-    void getRepo().find<IndexDocument>(INDEX_DOC_ID)
+    void getRepo().find<IndexDocument>(INDEX_DOC_ID as AnyDocumentId)
       .then((h) => {
         handle = h;
         refresh();

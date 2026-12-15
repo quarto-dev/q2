@@ -175,6 +175,42 @@ fn format_html_filters_reach_subdir_pages() {
     assert_filter_ran_everywhere(&project_dir, "945", "`format.html.filters` in _quarto.yml");
 }
 
+/// GH #1524: `format.html` settings merge with the top-level ones of the
+/// same name, as in Quarto 1. Lists join (top level first) and maps merge
+/// key by key, where q2 used to keep only the format's value.
+#[test]
+fn format_html_settings_merge_with_top_level_settings() {
+    let (project_dir, _) = render_project(|project_dir| {
+        two_page_site(
+            "filters:\n  - a.lua\ncss:\n  - a.css\nextra:\n  a: one\n\
+             format:\n  html:\n    filters:\n      - b.lua\n    css:\n      - b.css\n\
+             \x20   extra:\n      b: two\n",
+        )(project_dir);
+        write(
+            &project_dir.join("a.lua"),
+            "function Pandoc(doc)\n  doc.blocks:insert(pandoc.Para(\"A-LUA-RAN\"))\n  return doc\nend\n",
+        );
+        write(
+            &project_dir.join("b.lua"),
+            "function Pandoc(doc)\n  local keys = {}\n  for key in pairs(doc.meta.extra) do\n    \
+             keys[#keys + 1] = key\n  end\n  table.sort(keys)\n  \
+             doc.blocks:insert(pandoc.Para(\"B-LUA-RAN-\" .. table.concat(keys, \"-\")))\n  \
+             return doc\nend\n",
+        );
+        write(&project_dir.join("a.css"), "");
+        write(&project_dir.join("b.css"), "");
+    });
+    let html = read(&project_dir.join("_site/index.html"));
+    let a_ran = html.find("A-LUA-RAN").expect("the top-level filter runs");
+    let b_ran = html
+        .find("B-LUA-RAN-a-b")
+        .expect("the format's filter runs and sees both `extra` keys");
+    assert!(a_ran < b_ran, "top-level filters run before the format's");
+    let a_css = html.find("a.css\"").expect("the top-level css is linked");
+    let b_css = html.find("b.css\"").expect("the format's css is linked");
+    assert!(a_css < b_css, "top-level css is linked before the format's");
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // Leading `/`: project-root anchor in filesystem space (bd-rdcvjy2s)
 // ═══════════════════════════════════════════════════════════════════

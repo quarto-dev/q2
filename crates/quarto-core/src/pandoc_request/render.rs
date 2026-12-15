@@ -137,10 +137,12 @@ pub async fn render_pandoc_request(
         ));
     }
     let compile_typst = format_key == TYPST_PDF_KEY;
-    let format = match Format::from_format_string(if compile_typst { "typst" } else { format_key })
-    {
+    let format = match Format::resolve(
+        if compile_typst { "typst" } else { format_key },
+        &crate::early::EarlySettings::default(),
+    ) {
         Ok(f) => f,
-        Err(e) => return PandocRequestOutcome::failed(e),
+        Err(e) => return PandocRequestOutcome::failed(e.to_string()),
     };
 
     let prepare_options = PrepareOptions {
@@ -389,7 +391,7 @@ async fn render_project_request(
 /// cross-document links, the project's `format:` layers and its metadata all
 /// resolve as they do natively), then pass 2 renders only the active page,
 /// with a renderer that builds the request instead of writing a file. For a
-/// book chapter whose format consolidates (typst, pdf, epub) and whose scope
+/// book chapter whose format consolidates (docx, typst, pdf, epub) and whose scope
 /// is not `Chapter`, the whole book is rendered instead.
 async fn render_project_request_resolved(
     path: &Path,

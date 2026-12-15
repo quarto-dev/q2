@@ -2,7 +2,7 @@
 title: 'TOC scroll tracking: port Q1''s "On this page" JS, with a `toc-component:` React override (bd-toc-scrollspy-js-41e624d8)'
 date: 2026-10-30
 description: 'Assessment and design for the client-side half of the HTML table of contents: the active-link tracking and toc-expand collapsing that Quarto 1 ships in quarto.js, ported as a predicate-gated JS artifact, plus a way to replace the default with a React component through the bound-components mechanism.'
-status: in-progress  # decisions taken 2026-10-30; implementation on `braid/bd-toc-scrollspy-js-41e624d8-toc-scrollspy-js`
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #989 (e8e88d424): resources/js/quarto-toc/quarto-toc.js, transforms/toc_js.rs, toc-component, fixtures components-toc; toc-expand finished in 1cd2f11ee (bd-kr6721bn). Checklist boxes were not ticked
 braid:
   strand: bd-toc-scrollspy-js-41e624d8
   priority: P2

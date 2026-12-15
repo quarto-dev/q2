@@ -107,36 +107,54 @@ impl StaticArgs {
 }
 
 /// Formats a static server can usefully show: html, revealjs and dashboard pages,
-/// and typst's PDF (in the bundled pdf.js viewer, hub-parity Plan 8).
-/// `docx`/`pptx`/`epub` render fine but produce nothing to browse, so
-/// they are refused up front, before any render (plan § CLI). A key that
-/// names no built-in format (an extension format) is not judged here.
-fn check_servable_format(key: &str) -> Result<()> {
+/// typst's PDF, and the TeX family's PDF (`pdf` and `beamer` when `output-ext` is unset or
+/// `pdf`), all in the bundled pdf.js viewer. `docx`/`pptx`/`epub` render fine but produce
+/// nothing to browse, and neither does `latex` or a `pdf` whose `output-ext` writes a `.tex`,
+/// so they are refused up front, before any render (plan § CLI). A key that names no built-in
+/// format (an extension format) is not judged here. `output_ext` is the resolved `output-ext`.
+fn check_servable_format(key: &str, output_ext: Option<&str>) -> Result<()> {
     let Ok(format) = resolve_format(key) else {
         return Ok(());
     };
-    if matches!(
-        format.identifier,
+    match format.identifier {
         FormatIdentifier::Html
-            | FormatIdentifier::Revealjs
-            | FormatIdentifier::Dashboard
-            | FormatIdentifier::Typst
-    ) {
-        return Ok(());
+        | FormatIdentifier::Revealjs
+        | FormatIdentifier::Dashboard
+        | FormatIdentifier::Typst => return Ok(()),
+        FormatIdentifier::Pdf | FormatIdentifier::Beamer => {
+            if output_ext.is_none_or(|ext| ext == "pdf") {
+                return Ok(());
+            }
+            anyhow::bail!(
+                "Format '{}' with output-ext '{}' writes TeX source, not a PDF, so it cannot be \
+                 served with --static (remove output-ext, or set it to pdf)",
+                format.identifier,
+                output_ext.unwrap_or_default()
+            );
+        }
+        _ => {}
     }
     anyhow::bail!(
-        "Format '{}' is not supported with --static (only html, revealjs, dashboard and typst can be served)",
+        "Format '{}' is not supported with --static (only html, revealjs, dashboard, typst, pdf and beamer can be served)",
         format.identifier
     );
+}
+
+/// Just the key of [`resolved_format`], for the tests.
+#[cfg(test)]
+fn resolved_format_key(input: &Path, base: &RenderArgs) -> Option<String> {
+    resolved_format(input, base).map(|(key, _)| key)
 }
 
 /// The format the render of `input` will use, decided the way `q2 render`
 /// decides it (F5b-D4): the project's format for a project root, the
 /// document's own for a standalone file, with `--to`, `-M` and `--profile`
-/// applied. `None` when the resolver cannot get that far (a profile that
+/// applied, and the `output-ext` the document or project sets for that format
+/// (plan 1.1's early metadata, the same read the render uses), for the TeX gate.
+/// `None` when the resolver cannot get that far (a profile that
 /// does not exist, a malformed `-M`): the render reports that error, which
 /// is more specific than anything the gate could say.
-fn resolved_format_key(input: &Path, base: &RenderArgs) -> Option<String> {
+fn resolved_format(input: &Path, base: &RenderArgs) -> Option<(String, Option<String>)> {
     let overlay = metadata_flag::overlay_from_metadata_flags(&base.metadata).ok()?;
     let plain = native_runtime_for(&base.profile);
     let selection = cli_selection(&base.profile);
@@ -159,32 +177,56 @@ fn resolved_format_key(input: &Path, base: &RenderArgs) -> Option<String> {
                 ProjectContext::discover_with_profile(&project_dir, runtime.as_ref(), selection)
                     .ok()?;
             let request = resolve_render_scope(&project, &RenderMode::Full, runtime.as_ref());
-            Some(resolve_project_format(&project, &request, to, runtime.as_ref()).key)
+            let key = resolve_project_format(&project, &request, to, runtime.as_ref()).key;
+            let ext = early_output_ext(&project, runtime.as_ref(), &project_dir, "", &key);
+            Some((key, ext))
         }
         RenderTarget::SingleDoc(path) => {
             let project =
                 ProjectContext::discover_with_profile(&path, runtime.as_ref(), selection).ok()?;
-            Some(
-                resolve_document_format(
-                    &project,
-                    &path,
-                    None,
-                    &ScopeRequest::chapter(),
-                    to,
-                    runtime.as_ref(),
-                )
-                .key,
+            let key = resolve_document_format(
+                &project,
+                &path,
+                None,
+                &ScopeRequest::chapter(),
+                to,
+                runtime.as_ref(),
             )
+            .key;
+            let content = runtime.file_read_string(&path).unwrap_or_default();
+            let ext = early_output_ext(&project, runtime.as_ref(), &path, &content, &key);
+            Some((key, ext))
         }
         RenderTarget::Subset { .. } => None,
     }
 }
 
+/// The `output-ext` set for format `key` by `content` (front matter) and the project layers.
+fn early_output_ext(
+    project: &ProjectContext,
+    runtime: &dyn SystemRuntime,
+    path: &Path,
+    content: &str,
+    key: &str,
+) -> Option<String> {
+    quarto_core::early::resolve(
+        Some(quarto_core::early::DocumentLocation {
+            project,
+            runtime,
+            path,
+        }),
+        content,
+        Some(key),
+        None,
+    )
+    .output_ext
+}
+
 /// The one servable-format gate (F5b-D4), run before any render on the
 /// resolved format. F8 reuses it for the live viewer.
 pub(crate) fn check_servable(input: &Path, base: &RenderArgs) -> Result<()> {
-    match resolved_format_key(input, base) {
-        Some(key) => check_servable_format(&key),
+    match resolved_format(input, base) {
+        Some((key, output_ext)) => check_servable_format(&key, output_ext.as_deref()),
         None => Ok(()),
     }
 }
@@ -459,12 +501,33 @@ fn output_rel(output_dir: &Path, output: &Path) -> Option<String> {
     )
 }
 
+/// Inputs whose last render produced a PDF (plan 8.2). A TeX PDF build writes
+/// its auxiliary files beside the input, and the watch policy ignores them by
+/// name for exactly these inputs.
+///
+/// The render report carries no per-output format, so the test is the output's
+/// `.pdf` extension. That also matches a Typst PDF; the extra rule is
+/// harmless there, since Typst leaves no `.aux` or `.log` to ignore, and a
+/// stray `.tex` beside a Typst input is not something a user edits for it.
+fn tex_pdf_inputs(report: &RenderReport) -> BTreeSet<PathBuf> {
+    report
+        .outputs()
+        .into_iter()
+        .filter(|(_, out)| {
+            out.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        })
+        .map(|(input, _)| input)
+        .collect()
+}
+
 fn watch_context(report: &RenderReport) -> WatchContext {
     WatchContext {
         project_dir: report.project_dir.clone(),
         output_dir: report.output_dir.clone(),
         inputs: report.inputs.iter().cloned().collect(),
         outputs: report.outputs().into_iter().map(|(_, o)| o).collect(),
+        tex_pdf_inputs: tex_pdf_inputs(report),
     }
 }
 
@@ -1241,14 +1304,61 @@ mod tests {
             "typst",
             "my-extension-format",
         ] {
-            assert!(check_servable_format(key).is_ok(), "{key}");
+            assert!(check_servable_format(key, None).is_ok(), "{key}");
         }
+    }
+
+    /// Plan 8.1: `pdf` and `beamer` are servable when they build a PDF (`output-ext` unset or
+    /// `pdf`); `latex` and a `pdf` whose `output-ext` makes a `.tex` are not a page view.
+    #[test]
+    fn tex_pdf_formats_pass_the_gate_only_when_they_build_a_pdf() {
+        for key in ["pdf", "beamer"] {
+            assert!(check_servable_format(key, None).is_ok(), "{key}");
+            assert!(check_servable_format(key, Some("pdf")).is_ok(), "{key}");
+            let err = check_servable_format(key, Some("tex"))
+                .expect_err("a .tex output is not a page view")
+                .to_string();
+            assert!(err.contains("output-ext"), "{key}: {err}");
+        }
+        let err = check_servable_format("latex", None)
+            .expect_err("latex writes a .tex")
+            .to_string();
+        assert!(err.contains("not supported with --static"), "{err}");
+        // typst ignores the extension: its source-only output is the live preview's concern.
+        assert!(check_servable_format("typst", Some("typ")).is_ok());
+    }
+
+    #[test]
+    fn the_gate_reads_output_ext_through_the_early_metadata() {
+        // A standalone document is judged by its own front matter.
+        let temp = tempfile::TempDir::new().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        write(&dir, "ok.qmd", "---\nformat: pdf\n---\n\nHi\n");
+        write(
+            &dir,
+            "tex.qmd",
+            "---\nformat:\n  pdf:\n    output-ext: tex\n---\n\nHi\n",
+        );
+        write(&dir, "beam.qmd", "---\nformat: beamer\n---\n\nHi\n");
+        write(&dir, "latex.qmd", "---\nformat: latex\n---\n\nHi\n");
+        let b = base(None, &[], &[]);
+        assert!(check_servable(&dir.join("ok.qmd"), &b).is_ok());
+        assert!(check_servable(&dir.join("beam.qmd"), &b).is_ok());
+        assert!(check_servable(&dir.join("tex.qmd"), &b).is_err());
+        assert!(check_servable(&dir.join("latex.qmd"), &b).is_err());
+
+        // A project root is judged by the project's format and its `output-ext`.
+        let (_t, root) = project("project:\n  type: default\nformat: pdf\n");
+        assert!(check_servable(&root, &b).is_ok());
+        let (_t, root) =
+            project("project:\n  type: default\nformat:\n  pdf:\n    output-ext: tex\n");
+        assert!(check_servable(&root, &b).is_err());
     }
 
     #[test]
     fn unservable_formats_are_refused_by_name() {
         for to in ["docx", "pptx", "epub"] {
-            let err = check_servable_format(to)
+            let err = check_servable_format(to, None)
                 .expect_err("format should be refused")
                 .to_string();
             assert!(
@@ -1267,7 +1377,9 @@ mod tests {
         for fmt in ["epub", "docx", "pptx"] {
             let (_t, root) = project(&format!("project:\n  type: book\nformat: {fmt}\n"));
             assert_eq!(
-                resolved_format_key(&root, &base(None, &[], &[])).as_deref(),
+                resolved_format(&root, &base(None, &[], &[]))
+                    .map(|(key, _)| key)
+                    .as_deref(),
                 Some(fmt)
             );
             assert!(

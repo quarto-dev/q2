@@ -1,0 +1,16 @@
+---
+title: Footnote in a figure caption
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\caption\[\\label\{fig-note\}Caption text\.\]\{\\label\{fig-note\}Caption text\.\\footnotemark\{\}\}'
+          - '\\end\{figure\}%?\s*\\footnotetext\{CAPNOTE\\_TEXT\}'
+        -
+          - '\\caption\{[^}]*\\footnote\{'
+          - '\\caption\[[^\]]*\\footnote'
+---
+
+![Caption text.^[CAPNOTE_TEXT]](img/elephant.jpg){#fig-note}

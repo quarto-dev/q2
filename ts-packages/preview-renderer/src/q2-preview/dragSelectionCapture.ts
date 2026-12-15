@@ -6,25 +6,30 @@
 // posAtCoords at editor mount. This module extends that bridge to a mouse
 // DRAG: when the user releases a drag whose selection is fully contained in
 // the block being activated, we capture BOTH selection endpoints (viewport
-// coords, direction-aware) so the editor can open with the equivalent
-// selection instead of a bare caret — making the selection-driven toolbar
-// (bold, link, …) immediately usable.
+// coords, direction-aware) and their block-relative text offsets so the editor
+// can open with the equivalent selection instead of a bare caret — making the
+// selection-driven toolbar (bold, link, …) immediately usable.
 //
 // A selection that reaches OUTSIDE the activated block can't be represented
 // in the single-block editor. Worse, activating would swap the DOM under the
 // user's feet and destroy a selection they may have made just to copy text —
 // so cross-block drags suppress the activation entirely.
 //
-// Same geometric premise as caret-at-click: the editor renders the same
-// visual text in the same measured box (same theme CSS), so endpoint
-// coordinates captured before the swap land on the same glyphs after it.
-// jsdom can't do this geometry (getClientRects is empty) — unit tests mock
-// the rects; truth lives in the browser e2e test.
+// Exact text offsets avoid browser-dependent coordinate bias when the two DOMs
+// segment the same text differently; coordinates remain the fallback for
+// non-text inline content. jsdom can't do geometry (getClientRects is empty) —
+// unit tests mock the rects; truth lives in the browser e2e test.
 
 /** A point in viewport (client) coordinate space. */
 export interface ViewportPoint {
     x: number;
     y: number;
+}
+
+export interface DragTextSelection {
+    block: string;
+    anchorOffset: number;
+    headOffset: number;
 }
 
 /**
@@ -39,7 +44,7 @@ export interface ViewportPoint {
  */
 export type PendingOpenSelection =
     | { kind: 'caret'; head: ViewportPoint }
-    | { kind: 'range'; anchor: ViewportPoint; head: ViewportPoint };
+    | { kind: 'range'; anchor: ViewportPoint; head: ViewportPoint; text?: DragTextSelection };
 
 /**
  * Classify the live DOM selection for a mouse activation of `outerBlock`.
@@ -80,7 +85,33 @@ export function classifyOpenSelection(
     const head = endpointViewportPoint(doc, sel.focusNode, sel.focusOffset);
     if (!anchor || !head) return caret;
 
-    return { kind: 'range', anchor, head };
+    const text = captureTextSelection(doc, outerBlock, sel);
+    return { kind: 'range', anchor, head, ...(text ? { text } : {}) };
+}
+
+function captureTextSelection(
+    doc: Document,
+    outerBlock: Element,
+    sel: Selection,
+): DragTextSelection | null {
+    if (!sel.anchorNode || !sel.focusNode) return null;
+    try {
+        const blockRange = doc.createRange();
+        blockRange.selectNodeContents(outerBlock);
+        const endpointOffset = (node: Node, offset: number) => {
+            const prefix = doc.createRange();
+            prefix.selectNodeContents(outerBlock);
+            prefix.setEnd(node, offset);
+            return prefix.toString().length;
+        };
+        return {
+            block: blockRange.toString(),
+            anchorOffset: endpointOffset(sel.anchorNode, sel.anchorOffset),
+            headOffset: endpointOffset(sel.focusNode, sel.focusOffset),
+        };
+    } catch {
+        return null;
+    }
 }
 
 /**

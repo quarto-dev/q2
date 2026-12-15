@@ -45,6 +45,24 @@ additionally need `-fno-builtin` because they compile in debug mode, where Clang
 `__builtin_*` intrinsic calls (e.g. `memcpy`, `memset`) that don't exist in the stub
 sysroot. Release builds inline or eliminate these calls, so the flag isn't needed there.
 
+### CI cache
+
+CI caches `crates/wasm-quarto-hub-client/pkg/` through the composite actions in
+`.github/actions/hub-client-wasm/`. The hub-client, TypeScript test, preview SPA,
+local-editor, and VS Code extension workflows use them.
+The key is `hub-client-wasm-v2-binaryen<version>-<hash>`, where the hash is taken
+over `git ls-files -s` (mode, blob id and path, so a rename changes it) for
+`crates`, `resources`, the root Cargo manifests, Rust toolchain files,
+`.cargo`, the root `.gitattributes`, and `hub-client/scripts/build-wasm.js`. There are no `restore-keys`:
+a partial match could restore a WASM built from different sources.
+The restore action runs immediately after checkout. It sets `Q2_WASM_PREBUILT=1`
+on a hit, and the save action sets it after a miss so later builds reuse `pkg/`.
+Only these actions set the variable. With it set, `build-wasm.js` requires both
+the WASM binary and JavaScript glue and fails if either is missing.
+`release-pipeline.yml` deliberately does not use the cache and builds from source.
+**A new WASM build input outside the listed paths must be added to the
+`git ls-files` command in `.github/actions/hub-client-wasm/restore/action.yml`.**
+
 ### C stdlib shims (`wasm-c-shim`)
 
 `wasm32-unknown-unknown` has no libc. C libraries (tree-sitter, Lua) that reference

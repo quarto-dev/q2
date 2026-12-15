@@ -48,7 +48,7 @@ use crate::Result;
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
 use crate::transforms::navigation_active::page_relative_source;
-use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html};
+use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html, rewrite_config_text};
 use crate::transforms::{is_feature_disabled, resolve_website_bool};
 
 pub struct BreadcrumbsRenderTransform;
@@ -102,11 +102,15 @@ impl AstTransform for BreadcrumbsRenderTransform {
             return Ok(());
         }
 
-        // Crumb hrefs are sidebar hrefs — already resolved and
-        // diagnosed once by sidebar rendering. Resolve through the
-        // same helper (source-path → output href, page-relative,
-        // index-miss statics relativized) but discard the duplicate
-        // diagnostics.
+        // Crumb hrefs and text are sidebar hrefs and text — already
+        // resolved and diagnosed once by sidebar rendering. Resolve
+        // through the same helpers (source-path → output href,
+        // page-relative, index-miss statics relativized; Link/Image
+        // targets inside parsed-markdown text, GH #1546) but discard
+        // the duplicate diagnostics.
+        let surface = NavSurface::Sidebar {
+            id: sidebar.id.as_deref(),
+        };
         let mut discarded = Vec::new();
         for crumb in &mut crumbs {
             if let Some(href) = crumb.href.as_mut() {
@@ -114,10 +118,17 @@ impl AstTransform for BreadcrumbsRenderTransform {
                     href,
                     ctx.resource_resolver.as_ref(),
                     ctx.project_index.as_deref(),
-                    NavSurface::Sidebar {
-                        id: sidebar.id.as_deref(),
-                    },
+                    surface.clone(),
                     None,
+                    &mut discarded,
+                );
+            }
+            if let Some(text) = crumb.text.as_mut() {
+                rewrite_config_text(
+                    text,
+                    ctx.resource_resolver.as_ref(),
+                    ctx.project_index.as_deref(),
+                    &surface,
                     &mut discarded,
                 );
             }

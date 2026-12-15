@@ -111,3 +111,17 @@ fn spell_co_captures_do_not_hide_comments() {
         );
     }
 }
+
+/// tree-sitter-r tags loops and conditionals with the older bare capture
+/// names `repeat` and `conditional`. The R module renames them to the
+/// standard `keyword.*` names so render and the editor both color them.
+#[test]
+fn r_loop_and_conditional_keywords_use_keyword_captures() {
+    let spans = quarto_highlight::highlight("r", "for (i in x) if (a) b else c\n")
+        .unwrap()
+        .unwrap();
+    assert!(spans.contains("\"keyword.repeat\""), "{spans}");
+    assert!(spans.contains("\"keyword.conditional\""), "{spans}");
+    assert!(!spans.contains("\"repeat\""), "{spans}");
+    assert!(!spans.contains("\"conditional\""), "{spans}");
+}

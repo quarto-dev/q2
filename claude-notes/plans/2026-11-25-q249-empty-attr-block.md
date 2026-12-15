@@ -2,7 +2,7 @@
 title: 'diagnostics: no Q-2-49 for a span with an empty attribute block'
 date: 2026-11-25
 description: 'Q-2-49 treated an explicit empty attribute block like a bare bracket group, because the parsed attribute is empty in both. Read the span source text to tell them apart.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1360 (3df0853b8); reference_link_diagnostics.rs is_bare_span plus tests
 ---
 
 **Braid:** bd-unxw412o

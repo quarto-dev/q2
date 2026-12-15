@@ -121,7 +121,7 @@ execute <- function(
   # KNR-1: record evaluate() pieces per chunk when the engine call asks for it
   if (isTRUE(capture)) {
     source(file.path(resourceDir, "rmd", "capture.R"), local = TRUE)
-    knitr <- capture_install(knitr, nonce)
+    knitr <- capture_install(knitr, nonce, is_pandoc_latex_output(format))
     # KNR-6: brace spans return the same kind of marker the chunk hook does (hooks.R)
     quarto_span_records$nonce <- nonce
     # KNR-4: an inline span's knit_asis or image value travels as a piece too (hooks.R)
@@ -320,7 +320,9 @@ knitr_options <- function(format, resourceDir, handledLanguages) {
     to <- "latex"
   }
   opts_knit <- list(
-    quarto.version = 1,
+    # R code tells q2 from Quarto 1 by this value (gt, bd-5qaw6rtk); knitr
+    # itself only checks that it is set.
+    quarto.version = 2,
     rmarkdown.pandoc.from = format$pandoc$from,
     rmarkdown.pandoc.to = to,
     rmarkdown.version = 3,
@@ -662,8 +664,9 @@ is_pandoc_html_format <- function(format) {
 }
 
 # check if pandoc$to is latex output
+# (the class is decided in Rust, `tex_output_class`, and sent as `latexOutput`)
 is_pandoc_latex_output <- function(format) {
-  is_pandoc_to_format(format, c("latex", "beamer", "pdf"))
+  isTRUE(format$latexOutput)
 }
 
 is_pandoc_ipynb_output <- function(format) {

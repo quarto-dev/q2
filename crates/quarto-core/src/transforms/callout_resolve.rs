@@ -69,7 +69,7 @@ use crate::Result;
 use crate::language::LanguageTerms;
 use crate::render::{ChapterSeed, RenderContext};
 use crate::transform::{AstTransform, TransformPhase};
-use crate::transforms::crossref_render::format_crossref_number;
+use crate::transforms::crossref_render::{crossref_chapters, format_crossref_number, plain_order};
 use pampa::transforms::sectionize::absorb_section_wrapper;
 
 /// Transform that resolves Callout CustomNodes to standard Pandoc Div structure.
@@ -118,6 +118,7 @@ impl AstTransform for CalloutResolveTransform {
         let terms = LanguageTerms::from_meta(&ast.meta);
         let env = ResolveEnv {
             terms: terms.as_ref(),
+            chapters: crossref_chapters(&ast.meta),
             chapter_seed: ctx.chapter_seed.as_ref(),
         };
         resolve_blocks(&mut ast.blocks, &mut counter, &env);
@@ -128,6 +129,8 @@ impl AstTransform for CalloutResolveTransform {
 /// Read-only, document-wide inputs to callout resolution.
 struct ResolveEnv<'a> {
     terms: Option<&'a LanguageTerms>,
+    /// `crossref.chapters` from document metadata.
+    chapters: bool,
     /// Book chapters number crossref targets `{chapter}.{n}`; see
     /// `format_crossref_number`.
     chapter_seed: Option<&'a ChapterSeed>,
@@ -201,7 +204,8 @@ fn resolve_block(block: &mut Block, counter: &mut u32, env: &ResolveEnv) {
 
             // Then check if this is a Callout that should be resolved
             if custom.type_name == "Callout" {
-                let resolved_div = resolve_callout(custom, counter, env.terms, env.chapter_seed);
+                let resolved_div =
+                    resolve_callout(custom, counter, env.terms, env.chapters, env.chapter_seed);
                 *block = Block::Div(Box::new(resolved_div));
             }
         }
@@ -219,6 +223,7 @@ fn resolve_callout(
     custom: &mut CustomNode,
     counter: &mut u32,
     terms: Option<&LanguageTerms>,
+    chapters: bool,
     chapter_seed: Option<&ChapterSeed>,
 ) -> Div {
     // Extract callout properties from plain_data. Appearance is
@@ -272,7 +277,7 @@ fn resolve_callout(
     // applies it before the appearance check below, so a crossref callout
     // is always titled — even an untitled `simple` one. `None` when the
     // callout isn't crossref-eligible or the indexer gave it no number.
-    let crossref_prefix = crossref_title_prefix(&custom.plain_data, terms, chapter_seed);
+    let crossref_prefix = crossref_title_prefix(&custom.plain_data, terms, chapters, chapter_seed);
 
     // Default-title injection (per `callouts.lua:224-227`):
     // `appearance="default"` + empty title → inject the type's display name.
@@ -650,17 +655,17 @@ fn extract_bool(value: &Value, key: &str) -> Option<bool> {
 fn crossref_title_prefix(
     plain_data: &Value,
     terms: Option<&LanguageTerms>,
+    chapters: bool,
     chapter_seed: Option<&ChapterSeed>,
 ) -> Option<String> {
     let ref_type = plain_data.get("ref_type")?.as_str()?;
-    let order = plain_data.get("order")?.get("order")?.as_u64()?;
-    let order = u32::try_from(order).ok()?;
+    let order = plain_order(plain_data)?;
     let kind = terms
         .and_then(|t| t.crossref_title(ref_type))
         .or_else(|| plain_data.get("kind").and_then(|v| v.as_str()))?;
     Some(format!(
         "{kind}\u{a0}{}",
-        format_crossref_number(order, chapter_seed)
+        format_crossref_number(&order, chapters, chapter_seed)
     ))
 }
 
@@ -842,7 +847,7 @@ mod tests {
         custom.plain_data = json!({"type": "note"});
         // No title slot - should use default
 
-        let resolved = resolve_callout(&mut custom, &mut 1, None, None);
+        let resolved = resolve_callout(&mut custom, &mut 1, None, false, None);
 
         // Find the title container and check it has "Note"
         let header = &resolved.content[0];
@@ -869,7 +874,7 @@ mod tests {
         let mut custom = CustomNode::new("Callout", empty_attr(), dummy_source_info());
         custom.plain_data = json!({"type": "warning", "icon": false});
 
-        let resolved = resolve_callout(&mut custom, &mut 1, None, None);
+        let resolved = resolve_callout(&mut custom, &mut 1, None, false, None);
 
         // Q1-parity: header always contains an icon container; the
         // `no-icon` marker lives on the outer div + the inner `<i>`.
@@ -1088,7 +1093,7 @@ mod tests {
             Some(vec![str_inline("Watch Out")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let classes = outer_classes(&resolved);
         assert_has_class(&classes, "callout");
         assert_has_class(&classes, "callout-style-default");
@@ -1103,7 +1108,7 @@ mod tests {
     #[tokio::test]
     async fn test_canonical_default_no_title_injects_default() {
         let mut node = callout_node("tip", Some("default"), None, None, None, vec![para("Body")]);
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let classes = outer_classes(&resolved);
         assert_has_class(&classes, "callout-style-default");
         assert_has_class(&classes, "callout-titled");
@@ -1117,7 +1122,7 @@ mod tests {
     #[tokio::test]
     async fn test_canonical_simple_no_title_stays_untitled() {
         let mut node = callout_node("note", Some("simple"), None, None, None, vec![para("Body")]);
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let classes = outer_classes(&resolved);
         assert_has_class(&classes, "callout-style-simple");
         assert_no_class(&classes, "callout-titled");
@@ -1166,7 +1171,7 @@ mod tests {
             Some(vec![str_inline("Please Read")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let classes = outer_classes(&resolved);
         assert_has_class(&classes, "callout-style-simple");
         assert_has_class(&classes, "callout-titled");
@@ -1187,7 +1192,7 @@ mod tests {
             None,
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let classes = outer_classes(&resolved);
         assert_has_class(&classes, "callout-style-simple");
         assert_no_class(&classes, "callout-style-minimal");
@@ -1220,7 +1225,7 @@ mod tests {
             Some(vec![str_inline("Heads Up")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_has_class(&outer_classes(&resolved), "no-icon");
         assert!(
             contains_class_anywhere(&resolved, "callout-icon-container"),
@@ -1244,7 +1249,7 @@ mod tests {
             Some(vec![str_inline("Heads Up")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let raw_icon_html = collect_raw_html(&resolved);
         assert!(
             raw_icon_html.contains("callout-icon no-icon"),
@@ -1265,7 +1270,7 @@ mod tests {
             Some(vec![str_inline("Heads Up")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let raw_icon_html = collect_raw_html(&resolved);
         assert!(
             raw_icon_html.contains("callout-icon"),
@@ -1312,7 +1317,7 @@ mod tests {
             Some(vec![str_inline("Heads Up")]),
             vec![],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_has_class(&outer_classes(&resolved), "callout-empty-content");
     }
 
@@ -1326,7 +1331,7 @@ mod tests {
             Some(vec![str_inline("Title")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let header = match &resolved.content[0] {
             Block::Div(d) => d,
             other => panic!("expected header Div, got {:?}", other),
@@ -1347,7 +1352,7 @@ mod tests {
             Some(vec![str_inline("T")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         // Expected structure: outer > [header, collapse-wrapper];
         // collapse-wrapper > body.
         assert_eq!(
@@ -1407,7 +1412,7 @@ mod tests {
             Some(vec![str_inline("T")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let header = match &resolved.content[0] {
             Block::Div(d) => d,
             other => panic!("expected header Div, got {:?}", other),
@@ -1440,7 +1445,7 @@ mod tests {
                 Some(vec![str_inline("T")]),
                 vec![para("Body")],
             );
-            let resolved = resolve_callout(&mut node, &mut 1, None, None);
+            let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
             let classes = outer_classes(&resolved);
             assert_no_class(&classes, "callout-appearance-default");
             assert_no_class(&classes, "callout-appearance-simple");
@@ -1459,7 +1464,7 @@ mod tests {
             vec![para("Body")],
         );
         node.attr.0 = "mywarn".to_string();
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_eq!(
             resolved.attr.0, "mywarn",
             "user-supplied id must survive resolution"
@@ -1477,7 +1482,7 @@ mod tests {
                 Some(vec![str_inline("T")]),
                 vec![para("Body")],
             );
-            let resolved = resolve_callout(&mut node, &mut 1, None, None);
+            let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
             assert_has_class(&outer_classes(&resolved), &format!("callout-{}", t));
         }
     }
@@ -1498,7 +1503,7 @@ mod tests {
             Some(vec![str_inline("Watch Out")]),
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let header = match &resolved.content[0] {
             Block::Div(d) => d,
             other => panic!("expected header Div, got {:?}", other),
@@ -1557,7 +1562,7 @@ mod tests {
             None, // no user title → default-inject "Tip"
             vec![para("Body")],
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let header = match &resolved.content[0] {
             Block::Div(d) => d,
             _ => panic!("expected header Div"),
@@ -1607,7 +1612,7 @@ mod tests {
             obj.insert("kind".into(), json!("Tip"));
             obj.insert("identifier".into(), json!("tip-foo"));
         }
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         let header = match &resolved.content[0] {
             Block::Div(d) => d,
             _ => panic!("expected header Div"),
@@ -1677,7 +1682,7 @@ mod tests {
     #[tokio::test]
     async fn test_crossref_untitled_default_gets_numbered_title() {
         let mut node = crossref_callout_node("note", "nte", "Note", None, None, Some(1));
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_eq!(
             extract_title_text(&resolved).as_deref(),
             Some("Note\u{a0}1")
@@ -1694,7 +1699,7 @@ mod tests {
             Some(vec![str_inline("Careful")]),
             Some(2),
         );
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_eq!(
             extract_title_text(&resolved).as_deref(),
             Some("Warning\u{a0}2: Careful")
@@ -1706,7 +1711,7 @@ mod tests {
     #[tokio::test]
     async fn test_crossref_untitled_simple_becomes_titled() {
         let mut node = crossref_callout_node("tip", "tip", "Tip", Some("simple"), None, Some(1));
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_has_class(&outer_classes(&resolved), "callout-titled");
         assert_eq!(extract_title_text(&resolved).as_deref(), Some("Tip\u{a0}1"));
     }
@@ -1720,10 +1725,23 @@ mod tests {
             chapter_number: 2,
             is_appendix: false,
         };
-        let resolved = resolve_callout(&mut node, &mut 1, None, Some(&seed));
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, Some(&seed));
         assert_eq!(
             extract_title_text(&resolved).as_deref(),
             Some("Note\u{a0}2.3")
+        );
+    }
+
+    /// Chapters mode without a seed: the callout title shows the live
+    /// chapter from the entry's section path, like the reference text.
+    #[tokio::test]
+    async fn test_crossref_title_uses_live_chapter_in_chapters_mode() {
+        let mut node = crossref_callout_node("note", "nte", "Note", None, None, Some(1));
+        node.plain_data["order"]["section"] = serde_json::json!([2]);
+        let resolved = resolve_callout(&mut node, &mut 1, None, true, None);
+        assert_eq!(
+            extract_title_text(&resolved).as_deref(),
+            Some("Note\u{a0}2.1")
         );
     }
 
@@ -1733,7 +1751,7 @@ mod tests {
     #[tokio::test]
     async fn test_crossref_without_order_keeps_default_title() {
         let mut node = crossref_callout_node("note", "nte", "Note", None, None, None);
-        let resolved = resolve_callout(&mut node, &mut 1, None, None);
+        let resolved = resolve_callout(&mut node, &mut 1, None, false, None);
         assert_eq!(extract_title_text(&resolved).as_deref(), Some("Note"));
     }
 }

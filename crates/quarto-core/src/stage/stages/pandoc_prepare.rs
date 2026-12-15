@@ -40,7 +40,7 @@ impl PipelineStage for PandocPrepareStage {
         input: PipelineData,
         ctx: &mut StageContext,
     ) -> Result<PipelineData, PipelineError> {
-        use super::pandoc_write::{PandocWriteStage, TypstPrepInputs};
+        use super::pandoc_write::PandocWriteStage;
         use crate::pandoc_request::PrepareOptions;
         use crate::stage::RenderedOutput;
 
@@ -58,11 +58,9 @@ impl PipelineStage for PandocPrepareStage {
         // Brand, logo and params only: no font staging or `typst fonts`
         // (those are native effects; the host supplies the font list).
         let write = PandocWriteStage::new();
-        let mut typst: TypstPrepInputs = write.typst_prestep(&doc, ctx, false)?;
-        if ctx.format.identifier == crate::format::FormatIdentifier::Typst {
-            typst.available_fonts = opts.typst_available_fonts.clone();
-        }
-        let prepared = write.prepare(&mut doc, ctx, &opts, &typst)?;
+        let mut inputs = write.prestep(&doc, ctx, false)?;
+        crate::pandoc_target::apply_host_inputs(ctx.format.pandoc_target, &mut inputs, &opts);
+        let prepared = write.prepare(&mut doc, ctx, &opts, &inputs)?;
         ctx.add_diagnostics(prepared.diagnostics);
         ctx.pandoc_request = Some(prepared.request);
         Ok(PipelineData::RenderedOutput(RenderedOutput {
@@ -71,6 +69,7 @@ impl PipelineStage for PandocPrepareStage {
             format: ctx.format.clone(),
             content: String::new(),
             is_intermediate: prepared.is_intermediate,
+            tex_job: None,
             supporting_files: vec![],
             metadata: doc.ast.meta,
             source_context: doc.source_context,

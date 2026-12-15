@@ -2,7 +2,7 @@
  * tests/integration/typst_render_foundations.rs
  * Copyright (c) 2026 Posit, PBC
  *
- * q2-preview hub-parity Plan 6: typst render foundations (`typst_target`,
+ * q2-preview hub-parity Plan 6: typst render foundations (`requested_artifact`,
  * request directory, captures). Tests needing `typst` skip when absent.
  */
 
@@ -52,11 +52,11 @@ fn typst_into_os_temp_dir_fails_on_root() {
     assert!(err.to_string().contains("Q-21-3") || format!("{err:?}").contains("Q-21-3"));
 }
 
-use quarto_core::render_to_file::TypstTarget;
+use quarto_core::render_to_file::RequestedArtifact;
 
 /// Render `a.qmd` (front matter `fm`) in a fresh project with `target`
 /// and return the file names written to the output directory.
-fn render_with_target(fm: &str, target: Option<TypstTarget>) -> Vec<String> {
+fn render_with_target(fm: &str, target: Option<RequestedArtifact>) -> Vec<String> {
     let proj = TempDir::new().unwrap();
     let root = proj.path().canonicalize().unwrap();
     write(&root.join("_quarto.yml"), "project:\n  title: x\n");
@@ -68,7 +68,7 @@ fn render_with_target(fm: &str, target: Option<TypstTarget>) -> Vec<String> {
     let options = RenderToFileOptions {
         output_dir: Some(out.clone()),
         quiet: true,
-        typst_target: target,
+        requested_artifact: target,
         ..Default::default()
     };
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
@@ -93,24 +93,24 @@ macro_rules! require_typst {
 }
 
 #[test]
-fn typst_target_unset_follows_output_ext() {
+fn requested_artifact_unset_follows_output_ext() {
     require_typst!();
     assert_eq!(render_with_target("", None), ["a.pdf"]);
     assert_eq!(render_with_target("output-ext: typ\n", None), ["a.typ"]);
 }
 
 #[test]
-fn typst_target_pdf_overrides_output_ext() {
+fn requested_artifact_pdf_overrides_output_ext() {
     require_typst!();
-    let t = Some(TypstTarget::Pdf);
+    let t = Some(RequestedArtifact::Pdf);
     assert_eq!(render_with_target("output-ext: typ\n", t), ["a.pdf"]);
     assert_eq!(render_with_target("output-ext: typst\n", t), ["a.pdf"]);
 }
 
 #[test]
-fn typst_target_source_writes_source_and_skips_compile() {
+fn requested_artifact_source_writes_source_and_skips_compile() {
     require_typst!();
-    let t = Some(TypstTarget::Source);
+    let t = Some(RequestedArtifact::Source);
     assert_eq!(render_with_target("", t), ["a.typ"]);
     assert_eq!(render_with_target("output-ext: pdf\n", t), ["a.typ"]);
     assert_eq!(render_with_target("output-ext: typ\n", t), ["a.typ"]);
@@ -412,4 +412,46 @@ fn typst_request_directory_renders_images_in_every_project_shape() {
         });
         assert!(!gone.exists());
     }
+}
+
+// ---- requested artifact (plan 1.7) ---------------------------------------
+
+#[test]
+fn requested_artifact_maps_like_the_old_typst_target() {
+    use quarto_core::render_to_file::RequestedArtifact;
+    require_typst!();
+    let render = |fm: &str, requested: Option<RequestedArtifact>| {
+        let proj = TempDir::new().unwrap();
+        let root = proj.path().canonicalize().unwrap();
+        write(&root.join("_quarto.yml"), "project:\n  title: x\n");
+        write(
+            &root.join("a.qmd"),
+            &format!("---\ntitle: T\n{fm}---\n\nHello\n"),
+        );
+        let out = root.join(".quarto/preview-out/t");
+        let options = RenderToFileOptions {
+            output_dir: Some(out.clone()),
+            quiet: true,
+            requested_artifact: requested,
+            ..Default::default()
+        };
+        let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+        render_to_file(&root.join("a.qmd"), "typst", &options, runtime).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("a."))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(render("", None), ["a.pdf"]);
+    assert_eq!(
+        render("output-ext: typ\n", Some(RequestedArtifact::Pdf)),
+        ["a.pdf"]
+    );
+    assert_eq!(
+        render("output-ext: pdf\n", Some(RequestedArtifact::Source)),
+        ["a.typ"]
+    );
 }

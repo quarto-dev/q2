@@ -10,6 +10,7 @@
 pub mod cli;
 pub mod common;
 pub mod config;
+pub mod diagnostics;
 pub mod execute;
 pub mod gh_pages;
 pub mod host;

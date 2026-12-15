@@ -177,6 +177,26 @@ pub(crate) fn drop_knitr_sentinels(map: &mut serde_json::Map<String, Value>) {
     }
 }
 
+/// knitr turns `out.width = 0.5` into `0.5\linewidth` (and `out.height` into `\textheight`);
+/// Quarto's figure layout wants percentages, so `0.5\linewidth` becomes `50%` (hooks.R
+/// `latex_sizes_to_percent`). A value in any other form passes through.
+fn latex_size_to_percent(value: &str, unit: &str) -> String {
+    let number = value
+        .strip_suffix(unit)
+        .and_then(|rest| rest.strip_suffix('\\'))
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .and_then(|n| n.parse::<f64>().ok());
+    match number {
+        Some(n) => {
+            // R prints 15 significant digits, so `0.7 * 100` is `70`, not `70.00000000000001`.
+            let text = format!("{:.10}", n * 100.0);
+            let text = text.trim_end_matches('0').trim_end_matches('.');
+            format!("{text}%")
+        }
+        None => value.to_string(),
+    }
+}
+
 /// Which output fence an option group targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FenceKind {
@@ -263,6 +283,14 @@ pub struct CellOptions {
     fig_align: Vec<String>,
     fig_env: Vec<String>,
     fig_pos: Vec<String>,
+    /// `fig-pos` is set on the cell, even to the empty string (which `fig_pos` may not show).
+    fig_pos_set: bool,
+    /// The document or its format sets `fig-pos` (see [`Self::with_document_fig_pos`]).
+    document_fig_pos: bool,
+    /// One of `layout`, `layout-nrow`, `layout-ncol`, `layout-align`, `layout-valign` is set on
+    /// the cell. `layout` below also holds a `layout-align` taken from `fig-align`, which does
+    /// not count.
+    layout_option_set: bool,
     fig_scap: Vec<String>,
     /// `fig-link`: each image is wrapped in a link (one value, or one per figure).
     fig_link: Vec<String>,
@@ -342,17 +370,59 @@ impl CellOptions {
                     })
             },
         );
+        // An empty `fig-pos: ''` resolves to an empty value that reads as no strings at all,
+        // but it counts as set (plan 9.2 pins this; Quarto 1 tests `!options.figPos`, which an empty
+        // string fails, so the two differ only on this corner).
+        me.fig_pos_set |= resolved
+            .and_then(|c| c.get("fig-pos"))
+            .is_some_and(|v| !v.is_null());
         // The cell's `output` wins over the document's `execute.output` (resolution merged
         // them), so `output: true` on a cell turns a document-level asis off.
         me.output_asis = resolved
             .and_then(|c| c.get("output"))
             .is_some_and(|v| config_to_json(v) == Value::String("asis".to_string()));
+        // `code-summary` is markdown (Q1's `foldcode.lua` parses it), but
+        // resolution already parsed it into inlines, and the plain text
+        // `get` returns would drop `` `x` `` and `**made**` (GH #1519).
+        // Write the inlines back as markdown for the fence attribute.
+        if let Some(markdown) = resolved
+            .and_then(|c| c.get("code-summary"))
+            .and_then(inlines_as_markdown)
+        {
+            me.code_summary = Some(markdown);
+        }
         me
     }
 
     /// Set the output target (OPR-9b): it decides which rich output the presenter picks.
     pub fn with_target(mut self, target: super::inline::InlineTarget) -> Self {
         self.target = Some(target);
+        self
+    }
+
+    /// Say whether the document or its format sets `fig-pos` (plan 9.2): that value counts as
+    /// set, so the LaTeX `fig-pos='H'` default does not apply. No attribute is written for it
+    /// here: `TexFilterParamsContributor` forwards the value in the filter-params blob and
+    /// Quarto 1's `quarto-pre/figures.lua` copies it onto each float. Quarto 1's `defaultFigPos` (hooks.R) and
+    /// Jupyter's `figPos` check the same two places.
+    pub fn with_document_fig_pos(mut self, set: bool) -> Self {
+        self.document_fig_pos = set;
+        self
+    }
+
+    /// Apply the default `fig-pos='H'` (plan 9.2, Quarto 1 `hooks.R:659-668` and
+    /// `jupyter.ts:1624-1632`): the target is one of `pdf`, `latex` and `beamer` (not
+    /// ConTeXt), `code_included` is true, no `fig-pos` is set on the cell (an empty string
+    /// counts as set) or the document, and no layout option is set.
+    pub fn with_default_fig_pos(mut self, code_included: bool) -> Self {
+        if self.target().to_latex
+            && code_included
+            && !self.fig_pos_set
+            && !self.document_fig_pos
+            && !self.layout_option_set
+        {
+            self.fig_pos = vec!["H".to_string()];
+        }
         self
     }
 
@@ -528,10 +598,27 @@ impl CellOptions {
             fig_align: get("fig-align"),
             fig_env: get("fig-env"),
             fig_pos: get("fig-pos"),
+            fig_pos_set: !get("fig-pos").is_empty() || text("fig-pos").is_some(),
+            document_fig_pos: false,
+            layout_option_set: [
+                "layout",
+                "layout-nrow",
+                "layout-ncol",
+                "layout-align",
+                "layout-valign",
+            ]
+            .into_iter()
+            .any(|k| text(k).is_some()),
             fig_scap: get("fig-scap"),
             fig_link: get("fig-link"),
-            out_width: get("out-width"),
-            out_height: get("out-height"),
+            out_width: get("out-width")
+                .iter()
+                .map(|v| latex_size_to_percent(v, "linewidth"))
+                .collect(),
+            out_height: get("out-height")
+                .iter()
+                .map(|v| latex_size_to_percent(v, "textheight"))
+                .collect(),
             out_extra: get("out-extra"),
             prompt: first("prompt").as_deref() == Some("true"),
             // Quarto\'s opts hook (hooks.R): `collapse` with no `comment` sets it to `##`.
@@ -1018,6 +1105,9 @@ impl CellOptions {
             ("lst-cap", &self.lst_cap),
         ] {
             if let Some(v) = value {
+                // The reader decodes `\"` and `\\` in a quoted value, so a
+                // summary such as `Say "hi"` survives the fence.
+                let v = v.replace('\\', "\\\\").replace('"', "\\\"");
                 out.push_str(&format!(" {key}=\"{v}\""));
             }
         }
@@ -1109,6 +1199,17 @@ fn real(v: &ConfigValue) -> Option<f64> {
 }
 
 /// The same for a resolved `ConfigValue`.
+/// A `PandocInlines` value written back as markdown; `None` for any
+/// other value.
+fn inlines_as_markdown(v: &ConfigValue) -> Option<String> {
+    let quarto_pandoc_types::ConfigValueKind::PandocInlines(inlines) = &v.value else {
+        return None;
+    };
+    let mut buf = Vec::new();
+    pampa::writers::qmd::write_inlines_fragment(inlines, &mut buf).ok()?;
+    String::from_utf8(buf).ok()
+}
+
 fn config_strings(v: &ConfigValue) -> Vec<String> {
     if let Some(items) = v.as_array() {
         return items.iter().flat_map(config_strings).collect();
@@ -1347,6 +1448,29 @@ mod tests {
         );
     }
 
+    /// GH #1519: a Jupyter `code-summary` reaches the fence as markdown,
+    /// as knitr's raw string does, not as its plain text.
+    #[test]
+    fn jupyter_code_summary_keeps_its_markdown() {
+        let o = CellOptions::from_config(Some(&config(
+            "code-fold: true\ncode-summary: \"How `x` is **made**\"\n",
+        )));
+        let k = CellOptions::from_knitr(&json!({
+            "code-fold": true,
+            "code-summary": "How `x` is **made**",
+        }));
+        let expected = " code-fold=\"true\" code-summary=\"How `x` is **made**\"";
+        assert_eq!(o.source_attrs(), expected);
+        assert_eq!(k.source_attrs(), expected);
+    }
+
+    /// A `"` or `\\` in a value is escaped, so it cannot end the attribute.
+    #[test]
+    fn source_attr_values_escape_quotes_and_backslashes() {
+        let k = CellOptions::from_knitr(&json!({"code-summary": r#"Say "hi" \ ok"#}));
+        assert_eq!(k.source_attrs(), r#" code-summary="Say \"hi\" \\ ok""#);
+    }
+
     #[test]
     fn jupyter_and_knitr_agree_on_the_same_keys() {
         let yaml = "class.source: a b\nattr.output: foo=bar\ncolumn: margin\ncode-fold: true\nlst-label: lst-a\n";
@@ -1463,7 +1587,10 @@ mod opr_pinning {
         ("warning", "false"),
         ("include", "false"),
         ("code-fold", "true"),
-        ("code-summary", "\"'Show'\""),
+        // Markup-free: the Jupyter side keeps `code-summary` as markdown
+        // (`'Show'` stays quoted), while the knitr input below is built
+        // from the plain text, which a real knitr record never is.
+        ("code-summary", "Show"),
         ("code-overflow", "wrap"),
         ("code-line-numbers", "true"),
         ("code-copy", "false"),

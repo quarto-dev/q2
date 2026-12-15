@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { useMediaQuery } from './useMediaQuery';
+
+export type SidebarDrawerController = {
+  drawerId: string;
+  isDrawer: boolean;
+  drawerOpen: boolean;
+  visible: boolean;
+  sidebarVisible: boolean;
+  toggle: () => void;
+  close: () => void;
+  toggleRef: RefObject<HTMLButtonElement | null>;
+  drawerRef: RefObject<HTMLDivElement | null>;
+  drawerKeyDown: (event: React.KeyboardEvent) => void;
+};
 
 /**
  * Sidebar visibility + drawer behavior (Phase 5 narrow-viewport design,
  * extended after design review): the header toggle is permanent chrome.
  * Above 900px it hides/shows the static sidebar (VS Code style); at
  * ≤900px the sidebar leaves the flex layout and becomes a modal overlay
- * drawer the toggle opens/closes (the CSS lives in Editor.css —
+ * drawer the toggle opens/closes (the CSS lives in SidebarDrawer.css —
  * `.sidebar-drawer` is `display: contents` in the static layout, so the
  * wrapper is layout-transparent there).
  *
@@ -17,8 +31,21 @@ import { useMediaQuery } from './useMediaQuery';
  * `SidebarDrawer` (components/SidebarDrawer.tsx) renders the wrapper +
  * scrim from these values; DocumentTopBar renders the toggle button.
  */
-export function useSidebarDrawer() {
-  const isDrawer = useMediaQuery('(max-width: 900px)');
+export function useSidebarDrawer(containerRef?: RefObject<HTMLElement | null>): SidebarDrawerController {
+  const drawerId = `sidebar-drawer-${useId()}`;
+  const viewportDrawer = useMediaQuery('(max-width: 900px)');
+  const [containerDrawer, setContainerDrawer] = useState(false);
+  useLayoutEffect(() => {
+    const element = containerRef?.current;
+    if (!element) return;
+    const measure = () => setContainerDrawer(element.getBoundingClientRect().width <= 900);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [containerRef]);
+  const isDrawer = containerRef ? containerDrawer : viewportDrawer;
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(true);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
@@ -79,6 +106,7 @@ export function useSidebarDrawer() {
   );
 
   return {
+    drawerId,
     isDrawer,
     drawerOpen,
     visible,

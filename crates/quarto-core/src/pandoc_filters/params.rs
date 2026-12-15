@@ -198,6 +198,8 @@ impl<'a> FilterParamsBuilder<'a> {
                 self.language,
             );
         }
+        // After the registry family: a key already in the blob keeps its value.
+        insert_language_filter_params(&mut blob, self.language);
         insert_numbering_params(&mut blob);
         insert_crossref_numbering_mode(&mut blob, self.format);
         insert_top_level_literals(&mut blob, &self.results_file, self.typst_binary);
@@ -296,6 +298,31 @@ fn insert_language(blob: &mut Map<String, Value>, language: &LanguageTerms) {
     blob.insert("language".to_string(), Value::Object(obj));
 }
 
+/// Top-level language terms for the vendored Lua's `param(key, default)`.
+///
+/// Mirrors Quarto 1's `languageFilterParams` (`filters.ts:466-495`, v1.12.3):
+/// `toc-title-document`, `code-summary`, and every term whose key starts
+/// with `callout-`, `crossref-`, or `environment-` go to the **top level** of
+/// the blob (the whole table also stays under `language`). Without them every
+/// such lookup returns its English default, so `lang: de` and `language:`
+/// overrides never reach the LaTeX `\contentsname` or the callout titles.
+///
+/// A key already in the blob is skipped, so the ref-type registry's
+/// `crossref-<type>-title` and `-prefix` values keep priority; call this
+/// after [`super::crossref_params::insert_crossref_title_prefix_family`].
+fn insert_language_filter_params(blob: &mut Map<String, Value>, language: &LanguageTerms) {
+    for (key, entry) in language.iter() {
+        let wanted = key == "toc-title-document"
+            || key == "code-summary"
+            || key.starts_with("callout-")
+            || key.starts_with("crossref-")
+            || key.starts_with("environment-");
+        if wanted && !blob.contains_key(key) {
+            blob.insert(key.to_string(), json!(entry.value));
+        }
+    }
+}
+
 /// `number-sections`, `number-offset`, `number-depth` — required for API
 /// completeness (Q1's own `quartoFilterParams` always includes them) but
 /// inert under external crossref mode, since the only Lua that reads them
@@ -386,9 +413,9 @@ pub fn set_cli_path(path: PathBuf) {
 /// "knitr"`) degrades safely to `false` for any other value — so
 /// `"markdown"` (Q2's pass-through, non-computational default) is correct
 /// for every render this epic's scope covers. `quarto-environment.paths`'s
-/// `Rscript`/`TinyTexBinDir` have no Q2 equivalent yet (irrelevant to
-/// docx/pptx); both accessors in `init.lua` are called lazily, not at load
-/// time, so an empty string is safe.
+/// `Rscript` has no Q2 equivalent yet (irrelevant to docx/pptx); both
+/// accessors in `init.lua` are called lazily, not at load time, so an empty
+/// string is safe. `TinyTexBinDir` comes from [`tinytex_bin_dir`].
 fn insert_top_level_literals(
     blob: &mut Map<String, Value>,
     results_file: &std::path::Path,
@@ -411,11 +438,51 @@ fn insert_top_level_literals(
         json!({
             "paths": {
                 "Rscript": "",
-                "TinyTexBinDir": "",
+                "TinyTexBinDir": tinytex_bin_dir(),
                 "Typst": typst_binary.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
             }
         }),
     );
+}
+
+/// The TinyTeX `bin/<arch>` directory for the `TinyTexBinDir` param, or `""`.
+///
+/// Quarto 1 fills this from `tinyTexBinDir()`; the vendored Lua reads it
+/// through `quarto.paths.tinytex_bin_dir()` ("undefined, look in `PATH`"
+/// when empty). Cached per process: the param is built on every render of
+/// every format, including formats that never compile LaTeX, and
+/// `find_tinytex` hits the filesystem. The cache never expires, so a TinyTeX
+/// installed while `q2 preview` runs is not seen until it restarts; that is
+/// acceptable because only extensions read the param.
+fn tinytex_bin_dir() -> &'static str {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            tinytex_bin_dir_uncached(&tinytex::Config::from_env())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            String::new()
+        }
+    })
+}
+
+/// The uncached lookup behind [`tinytex_bin_dir`]: filesystem only (no
+/// `PATH`, no spawned process), empty when no TinyTeX is found. Takes the
+/// configuration explicitly so tests can see both states. An invalid
+/// `TINYTEX_DIR` is empty too, logged at `debug`: every Pandoc-hybrid render
+/// builds this param, HTML included, and must not fail over a TeX setting (a
+/// PDF compile reports it).
+#[cfg(not(target_arch = "wasm32"))]
+fn tinytex_bin_dir_uncached(cfg: &tinytex::Config) -> String {
+    tinytex::detect::find_tinytex(cfg)
+        .unwrap_or_else(|e| {
+            tracing::debug!("no TinyTeX bin directory for extensions: {e}");
+            None
+        })
+        .map(|d| d.bin_dir.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// `mediabag-dir` — always present for every Pandoc-hybrid render, mirroring
@@ -580,6 +647,62 @@ mod tests {
         assert!(lang_obj.contains_key("title-block-author-single"));
     }
 
+    /// Plan 6.1: Quarto 1's `languageFilterParams` puts the localized
+    /// `toc-title-document`, `code-summary`, and every `callout-*`,
+    /// `crossref-*`, and `environment-*` term at the **top level** of the
+    /// blob, where the vendored Lua's `param("<key>", default)` reads them.
+    /// A `language:` override must reach those keys.
+    ///
+    /// Revert hunk: removing the `insert_language_filter_params` call makes
+    /// every assertion RED (the keys are only under `language`).
+    #[test]
+    fn test_language_terms_are_top_level_filter_params() {
+        use crate::language::{StructuredTermLayer, TermEntry};
+        use quarto_source_map::SourceInfo;
+
+        let mut layer = StructuredTermLayer::default();
+        layer.terms.insert(
+            "callout-tip-title".to_string(),
+            TermEntry {
+                value: "Custom tip".to_string(),
+                source: SourceInfo::for_test(),
+            },
+        );
+        let language = resolve_language("de", &[layer]);
+        let format = Format::pdf();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+
+        assert_eq!(blob["toc-title-document"], "Inhaltsverzeichnis");
+        assert_eq!(blob["callout-tip-title"], "Custom tip");
+        assert!(blob["environment-proof-title"].is_string());
+        assert!(blob["code-summary"].is_string());
+    }
+
+    /// Plan 6.1 negative control: the ref-type registry keeps priority, so
+    /// the `crossref-<type>-title` and `-prefix` values are exactly what
+    /// `insert_crossref_title_prefix_family` writes on its own.
+    #[test]
+    fn test_registry_family_keeps_priority_over_language_terms() {
+        let language = fixture_language();
+        let format = Format::pdf();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+
+        let mut expected = Map::new();
+        super::super::crossref_params::insert_crossref_title_prefix_family(
+            &mut expected,
+            &registry,
+            &language,
+        );
+        assert!(!expected.is_empty());
+        for (key, value) in &expected {
+            assert_eq!(&blob[key.as_str()], value, "{key} changed");
+        }
+    }
+
     /// T4.8: keys deferred to P7 or later are not stubbed out early.
     ///
     /// Revert hunk: adding a stub contributor call for any of these keys
@@ -695,7 +818,7 @@ mod tests {
         let language = fixture_language();
 
         for target_format in ["html", "q2-preview"] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert!(
@@ -724,7 +847,7 @@ mod tests {
     /// `Pandoc(_)` profile" makes this RED.
     #[test]
     fn test_typst_profile_omits_crossref_numbering() {
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let project = fixture_project(true);
         let registry = RefTypeRegistry::builtin();
         let language = fixture_language();
@@ -733,6 +856,27 @@ mod tests {
         assert!(
             !blob.as_object().unwrap().contains_key("crossref-numbering"),
             "typst must not get crossref-numbering: external, got {blob}"
+        );
+    }
+
+    /// Plan 3.2: the `latex` leg is Route N like typst and epub. Q1's own crossref filters number
+    /// the floats (the vendored `main.lua` rejects `crossref-numbering: external` for a LaTeX
+    /// target), so the blob carries no `crossref-numbering` key, and
+    /// `format-identifier.base-format` is the canonical name `latex`.
+    #[test]
+    fn test_latex_profile_omits_crossref_numbering() {
+        let format = Format::resolve("latex", &crate::early::EarlySettings::default()).unwrap();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let language = fixture_language();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+        assert!(
+            !blob.as_object().unwrap().contains_key("crossref-numbering"),
+            "latex must not get crossref-numbering: external, got {blob}"
+        );
+        assert_eq!(
+            blob["format-identifier"]["base-format"],
+            serde_json::json!("latex")
         );
     }
 
@@ -755,7 +899,7 @@ mod tests {
             ("acm-docx", "docx"),
             ("gfm", "gfm"),
         ] {
-            let format = Format::from_format_string(fmt)
+            let format = Format::resolve(fmt, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {fmt}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert_eq!(
@@ -788,6 +932,77 @@ mod tests {
         assert!(paths.contains_key("Rscript"));
         assert!(paths.contains_key("TinyTexBinDir"));
         assert!(paths.contains_key("Typst"));
+    }
+
+    /// A fake TinyTeX tree `<root>/bin/<arch>/tlmgr`; returns the bin dir.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn fake_tinytex(root: &Path) -> PathBuf {
+        let bin = root.join("bin").join("fake-arch");
+        std::fs::create_dir_all(&bin).unwrap();
+        let tlmgr = bin.join(if cfg!(windows) { "tlmgr.bat" } else { "tlmgr" });
+        std::fs::write(&tlmgr, "").unwrap();
+        make_executable(&tlmgr);
+        bin
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), unix))]
+    fn make_executable(p: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), not(unix)))]
+    fn make_executable(_p: &Path) {}
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn config_with_install_dir(dir: &Path) -> tinytex::Config {
+        let mut cfg = tinytex::Config::default();
+        cfg.install_dir = Some(dir.to_path_buf());
+        cfg
+    }
+
+    /// The lookup fills the value when a TinyTeX tree exists.
+    ///
+    /// Revert hunk: returning `String::new()` unconditionally fails this.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn test_tinytex_bin_dir_uncached_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake_tinytex(tmp.path());
+        let got = tinytex_bin_dir_uncached(&config_with_install_dir(tmp.path()));
+        assert_eq!(Path::new(&got), bin);
+    }
+
+    /// The lookup is empty when the install directory holds no TinyTeX.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn test_tinytex_bin_dir_uncached_not_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(
+            tinytex_bin_dir_uncached(&config_with_install_dir(tmp.path())),
+            ""
+        );
+    }
+
+    /// The cached accessor answers the same twice (a process sees one state).
+    #[test]
+    fn test_tinytex_bin_dir_cached_is_stable() {
+        assert_eq!(tinytex_bin_dir(), tinytex_bin_dir());
+    }
+
+    /// The blob's nested `TinyTexBinDir` carries the accessor's value, not a
+    /// constant (the key-presence guard above cannot tell the difference).
+    #[test]
+    fn test_blob_tinytex_bin_dir_value() {
+        let format = Format::docx();
+        let project = fixture_project(true);
+        let registry = RefTypeRegistry::builtin();
+        let language = fixture_language();
+        let blob = fixture_builder(&format, &project, &registry, &language).build();
+        assert_eq!(
+            blob["quarto-environment"]["paths"]["TinyTexBinDir"],
+            json!(tinytex_bin_dir())
+        );
     }
 
     /// `quarto-cli-path` is emitted only once the CLI registers itself, so
@@ -830,7 +1045,7 @@ mod tests {
         let language = fixture_language();
 
         for target_format in ["docx", "pptx", "typst", "odt"] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             let mediabag_dir = blob["mediabag-dir"].as_str().unwrap_or_else(|| {
@@ -858,7 +1073,8 @@ mod tests {
         assert_eq!(blob["output-divs"], json!(true));
         assert_eq!(blob["page-width"], json!(6.5));
 
-        let pptx = Format::from_format_string("pptx").expect("pptx format");
+        let pptx =
+            Format::resolve("pptx", &crate::early::EarlySettings::default()).expect("pptx format");
         let blob = fixture_builder(&pptx, &project, &registry, &language).build();
         assert_eq!(blob["output-divs"], json!(false));
         assert!(
@@ -994,7 +1210,7 @@ mod tests {
     /// this RED.
     #[test]
     fn test_odt_profile_sets_external_crossref_numbering() {
-        let format = Format::from_format_string("odt").unwrap();
+        let format = Format::resolve("odt", &crate::early::EarlySettings::default()).unwrap();
         let project = fixture_project(true);
         let registry = RefTypeRegistry::builtin();
         let language = fixture_language();
@@ -1021,7 +1237,7 @@ mod tests {
         let language = fixture_language();
 
         for target_format in ["rtf", "fb2", "plain", "docbook"] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert!(
@@ -1041,11 +1257,11 @@ mod tests {
         let registry = RefTypeRegistry::builtin();
         let language = fixture_language();
 
-        let odt = Format::from_format_string("odt").unwrap();
+        let odt = Format::resolve("odt", &crate::early::EarlySettings::default()).unwrap();
         let blob = fixture_builder(&odt, &project, &registry, &language).build();
         assert_eq!(blob["page-width"], json!(6.5));
 
-        let docbook = Format::from_format_string("docbook").unwrap();
+        let docbook = Format::resolve("docbook", &crate::early::EarlySettings::default()).unwrap();
         let blob = fixture_builder(&docbook, &project, &registry, &language).build();
         assert!(
             blob.as_object().unwrap().get("page-width").is_none(),
@@ -1072,7 +1288,8 @@ mod tests {
         let registry = RefTypeRegistry::builtin();
         let language = fixture_language();
 
-        let markdown = Format::from_format_string("markdown").unwrap();
+        let markdown =
+            Format::resolve("markdown", &crate::early::EarlySettings::default()).unwrap();
         let blob = fixture_builder(&markdown, &project, &registry, &language).build();
         assert_eq!(
             blob["output-divs"],
@@ -1090,7 +1307,7 @@ mod tests {
             "gfm",
             "commonmark",
         ] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert_eq!(
@@ -1110,7 +1327,7 @@ mod tests {
     /// gate makes this RED.
     #[test]
     fn test_gfm_sets_external_crossref_numbering() {
-        let format = Format::from_format_string("gfm").unwrap();
+        let format = Format::resolve("gfm", &crate::early::EarlySettings::default()).unwrap();
         let project = fixture_project(true);
         let registry = RefTypeRegistry::builtin();
         let language = fixture_language();
@@ -1138,7 +1355,7 @@ mod tests {
         let language = fixture_language();
 
         for target_format in ["s5", "dzslides", "slidy", "slideous"] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert_eq!(
@@ -1165,7 +1382,7 @@ mod tests {
         let language = fixture_language();
 
         for target_format in ["markdown", "commonmark"] {
-            let format = Format::from_format_string(target_format)
+            let format = Format::resolve(target_format, &crate::early::EarlySettings::default())
                 .unwrap_or_else(|e| panic!("failed to build Format for {target_format}: {e}"));
             let blob = fixture_builder(&format, &project, &registry, &language).build();
             assert!(

@@ -102,12 +102,17 @@ pub struct BookScopeResolution {
     pub diagnostics: Vec<DiagnosticMessage>,
 }
 
-/// Whether `format` can consolidate a whole book into one file (typst, which
-/// also covers pdf, and epub). html, docx and pptx have no whole-book output.
+/// Whether `format` can consolidate a whole book into one file (typst, epub,
+/// docx, and the TeX pair latex and pdf; beamer has no book extension in
+/// Quarto 1). html and pptx have no whole-book output.
 pub fn format_consolidates_book(format: &Format) -> bool {
     matches!(
         format.identifier,
-        FormatIdentifier::Typst | FormatIdentifier::Epub
+        FormatIdentifier::Typst
+            | FormatIdentifier::Epub
+            | FormatIdentifier::Docx
+            | FormatIdentifier::Latex
+            | FormatIdentifier::Pdf
     )
 }
 

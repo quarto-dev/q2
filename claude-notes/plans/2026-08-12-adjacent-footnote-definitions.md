@@ -2,7 +2,7 @@
 title: 'Adjacent footnote definitions merge — the second note is silently lost (bd-adjacent-footnote-definitions-miif1k1z)'
 date: 2026-08-12
 description: 'Stops consecutive `[^id]:` footnote definition lines from merging into one note, which silently drops the second note, by letting a definition line open a block after a paragraph line.'
-status: in-progress  # Design settled 2026-08-12 — **implementation approved and in progress.** See "Design decisions (settled)" below.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #517 (1699b853d): peek_ref_id_specifier in tree-sitter-markdown scanner.c, corpus inline_ref_def.txt
 braid:
   strand: bd-adjacent-footnote-definitions-miif1k1z
   priority: P2

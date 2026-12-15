@@ -77,7 +77,7 @@ use super::binding::{
     display_date, effective_date_style, effective_fields, host_relative_qmd, prose_inlines,
 };
 use super::config::{Listing, ListingCategoriesMode, SortDirection};
-use super::helpers::truncate_inlines_at_space;
+use super::helpers::{host_relative_url, truncate_inlines_at_space};
 use super::item::{FieldSource, ItemOrigin, ItemTarget, ListingItem};
 use crate::dates::DateStyle;
 
@@ -230,8 +230,12 @@ pub fn item_to_config_value(
     }
     m.strings("categories", &item.categories);
 
+    // `item.image` is project-relative after hydration's rebase
+    // (bd-qv2lsab0). Like `path`, the published value resolves from
+    // the host page, so `pandoc.Image(it.image)` works on a page in a
+    // subfolder (GH #1553); `image_html` does the same.
     if let Some(s) = item.image.as_deref() {
-        m.string("image", s);
+        m.string("image", &host_relative_url(s, host_dir));
     }
     if let Some(s) = item.image_alt.as_deref() {
         m.string("image-alt", s);
@@ -707,6 +711,49 @@ mod tests {
             Some("https://example.com/x")
         );
         assert_eq!(items[1].get("origin").unwrap().as_str(), Some("record"));
+    }
+
+    /// `item.image` is project-relative after hydration's rebase; the
+    /// published value resolves from the host page, like `path`, so
+    /// `pandoc.Image(it.image)` works on a page in a subfolder
+    /// (GH #1553). Remote URLs pass through.
+    #[test]
+    fn image_is_host_relative() {
+        let mut beside = item("Beside");
+        beside.image = Some("sub/page/thumb.png".to_string());
+        let mut elsewhere = item("Elsewhere");
+        elsewhere.image = Some("shared/x.png".to_string());
+        let mut remote = item("Remote");
+        remote.image = Some("https://example.com/x.png".to_string());
+        let mut meta = empty_meta();
+        publish_listings(
+            &mut meta,
+            &[resolved("k", vec![beside, elsewhere, remote])],
+            "sub/page",
+        );
+        let items = meta
+            .get_path(&["listings", "k", "items"])
+            .and_then(|v| v.as_array())
+            .unwrap();
+        assert_eq!(items[0].get("image").unwrap().as_str(), Some("thumb.png"));
+        assert_eq!(
+            items[1].get("image").unwrap().as_str(),
+            Some("../../shared/x.png")
+        );
+        assert_eq!(
+            items[2].get("image").unwrap().as_str(),
+            Some("https://example.com/x.png")
+        );
+
+        // At the project root the stored path is already page-relative.
+        let mut root = item("Root");
+        root.image = Some("sub/page/thumb.png".to_string());
+        let mut meta = empty_meta();
+        publish_listings(&mut meta, &[resolved("k", vec![root])], "");
+        assert_eq!(
+            first_item(&meta, "k").get("image").unwrap().as_str(),
+            Some("sub/page/thumb.png")
+        );
     }
 
     #[test]

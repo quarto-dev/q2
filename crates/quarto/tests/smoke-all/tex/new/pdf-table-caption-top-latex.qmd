@@ -1,0 +1,21 @@
+---
+title: Table caption on top, in the PDF
+format:
+  pdf:
+    keep-tex: true
+tbl-cap-location: top
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: TCAPTOP, role: Decoration}
+            relation: above
+            object: {text: CELLTOP, role: Decoration}
+---
+
+| Head | Value |
+|------|-------|
+| CELLTOP | 1 |
+
+: TCAPTOP caption {#tbl-top}

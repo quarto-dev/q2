@@ -683,8 +683,8 @@ fn render_active_page_preview(project_dir: &Path, active: &Path) -> WasmPassTwoO
     // For q2-preview the format is HTML-based with
     // `pipeline_kind = Some("preview")`; that's what the renderer
     // and `AstTransformsStage` dispatch on.
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,
@@ -985,8 +985,8 @@ fn render_to_preview_ast_renderer_with_attribution_surfaces_keys() {
     let vfs_root = project.dir.join(".quarto/project-artifacts");
     let renderer = RenderToPreviewAstRenderer::new(&vfs_root).with_attribution(attribution_json);
 
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,

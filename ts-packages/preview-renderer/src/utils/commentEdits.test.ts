@@ -18,8 +18,11 @@ import {
     COMMENT_CONTAINER_CLASS,
     appendCommentToBlock,
     commentLineBreaksAllowed,
+    commentInlinesToText,
     commentTextToInlines,
+    editCommentInBlock,
     makeCommentSpan,
+    replaceCommentContent,
 } from './commentEdits';
 
 const S = (c: string) => ({ t: 'Str', c });
@@ -169,5 +172,83 @@ describe('appendCommentToBlock', () => {
     it('returns null for a block that cannot hold a comment', () => {
         expect(appendCommentToBlock({ t: 'HorizontalRule' }, comment)).toBeNull();
         expect(appendCommentToBlock({ t: 'Div', c: [['', ['note'], []], []] }, comment)).toBeNull();
+    });
+});
+
+describe('commentInlinesToText', () => {
+    it('is the inverse of commentTextToInlines for plain comments', () => {
+        for (const text of ['a', 'hello world', 'one\ntwo', 'a\n\nb', '*x* # y']) {
+            expect(commentInlinesToText(lines(text))).toBe(text);
+        }
+    });
+
+    it('flattens formatting to its text', () => {
+        const rich = [
+            { t: 'Emph', c: [S('em')] },
+            SP,
+            { t: 'Code', c: [['', [], []], 'x = 1'] },
+            { t: 'SoftBreak' },
+            { t: 'Link', c: [['', [], []], [S('link')], ['https://example.com', '']] },
+        ] as InlineNode[];
+        expect(commentInlinesToText(rich)).toBe('em x = 1 link');
+    });
+});
+
+describe('replaceCommentContent', () => {
+    it('replaces the content of the index-th comment, counted across slots', () => {
+        const first = makeCommentSpan([S('one')] as InlineNode[]);
+        const second = makeCommentSpan([S('two')] as InlineNode[]);
+        const slots = [[S('x'), first] as InlineNode[], [second] as InlineNode[]];
+        expect(replaceCommentContent(slots, 1, [S('new')] as InlineNode[])).toBe(true);
+        expect(slots).toEqual([[S('x'), first], [makeCommentSpan([S('new')] as InlineNode[])]]);
+    });
+
+    it('returns false when there is no such comment', () => {
+        expect(replaceCommentContent([[S('x')] as InlineNode[]], 0, [S('new')] as InlineNode[])).toBe(false);
+    });
+});
+
+describe('editCommentInBlock', () => {
+    const edited = [S('a'), LB, S('b')] as InlineNode[];
+
+    it('rewrites one comment in place, leaving the others and the input untouched', () => {
+        const first = makeCommentSpan([S('one')] as InlineNode[]);
+        const second = makeCommentSpan([S('two')] as InlineNode[]);
+        const para: BlockNode = { t: 'Para', c: [S('Text.'), first, SP, S('more'), second] as InlineNode[] };
+        const before = structuredClone(para);
+        const out = editCommentInBlock(para, 0, edited);
+        expect(para).toEqual(before);
+        expect(out).toEqual({
+            t: 'Para',
+            c: [S('Text.'), makeCommentSpan(edited), SP, S('more'), second],
+        });
+    });
+
+    it('keeps the comment span attributes', () => {
+        const span = { t: 'Span', c: [['c1', ['quarto-edit-comment'], [['k', 'v']]], [S('old')]] } as InlineNode;
+        const out = editCommentInBlock({ t: 'Para', c: [span] } as BlockNode, 0, edited);
+        expect(out).toEqual({
+            t: 'Para',
+            c: [{ t: 'Span', c: [['c1', ['quarto-edit-comment'], [['k', 'v']]], edited] }],
+        });
+    });
+
+    it('edits a comment inside a comment container', () => {
+        const code = { t: 'CodeBlock', c: [['', [], []], 'x'] };
+        const old = makeCommentSpan([S('old')] as InlineNode[]);
+        const other = makeCommentSpan([S('other')] as InlineNode[]);
+        const container: BlockNode = {
+            t: 'Div',
+            c: [['', [COMMENT_CONTAINER_CLASS], []], [code, { t: 'Para', c: [other, old] }]],
+        };
+        expect(editCommentInBlock(container, 1, edited)).toEqual({
+            t: 'Div',
+            c: [['', [COMMENT_CONTAINER_CLASS], []], [code, { t: 'Para', c: [other, makeCommentSpan(edited)] }]],
+        });
+    });
+
+    it('returns null when the block has no such comment', () => {
+        expect(editCommentInBlock({ t: 'Para', c: [S('x')] } as BlockNode, 0, edited)).toBeNull();
+        expect(editCommentInBlock({ t: 'CodeBlock', c: [['', [], []], 'x'] }, 0, edited)).toBeNull();
     });
 });

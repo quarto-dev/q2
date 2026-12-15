@@ -114,6 +114,21 @@ describe('seedExampleProjects', () => {
     expect(result?.failed).toEqual(['example-meeting-notes']);
   });
 
+  it('propagates cancellation without scaffolding later examples', async () => {
+    const cancelled = new Error('Workspace operation was cancelled');
+    cancelled.name = 'AbortError';
+    const deps = makeDeps({
+      createNewProject: vi.fn(async () => {
+        throw cancelled;
+      }),
+    });
+
+    await expect(seedExampleProjects(deps)).rejects.toBe(cancelled);
+    expect(deps.createProject).toHaveBeenCalledOnce();
+    expect(deps.createProject).toHaveBeenCalledWith('example-meeting-notes', 'Meeting Notes');
+    expect(deps.log).not.toHaveBeenCalled();
+  });
+
   it('does nothing when no choice is flagged as seed', async () => {
     const deps = makeDeps({
       getProjectChoices: vi.fn(async () => [{ id: 'default', name: 'Default', description: 'd' }]),

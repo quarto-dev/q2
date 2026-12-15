@@ -6,7 +6,7 @@
  * content changes.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   analyzeDocument,
   type Symbol,
@@ -103,6 +103,7 @@ export function useIntelligence(
       setDiagnostics([]);
       setFoldingRanges([]);
       setError(null);
+      setLoading(false);
       return;
     }
 
@@ -118,6 +119,7 @@ export function useIntelligence(
 
     // Skip if nothing is enabled
     if (!enableSymbols && !enableDiagnostics && !enableFoldingRanges) {
+      setLoading(false);
       return;
     }
 
@@ -181,23 +183,28 @@ export function useIntelligence(
     }, debounceMs);
   }, [doAnalyze, debounceMs]);
 
-  /**
-   * Immediate refresh (bypasses debounce).
-   * Used when path changes.
-   */
-  const immediateRefresh = useCallback(() => {
-    // Clear any pending refresh
+  // Invalidate requests at commit, but defer state updates out of the effect.
+  useLayoutEffect(() => {
+    currentPathRef.current = path;
+    refreshCounterRef.current += 1;
+
     if (refreshTimeoutRef.current) {
       clearTimeout(refreshTimeoutRef.current);
       refreshTimeoutRef.current = null;
     }
-    doAnalyze();
-  }, [doAnalyze]);
 
-  // Refresh when path changes (immediate, no debounce)
-  useEffect(() => {
-    immediateRefresh();
-  }, [path, immediateRefresh]);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) {
+        void doAnalyze();
+      }
+    });
+
+    return () => {
+      active = false;
+      refreshCounterRef.current += 1;
+    };
+  }, [path, doAnalyze]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -207,17 +214,6 @@ export function useIntelligence(
       }
     };
   }, []);
-
-  // Clear state when path becomes null
-  useEffect(() => {
-    if (!path) {
-      setSymbols([]);
-      setDiagnostics([]);
-      setFoldingRanges([]);
-      setError(null);
-      setLoading(false);
-    }
-  }, [path]);
 
   return {
     symbols,

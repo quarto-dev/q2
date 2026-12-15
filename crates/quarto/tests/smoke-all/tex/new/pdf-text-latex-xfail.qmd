@@ -1,0 +1,36 @@
+---
+title: PDF_TITLE_UNIQUE
+author: Ada Lovelace
+format:
+  pdf:
+    keep-tex: true
+    toc: true
+    number-sections: true
+_quarto:
+  tests:
+    pdf:
+      ensurePdfRegexMatches:
+        -
+          - 'See Section 1, Figure 1 and Table 1\.'
+        - []
+---
+
+# First section {#sec-first}
+
+BODY_PARAGRAPH_ONE with a note.[^n]
+
+[^n]: FOOTNOTE_BODY_TEXT
+
+## Sub section
+
+![FIGURE_CAPTION_TEXT](img/elephant.jpg){#fig-elephant width=30%}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: TABLE_CAPTION_TEXT {#tbl-one}
+
+# Second section
+
+See @sec-first, @fig-elephant and @tbl-one.

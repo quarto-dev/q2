@@ -800,7 +800,8 @@ mod tests {
     #[tokio::test]
     async fn website_revealjs_uses_toc_title_document() {
         let project = make_project_of_kind(crate::project::ProjectKind::Website);
-        let revealjs = Format::from_format_string("revealjs").expect("revealjs format");
+        let revealjs = Format::resolve("revealjs", &crate::early::EarlySettings::default())
+            .expect("revealjs format");
         let title = title_for(meta_with_terms(), &project, &revealjs).await;
         assert_eq!(
             title, "Table of contents",

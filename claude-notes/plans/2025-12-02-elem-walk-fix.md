@@ -1,5 +1,5 @@
 ---
-title: 'Fix elem:walk{} Traversal Order'
+title: 'Fix `elem:walk{}` Traversal Order'
 date: 2025-12-02
 description: 'Changes the `elem:walk{}` method in `types.rs` to use the same four-pass and topdown traversal semantics as document-level Lua filtering, via a shared traversal module.'
 braid:
@@ -176,7 +176,7 @@ pub fn walk_inlines_topdown(lua: &Lua, filter: &Table, inlines: &[Inline]) -> Re
 
 ## Test Cases
 
-### Test 1: elem:walk{} Traversal Order
+### Test 1: `elem:walk{}` Traversal Order
 
 ```lua
 local order = {}
@@ -204,7 +204,7 @@ function test_filter()
 end
 ```
 
-### Test 2: blocks:walk{} Four-Pass Order
+### Test 2: `blocks:walk{}` Four-Pass Order
 
 ```lua
 local blocks = pandoc.Blocks{
@@ -295,12 +295,12 @@ local result2 = para:walk { Str = function(e) return pandoc.Str(e.text:upper()) 
 3. Verify all existing tests pass
 4. Add topdown traversal to the module (depends on k-478)
 5. Update `types.rs` to use the new module
-6. Add new tests for elem:walk{}
+6. Add new tests for `elem:walk{}`
 7. Verify Pandoc compatibility
 
 ## Dependencies
 
-- **Depends on k-478**: Topdown traversal implementation should be done first or in parallel, as elem:walk{} needs to support both traversal modes.
+- **Depends on k-478**: Topdown traversal implementation should be done first or in parallel, as `elem:walk{}` needs to support both traversal modes.
 
 ## Notes
 

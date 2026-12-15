@@ -49,6 +49,12 @@ automerge = { version = "0.12.0", features = ["utf16-indexing"] }
 # Automerge sync (samod).
 samod = { version = "0.16.0", features = ["tokio", "axum", "tungstenite"] }
 
+# Our own websocket dial with handshake headers (dialer.rs): an
+# authenticated upstream needs `Authorization: Bearer`, which samod's
+# dial_websocket cannot send. Matches samod's tungstenite 0.27.
+tokio-tungstenite = { version = "0.27.0", features = ["native-tls"] }
+tungstenite = { version = "0.27.0" }
+
 # Async streams (for samod event handling)
 futures = "0.3"
 
@@ -113,10 +119,6 @@ tempfile = "3"
 rsa = { version = "0.9", features = ["pem", "getrandom"] }
 base64 = "0.22"
 parking_lot = "0.12"
-# UDS transport tests (bd-mfapk5yl): websocket client over unix sockets,
-# matching the version quarto-hub-provider uses for BearerDialer.
-tokio-tungstenite = "0.27.0"
-tungstenite = "0.27.0"
 
 [target.'cfg(unix)'.dev-dependencies]
 # Signals (SIGTERM for graceful-shutdown tests) and setuid/setgid for the

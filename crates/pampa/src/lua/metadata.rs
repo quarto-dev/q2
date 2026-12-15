@@ -194,11 +194,13 @@ impl UserData for LuaMetaProxy {
     }
 }
 
-/// Register `quarto.metadata.get` and the `meta` global for `meta`.
+/// Register `quarto.metadata.get` and the `meta` global for `meta`, and
+/// set `quarto.doc.language` from it (GH #1569).
 ///
-/// Both read a snapshot of `meta` taken now; a filter that rewrites
+/// All three read a snapshot of `meta` taken now; a filter that rewrites
 /// metadata sees its own changes through its `Meta` handler, not here.
 pub fn register_quarto_metadata(lua: &Lua, meta: &ConfigValue) -> Result<()> {
+    super::quarto_doc::set_doc_language(lua, meta)?;
     let root = Rc::new(meta.clone());
 
     let quarto: Table = lua.globals().get("quarto")?;

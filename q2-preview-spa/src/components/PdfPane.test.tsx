@@ -5,10 +5,20 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 const show = vi.fn(async (_pdf: Uint8Array, _opts: { key: string; fileName: string }) => {});
 const dispose = vi.fn();
 vi.mock('@quarto/pdf-viewer', () => ({ mountPdfViewer: vi.fn(() => ({ show, dispose })) }));
+let pollers: Array<{ path: string; onStatus: (s: TexStatus) => void; stop: ReturnType<typeof vi.fn> }> = [];
+vi.mock('@quarto/preview-runtime/texProgress', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@quarto/preview-runtime/texProgress')>()),
+  startTexStatusPoll: vi.fn((path: string, onStatus: (s: TexStatus) => void) => {
+    const stop = vi.fn();
+    pollers.push({ path, onStatus, stop });
+    return stop;
+  }),
+}));
 vi.mock('@quarto/preview-runtime', () => ({
   vfsReadFile: vi.fn(() => ({ success: true, content: 'edited text\n' })),
 }));
 
+import type { TexStatus } from '@quarto/preview-runtime/texProgress';
 import { DEBOUNCE_MS, PdfPane } from './PdfPane';
 
 interface Pending {
@@ -30,6 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   pending = [];
+  pollers = [];
   ignoreAbort = false;
   vi.stubGlobal(
     'fetch',
@@ -189,5 +200,103 @@ describe('PdfPane', () => {
     );
     expect(screen.getByText(/1 warning/)).not.toBeNull();
     expect(screen.getByRole('note').textContent).toContain('2 code cells not executed');
+  });
+});
+
+// The payload of `q2 render bad.qmd --to pdf --json-errors` (raw `x_1` in a `{=latex}` block), captured from the
+// real binary (plan 6.8a's `diagnostic_to_json`), plus a second diagnostic with a detail block.
+const TEX_FAILURE = {
+  kind: 'error',
+  title: 'LaTeX compilation failed',
+  code: 'Q-28-6',
+  problem: 'Missing $ inserted.\n<inserted text> \n$\nl.173 x_\n      1 outside math \\undefinedcmd',
+  hints: ['You may need to put $ $ around an expression in this file.', 'See `bad.log` for more information.'],
+  details: [],
+};
+const TEX_WITH_DETAIL = {
+  kind: 'error',
+  title: 'Undefined control sequence',
+  code: 'Q-28-6',
+  hints: [],
+  details: [{ kind: 'info', content: 'l.12 \\undefinedcmd\n             {x}' }],
+};
+const TEX_WARNING = {
+  kind: 'warning',
+  title: 'LaTeX warning',
+  problem: 'Package microtype Warning: Unable to apply patch `footnote` on input line 170.',
+  hints: ['Set `latex-clean: false` to keep the log and auxiliary files.'],
+  details: [{ kind: 'note', content: 'input line 170\n  \\footnote' }],
+};
+
+describe('PdfPane diagnostics (plan 8.6)', () => {
+  it('shows every diagnostic of a tex failure, each with its hints and detail blocks, line breaks kept', async () => {
+    render(<PdfPane path="doc.qmd" contentTick={0} onBack={null} />);
+    await flush();
+    await answer(0, jsonResponse(422, { error: 'The document did not compile.', diagnostics: [TEX_FAILURE, TEX_WITH_DETAIL] }));
+    const pres = [...screen.getByRole('alert').querySelectorAll('pre')];
+    expect(pres).toHaveLength(2);
+    expect(pres[0].textContent).toBe(
+      [
+        'Q-28-6',
+        'LaTeX compilation failed',
+        'Missing $ inserted.\n<inserted text> \n$\nl.173 x_\n      1 outside math \\undefinedcmd',
+        'You may need to put $ $ around an expression in this file.',
+        'See `bad.log` for more information.',
+      ].join('\n'),
+    );
+    expect(pres[1].textContent).toBe('Q-28-6\nUndefined control sequence\nl.12 \\undefinedcmd\n             {x}');
+  });
+
+  it('shows the hints and details of a warning, beside the PDF, which stays visible', async () => {
+    render(<PdfPane path="doc.qmd" contentTick={0} onBack={null} />);
+    await flush();
+    await answer(0, pdfResponse([1], { 'x-q2-diagnostics': encodeURIComponent(JSON.stringify([TEX_WARNING])) }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(show).toHaveBeenCalledTimes(1);
+    const warnings = document.querySelector('.q2-pdf-pane__warnings') as HTMLElement;
+    expect(warnings.querySelector('summary')?.textContent).toBe('1 warning');
+    const text = warnings.querySelector('pre')?.textContent ?? '';
+    expect(text).toContain('Package microtype Warning');
+    expect(text).toContain('Set `latex-clean: false` to keep the log and auxiliary files.');
+    expect(text).toContain('input line 170\n  \\footnote');
+  });
+
+  it('shows no warnings strip when the build had none', async () => {
+    render(<PdfPane path="doc.qmd" contentTick={0} onBack={null} />);
+    await flush();
+    await answer(0, pdfResponse([1]));
+    expect(document.querySelector('.q2-pdf-pane__warnings')).toBeNull();
+  });
+});
+
+describe('PdfPane progress (plan 8.7)', () => {
+  it('polls the status of the path while the compile is in flight and shows its text in the spinner and the chip', async () => {
+    render(<PdfPane path="doc.qmd" contentTick={0} onBack={null} />);
+    await flush();
+    expect(pollers).toHaveLength(1);
+    expect(pollers[0].path).toBe('doc.qmd');
+    expect(screen.getByRole('status').textContent).toBe('Compiling…');
+    await act(async () => pollers[0].onStatus({ state: 'queued', reason: 'other-build' }));
+    expect(screen.getByRole('status').textContent).toBe('Waiting for another TeX build to finish…');
+    await answer(0, pdfResponse([1]));
+    expect(pollers[0].stop).toHaveBeenCalled();
+    expect(screen.queryByText(/Waiting for another/)).toBeNull();
+
+  });
+
+  it('shows the chip text on a recompile, falls back to Updating…, and stops polling when superseded or unmounted', async () => {
+    const view = render(<PdfPane path="doc.qmd" contentTick={0} onBack={null} />);
+    await flush();
+    await answer(0, pdfResponse([1]));
+    view.rerender(<PdfPane path="doc.qmd" contentTick={1} onBack={null} />);
+    await flush(DEBOUNCE_MS);
+    expect(pollers).toHaveLength(2);
+    expect(screen.getByRole('status').textContent).toBe('Updating…');
+    await act(async () => pollers[1].onStatus({ state: 'running', progress: { event: 'installing_package', name: 'booktabs', index: 1, of: 2 } }));
+    expect(screen.getByRole('status').textContent).toBe('Installing the TeX package booktabs (1 of 2)…');
+    await act(async () => pollers[1].onStatus({ state: 'running' }));
+    expect(screen.getByRole('status').textContent).toBe('Updating…');
+    view.unmount();
+    expect(pollers[1].stop).toHaveBeenCalled();
   });
 });

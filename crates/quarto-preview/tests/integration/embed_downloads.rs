@@ -165,3 +165,88 @@ async fn the_existing_400s_are_unchanged() {
         assert_eq!(reply.status, 400, "{path} {format}: {}", reply.text());
     }
 }
+
+/// Plan 8.9 (D48): `format: latex` returns the `.tex` text under a `.tex` file name, for a
+/// document of any own format (the caller's key beats the document's), built in place beside
+/// the source as `q2 render --to latex` does (D33, D44).
+#[tokio::test(flavor = "multi_thread")]
+async fn latex_returns_the_tex_source_for_a_document_of_any_own_format() {
+    if !require(&["pandoc"]) {
+        return;
+    }
+    let default_doc = "---\ntitle: T\n---\n\nHello TeX source.\n";
+    let pdf_doc = "---\ntitle: T\nformat: pdf\n---\n\nHello TeX source.\n";
+    let typst_doc = "---\ntitle: T\nformat: typst\n---\n\nHello TeX source.\n";
+    for (name, doc) in [
+        ("sub/html.qmd", default_doc),
+        ("sub/pdf.qmd", pdf_doc),
+        ("sub/typst.qmd", typst_doc),
+    ] {
+        let server = boot(&[(name, doc.as_bytes())]).await;
+        let reply = post(
+            &server,
+            "/api/preview/render",
+            json!({ "path": name, "format": "latex", "content": doc }),
+        )
+        .await;
+        assert_eq!(reply.status, 200, "{name}: {}", reply.text());
+        let text = reply.text();
+        assert!(text.contains("\\documentclass"), "{name}: {text}");
+        assert!(text.contains("Hello TeX source."), "{name}: {text}");
+        let stem = std::path::Path::new(name)
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            reply
+                .disposition()
+                .contains(&format!("filename=\"{stem}.tex\"")),
+            "{name}: {}",
+            reply.disposition()
+        );
+        // In place: the `.tex` is beside the source, and no request directory is left.
+        assert!(
+            server.root.join(format!("sub/{stem}.tex")).exists(),
+            "{name}"
+        );
+        assert!(
+            super::render_routes_support::preview_out_is_clean(&server.root),
+            "{name}"
+        );
+    }
+}
+
+/// The editor's text is what renders, not the disk copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn latex_renders_the_editor_text() {
+    if !require(&["pandoc"]) {
+        return;
+    }
+    let server = boot(&[("doc.qmd", b"STALE disk text.\n".as_slice())]).await;
+    let reply = post(
+        &server,
+        "/api/preview/render",
+        json!({ "path": "doc.qmd", "format": "latex", "content": "FRESH editor text.\n" }),
+    )
+    .await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert!(reply.text().contains("FRESH editor text."));
+    assert!(!reply.text().contains("STALE"));
+}
+
+/// A TeX family key that is not a table row is still a 400 (`pdf` is a document format, not a
+/// download key; the artifact keys are `latex` and `latex-pdf`).
+#[tokio::test]
+async fn an_unsupported_tex_key_is_still_400() {
+    let server = boot(&[("doc.qmd", b"hi\n".as_slice())]).await;
+    for format in ["pdf", "beamer", "context"] {
+        let reply = post(
+            &server,
+            "/api/preview/render",
+            json!({ "path": "doc.qmd", "format": format }),
+        )
+        .await;
+        assert_eq!(reply.status, 400, "{format}: {}", reply.text());
+    }
+}

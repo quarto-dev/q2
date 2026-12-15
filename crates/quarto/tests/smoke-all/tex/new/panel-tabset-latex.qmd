@@ -1,0 +1,47 @@
+---
+title: Tab groups
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\subsubsection\{Tab A\}\s*TAB\\_A\\_BODY\s*\\subsubsection\{Tab B\}\s*TAB\\_B\\_BODY'
+          - '\\subsection\{Tab C\}\s*TAB\\_C\\_BODY\s*\\subsection\{Tab D\}\s*TAB\\_D\\_BODY'
+          - '\\paragraph\{Deep E\}\s*TAB\\_E\\_BODY\s*\\paragraph\{Deep F\}\s*TAB\\_F\\_BODY'
+        -
+          - 'panel-tabset'
+          - 'tabset'
+          - 'class='
+          - '<ul'
+---
+
+::: {.panel-tabset}
+### Tab A
+
+TAB_A_BODY
+
+### Tab B
+
+TAB_B_BODY
+:::
+
+::: {.panel-tabset}
+## Tab C
+
+TAB_C_BODY
+
+## Tab D
+
+TAB_D_BODY
+:::
+
+::: {.panel-tabset}
+##### Deep E
+
+TAB_E_BODY
+
+##### Deep F
+
+TAB_F_BODY
+:::

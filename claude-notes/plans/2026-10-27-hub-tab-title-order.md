@@ -1,6 +1,7 @@
 ---
 title: 'hub-client: project name before filename in the browser tab title'
 date: 2026-10-27
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #934 (hooks/useDocumentTitle.ts, useDocumentTitle.test.ts)
 description: 'GH #930. Swap the Editor tab title from "file — project — Quarto Hub" to "project — file — Quarto Hub" so narrow tabs show which project they belong to.'
 ---
 

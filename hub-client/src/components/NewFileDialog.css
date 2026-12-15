@@ -12,20 +12,23 @@
 }
 
 /* Text file form */
-.text-file-form .folder-input {
+:where(.qh-scope) .text-file-form .folder-input, :where(.qh-scope):is(.text-file-form) .folder-input {
   margin-bottom: 14px;
 }
 
 /* Folder, File type and Filename rows: label and control on one line. */
-.text-file-form .folder-input,
-.text-file-form .file-type-input,
-.text-file-form .filename-input {
+:where(.qh-scope) .text-file-form .folder-input,
+:where(.qh-scope):is(.text-file-form) .folder-input,
+:where(.qh-scope) .text-file-form .file-type-input,
+:where(.qh-scope):is(.text-file-form) .file-type-input,
+:where(.qh-scope) .text-file-form .filename-input,
+:where(.qh-scope):is(.text-file-form) .filename-input {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.text-file-form .file-type-input {
+:where(.qh-scope) .text-file-form .file-type-input, :where(.qh-scope):is(.text-file-form) .file-type-input {
   /* Grid, not flex: the label centers against the button row alone,
      and the custom-extension field (when shown) drops to a second row
      under the buttons rather than pushing the label off-center. */
@@ -35,9 +38,12 @@
   margin-bottom: 14px;
 }
 
-.text-file-form .folder-input label,
-.text-file-form .file-type-input label,
-.text-file-form .filename-input label {
+:where(.qh-scope) .text-file-form .folder-input label,
+:where(.qh-scope):is(.text-file-form) .folder-input label,
+:where(.qh-scope) .text-file-form .file-type-input label,
+:where(.qh-scope):is(.text-file-form) .file-type-input label,
+:where(.qh-scope) .text-file-form .filename-input label,
+:where(.qh-scope):is(.text-file-form) .filename-input label {
   margin-bottom: 0;
   flex-shrink: 0;
   min-width: 72px;
@@ -45,19 +51,19 @@
 
 /* File type picker: a row of icon radio buttons, plus the custom
    extension field when "Other" is chosen. */
-.file-type-picker {
+:where(.qh-scope) .file-type-picker, :where(.qh-scope):is(.file-type-picker) {
   /* Its children (choices, custom field) become grid items of
      .file-type-input directly. */
   display: contents;
 }
 
-.file-type-choices {
+:where(.qh-scope) .file-type-choices, :where(.qh-scope):is(.file-type-choices) {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.file-type-choice {
+:where(.qh-scope) .file-type-choice, :where(.qh-scope):is(.file-type-choice) {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -67,34 +73,36 @@
   line-height: 1.2;
 }
 
-.file-type-choice.checked {
+:where(.qh-scope) .file-type-choice.checked, :where(.qh-scope):is(.file-type-choice.checked) {
   background: var(--sidebar-drag-bg);
   border-color: var(--sidebar-drop-accent);
   color: var(--editor-text);
 }
 
-.file-type-choice-icon {
+:where(.qh-scope) .file-type-choice-icon, :where(.qh-scope):is(.file-type-choice-icon) {
   display: inline-flex;
 }
 
-.file-type-choice-label {
+:where(.qh-scope) .file-type-choice-label, :where(.qh-scope):is(.file-type-choice-label) {
   font-size: 11px;
   font-family: var(--font-mono);
 }
 
 /* "Other" is a word, not an extension: lighter so it doesn't read as
    a literal suffix beside .qmd / .md / .yml. */
-.file-type-choice-label--other {
+:where(.qh-scope) .file-type-choice-label--other, :where(.qh-scope):is(.file-type-choice-label--other) {
   color: var(--editor-text-muted);
 }
 
-.text-file-form .folder-input > .folder-picker,
-.text-file-form .filename-input > input {
+:where(.qh-scope) .text-file-form .folder-input > .folder-picker,
+:where(.qh-scope):is(.text-file-form) .folder-input > .folder-picker,
+:where(.qh-scope) .text-file-form .filename-input > input,
+:where(.qh-scope):is(.text-file-form) .filename-input > input {
   flex: 1;
   min-width: 0;
 }
 
-.text-file-form label {
+:where(.qh-scope) .text-file-form label, :where(.qh-scope):is(.text-file-form) label {
   display: block;
   margin-bottom: 8px;
   color: var(--editor-text-dim);
@@ -102,7 +110,7 @@
 }
 
 /* Upload form */
-.drop-zone {
+.qh-dialog .drop-zone {
   border: 2px dashed var(--dialog-input-border);
   border-radius: var(--radius-md);
   padding: 32px;
@@ -115,43 +123,43 @@
   justify-content: center;
 }
 
-.drop-zone.drag-over {
+.qh-dialog .drop-zone.drag-over {
   border-color: var(--dialog-tab-active);
   background: var(--posit-teal-alpha-08);
 }
 
-.drop-zone .drop-icon {
+.qh-dialog .drop-zone .drop-icon {
   font-size: 48px;
   margin-bottom: 12px;
 }
 
-.drop-zone p {
+.qh-dialog .drop-zone p {
   margin: 0 0 8px;
   color: var(--editor-text-muted);
   font-size: 14px;
 }
 
-.drop-zone .hint {
+.qh-dialog .drop-zone .hint {
   color: var(--editor-text-muted);
   font-size: 12px;
 }
 
-.drop-zone .size-hint {
+.qh-dialog .drop-zone .size-hint {
   color: var(--editor-text-muted);
   font-size: 11px;
   margin-top: 12px;
 }
 
-.drop-zone .browse-btn {
+.qh-dialog .drop-zone .browse-btn {
   margin-top: 4px;
 }
 
 /* File previews */
-.file-previews {
+.qh-dialog .file-previews {
   width: 100%;
 }
 
-.file-preview {
+.qh-dialog .file-preview {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -161,25 +169,25 @@
   margin-bottom: 8px;
 }
 
-.file-preview.has-error {
+.qh-dialog .file-preview.has-error {
   background: var(--dialog-danger-bg);
   border: 1px solid var(--dialog-danger-border);
 }
 
-.file-preview img {
+.qh-dialog .file-preview img {
   width: 48px;
   height: 48px;
   object-fit: cover;
   border-radius: var(--radius-xs);
 }
 
-.file-preview .file-icon {
+.qh-dialog .file-preview .file-icon {
   font-size: 32px;
   width: 48px;
   text-align: center;
 }
 
-.file-preview .file-info {
+.qh-dialog .file-preview .file-info {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -187,7 +195,7 @@
   gap: 2px;
 }
 
-.file-preview .file-name-input {
+.qh-dialog .file-preview .file-name-input {
   width: 100%;
   padding: 4px 8px;
   background: var(--dialog-file-input-bg);
@@ -198,35 +206,35 @@
   box-sizing: border-box;
 }
 
-.file-preview .file-name-input:focus {
+.qh-dialog .file-preview .file-name-input:focus {
   border-color: var(--dialog-tab-active);
 }
 
-.file-preview .file-name-input:focus-visible {
+.qh-dialog .file-preview .file-name-input:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 1px;
 }
 
-.file-preview .file-name-input:disabled {
+.qh-dialog .file-preview .file-name-input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.file-preview.has-error .file-name-input {
+.qh-dialog .file-preview.has-error .file-name-input {
   border-color: var(--editor-error);
 }
 
-.file-preview .file-size {
+.qh-dialog .file-preview .file-size {
   color: var(--editor-text-muted);
   font-size: 11px;
 }
 
-.file-preview .file-error {
+.qh-dialog .file-preview .file-error {
   color: var(--editor-error);
   font-size: 11px;
 }
 
-.file-preview .remove-btn {
+.qh-dialog .file-preview .remove-btn {
   background: none;
   border: none;
   color: var(--editor-text-muted);
@@ -236,11 +244,11 @@
   transition: color 0.2s;
 }
 
-.file-preview .remove-btn:hover {
+.qh-dialog .file-preview .remove-btn:hover {
   color: var(--editor-error);
 }
 
-.add-more-btn {
+.qh-dialog .add-more-btn {
   width: 100%;
   padding: 12px;
   background: var(--dialog-file-preview-bg);
@@ -252,34 +260,34 @@
   transition: all 0.2s;
 }
 
-.add-more-btn:hover {
+.qh-dialog .add-more-btn:hover {
   background: var(--dialog-add-more-hover-bg);
   border-color: var(--dialog-file-input-border);
   color: var(--editor-text-dim);
 }
 
 /* Template selector */
-.template-selector {
+:where(.qh-scope) .template-selector, :where(.qh-scope):is(.template-selector) {
   margin-bottom: 16px;
 }
 
-.template-selector label {
+:where(.qh-scope) .template-selector label, :where(.qh-scope):is(.template-selector) label {
   display: block;
   margin-bottom: 8px;
   color: var(--editor-text-dim);
   font-size: 14px;
 }
 
-.template-selector select:disabled {
+:where(.qh-scope) .template-selector select:disabled, :where(.qh-scope):is(.template-selector) select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
-.filename-input {
+:where(.qh-scope) .filename-input, :where(.qh-scope):is(.filename-input) {
   margin-bottom: 0;
 }
 
-.filename-input label {
+:where(.qh-scope) .filename-input label, :where(.qh-scope):is(.filename-input) label {
   display: block;
   margin-bottom: 8px;
   color: var(--editor-text-dim);

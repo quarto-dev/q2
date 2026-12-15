@@ -81,8 +81,8 @@ describe('fetchPreviewConfig', () => {
 });
 
 describe('wasmRenderOptions and pdfMetadata', () => {
-  it('no flags changes nothing', () => {
-    expect(wasmRenderOptions(undefined)).toBeUndefined();
+  it('no flags still carries the native capability', () => {
+    expect(wasmRenderOptions(undefined)).toEqual({ nativeRender: true });
     expect(pdfMetadata(undefined)).toEqual({ 'book-scope': 'chapter' });
   });
 
@@ -90,8 +90,9 @@ describe('wasmRenderOptions and pdfMetadata', () => {
     expect(wasmRenderOptions({ to: 'typst', metadata: { toc: true } })).toEqual({
       to: 'typst',
       metadata: { toc: true },
+      nativeRender: true,
     });
-    expect(wasmRenderOptions({ metadata: { toc: true } })).toEqual({ metadata: { toc: true } });
+    expect(wasmRenderOptions({ metadata: { toc: true } })).toEqual({ metadata: { toc: true }, nativeRender: true });
   });
 
   it("the pane's chapter scope wins over a CLI book-scope", () => {

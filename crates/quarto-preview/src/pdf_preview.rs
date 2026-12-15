@@ -1,10 +1,13 @@
-//! `POST /api/preview/pdf`: the inline, supersede-aware PDF for a typst
-//! document's preview pane (epic E1, Plan 9).
+//! `POST /api/preview/pdf`: the inline, supersede-aware PDF for a document's
+//! preview pane (epic E1, Plan 9; the TeX family, plan 8.1).
 //!
 //! Body `{ path, content?, metadata?, attributionJson? }`, the shared contract of
 //! [`crate::render_helper`]: the response is `application/pdf` without
-//! `Content-Disposition`. The render is `typst-pdf` (E8: a PDF whatever
-//! `output-ext` says).
+//! `Content-Disposition`. The artifact key comes from the document's resolved
+//! selection ([`crate::render_helper::pdf_route_key`], D32): a TeX-family
+//! document renders `latex-pdf`, built in place beside the source as `q2 render`
+//! builds it (D33, D44), and anything else renders `typst-pdf`. Either way it is
+//! a PDF whatever `output-ext` says (E8).
 //!
 //! **Latest wins, per path.** While a render of a path runs, a newer request
 //! for it replaces the older one. The newer request waits (asynchronously,
@@ -16,7 +19,7 @@
 //! `spawn_blocking`.
 //!
 //! The slot is owned by the handler until `spawn_blocking`, then moved into
-//! the closure: it is released when the blocking task finishes (the request
+//! the closure: it is released when the blocking task finishes (a typst request
 //! directory is gone by then), not when a client disconnect drops the handler
 //! future. Several tabs on one path therefore coalesce.
 
@@ -30,15 +33,16 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use quarto_core::pandoc_request::formats::TYPST_PDF_KEY;
 use quarto_core::stage::Cancellation;
+use quarto_core::stage::stages::TexProgress;
 use quarto_hub::context::SharedContext;
 use serde::Deserialize;
 use tokio::sync::Notify;
 
 use crate::render_helper::{
     CancelOnDrop, RenderJob, RenderOutcome, locate, may_render_book, note_stale_scope,
-    outcome_response, render_blocking, request_metadata, resolve_all_captures, resolve_captures,
+    outcome_response, pdf_route_key, render_blocking, request_metadata, resolve_all_captures,
+    resolve_captures,
 };
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +74,10 @@ struct PathSlot {
     waiting: usize,
     /// The running render's cancellation, set when a newer request arrives.
     running: Option<Cancellation>,
+    /// The running render waits for another TeX build's compile lock (plan 8.3).
+    build_waiting: bool,
+    /// The latest compile event of the running render (plan 8.3).
+    event: Option<TexProgress>,
 }
 
 struct Slots {
@@ -101,6 +109,8 @@ impl Drop for SlotGuard {
             if let Some(slot) = map.get_mut(&self.key) {
                 slot.busy = false;
                 slot.running = None;
+                slot.build_waiting = false;
+                slot.event = None;
                 if slot.waiting == 0 {
                     map.remove(&self.key);
                 }
@@ -164,6 +174,8 @@ async fn acquire(key: &str, cancel: &Cancellation) -> Acquired {
             if !slot.busy {
                 slot.busy = true;
                 slot.running = Some(cancel.clone());
+                slot.build_waiting = false;
+                slot.event = None;
                 return Acquired::Won(SlotGuard {
                     key: key.to_string(),
                 });
@@ -194,9 +206,20 @@ pub async fn pdf_handler(
         Acquired::Won(slot) => slot,
         Acquired::Superseded => return superseded(),
     };
+    // The key follows the document's resolved selection (D32): the TeX family renders
+    // `latex-pdf`, anything else the typst PDF. Front matter only, but file I/O, so off the
+    // async threads.
+    let format_key = {
+        let (path, content, metadata) = (abs_path.clone(), body.content.clone(), metadata.clone());
+        tokio::task::spawn_blocking(move || {
+            pdf_route_key(&path, content.as_deref(), metadata.as_ref())
+        })
+        .await
+        .unwrap_or(quarto_core::pandoc_request::formats::TYPST_PDF_KEY)
+    };
     // Captures come from the sidecar entry of this path only (E10).
     let captures = resolve_captures(&ctx, &body.path).await;
-    let all_captures = if may_render_book(TYPST_PDF_KEY, metadata.as_ref()) {
+    let all_captures = if may_render_book(format_key, metadata.as_ref()) {
         resolve_all_captures(&ctx).await
     } else {
         Default::default()
@@ -206,7 +229,7 @@ pub async fn pdf_handler(
     }
     let job = RenderJob {
         abs_path,
-        format_key: TYPST_PDF_KEY.to_string(),
+        format_key: format_key.to_string(),
         content: body.content,
         metadata,
         attribution_json: body.attribution_json,
@@ -214,6 +237,7 @@ pub async fn pdf_handler(
         all_captures,
         hub_root,
         cancellation: cancel.clone(),
+        slot_key: Some(body.path.clone()),
     };
     let outcome = tokio::task::spawn_blocking(move || {
         let _slot = slot;
@@ -230,6 +254,72 @@ pub async fn pdf_handler(
         )
             .into_response(),
     }
+}
+
+/// Query of `GET /api/preview/status`.
+#[derive(Debug, Deserialize)]
+pub struct StatusQuery {
+    pub path: String,
+}
+
+/// Record a compile report of the render that holds `key`'s slot. Reports for a slot nobody
+/// holds (a render that already ended) are dropped.
+pub(crate) fn report_progress(key: &str, progress: TexProgress) {
+    let mut map = lock();
+    let Some(slot) = map.get_mut(key) else {
+        return;
+    };
+    if !slot.busy {
+        return;
+    }
+    match progress {
+        TexProgress::Waiting => slot.build_waiting = true,
+        TexProgress::Resumed => slot.build_waiting = false,
+        event => {
+            slot.build_waiting = false;
+            slot.event = Some(event);
+        }
+    }
+}
+
+/// The wire answer for a path's slot. The `progress` of a running render is the crate's
+/// serialized `Event`; SSE (strand `bd-j639bp7b`) would carry the same value.
+fn snapshot(key: &str) -> serde_json::Value {
+    use serde_json::json;
+    let map = lock();
+    let Some(slot) = map.get(key) else {
+        return json!({ "state": "idle" });
+    };
+    if slot.waiting > 0 {
+        // The newest request is parked behind the previous render of this path.
+        return json!({ "state": "queued", "reason": "previous-render" });
+    }
+    if !slot.busy {
+        return json!({ "state": "idle" });
+    }
+    if slot.build_waiting {
+        return json!({ "state": "queued", "reason": "other-build" });
+    }
+    match &slot.event {
+        Some(TexProgress::Event(event)) => match serde_json::to_value(event) {
+            Ok(progress) => json!({ "state": "running", "progress": progress }),
+            Err(_) => json!({ "state": "running" }),
+        },
+        _ => json!({ "state": "running" }),
+    }
+}
+
+/// Axum handler for `GET /api/preview/status?path=...`: the progress snapshot of the TeX
+/// build for a path (polling, D35). `locate` answers a path the index does not know, so the
+/// endpoint cannot probe other paths.
+pub async fn status_handler(
+    State(ctx): State<SharedContext>,
+    axum::extract::Query(query): axum::extract::Query<StatusQuery>,
+) -> Response {
+    if let Err(response) = locate(&ctx, &query.path) {
+        return response;
+    }
+    Json(snapshot(&query.path)).into_response()
 }
 
 fn superseded() -> Response {

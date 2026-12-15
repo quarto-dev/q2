@@ -529,7 +529,6 @@ test.describe('preview→editor scroll sync on click', () => {
     test.beforeEach(async ({ page }, testInfo) => {
         if (testInfo.workerIndex > 0) await page.waitForTimeout(1000);
         await page.addInitScript(() => {
-            localStorage.setItem('qh-view-mode', 'both');
             localStorage.setItem('quarto-hub:preferences', JSON.stringify({
                 version: 1,
                 scrollSyncEnabled: true,

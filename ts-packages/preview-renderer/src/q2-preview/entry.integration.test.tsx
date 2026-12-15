@@ -31,6 +31,15 @@ vi.mock('react-dom/client', () => ({
 }));
 vi.mock('katex/dist/katex.min.css', () => ({}));
 
+// GH #1592: the iframe must load the vendored Bootstrap Icons CSS, or
+// every `bi-*` icon (navbar and dropdown entries, sidebar tools, ...)
+// renders blank. The factory runs only if the entry imports the file.
+const bootstrapIcons = vi.hoisted(() => ({ loaded: false }));
+vi.mock('../../../../resources/bootstrap-icons/bootstrap-icons.css', () => {
+    bootstrapIcons.loaded = true;
+    return {};
+});
+
 // The entry imports `installLinkHandlers` and the framework. Keep the
 // real ones — they're side-effect-free at import time.
 
@@ -133,6 +142,12 @@ describe('q2-preview/entry UPDATE_THEME handler', () => {
         expect(themeLinks()).toHaveLength(0);
         expect(createUrlSpy).not.toHaveBeenCalled();
         expect(revokeUrlSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe('q2-preview/entry Bootstrap Icons', () => {
+    test('imports the vendored bootstrap-icons.css', () => {
+        expect(bootstrapIcons.loaded).toBe(true);
     });
 });
 

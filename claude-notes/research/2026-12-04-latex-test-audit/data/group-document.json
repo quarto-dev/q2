@@ -1,0 +1,373 @@
+{
+  "group": "document-level",
+  "features": [
+    {
+      "deepwiki_no": 16,
+      "name": "Section numbering (number-sections, number-depth)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified (secnumdepth on/off/depth in .tex, numbers and depth in PDF text)",
+      "tests": [
+        {"path": "tex/new/section-numbering-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "number-sections plus number-depth: 2; asserts \\setcounter{secnumdepth}{2} and must-not secnumdepth{-\\maxdimen. Would fail if the depth were dropped or numbering turned off."},
+        {"path": "tex/new/section-numbering-off-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Default (no number-sections): asserts secnumdepth{-\\maxdimen} and forbids any secnumdepth{digit}. Matches the Q1 template.tex else-branch."},
+        {"path": "tex/new/pdf-section-numbers-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Compiles and reads PDF text: '1 SECALPHA', '1.1 SECBETA', '2 SECGAMMA' present and '1.1.1 SECDELTA' absent (depth 2). Measures the rendered result, not just the counter line."},
+        {"path": "tex/q1/2023/09/22/beamer-numsec.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Beamer with number-sections; asserts '{1 Section}' and '{1.1 Subsection}' in the kept .tex. Presence only, no must-not, and beamer rather than the article class."},
+        {"path": "tex/new/pdf-text-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Incidental: number-sections with '1 First section', '1.1 Sub section' in PDF text. Confirms numbering in a mixed document; not the primary target."},
+        {"path": "tex/new/headings-latex.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "Sets number-sections: false but never asserts secnumdepth; it checks unnumbered headings emit \\section*{...} plus \\addcontentsline. A broken number-sections=false would still pass (e.g. numbered output still yields \\section{Level one})."}
+      ],
+      "expect_fail_assessment": "No expect-fail for this feature. The cross-reference numbering xfails (pdf-crossref-section-latex-xfail, pdf-theorem-ref-number-latex-xfail) are about 'Section ' prefix text, correctly attributed to plan 3.6/4.2.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/2022/11/01/3126.qmd", "formats": ["pdf"], "portable": true, "note": "number-sections with number-offset: -1, no assertions today; could be ported with a '\\setcounter{secnumdepth}' / PDF-number check. number-offset is untested in q2."}
+      ],
+      "new_test_spec": null,
+      "notes": "Gaps: number-sections without number-depth (Q1 template defaults secnumdepth to 5) and number-offset are unasserted. Depth is verified only at 2. Unnumbered-heading behavior under numbering (.unnumbered) is covered in toc-lists-latex."
+    },
+    {
+      "deepwiki_no": 17,
+      "name": "Heading level auto-shift (shift-heading-level-by -1 when number-sections and no H1)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for the shift-applies path; the no-shift conditions are unverified",
+      "tests": [
+        {"path": "tex/q1/2026/10/05/issue-14982-level-two.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "number-sections, only ## headings, footnote in title: asserts \\section{Only level two} and forbids \\subsection{Only level two}. Fails if the shift is missing. The pdf spec checks the kept .tex."},
+        {"path": "tex/q1/2026/10/05/issue-14982.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Document with H1 plus footnote in author: asserts \\section{Introduction}, \\subsection{First Hypothesis}, so the shift must NOT apply when an H1 exists (the footnote-hides-H1 bug). Only the pdf spec runs here (typst spec is separate)."},
+        {"path": "tex/new/pdf-heading-shift-latex.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "PDF text check of shifted numbers. False-pass: without the shift the PDF reads '0.1 HSHIFTONE', '0.1.1 HSHIFTTWO', '0.2 HSHIFTTHREE'; the must-match regexes '\\b1\\s+HSHIFTONE', '\\b1\\.1\\s+HSHIFTTWO', '\\b2\\s+HSHIFTTHREE' match the tails of those strings (\\b holds after the dot), and none of the must-not regexes ('\\b0\\s+HSHIFTONE', '\\b0\\.1\\s+HSHIFTTWO', '\\b1\\.2\\s+HSHIFTTHREE') matches them either. It could pass with the shift absent; it needs '(?<![\\d.])1\\s+HSHIFTONE' or '0\\.1\\s+HSHIFTONE' as the must-not."}
+      ],
+      "expect_fail_assessment": "No expect-fail for this feature.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/2025/01/10/issue-11835-b.qmd", "formats": ["latex"], "portable": true, "note": "format latex, number-sections: true, '## Section' only; must-not 'subsection{Section}'. Not ported to q2 (absent from the survey). Easy .tex assertion; add the positive '\\section{Section}'."},
+        {"path": "tests/docs/smoke-all/2022/11/01/3126.qmd", "formats": ["pdf"], "portable": true, "note": "number-sections with ## headings and number-offset: -1; no assertions."}
+      ],
+      "new_test_spec": "Conditions in format-pdf.ts (v1.11.9 lines ~298-313) that suppress the shift are untested. (a) No shift without number-sections: doc `format: latex`, only '## Alpha'; must '\\\\subsection\\{Alpha\\}'; must-not '\\\\section\\{Alpha\\}'. (b) A user value wins: number-sections: true, shift-heading-level-by: 0, '## Alpha'; must '\\\\subsection\\{Alpha\\}'; must-not '\\\\section\\{Alpha\\}'. (c) top-level-division: chapter or section disables auto-shift (same shape).",
+      "notes": "The positive path has a strong .tex test (level-two). The PDF-level test is the only one in the 'new' set and is weak (see above). Shift under lang/other classes not tested."
+    },
+    {
+      "deepwiki_no": 24,
+      "name": "PDF standard conformance (pdf-standard: PDF/A, PDF/UA, PDF/X; pdf-version)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified for \\DocumentMetadata{pdfversion, pdfstandard, tagging}; message wording, alt-text handling and verapdf validation known-missing via expect-fail",
+      "tests": [
+        {"path": "tex/q1/pdf-standard/latex-pdfa1b.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "a-1b: asserts \\DocumentMetadata{, pdfversion=1.4, pdfstandard={a-1b}. Checks the inferred version, which is the Q1 kStandardRequiredVersion rule."},
+        {"path": "tex/q1/pdf-standard/latex-pdfa3b.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "a-3b: pdfversion=1.7 and pdfstandard={a-3b}."},
+        {"path": "tex/q1/pdf-standard/pdfa-2b.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "a-2b: pdfversion=1.7, pdfstandard={a-2b}, and must-not tagging=on (basic level)."},
+        {"path": "tex/q1/pdf-standard/latex-pdfa-accessible.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "a-2a: pdfstandard={a-2a} and tagging=on. Does not assert the inferred pdfversion=1.7."},
+        {"path": "tex/q1/pdf-standard/latex-pdfversion.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "pdf-standard: '1.7' alone: pdfversion=1.7 present, tagging=on absent. Good must-not."},
+        {"path": "tex/q1/pdf-standard/pdfversion-numeric.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "YAML numeric 2.0 handled as pdfversion=2.0."},
+        {"path": "tex/q1/pdf-standard/latex-combined.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "['1.7', a-2b]: pdfversion=1.7 and pdfstandard={a-2b}."},
+        {"path": "tex/q1/pdf-standard/latex-multi-standard.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "[a-4f, ua-2]: pdfstandard={a-4f,ua-2} (comma join) plus tagging=on."},
+        {"path": "tex/q1/pdf-standard/latex-ua1-filtered.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "[a-2b, ua-1]: unsupported ua-1 filtered; exact pdfstandard={a-2b} would fail if 'a-2b,ua-1' were emitted."},
+        {"path": "tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Twin holding the Q1 WARN text \"PDF standard 'ua-1' is not supported by LaTeX\"; q2 words it 'LaTeX does not support PDF standard(s) ua-1; they were ignored.'"},
+        {"path": "tex/q1/pdf-standard/latex-unsupported-warning.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "a-1a is unsupported, but the only assertion is noErrors. A q2 that wrote pdfstandard={a-1a} (invalid for LaTeX) or no handling at all would still pass; it never asserts the absence of \\DocumentMetadata."},
+        {"path": "tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Twin holding the warning text; fails on wording only."},
+        {"path": "tex/q1/pdf-standard/ua-compliant.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "ua-2: DocumentMetadata, pdfstandard={ua-2}, tagging=on. The negated printsMessage 'Document language not set' passes vacuously unless q2 emits that exact message."},
+        {"path": "tex/q1/pdf-standard/ua-missing-title.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Same .tex markers as ua-compliant for a document without a title; the title-missing behavior is held in the xfail twin."},
+        {"path": "tex/q1/pdf-standard/ua-missing-title-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Needs the verapdf 'PDF validation failed for ua-2' WARN. Reason D2 (verapdf deferred) names a design deferral that Q1 itself conditions on verapdf being installed."},
+        {"path": "tex/q1/pdf-standard/ua-missing-alt.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "ua-2 markers only; the file's comment about a missing-alt warning is not asserted (no printsMessage on the pdf spec)."},
+        {"path": "tex/q1/pdf-standard/ua-figure-missing-alt.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "ua-2 markers plus \\begin{figure}; the figure env would exist without pdf-standard, so only the DocumentMetadata lines measure the feature."},
+        {"path": "tex/q1/pdf-standard/ua2-unlabeled-figure-caption.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "ua-2 markers; negated printsMessage on a verapdf failure passes trivially because q2 does not run verapdf."},
+        {"path": "tex/q1/pdf-standard/ua-image-alt-text.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "The comment says alt text MUST reach \\includegraphics[alt=...], but the regexes check only DocumentMetadata lines, and the negated 'Missing alt text' message passes vacuously. A q2 that drops fig-alt entirely still passes."},
+        {"path": "tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the real gap: fig-alt is not written as includegraphics[alt=...]. Regex 'includegraphics\\[.*alt=' uses '.' which does not cross a wrapped line, a minor weakness."},
+        {"path": "tex/q1/pdf-standard/caption-not-alt-ua.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "Named for 'caption must not become alt text' but asserts only the DocumentMetadata lines; a q2 that copies the caption into alt= passes (and does, per the xfail twin)."},
+        {"path": "tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the caption-as-alt gap with a must-not 'includegraphics\\[.*alt=' plus the tagpdf missing-alt WARN. Legitimate, accessibility-relevant."},
+        {"path": "tex/q1/pdf-standard/ua-math-test.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "pdf spec is noErrors only, no .tex assertion; passes for any compilable output, including one with pdf-standard ignored."},
+        {"path": "tex/q1/pdf-standard/ua-math-with-alt.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "pdf spec is noErrors only (equation alt= attribute never asserted in .tex)."},
+        {"path": "tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd", "run_status": "expected-fail", "exercises": false, "measures": "weak", "assessment": "Typst-only spec (eq alt= on typst output); does not exercise the LaTeX path. Its reason names Typst, so it is out of scope for LaTeX coverage."}
+      ],
+      "expect_fail_assessment": "Legitimate: caption-not-alt-ua-xfail and ua-image-alt-text-xfail name real behavioral gaps vs Q1 (alt handling). The two warning-wording xfails are legitimate against the Q1 v1.11.9 message ('PDF standard X is not supported by LaTeX and will be ignored') but are cosmetic wording differences; consider matching the wording or accepting a looser regex. ua-missing-title-xfail (D2 verapdf) is a deliberate deferral. ua-math-with-alt-xfail is a Typst gap, not LaTeX.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/pdf-standard/alt-test.qmd", "formats": ["default (html)"], "portable": false, "note": "pdf-standard: ua-1 with a svg figure; no assertions or latex spec."},
+        {"path": "tests/docs/render/pdf-standard-env.qmd", "formats": ["pdf"], "portable": false, "note": "QUARTO_PDF_STANDARD environment variable path; a render test, not smoke-all."}
+      ],
+      "new_test_spec": "Untested Q1 behaviors: (1) PDF/X standards (x-4, x-4p ...): doc with pdf-standard: x-4; must '\\\\DocumentMetadata\\{', 'pdfstandard=\\{x-4\\}'; must-not 'tagging=on'. (2) lang forwarded into the map: lang: en plus pdf-standard: a-2b; must 'lang=en' and 'xmp=true'. (3) a-2u / a-3u / a-4 variants for version inference. (4) Unsupported-only standard (a-1a): must-not '\\\\DocumentMetadata'. (5) KOMA guard: pdf-standard set with default scrartcl; must 'komascript_documentmetadata_test'.",
+      "notes": "DeepWiki's 'pdf-version' is not a separate key in Quarto 1 v1.11.9: the version is a pdf-standard entry (1.4-1.7, 2.0). Tests treat it that way. Because .tex regexes don't need a TeX run, most of this coverage is cheap and robust. Several passing documents carry a verapdf 'not_os: windows' run guard but q2 does not run verapdf, so the validation assertions are untestable here."
+    },
+    {
+      "deepwiki_no": 25,
+      "name": "KOMA-Script document class defaults (scrartcl, DIV=11, numbers=noendperiod, KOMAoption)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified",
+      "tests": [
+        {"path": "tex/new/koma-defaults-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Exact class line '[letterpaper, DIV=11, numbers=noendperiod]{scrartcl}', \\KOMAoption{captions}{tableheading} and parskip=half; must-not figureheading and the plain article class. Matches format-pdf.ts for table-heading default."},
+        {"path": "tex/new/koma-options-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "lang: de, classoption DIV=14, fig-cap-location top: asserts ngerman,letterpaper,DIV=14 and captions {tableheading,figureheading}; forbids DIV=11 and numbers=noendperiod. Covers user override and the de exception."},
+        {"path": "tex/new/koma-article-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "documentclass: article disables KOMA: asserts plain article class and forbids scrartcl, KOMAoption and DIV=11."},
+        {"path": "tex/new/class-geometry-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Explicit scrartcl with user classoption, papersize and geometry; checks options flow. Does not distinguish user-set scrartcl from the default KOMA path."}
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": "Gap: tbl-cap-location: bottom must switch to tablesignature (nothing in tex/ asserts 'tablesignature'). Doc: `format: latex`, `tbl-cap-location: bottom`, one captioned table. must '\\\\KOMAoption\\{captions\\}\\{tablesignature\\}'; must-not 'tableheading'. Also untested: a custom template or template-partials turns KOMA off (usingCustomTemplates), and documentclass scrreprt/scrbook keeps KOMA.",
+      "notes": "The three new/koma documents were written for the epic (no Q1 smoke tests exist for this). Regexes pin option order exactly, which is brittle but faithful to Q1 output."
+    },
+    {
+      "deepwiki_no": 26,
+      "name": "Brand YAML integration for LaTeX",
+      "coverage": "weak",
+      "q2_status": "known-missing via expect-fail (brand shortcode unknown to q2, Q-16-3); the brand: key under latex has no passing test",
+      "tests": [
+        {"path": "tex/new/brand/brand-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "brand: _brand.yml with {{< brand color primary >}} and a palette name; asserts the resolved '\\#aa3322' text and forbids '?brand'. Would fail if the shortcode were unresolved; it currently does fail. It is the only brand test and has no passing sibling."}
+      ],
+      "expect_fail_assessment": "Legitimate: the Q1 shortcode handler (shortcodes-handlers.lua handle_brand) is format-independent, so Q1 resolves brand color in LaTeX. No assertion covers anything beyond the shortcode.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/brand/**", "formats": ["html", "revealjs", "typst", "dashboard"], "portable": false, "note": "All brand smoke tests target html/typst/revealjs. The only pdf mention is a book project _quarto.yml with a pdf format key, no LaTeX assertions."},
+        {"path": "tests/docs/smoke-all/2025/12/09/13775-brand-typst-citeproc.qmd", "formats": ["typst"], "portable": false, "note": "Typst brand font handling."}
+      ],
+      "new_test_spec": "Q1 v1.11.9 has no brand-specific LaTeX color/font output that I could find (typst-brand-yaml.lua is typst-only; format-pdf.ts has no brand code), so the only portable behavior is the shortcode. Add a passing guard: `format: latex`, `brand: _brand.yml`, body 'Plain text.' ; must '\\\\documentclass', 'Plain text\\.'; must-not 'Q-16', '\\{\\{<'. It proves the brand: key does not break a LaTeX render. Add `{{< brand logo ... >}}` only if q2 intends to support it.",
+      "notes": "Could not confirm DeepWiki's 'colors via metaInjectLatex' claim in v1.11.9: meta.lua's metaInjectLatex calls (lines 11, 36, 42) mention no brand. Treat as unverified."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Table of contents, toc options, list of figures and tables (toc, toc-depth, toc-title, lof, lot)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified",
+      "tests": [
+        {"path": "tex/new/toc-lists-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts contentsname override, tocdepth=2, \\tableofcontents, \\listoffigures, \\listoftables, plus unnumbered heading addcontentsline; must-not \\subsubsection. Each option has its own marker."},
+        {"path": "tex/new/toc-lists-latex-xfail.qmd", "run_status": "expected-fail", "exercises": false, "measures": "weak", "assessment": "Twin holds only the 'Section~\\ref' cross-reference prefix gap, not a toc/lof/lot assertion."},
+        {"path": "tex/new/pdf-toc-lof-latex.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "PDF text. False-pass: the regex 'Contents' matches the document title 'Contents and lists in the PDF', so it does not prove a TOC heading; 'Figure 1: LOFCAP' matches the body caption as well as the LOF entry. 'List of Figures', 'List of Tables', and the 'TOCALPHA ... N' entries do carry the measurement."},
+        {"path": "tex/new/pdf-text-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "toc: true: asserts \\tableofcontents and 'Table of contents' in the PDF."}
+      ],
+      "expect_fail_assessment": "Not about toc. Correctly attributed to cross-reference prefixes (plan 4.2).",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/2023/09/19/issue-6907.qmd", "formats": ["pdf"], "portable": true, "note": "xelatex, scrartcl, toc and lof with a footnote in a figure caption; no assertions today. Could add '\\listoffigures' and a footnote-in-caption check."},
+        {"path": "tests/docs/smoke-all/2024/01/08/8174.qmd", "formats": ["pdf"], "portable": true, "note": "custom float with latex-list-of-description; asserts no table* env."}
+      ],
+      "new_test_spec": null,
+      "notes": "Not covered: toc-location, lof-title/lot-title, toc: false suppressing \\tableofcontents, colorlinks on TOC."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Title block (title, subtitle, author, date, abstract) and PDF metadata (pdftitle, pdfauthor, subject, keywords)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for title/subtitle/date/abstract and pdftitle/subject/keywords; author handling known-missing for plain-string author lists (bd-xq04dzru)",
+      "tests": [
+        {"path": "tex/new/title-block-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts \\title, \\subtitle, \\author{A \\and B}, \\date, pdftitle and the \\maketitle then abstract environment; must-not empty \\date{}. Author is given as name maps."},
+        {"path": "tex/new/title-block-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds pdfauthor={Ada Lovelace; Charles Babbage}. The reason text also mentions '\\author with \\and', which the passing sibling shows works for map authors, so the reason is partly stale."},
+        {"path": "tex/new/pdf-metadata-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "ensurePdfMetadata (title, first author, keywords) plus pdftitle/pdfsubject/pdfkeywords regexes in the .tex. Reads the compiled PDF info."},
+        {"path": "tex/new/pdf-metadata-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds 'Ada Lovelace; Charles Babbage' joining for plain-string authors (q2 emits no separator and an empty \\author{}). Real, user-visible bug."},
+        {"path": "tex/new/pdf-metadata-special-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Special characters (& % #) in title survive into the PDF info dict; checks metadata only, not the .tex escaping."},
+        {"path": "tex/new/pdf-text-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Title and author text appear in the PDF; the author line failure is in the xfail twin pdf-text-latex-xfail.qmd (expected-fail) with the missing 'See Section 1' text."},
+        {"path": "tex/new/pdf-text-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds 'See Section 1, Figure 1 and Table 1.' The reason also cites the empty \\author{} (bd-xq04dzru) even though the regex checks only the reference text."},
+        {"path": "tex/q1/2024/02/08/latex-escape.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Escape of underscores in labels and captions; must-not the unescaped form."}
+      ],
+      "expect_fail_assessment": "Legitimate: both pdfauthor xfails name a concrete Q1 behavior (separator-joined authors); the title-block-latex-xfail reason over-claims (\\author with \\and works for map authors).",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Not covered: author affiliations/orcid, date: today, title-block-style, missing title, multiple abstracts, `thanks`. Note that the same author data passes in map form and fails in string form, so tests should cover both shapes."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Fonts and PDF engines (pdf-engine, mainfont, tectonic, xelatex, lualatex)",
+      "coverage": "weak",
+      "q2_status": "implemented-and-verified for lualatex fonts and fallback; xelatex only incidentally; tectonic and pdflatex defaults unverified",
+      "tests": [
+        {"path": "tex/new/pdf-engines-fonts-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "lualatex with main/sans/mono fonts: asserts unicode-math and the \\setmainfont[]{...}, \\setsansfont, \\setmonofont lines; forbids xeCJK and 'pdftex'. Plus PDF text."},
+        {"path": "tex/q1/2026/06/01/14553.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "lualatex font fallback names normalized (':' appended only when missing); asserts add_fallback list items and forbids '::'."},
+        {"path": "tex/new/pdf-margin-position-xelatex-latex.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "Declares pdf-engine: xelatex but the assertions concern margin text position; nothing proves xelatex ran (a pdflatex fallback gives the same layout). Not a font/engine test."},
+        {"path": "tex/new/pdf-margin-position-lualatex-latex.qmd", "run_status": "pass", "exercises": true, "measures": "weak", "assessment": "Same as the xelatex variant: engine declared, not verified."}
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/2023/09/19/issue-6907.qmd", "formats": ["pdf"], "portable": true, "note": "pdf-engine: xelatex with scrartcl; only renders. Could assert the fontspec preamble."},
+        {"path": "tests/docs/smoke-all/2025/03/27/12299.qmd", "formats": ["latex"], "portable": true, "note": "format latex with pdf-engine: xelatex and cite-method natbib; Lua filter reading the engine API."}
+      ],
+      "new_test_spec": "xelatex fonts: `format: {pdf: {pdf-engine: xelatex, keep-tex: true}}`, mainfont: Latin Modern Roman. must '\\\\usepackage\\{fontspec\\}' (Q1 fonts.latex), '\\\\setmainfont\\[\\]\\{Latin Modern Roman\\}'; must-not 'unicode-math\\}' only if q2 differs. pdflatex default: no mainfont: must '\\\\usepackage\\[T1\\]\\{fontenc\\}' and 'lmodern'; must-not 'fontspec'. tectonic: pdf-engine: tectonic with run requires: [tectonic]; noErrors and a PDF text check.",
+      "notes": "No test mentions tectonic. The pdflatex default path (the most common) is not directly asserted."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Document class and geometry (documentclass, classoption, papersize, geometry, fontsize, linestretch)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified",
+      "tests": [
+        {"path": "tex/new/class-geometry-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts class options 11pt/a4paper/oneside, \\usepackage[margin=2cm]{geometry}, \\setstretch{1.25}, pdftitle; forbids {article}."},
+        {"path": "tex/q1/landscape/landscape.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Landscape page env; see the layout group for depth."},
+        {"path": "tex/new/pdf-landscape-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Landscape at PDF level."}
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Not covered: geometry given as a map, documentclass: book/report, fontsize defaults, margin options (margin-left etc.)."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Includes (include-in-header, include-before-body, include-after-body, header-includes)",
+      "coverage": "adequate",
+      "q2_status": "include-in-header implemented-and-verified; include-before-body/after-body known-missing via expect-fail (plan 3.2, no owner plan)",
+      "tests": [
+        {"path": "tex/new/includes-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Declares all three include keys but asserts only \\usepackage{INHEADER_PKG}; the before/after markers are not asserted here, so the passing document does not cover them."},
+        {"path": "tex/new/includes-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Asserts \\maketitle, \\INBEFORE_MARK, Body., \\INAFTER_MARK, \\end{document} in order. A sharp test of the gap."},
+        {"path": "tex/new/pdf-index-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "header-includes with \\usepackage{makeidx} and \\makeindex; asserts \\makeindex and the PDF index."},
+        {"path": "tex/q1/2026/07/30/14741.qmd", "run_status": "pass", "exercises": false, "measures": "weak", "assessment": "include-in-header with endfloat; the file itself states the preamble is inert here (kept for a manual reproduction). Not a measurement of includes."}
+      ],
+      "expect_fail_assessment": "Legitimate and well-formed: before/after-body forwarding is a real Q1 behavior (includes are standard). The reason says no open plan owns it, so it may stay an unowned known gap; consider filing a strand.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Not covered: include-in-header with a file: path (relative resolution), multiple entries order, header-includes vs include-in-header precedence."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Hyperlinks (colorlinks, linkcolor, urlcolor, \\href/\\url, internal links)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified; Section~\\ref prefix known-missing via expect-fail (plan 4.2)",
+      "tests": [
+        {"path": "tex/new/hyperlinks-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "colorlinks/linkcolor/urlcolor/citecolor in hypersetup, \\href with & preserved, bare autolink emitted as \\url (and not \\href), internal link as \\hyperref[sec-target], label on section."},
+        {"path": "tex/new/hyperlinks-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds 'Section~\\ref{sec-target}' for @sec-target."}
+      ],
+      "expect_fail_assessment": "Legitimate (plan 4.2 section prefix); the same gap recurs across tables, math, language, toc docs.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Not covered: hidelinks (colorlinks false), links to other documents, footnote URLs in captions."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Language and babel (lang, babel options, localized labels)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for ngerman/babel/figurename; localized contentsname and cross-reference prefix known-missing via expect-fail (plan 4.2)",
+      "tests": [
+        {"path": "tex/new/lang-babel-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "lang: de: asserts the ngerman class option, \\usepackage[bidi=basic,shorthands=off]{babel}, \\renewcommand*\\figurename{Abbildung}; forbids 'Figure~\\ref'."},
+        {"path": "tex/new/lang-babel-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds contentsname Inhaltsverzeichnis and 'Abbildung~\\ref'."},
+        {"path": "tex/new/koma-options-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "lang: de drops numbers=noendperiod from the class options."}
+      ],
+      "expect_fail_assessment": "Legitimate (localized prefixes and TOC title).",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/2024/08/30/10291/latex-hyphen-lang-es.qmd", "formats": ["pdf"], "portable": false, "note": "tests: pdf: null (render only); needs tinytex package removal in knitr. Spanish hyphenation fallback."}
+      ],
+      "new_test_spec": "Only German is tested. Spanish/French: lang: es-MX should give 'spanish' babel option and 'mexican' if available; assert '\\\\usepackage\\[[^]]*\\]\\{babel\\}' with the 'spanish' option and a localized figurename. Also check a language lacking a babel mapping falls back without an error.",
+      "notes": "babel shorthands=off is asserted exactly; a different Q1 version could differ but it matches v1.11.9 babel-lang.tex."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Images and SVG (width/height, fig-alt, SVG conversion with rsvg-convert, includesvg)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for includegraphics sizing and SVG handling; fig-alt as alt= known-missing; SVG-conversion INFO/WARN messages known-missing",
+      "tests": [
+        {"path": "tex/new/images-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts width/height/keepaspectratio variants and the H float; forbids \\pandocbounded. fig-alt is in the input but not asserted (held by the twin)."},
+        {"path": "tex/new/images-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds alt={Alt text} in includegraphics options."},
+        {"path": "tex/new/ported/svg-with-rsvg/index.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "SVG converted: includegraphics of simple-svg.pdf, no \\includesvg. Requires rsvg-convert."},
+        {"path": "tex/new/ported/svg-with-rsvg-with-pdf/index.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "SVG with an existing PDF; passes while the INFO message is held by the xfail twin."},
+        {"path": "tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the 'Skipping SVG conversion' message; q2 prints a WARN where Q1 prints INFO (a log-level difference)."},
+        {"path": "tex/new/ported/svg-without-rsvg-no-pdf/index.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "use-rsvg-convert: false gives \\usepackage{svg} and \\includesvg."},
+        {"path": "tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the INFO message from pdf-images.lua."},
+        {"path": "tex/q1/2024/02/14/8733.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Image issue regression."},
+        {"path": "tex/q1/2024/06/21/10091.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Image issue regression."},
+        {"path": "tex/new/fig-align-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Alignment; see the layout group."}
+      ],
+      "expect_fail_assessment": "Legitimate: alt= is a real gap (also under pdf-standard). The two SVG-message xfails are log-level/wording differences, not output differences.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Two of these were ported from tests/smoke/render/render-pdf-svg-conversion.test.ts rather than smoke-all."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Lists and block quotes",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified",
+      "tests": [
+        {"path": "tex/new/lists-quotes-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts itemize with \\tightlist, enumerate numbering styles and start via \\setcounter, description list, quote environment, task-list boxes, and hard line break; each marker is specific."}
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "No must-not list. Nested ordered lists and loose lists are not covered."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Tables (longtable, alignment, column widths, colspan, rowspan, captions, raw table envs)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for alignment, widths, captions and bottom captions; multiline longtable columns and div-float bottom captions known-missing; colspan/rowspan untested",
+      "tests": [
+        {"path": "tex/new/tables-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Asserts longtable with @{}lcr@{}, caption with label and \\tabularnewline, \\endfirsthead/\\endlastfoot, tbl-colwidths p{} specs 0.3000/0.7000; forbids tabular."},
+        {"path": "tex/new/tables-latex-xfail.qmd", "run_status": "expected-fail", "exercises": false, "measures": "weak", "assessment": "Holds only the Table~\\ref prefix gap."},
+        {"path": "tex/q1/2023/11/21/7655.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "kable table: caption label and booktabs rules (\\toprule\\noalign{}, \\endhead...). Requires knitr."},
+        {"path": "tex/q1/2023/11/21/7655-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the multiline-column p{} spec and minipage headers."},
+        {"path": "tex/q1/2026/06/30/14575.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Bottom caption inside the longtable foot for cases 1-3, precise regex with \\endlastfoot."},
+        {"path": "tex/q1/2026/06/30/14575-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Cases 4-6 (div float with tbl-cap attribute) bottom caption gap; real bug."},
+        {"path": "tex/q1/2026/07/30/14741.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "No stray { } group around longtable and no \\def\\LTcaptype."},
+        {"path": "tex/q1/2026/07/30/14741-raw-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Raw-latex table variant of the same regression."},
+        {"path": "tex/q1/latex/table-captions-bottom.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "tbl-cap-location bottom."},
+        {"path": "tex/q1/latex/table-captions-bottom-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the failing bottom-caption cases."},
+        {"path": "tex/new/pdf-table-caption-top-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Caption placement in PDF."},
+        {"path": "tex/new/pdf-table-caption-bottom-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Caption placement in PDF."},
+        {"path": "tex/q1/article-layout/tables/compute-table-margin.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Margin table from a code cell; a gap held as a single xfail document."}
+      ],
+      "expect_fail_assessment": "Legitimate (specific longtable/caption differences). compute-table-margin has no pass twin, so any passing part of it is not visible.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/crossrefs/float/latex/latex-raw-table-env-1.qmd", "formats": ["latex"], "portable": true, "note": "Already ported; raw tabular with multicolumn. No test uses pandoc table colspan/rowspan markdown (grid tables)."}
+      ],
+      "new_test_spec": "colspan/rowspan: a grid table with a cell spanning two columns and two rows (Pandoc grid table syntax). Q1/Pandoc LaTeX writes \\multicolumn{2}{l}{...} and \\multirow{2}{*}{...} (the latter needs \\usepackage{multirow}). Spec: must '\\\\multicolumn\\{2\\}\\{[lcr]\\}', '\\\\multirow\\{2\\}', '\\\\usepackage\\{multirow\\}'; must-not 'colspan', 'rowspan'.",
+      "notes": "Pandoc spans are not covered in q2/tex at all (grep for multicolumn/multirow only finds raw LaTeX inputs)."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Math (inline, display, equation labels, equation cross-references)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for markup; Equation~\\ref prefix known-missing via expect-fail (plan 4.2)",
+      "tests": [
+        {"path": "tex/new/math-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Inline \\(..\\), labeled display in equation env with \\phantomsection\\label, integrand; forbids $$."},
+        {"path": "tex/new/math-latex-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds 'Equation~\\ref{eq-int}'."},
+        {"path": "tex/q1/2025/03/31/383.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Math issue regression."},
+        {"path": "tex/q1/2025/03/31/383-xfail.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Holds the failing part."},
+        {"path": "tex/q1/crossrefs/equations/equations-alt.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Equation with an alt attribute."},
+        {"path": "tex/new/pdf-crossref-numbers-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "PDF text 'REFEQ Equation 1' and not 'Equation ??': verifies the resolved number via \\ref and aux."}
+      ],
+      "expect_fail_assessment": "Legitimate. Note pdf-crossref-numbers-latex passes with the 'Equation 1' text while the .tex twin lacks 'Equation~\\ref', so the PDF gets its prefix by some other path; the two states look inconsistent and may merit a check that the PDF test is not passing for a different reason.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Not covered: aligned/multi-line environments, \\tag, unicode-math under lualatex."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Conditional content (content-visible/hidden when-format) and raw LaTeX",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified",
+      "tests": [
+        {"path": "tex/q1/conditional-content/when-format.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Latex, pdf and beamer runs: positive LATEX/PDF (and BEAMER) text plus a long must-not list for every other format; anchors with '$' so a prefix match cannot hide a leak."},
+        {"path": "tex/new/headings-latex.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Raw inline and raw block (=latex) preserved verbatim, content-visible shown, content-hidden absent, and shortcode not left as '{{<'."},
+        {"path": "tex/q1/latex/empty-latex-div.qmd", "run_status": "pass", "exercises": true, "measures": "strong", "assessment": "Div with latex=\"true\" becomes center/flushright environments, including an empty one."},
+        {"path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Raw table environment passthrough."}
+      ],
+      "expect_fail_assessment": "No expect-fail in this slice (latex-raw-table-env-1/2 xfail belong to the floats group).",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "The when-format run `format: latex` does not assert that when-format=\"pdf\" content is shown there (Q1 test only checks PDF text in the pdf spec)."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Index (makeidx, \\index, \\printindex)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for raw-LaTeX index; no q2-specific index feature exists to test",
+      "tests": [
+        {"path": "tex/new/pdf-index-latex.qmd", "run_status": "pass", "exercises": true, "measures": "adequate", "assessment": "Raw \\index entries and \\printindex through a real compile; asserts the .tex commands and the PDF index entries 'Raw Index, 1', 'Cool Index, 2' (proves makeindex/xindy ran). Index is entirely hand-written raw LaTeX."}
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": null,
+      "notes": "Q1 has no smoke-all index test; this is a q2-authored guard that the toolchain produces the .ind file."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Book projects (tex/book: chapters, parts, appendix, one bibliography, cross-chapter refs)",
+      "coverage": "weak",
+      "q2_status": "known-missing via expect-fail (Q-5-33: a book project cannot render to latex or pdf; bd-lpqbea8c deferred by D2/D3)",
+      "tests": [
+        {"path": "tex/book/chapters-parts/index.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "Asserts \\chapter, \\part{Part One}, \\appendix, \\chapter{Extra}, \\section{Sub}; forbids \\section{First chapter}. Regexes derived from Q1 output (checked by hand on v1.11.9)."},
+        {"path": "tex/book/crossref-bib/index.qmd", "run_status": "expected-fail", "exercises": true, "measures": "weak", "assessment": "Cross-chapter ref and text asserted, but the must-not '\\ref{sec-one}[^\\n]*\\?\\?' can never match a .tex file (?? appears only in a PDF), and 'quarto-cite' is the only bibliography check; the single-bibliography claim is not asserted (no \\bibliography or \\printbibliography once)."},
+        {"path": "tex/book/pdf-book/index.qmd", "run_status": "expected-fail", "exercises": true, "measures": "strong", "assessment": "PDF text: 'Part One', '1 First chapter', 'A Extra', 'Chapter 1' reference; forbids 'Chapter ??'. Passed on Q1 as written."},
+        {"path": "tex/book/chapters-parts/chapter1.qmd", "run_status": "skipped", "exercises": false, "measures": "weak", "assessment": "Chapter file with no tests (expected; the index.qmd carries the project's specs)."},
+        {"path": "tex/book/crossref-bib/chapter2.qmd", "run_status": "skipped", "exercises": false, "measures": "weak", "assessment": "Chapter file with no tests (expected)."}
+      ],
+      "expect_fail_assessment": "Legitimate and well-evidenced: the failure is the whole-project rejection, so all three documents fail for one cause. The cost is that nothing can pass until the feature lands, so every detail (chapter, part, appendix, bibliography) is unmeasured; there are no passing twins and 9 chapter files report 'skipped'.",
+      "q1_candidates": [
+        {"path": "tests/docs/smoke-all/book/**", "formats": ["html", "typst", "pdf"], "portable": false, "note": "Q1 book smoke tests are mostly html; the page-footer and logo books touch pdf. No LaTeX chapter/part assertions exist; the q2 documents are new."}
+      ],
+      "new_test_spec": null,
+      "notes": "Once books render, add a passing single-chapter project and check that 'sec-' refs get 'Chapter~\\ref' (the crossref-bib text already pins 'Chapter~\\ref{sec-one}')."
+    }
+  ],
+  "cross_cutting": [
+    "The '-xfail twin' pattern works well: a passing document holds the implemented core and a twin holds one known gap. The weakness is that several passing documents still declare inputs whose behavior only the twin asserts (includes-latex, images-latex, caption-not-alt-ua, ua-image-alt-text); the passing document alone should not be read as covering those inputs.",
+    "PDF-level text regexes with a leading \\b are fragile for numbers: '\\b1\\s+X' matches the tail of '0.1 X' (pdf-heading-shift-latex). Anchor with a lookbehind that excludes digits and dots, or add must-not patterns for the unshifted string.",
+    "Negated printsMessage assertions (ua-compliant, ua-image-alt-text, ua2-unlabeled-figure-caption) pass vacuously whenever q2 does not emit that exact message; q2 words its warnings differently and does not run verapdf. They prove nothing as ported.",
+    "noErrors-only specs (ua-math-test, ua-math-with-alt, latex-unsupported-warning) pass for any compilable document and are weak.",
+    "Words appearing in the document title can satisfy a PDF text regex ('Contents' in pdf-toc-lof-latex). Use unique tokens in titles or assert on the heading with context.",
+    "Many xfails share the same root cause (Section/Figure/Table/Equation~\\ref prefix, plan 4.2) and are repeated in 6+ twins; fixing it should flip all at once, which is cheap to detect but hides per-feature differences.",
+    "Q1 smoke-all documents that exist but are not ported: 2025/01/10/issue-11835-b.qmd (heading shift, latex), 2022/11/01/3126.qmd (number-offset), 2023/09/19/issue-6907.qmd (toc, lof, xelatex), 2024/01/08/8174.qmd (custom float list-of), pdf-standard/alt-test.qmd. None appears in the survey manifest.",
+    "tablesignature, tectonic, PDF/X, pandoc table spans, and the brand: key under latex have no test at all."
+  ]
+}

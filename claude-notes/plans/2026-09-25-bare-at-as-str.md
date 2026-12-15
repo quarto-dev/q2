@@ -3,7 +3,7 @@ title: 'Bare `@` (not a citation) is literal text, where it cannot be a typo'
 date: 2026-09-25
 date-modified: 2026-09-25
 description: 'Makes a standalone or word-final `@` that is not a citation literal text, while keeping a parse error for `@` forms that look like a mistyped citation key.'
-status: done  # implemented and verified 2026-09-25 on `braid/bd-bare-at-literal-w3ytmu8e-bare-not-citation-uncoded`. Committed locally, not pushed.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #733 (wordAtRegex in tree-sitter-markdown/grammar.js, scanner LITERAL_STR; corpus test/corpus/at-as-str.txt)
 braid:
   strand: bd-bare-at-literal-w3ytmu8e  # child of bd-uk8zgkha
   priority: P2

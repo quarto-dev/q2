@@ -287,7 +287,8 @@ pub(crate) async fn render_book_multi_file_html(
         .key_or(format_str)
         .to_string();
         let render_format =
-            Format::from_format_string(&resolved_format).map_err(QuartoError::other)?;
+            Format::resolve(&resolved_format, &crate::early::EarlySettings::default())
+                .map_err(|e| QuartoError::other(e.to_string()))?;
 
         // Chapters whose resolved format does not drive the native HTML
         // pipeline cannot pause/resume through the HTML stage list —

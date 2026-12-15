@@ -1,0 +1,31 @@
+---
+title: "No TeX Installation Found"
+description: "No TeX installation was found, so the PDF cannot be built."
+code: Q-28-5
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-5` — No TeX Installation Found
+
+> No TeX installation was found, so the PDF cannot be built.
+
+## What this means
+
+Building a PDF needs a TeX distribution. Quarto searched for one and found none, so it stops before the build starts.
+
+## Why this happens
+
+- No TeX distribution is installed on this machine.
+- A distribution is installed in a location Quarto does not search, and its `bin` directory is not on your `PATH`.
+
+## How to fix
+
+Install TinyTeX or another TeX distribution, then render again. The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) lists the steps. If a distribution is already installed, add its `bin` directory to your `PATH`.
+
+## Related errors
+
+- [`Q-28-4`](Q-28-4.qmd): a specific engine could not be found.

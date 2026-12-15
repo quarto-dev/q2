@@ -66,7 +66,7 @@ fn assert_paths(env: &Value, project: &Path, doc_dir: &Path, doc_file: &str) {
 #[test]
 fn knitr_cells_see_the_execute_environment() {
     if !rscript_available() || !knitr_r_package_available() {
-        eprintln!("skipping: R toolchain with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "skipping: R toolchain with knitr not available");
         return;
     }
 
@@ -147,7 +147,7 @@ file.copy(Sys.getenv("QUARTO_EXECUTE_INFO"), file.path(out, "info.json"), overwr
 #[test]
 fn jupyter_cells_see_their_own_document() {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter not available");
         return;
     }
     if !python3_kernel_available() {

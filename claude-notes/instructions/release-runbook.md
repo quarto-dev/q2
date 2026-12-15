@@ -423,9 +423,9 @@ section is what to know when the two interact.
   the `nightly` release. From a branch (`--ref <branch>`), the gate
   evaluates that branch's HEAD, which is how to test pipeline changes
   before they reach `main`.
-- **Cache interplay is a bonus.** The pipeline's `rust-cache` keys are
-  shared, and caches saved on `main` are readable by tag runs, so a
-  nightly the night before a release keeps the release's caches warm.
+- **Builds are cold.** The pipeline uses no Rust cache: its entries were
+  never restored by the next nightly or tag run, and saving them evicted
+  the caches PR runs depend on (see `release-pipeline.yml`).
 
 ## Engine-record writer gate (EXR-13b, RIU-1)
 

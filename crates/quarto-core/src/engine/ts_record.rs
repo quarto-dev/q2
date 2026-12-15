@@ -674,11 +674,11 @@ pub(super) fn offers_presentation(ctx: &ExecutionContext) -> bool {
 /// which route writes the output. It is quiet: a gated target prints nothing.
 ///
 /// Graduated by parity evidence (`opr-parity/manifest.toml`): html, revealjs, dashboard, gfm,
-/// typst, epub, docx and pptx. commonmark, markdown, djot, rst, org, native, textile, mediawiki,
-/// plain, icml, fb2, docbook, rtf and odt have hand-matrix evidence only (9a S2), so they stay
+/// typst, epub, docx, pptx, and the TeX targets latex, pdf, beamer and context (plan 9.8; the
+/// parity runner compares their `.tex`; `pdf`, `beamer` and `context` stop at it with
+/// `output-ext: tex`). commonmark, markdown, djot, rst, org, native, textile, mediawiki, plain, icml, fb2, docbook, rtf and odt have hand-matrix evidence only (9a S2), so they stay
 /// gated until a parity case exists for them.
 ///
-/// `pdf` stays out until the LaTeX work exists (`latex` and `beamer` never reach an engine).
 /// Knitr keeps its own list (`knitr::target_route`, which is smaller: no commonmark, odt and the other text formats); do not merge them.
 pub(super) const JULIA_PRESENTED_TARGETS: &[&str] = &[
     "html",
@@ -689,6 +689,10 @@ pub(super) const JULIA_PRESENTED_TARGETS: &[&str] = &[
     "epub",
     "docx",
     "pptx",
+    "latex",
+    "pdf",
+    "beamer",
+    "context",
 ];
 
 /// Whether the engine acknowledged the offer on its returned record info. Core presents
@@ -1931,16 +1935,7 @@ fenced = 1
 
     #[test]
     fn a_gated_or_unknown_target_is_never_offered_whatever_asks_for_a_record() {
-        for target in [
-            "pdf",
-            "odt",
-            "commonmark",
-            "rst",
-            "latex",
-            "beamer",
-            "no-such-format",
-            "",
-        ] {
+        for target in ["odt", "commonmark", "rst", "no-such-format", ""] {
             assert!(!JULIA_PRESENTED_TARGETS.contains(&target));
             // `want_record` (record: true, --trace, preview, hub) does not bypass the gate ...
             let asked = with_target(ctx_for(JDOC, &["julia"], true), target);
@@ -1967,7 +1962,10 @@ fenced = 1
         for t in ["html", "revealjs", "dashboard"] {
             assert!(JULIA_PRESENTED_TARGETS.contains(&t), "{t}");
         }
-        assert!(!JULIA_PRESENTED_TARGETS.contains(&"pdf"));
+        // The TeX targets graduate with their parity cases (plan 9.8).
+        for t in ["latex", "pdf", "beamer", "context"] {
+            assert!(JULIA_PRESENTED_TARGETS.contains(&t), "{t}");
+        }
     }
 
     #[test]
@@ -2029,6 +2027,55 @@ fenced = 1
         let md = presented(&ctx, cells).unwrap().markdown;
         assert!(md.matches("::: {.cell}").count() >= 3, "{md}");
         assert!(md.contains("a()") && md.contains("b()"), "{md}");
+    }
+
+    /// A one-pixel PNG, base64 (what Julia's `display` writes for an image).
+    const ONE_PIXEL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    /// Plan 9.8: a Julia cell's display data reaches the same presenter code as every other
+    /// engine's, so plan 9.2's TeX rules apply once the TeX targets are admitted: the
+    /// `fig-pos='H'` default is written for `latex`, `pdf` and `beamer`, and for neither
+    /// ConTeXt nor html.
+    #[test]
+    fn a_julia_figure_gets_the_tex_fig_pos_default_on_the_admitted_targets() {
+        let doc = "```{julia}\n#| label: fig-a\n#| fig-cap: A plot.\nplot()\n```\n";
+        // The presenter writes the figure beside the source, so it needs a directory that exists.
+        let scratch = tempfile::tempdir().unwrap();
+        let present = |target: &str| {
+            let mut ctx = with_target(ctx_for(doc, &["julia"], true), target);
+            ctx.source_path = scratch.path().join("doc.qmd");
+            let plot = json!({"output_type": "display_data",
+                "data": {"image/png": ONE_PIXEL_PNG, "text/plain": "<Plot>"}, "metadata": {}});
+            let mut result = ExecuteResult::default();
+            attach_record(
+                "julia",
+                doc,
+                &ctx,
+                false,
+                Some(notebook(vec![qnr_code(
+                    1,
+                    "julia",
+                    1,
+                    "#| label: fig-a\n#| fig-cap: A plot.\nplot()",
+                    vec![plot],
+                    1,
+                )])),
+                Some(positional()),
+                &mut result,
+            );
+            assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+            assert!(result.record.is_some(), "no record for {target}");
+            present_from_record("julia", doc, &ctx, &mut result).unwrap();
+            result.markdown
+        };
+        for target in ["latex", "pdf", "beamer"] {
+            let md = present(target);
+            assert!(md.contains("fig-pos='H'"), "{target}: {md}");
+        }
+        for target in ["context", "html"] {
+            let md = present(target);
+            assert!(!md.contains("fig-pos"), "{target}: {md}");
+        }
     }
 
     /// A malformed notebook stays a failed render with the diagnostic in the message (no

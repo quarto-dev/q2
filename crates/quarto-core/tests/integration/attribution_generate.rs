@@ -243,9 +243,11 @@ async fn generate_non_consuming_format_skips_before_calling_provider() {
     let project = make_project(&dir);
     let doc = make_doc(&dir);
     // Any non-HTML format works to exercise the skip ladder's first
-    // rule. `pdf` is a real format; `native` was a Phase 0 placeholder
+    // rule. `revealjs` is a real format that does not consume attribution (plans 6.5a and 7.2
+    // admitted `pdf` and `beamer`, which consume it like every pandoc-hybrid format); `native` was a Phase 0 placeholder
     // that doesn't exist in `FormatIdentifier`.
-    let format = Format::from_format_string("pdf").expect("pdf format");
+    let format = Format::resolve("revealjs", &quarto_core::early::EarlySettings::default())
+        .expect("revealjs format");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 

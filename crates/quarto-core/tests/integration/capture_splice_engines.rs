@@ -44,7 +44,7 @@ fn engine_available(name: &str) -> bool {
 /// test. The error message names the kernel, the searched dirs, and
 /// the kernels that *were* found.
 fn python3_kernel_available() -> bool {
-    // find_kernelspec is async and runtimelib's `jupyter --paths`
+    // find_kernelspec is async and jupyter-zmq-client's `jupyter --paths`
     // probe needs a Tokio reactor; pollster provides none. These
     // tests are deliberately not #[tokio::test] (record_capture's
     // jupyter engine builds its own internal runtime — see below), so

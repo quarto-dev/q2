@@ -16,8 +16,11 @@ import {
   getBinaryDocById,
   getFileContent,
   getRepo,
+  getSyncClient,
   getDocInventory,
   applyEditorOperations,
+  disconnect,
+  stopNetwork,
   isFileBinary,
   setImmediateFileChangeCallback,
   importProjectFromZip,
@@ -26,6 +29,7 @@ import {
   _getCallbacksForTesting,
 } from './automergeSync';
 import { createMockSyncClient, type MockSyncClient } from './test-utils/mockSyncClient';
+import { isWasmReady, vfsClear } from './wasmRenderer';
 
 // Mock the wasmRenderer module to avoid WASM initialization
 vi.mock('./wasmRenderer', () => ({
@@ -34,6 +38,7 @@ vi.mock('./wasmRenderer', () => ({
   vfsRemoveFile: vi.fn(),
   vfsClear: vi.fn(),
   initWasm: vi.fn().mockResolvedValue(undefined),
+  isWasmReady: vi.fn(() => true),
 }));
 
 describe('automergeSync', () => {
@@ -77,6 +82,19 @@ describe('automergeSync', () => {
     it('getRepo is null and getDocInventory is empty', () => {
       expect(getRepo()).toBeNull();
       expect(getDocInventory()).toEqual([]);
+    });
+
+    it('getSyncClient is null', () => {
+      expect(getSyncClient()).toBeNull();
+    });
+
+    it('disconnects without touching the VFS before WASM initializes', async () => {
+      vi.mocked(isWasmReady).mockReturnValue(false);
+
+      await disconnect();
+      await disconnect({ flush: true });
+
+      expect(vfsClear).not.toHaveBeenCalled();
     });
   });
 
@@ -143,6 +161,21 @@ describe('automergeSync', () => {
       // Same object identity as the client's own repo — delegation, not
       // a reconstruction.
       expect(getRepo()).toBe(mockClient.getRepo());
+    });
+
+    it('getSyncClient returns the active client without reconstructing it', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      expect(getSyncClient()).toBe(mockClient);
+    });
+
+    it('stopNetwork keeps the open project and the VFS', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      vi.mocked(vfsClear).mockClear();
+
+      stopNetwork();
+
+      expect(getFileContent('index.qmd')).toBe('# Hello World');
+      expect(vfsClear).not.toHaveBeenCalled();
     });
 
     it('getDocInventory delegates to the live client', async () => {

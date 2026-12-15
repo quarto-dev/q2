@@ -27,10 +27,8 @@ use quarto_error_reporting::{DiagnosticKind, DiagnosticMessage, DiagnosticMessag
 use quarto_pandoc_types::ConfigValue;
 use quarto_system_runtime::SystemRuntime;
 
-use crate::metadata_layers::{
-    DocumentLayer, LayerInputs, LayerKind, MetadataLayer, collect_metadata_layers,
-    json_to_config_value,
-};
+use crate::early::{DocumentLocation, EarlyMetadata};
+use crate::metadata_layers::{LayerKind, MetadataLayer};
 use crate::pandoc_request::formats::TYPST_PDF_KEY;
 use crate::project::book::BookScope;
 use crate::project::orchestrator::RenderMode;
@@ -289,18 +287,17 @@ pub fn resolve_document_format(
             &read
         }
     };
-    let layers = collect_metadata_layers(&LayerInputs {
-        project,
-        document_path: path,
-        document_dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
-        document: DocumentLayer::Content(content),
-        extensions: None,
-        target_format: None,
-        is_book: false,
-        runtime,
-    });
+    let early = EarlyMetadata::build(
+        Some(DocumentLocation {
+            project,
+            runtime,
+            path,
+        }),
+        content,
+        None,
+    );
     select_from_layers(
-        &layers,
+        early.layers(),
         project_formats_only(project, request),
         requested_format,
     )
@@ -315,32 +312,8 @@ pub fn resolve_project_format(
     requested_format: Option<&str>,
     runtime: &dyn SystemRuntime,
 ) -> FormatResolution {
-    let layers = project_and_runtime_layers(project, runtime);
-    select_from_layers(&layers, true, requested_format)
-}
-
-fn project_and_runtime_layers(
-    project: &ProjectContext,
-    runtime: &dyn SystemRuntime,
-) -> Vec<MetadataLayer> {
-    let mut layers = Vec::new();
-    if let Some(metadata) = project.config.metadata.as_ref() {
-        layers.push(MetadataLayer {
-            kind: LayerKind::Project,
-            source: project.config.config_path.clone(),
-            config: metadata.clone(),
-            base_dir: project.dir.clone(),
-        });
-    }
-    if let Some(json) = runtime.runtime_metadata() {
-        layers.push(MetadataLayer {
-            kind: LayerKind::Runtime,
-            source: None,
-            config: json_to_config_value(&json),
-            base_dir: project.dir.clone(),
-        });
-    }
-    layers
+    let early = EarlyMetadata::for_project(project, runtime);
+    select_from_layers(early.layers(), true, requested_format)
 }
 
 // ---------------------------------------------------------------------------
@@ -477,22 +450,22 @@ pub fn resolve_render_scope(
     let active = active_document(target);
     let full = matches!(target, RenderMode::Full);
     let is_book = project.project_kind() == ProjectKind::Book;
-    let layers = match active {
+    let early = match active {
         Some(path) => {
             let content = runtime.file_read_string(path).unwrap_or_default();
-            collect_metadata_layers(&LayerInputs {
-                project,
-                document_path: path,
-                document_dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
-                document: DocumentLayer::Content(&content),
-                extensions: None,
-                target_format: None,
-                is_book: false,
-                runtime,
-            })
+            EarlyMetadata::build(
+                Some(DocumentLocation {
+                    project,
+                    runtime,
+                    path,
+                }),
+                &content,
+                None,
+            )
         }
-        None => project_and_runtime_layers(project, runtime),
+        None => EarlyMetadata::for_project(project, runtime),
     };
+    let layers = early.layers();
 
     let mut diagnostics = Vec::new();
     let mut winner: Option<(BookScope, LayerKind)> = None;

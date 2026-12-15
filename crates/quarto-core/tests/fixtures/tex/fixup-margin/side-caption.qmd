@@ -1,0 +1,12 @@
+---
+title: Side caption
+---
+
+::: {.margin-caption}
+
+| Column | Other |
+|--------|-------|
+| a      | b     |
+
+Side caption table
+:::

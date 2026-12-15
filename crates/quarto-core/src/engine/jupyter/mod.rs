@@ -8,7 +8,7 @@
 //! Jupyter engine for Python/Julia code execution.
 //!
 //! This engine executes code cells using Jupyter kernels. It communicates
-//! with kernels via ZeroMQ using the runtimelib crate.
+//! with kernels via ZeroMQ using the jupyter-zmq-client crate.
 //!
 //! # Architecture
 //!

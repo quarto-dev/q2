@@ -14,7 +14,7 @@
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { CaptureRef } from '@quarto/preview-runtime';
 import { PreviewStatusBar, PENDING_TIMEOUT_MS } from './PreviewStatusBar';

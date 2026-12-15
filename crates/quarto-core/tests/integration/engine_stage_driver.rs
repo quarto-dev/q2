@@ -136,7 +136,8 @@ fn run_stage_inner(
     let project = ProjectContext::discover(input, runtime.as_ref()).expect("project discovery");
     let content = runtime.file_read(input).expect("read the input");
     let document = DocumentInfo::from_path(input);
-    let format = Format::from_format_string(format).expect("a known format");
+    let format = Format::resolve(format, &quarto_core::early::EarlySettings::default())
+        .expect("a known format");
 
     let mut ctx = StageContext::new(runtime, format, project, document)?.with_observer(observer);
     if let Some(registry) = registry {

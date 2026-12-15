@@ -21,7 +21,7 @@
 //!   cancelled token stops the render at the next chapter boundary and
 //!   interrupts the merge tail's children.
 //! - Pre- and post-render scripts are CLI-only and do not run, and a book's
-//!   own `output-ext` is ignored (the format decides: `typst_target`).
+//!   own `output-ext` is ignored (the format decides: `requested_artifact`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ use crate::project::book::single_file_render::{BookFileExtras, BookFileOutcome};
 use crate::project::book::{BookRenderHooks, Cancelled};
 use crate::project::orchestrator::{ProjectPipeline, project_type_for};
 use crate::project::{ProjectContext, ProjectKind};
-use crate::render_to_file::{RenderToFileOptions, TypstTarget};
+use crate::render_to_file::{RenderToFileOptions, RequestedArtifact};
 use crate::stage::Cancellation;
 
 /// What a whole-book download needs.
@@ -58,7 +58,7 @@ pub struct BookDownloadParams<'a> {
     pub format: &'a Format,
     /// `Pdf` compiles, `Source` returns the `.typ`; `None` keeps the
     /// format's own extension (epub).
-    pub typst_target: Option<TypstTarget>,
+    pub requested_artifact: Option<RequestedArtifact>,
     /// An existing empty directory inside the project (a [`PreviewOutDir`]).
     ///
     /// [`PreviewOutDir`]: crate::preview_out::PreviewOutDir
@@ -70,6 +70,8 @@ pub struct BookDownloadParams<'a> {
     pub cancellation: Cancellation,
     /// Bound on each pandoc or typst child of the merge tail.
     pub child_deadline: Option<Duration>,
+    /// Budget for one whole TeX compile (engines and tools together); `None` is unbounded.
+    pub tex_deadline: Option<Duration>,
     /// Runtime-layer metadata for this render (FR12); `None` adds nothing.
     /// Merged into the one overlay the download builds.
     pub metadata: Option<serde_json::Value>,
@@ -193,9 +195,9 @@ pub fn render_book_download(
 
     // P10-D2: the target decides the extension; the book's own is ignored.
     let mut format = params.format.clone();
-    match params.typst_target {
-        Some(TypstTarget::Source) => format.output_extension = "typ".to_string(),
-        Some(TypstTarget::Pdf) => format.output_extension = "pdf".to_string(),
+    match params.requested_artifact {
+        Some(RequestedArtifact::Source) => format.output_extension = "typ".to_string(),
+        Some(RequestedArtifact::Pdf) => format.output_extension = "pdf".to_string(),
         None => {}
     }
 
@@ -205,8 +207,9 @@ pub fn render_book_download(
         execution_policy: crate::engine::ExecutionPolicy::None,
         cancellation: Some(params.cancellation.clone()),
         child_deadline: params.child_deadline,
+        tex_deadline: params.tex_deadline,
         capture_materialize_dir: Some(params.request_dir.to_path_buf()),
-        typst_target: params.typst_target,
+        requested_artifact: params.requested_artifact,
         // A download from the preview is an authoring view.
         audience: crate::project::drafts::RenderAudience::Authoring,
         ..Default::default()
@@ -291,14 +294,14 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join("a.qmd"), "# A\n").unwrap();
-        let format = Format::from_format_string("typst").unwrap();
+        let format = Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap();
         let captures = HashMap::new();
         let a = root.join("a.qmd");
         let params = || BookDownloadParams {
             path: &a,
             content: None,
             format: &format,
-            typst_target: Some(TypstTarget::Source),
+            requested_artifact: Some(RequestedArtifact::Source),
             request_dir: &root,
             hub_root: &root,
             captures: &captures,
@@ -308,6 +311,7 @@ mod tests {
                 c
             },
             child_deadline: None,
+            tex_deadline: None,
             metadata: None,
             runtime: Arc::new(NativeRuntime::new()),
         };

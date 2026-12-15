@@ -1,0 +1,64 @@
+---
+title: "Unmatched Closing Bracket"
+description: "A `]` appears with no `[` before it in the same block to match it."
+code: Q-2-63
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-63` — Unmatched Closing Bracket
+
+> A `]` appears with no `[` before it in the same block to match it.
+
+## What this means
+
+Square brackets in Quarto markdown delimit links, images, citations and
+bracketed spans, so the parser treats every `]` as the end of one of
+those constructs. A `]` that no `[` opened cannot end anything. The
+error points at the bracket itself.
+
+Pandoc accepts a stray `]` as literal text. Quarto 2 reports it, because
+an unmatched bracket is more often a mistake than intended text.
+
+## Why this happens
+
+Common causes:
+
+- **Only the opening bracket was escaped.** Writing `\[value]` escapes
+  the `[`, so the `]` is left without a partner.
+- **A literal `]` you intended as text**, for example in `a]` or in an
+  enumeration like `1]`.
+- **An extra `]` after a link or span** left over from an edit.
+
+## How to fix
+
+Escape the bracket with a backslash. If you escaped the opening bracket
+of a pair, escape the closing one too:
+
+```markdown
+It shows a\] then.
+n is \[value\] here.
+```
+
+## Example
+
+The parser flags this input:
+
+```markdown
+It shows a] then.
+```
+
+## Known limitation
+
+When the stray `]` sits inside a quote or an emphasis span, as in
+`"a]"` or `*a]*`, the parser currently reports the enclosing construct
+as unclosed (for example [`Q-2-11`](Q-2-11.qmd) or
+[`Q-2-12`](Q-2-12.qmd)) and points at its opening delimiter. Escaping
+the `]` fixes that case too.
+
+## Related
+
+- [`Q-2-1`](Q-2-1.qmd): the opposite problem, a `[` with no closing `]`.

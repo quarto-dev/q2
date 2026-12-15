@@ -11,6 +11,8 @@ name = "xtask"
 path = "src/main.rs"
 
 [dependencies]
+# Locates the TeX as the compile does (`tex_tools`). The crate has no default features.
+tinytex.workspace = true
 anyhow = { workspace = true }
 base64 = "0.22"
 sha2 = "0.11"

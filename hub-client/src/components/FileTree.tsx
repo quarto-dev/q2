@@ -8,7 +8,7 @@
  * - Context menu for file operations
  */
 
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { isImageExtension, normalizeProjectPath } from '@quarto/preview-renderer/types/project';
 import {
@@ -122,8 +122,9 @@ interface NavItem {
 
 /** dataTransfer type for sidebar-originated drags (read by Editor.tsx too). */
 const HUB_FILE_TYPE = 'application/x-hub-file';
-/** Height of a folder row, for stacking sticky folder headers by depth. */
-const FOLDER_ROW_HEIGHT_PX = 24;
+/** Height of a tree row (files and folders alike; set in FileTreeRow.css),
+ * for stacking sticky folder headers by depth. */
+const FILE_TREE_ROW_HEIGHT_PX = 32;
 /**
  * Top z-index for pinned folder headers, one below the section header
  * row (`--z-sticky`, 10). Deeper folders get lower values so a nested
@@ -204,8 +205,8 @@ export default function FileTree({
   });
   const [renamingFile, setRenamingFile] = useState<FileEntry | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    new Set()
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() =>
+    computeExpandedFolders(new Set(), currentFile?.path ?? null)
   );
   // Roving-tabindex focus for the file tree / search results (APG
   // treeview/listbox): exactly one row is tabbable at a time.
@@ -267,13 +268,13 @@ export default function FileTree({
   }, []);
 
   // Auto-expand folders when selected file changes
-  useEffect(() => {
-    if (currentFile) {
-      setExpandedFolders((prev) =>
-        computeExpandedFolders(prev, currentFile.path)
-      );
-    }
-  }, [currentFile?.path]);
+  const [lastCurrentFilePath, setLastCurrentFilePath] = useState(currentFile?.path);
+  if (lastCurrentFilePath !== currentFile?.path) {
+    setLastCurrentFilePath(currentFile?.path);
+    setExpandedFolders((prev) =>
+      computeExpandedFolders(prev, currentFile?.path ?? null)
+    );
+  }
 
   // Flatten the visible tree (expanded folders only) into keyboard-
   // navigation order — the same order the rows render in.
@@ -692,9 +693,7 @@ export default function FileTree({
   const handleDelete = useCallback(
     (file: FileEntry) => {
       closeContextMenu();
-      if (onDeleteFile && window.confirm(fileSidebar.confirmDelete(file.path))) {
-        onDeleteFile(file);
-      }
+      onDeleteFile?.(file);
     },
     [onDeleteFile, closeContextMenu]
   );
@@ -890,7 +889,7 @@ export default function FileTree({
           // section header + toolbar; a bare tree: nothing). Nested folder
           // headers stack under their ancestors.
           style={{
-            top: `calc(var(--file-tree-sticky-offset, 0px) + ${depth * FOLDER_ROW_HEIGHT_PX}px)`,
+            top: `calc(var(--file-tree-sticky-offset, 0px) + ${depth * FILE_TREE_ROW_HEIGHT_PX}px)`,
             zIndex: Math.max(1, FOLDER_HEADER_Z_TOP - depth),
           }}
           onClick={() => {
@@ -923,7 +922,7 @@ export default function FileTree({
   return (
     <div
       ref={sidebarRef}
-      className={`file-sidebar ${isDragOver ? 'drag-over' : ''}`}
+      className={`qh-scope file-sidebar ${isDragOver ? 'drag-over' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

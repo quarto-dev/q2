@@ -35,20 +35,31 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
+import type { Q2PreviewIframe } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import type { Q2DebugIframe } from './q2-debug/Q2DebugIframe';
+import type { Q2SandboxedPreviewIframe } from './q2-sandboxed-preview/Q2SandboxedPreviewIframe';
 
-const capturedAstIframeProps: any[] = [];
-const capturedPreviewIframeProps: any[] = [];
-const capturedSandboxedIframeProps: any[] = [];
+const capturedAstIframeProps: ComponentProps<typeof Q2DebugIframe>[] = [];
+const capturedPreviewIframeProps: ComponentProps<typeof Q2PreviewIframe>[] = [];
+const capturedSandboxedIframeProps: ComponentProps<typeof Q2SandboxedPreviewIframe>[] = [];
+const runtime = vi.hoisted(() => ({ kind: 'hub-unauthenticated' }));
+
+vi.mock('../../services/editorRuntime', () => ({
+  resolveEditorRuntime: () => ({ kind: runtime.kind }),
+}));
 
 vi.mock('./q2-debug/Q2DebugIframe', () => ({
-  Q2DebugIframe: (props: any) => {
+  Q2DebugIframe: (props: ComponentProps<typeof Q2DebugIframe>) => {
     capturedAstIframeProps.push(props);
     return null;
   },
 }));
 
 vi.mock('./q2-sandboxed-preview/Q2SandboxedPreviewIframe', () => ({
-  Q2SandboxedPreviewIframe: (props: any) => {
+  Q2SandboxedPreviewIframe: (props: ComponentProps<typeof Q2SandboxedPreviewIframe>) => {
     capturedSandboxedIframeProps.push(props);
     return null;
   },
@@ -57,7 +68,7 @@ vi.mock('./q2-sandboxed-preview/Q2SandboxedPreviewIframe', () => ({
 // Q2PreviewIframe moved to @quarto/preview-renderer/iframe/ in
 // bd-hfjj Phase 4. Mock the new location.
 vi.mock('@quarto/preview-renderer/iframe/Q2PreviewIframe', () => ({
-  Q2PreviewIframe: (props: any) => {
+  Q2PreviewIframe: (props: ComponentProps<typeof Q2PreviewIframe>) => {
     capturedPreviewIframeProps.push(props);
     return null;
   },
@@ -75,6 +86,10 @@ vi.mock('./ReactAstSlideRenderer', () => ({
 
 // Imported after vi.mock so the mocks are in place.
 import ReactRenderer from './ReactRenderer';
+
+beforeEach(() => {
+  runtime.kind = 'hub-unauthenticated';
+});
 
 function astWithRenderComponents(paths: string[]): string {
   return JSON.stringify({
@@ -98,6 +113,16 @@ function lastCapturedCode(): Record<string, string> | undefined {
 
 function lastCapturedPreviewCode(): Record<string, string> | undefined {
   return capturedPreviewIframeProps.at(-1)?.customComponentsCode;
+}
+
+function SendPreviewMessageOnCommit({ send, children }: { send: boolean; children: ReactNode }) {
+  useLayoutEffect(() => {
+    if (!send) return;
+    const props = capturedPreviewIframeProps.at(-1);
+    props?.setAst({ source: 'iframe' });
+    props?.onNavigateToDocument('next.qmd', 'target');
+  });
+  return children;
 }
 
 const EMPTY_AST = JSON.stringify({
@@ -232,8 +257,37 @@ describe('ReactRenderer format routing', () => {
   it('routes q2-sandboxed-preview through Q2SandboxedPreviewIframe only', () => {
     mountForRouting('q2-sandboxed-preview');
     expect(capturedSandboxedIframeProps.length).toBeGreaterThan(0);
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(true);
     expect(capturedPreviewIframeProps.length).toBe(0);
     expect(capturedAstIframeProps.length).toBe(0);
+  });
+
+  it('forwards both project link creation policies to the sandboxed iframe', () => {
+    const renderer = (allowCreateDocument: boolean) => (
+      <ProjectLinkPolicyProvider
+        value={{
+          currentFilePath: '/project/index.qmd',
+          projectFilePaths: ['index.qmd', 'about.qmd'],
+          allowCreateDocument,
+        }}
+      >
+        <ReactRenderer
+          astJson={EMPTY_AST}
+          currentFilePath="/project/index.qmd"
+          files={[]}
+          fileContents={new Map()}
+          onNavigateToDocument={() => {}}
+          setAst={() => {}}
+          format="q2-sandboxed-preview"
+        />
+      </ProjectLinkPolicyProvider>
+    );
+    const { rerender } = render(renderer(false));
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(false);
+    expect(capturedSandboxedIframeProps.at(-1)?.projectFilePaths).toEqual(['index.qmd', 'about.qmd']);
+
+    rerender(renderer(true));
+    expect(capturedSandboxedIframeProps.at(-1)?.allowCreateDocument).toBe(true);
   });
 
   it('routes q2-preview through Q2PreviewIframe (Plan 2A item 12)', () => {
@@ -336,6 +390,80 @@ describe('ReactRenderer format routing', () => {
   });
 });
 
+describe('ReactRenderer iframe message callbacks', () => {
+  beforeEach(() => {
+    capturedPreviewIframeProps.length = 0;
+  });
+
+  it('uses the latest callbacks for messages after commit and before passive effects', () => {
+    const firstSetAst = vi.fn<(ast: unknown) => void>();
+    const latestSetAst = vi.fn<(ast: unknown) => void>();
+    const firstNavigate = vi.fn<(targetPath: string, anchor: string | null) => void>();
+    const latestNavigate = vi.fn<(targetPath: string, anchor: string | null) => void>();
+    const renderer = (
+      setAst: (ast: unknown) => void,
+      onNavigateToDocument: (targetPath: string, anchor: string | null) => void,
+    ) => (
+      <ReactRenderer
+        astJson={EMPTY_AST}
+        currentFilePath="/project/index.qmd"
+        files={[]}
+        fileContents={new Map()}
+        onNavigateToDocument={onNavigateToDocument}
+        setAst={setAst}
+        format="q2-preview"
+      />
+    );
+    const { rerender } = render(
+      <SendPreviewMessageOnCommit send={false}>
+        {renderer(firstSetAst, firstNavigate)}
+      </SendPreviewMessageOnCommit>,
+    );
+
+    rerender(
+      <SendPreviewMessageOnCommit send={true}>
+        {renderer(latestSetAst, latestNavigate)}
+      </SendPreviewMessageOnCommit>,
+    );
+    expect(latestSetAst).toHaveBeenCalledWith({ source: 'iframe' });
+    expect(latestNavigate).toHaveBeenCalledWith('next.qmd', 'target');
+    expect(firstSetAst).not.toHaveBeenCalled();
+    expect(firstNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReactRenderer hosted-local format routing', () => {
+  beforeEach(() => {
+    runtime.kind = 'local-editor';
+    capturedAstIframeProps.length = 0;
+    capturedPreviewIframeProps.length = 0;
+    capturedSandboxedIframeProps.length = 0;
+  });
+
+  it.each(['q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides'])(
+    'routes %s through Q2SandboxedPreviewIframe only',
+    (format) => {
+      const { queryByTestId } = mountForRouting(format);
+      expect(capturedSandboxedIframeProps.length).toBeGreaterThan(0);
+      expect(capturedPreviewIframeProps).toHaveLength(0);
+      expect(capturedAstIframeProps).toHaveLength(0);
+      expect(queryByTestId('slide-sentinel')).toBeNull();
+    },
+  );
+
+  it.each(['q2-debug', 'q2-html-render', 'acm-html'])(
+    'shows the unsupported-format pane for %s without an active iframe',
+    (format) => {
+      const { queryByTestId } = mountForRouting(format);
+      expect(queryByTestId('unsupported-format-pane')).not.toBeNull();
+      expect(capturedSandboxedIframeProps).toHaveLength(0);
+      expect(capturedPreviewIframeProps).toHaveLength(0);
+      expect(capturedAstIframeProps).toHaveLength(0);
+      expect(queryByTestId('slide-sentinel')).toBeNull();
+    },
+  );
+});
+
 describe('ReactRenderer render-components gate (Plan 2A item 13)', () => {
   beforeEach(() => {
     capturedAstIframeProps.length = 0;
@@ -362,6 +490,40 @@ describe('ReactRenderer render-components gate (Plan 2A item 13)', () => {
     // Same transpilation behavior as q2-debug — gate covers both.
     expect(lastCapturedPreviewCode()).toEqual({
       '/elliot/simple.tsx': 'JS:export const Para = () => null;',
+    });
+  });
+
+  it('preserves component identity across unrelated edits and reloads relevant source changes', () => {
+    const astJson = astWithRenderComponents(['/elliot/simple.tsx']);
+    const initialContents = new Map([
+      ['elliot/simple.tsx', 'export const Para = () => null;'],
+      ['elliot/index.qmd', '# Initial'],
+    ]);
+    const renderer = (contents: Map<string, string>) => (
+      <ReactRenderer
+        astJson={astJson}
+        currentFilePath="elliot/index.qmd"
+        files={[]}
+        fileContents={contents}
+        onNavigateToDocument={() => {}}
+        setAst={() => {}}
+        format="q2-preview"
+      />
+    );
+    const { rerender } = render(renderer(initialContents));
+    const initialCode = lastCapturedPreviewCode();
+
+    const unrelatedEdit = new Map(initialContents);
+    unrelatedEdit.set('elliot/index.qmd', '# Edited');
+    rerender(renderer(unrelatedEdit));
+    expect(lastCapturedPreviewCode()).toBe(initialCode);
+
+    const componentEdit = new Map(unrelatedEdit);
+    componentEdit.set('elliot/simple.tsx', 'export const Para = () => <p>Updated</p>;');
+    rerender(renderer(componentEdit));
+    expect(lastCapturedPreviewCode()).not.toBe(initialCode);
+    expect(lastCapturedPreviewCode()).toEqual({
+      '/elliot/simple.tsx': 'JS:export const Para = () => <p>Updated</p>;',
     });
   });
 

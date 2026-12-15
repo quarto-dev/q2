@@ -39,7 +39,7 @@ fn merged_json_with_profile(
 ) -> Value {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover_with_profile(root, runtime.as_ref(), selection).unwrap();
-    let format = Format::from_format_string(format).unwrap();
+    let format = Format::resolve(format, &quarto_core::early::EarlySettings::default()).unwrap();
     let source = std::fs::read(doc).unwrap();
     let (meta, ctx) = pollster::block_on(merge_document_metadata(
         runtime.clone(),

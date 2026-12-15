@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useLayoutEffect } from 'react';
 import { renderHook, act } from '@testing-library/react';
 
 // Mock automergeSync service (now @quarto/preview-runtime; also home of
@@ -23,6 +24,11 @@ vi.mock('../utils/diffToMonacoEdits', () => ({
   diffToMonacoEdits: vi.fn(),
 }));
 
+vi.mock('../services/branchService', () => ({
+  getBranchText: vi.fn(),
+  applyBranchEdits: vi.fn(),
+}));
+
 import { useAutomergeSync } from './useAutomergeSync';
 import {
   getFileContent,
@@ -30,6 +36,7 @@ import {
   diffToEditorChanges,
 } from '@quarto/preview-runtime';
 import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
+import { applyBranchEdits } from '../services/branchService';
 import { getEditorTextProvider } from '../services/editorDebugRegistry';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { setVisibility, resetVisibility, fireWindowFocus } from '../test-utils/visibility';
@@ -443,6 +450,100 @@ describe('useAutomergeSync', () => {
       });
 
       expect(onContentOperations).toHaveBeenCalledWith('file2.qmd', mockEvent.changes);
+    });
+
+    function setupCommitWindowEdit(initialOptions: Parameters<typeof useAutomergeSync>[0]) {
+      const event = { changes: [{ rangeOffset: 0, rangeLength: 0, text: 'x' }] };
+      const { rerender } = renderHook(
+        (props: { options: Parameters<typeof useAutomergeSync>[0]; value: string | null }) => {
+          const sync = useAutomergeSync(props.options);
+          const { handleEditorChange } = sync;
+          useLayoutEffect(() => {
+            if (props.value !== null) handleEditorChange(props.value, event as never);
+          }, [props.value, handleEditorChange]);
+          return sync;
+        },
+        { initialProps: { options: initialOptions, value: null } },
+      );
+
+      return {
+        event,
+        commit(options: Parameters<typeof useAutomergeSync>[0], value = 'commit edit') {
+          rerender({ options, value });
+        },
+      };
+    }
+
+    it('routes a commit-window edit to the latest file before passive effects run', () => {
+      const onContentOperations = vi.fn();
+      const initialOptions = defaultOptions({ currentFile: { path: 'before.qmd' }, onContentOperations });
+      const { commit, event } = setupCommitWindowEdit(initialOptions);
+
+      commit(defaultOptions({
+        ...initialOptions,
+        currentFile: { path: 'after.qmd' },
+      }));
+
+      expect(onContentOperations).toHaveBeenCalledWith('after.qmd', event.changes);
+    });
+
+    it('routes a commit-window edit to the latest branch before passive effects run', () => {
+      const onContentOperations = vi.fn();
+      const initialOptions = defaultOptions({ currentFile: { path: 'before.qmd' }, onContentOperations });
+      const { commit, event } = setupCommitWindowEdit(initialOptions);
+
+      commit(defaultOptions({
+        ...initialOptions,
+        currentFile: { path: 'after.qmd' },
+        activeBranchId: 'branch-after',
+      }));
+
+      expect(applyBranchEdits).toHaveBeenCalledWith('after.qmd', 'branch-after', event.changes);
+      expect(onContentOperations).not.toHaveBeenCalled();
+    });
+
+    it('routes a commit-window edit to the latest source before passive effects run', () => {
+      const makeSource = (text: string) => ({
+        getText: vi.fn(() => text),
+        subscribe: vi.fn(() => vi.fn()),
+        applyChanges: vi.fn(),
+      });
+      const before = makeSource('before');
+      const after = makeSource('after');
+      const initialOptions = defaultOptions({ source: before });
+      const { commit, event } = setupCommitWindowEdit(initialOptions);
+
+      commit(defaultOptions({ ...initialOptions, source: after }));
+
+      expect(after.applyChanges).toHaveBeenCalledWith(event.changes);
+      expect(before.applyChanges).not.toHaveBeenCalled();
+    });
+
+    it('honors the latest replay ref for a commit-window edit', () => {
+      const onContentOperations = vi.fn();
+      const initialOptions = defaultOptions({ onContentOperations });
+      const { commit } = setupCommitWindowEdit(initialOptions);
+
+      commit(defaultOptions({
+        ...initialOptions,
+        replayActiveRef: { current: true },
+        replayIsActive: true,
+      }));
+
+      expect(onContentOperations).not.toHaveBeenCalled();
+    });
+
+    it('notifies the latest content callback for a commit-window edit', () => {
+      const before = vi.fn();
+      const after = vi.fn();
+      const initialOptions = defaultOptions({ onContentChange: before });
+      const { commit } = setupCommitWindowEdit(initialOptions);
+      before.mockClear();
+
+      commit(defaultOptions({ ...initialOptions, onContentChange: after }));
+
+      expect(after).toHaveBeenCalledWith('commit edit');
+      expect(before).not.toHaveBeenCalled();
     });
   });
 

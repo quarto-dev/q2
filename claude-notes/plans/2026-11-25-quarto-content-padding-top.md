@@ -2,7 +2,7 @@
 title: 'scss: port the quarto-content top padding from Quarto 1'
 date: 2026-11-25
 description: 'Website pages started right under the navbar because the Q1 rule that pads every child of quarto-content by 14px was never ported. Port it, with its narrow-screen overrides.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1394 (resources/scss/bootstrap/_bootstrap-rules.scss #quarto-content > *; test in crates/quarto-sass/src/compile.rs)
 ---
 
 **Braid:** bd-twokvvk4 · **Issue:** <https://github.com/quarto-dev/q2/issues/1376>

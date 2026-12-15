@@ -169,7 +169,7 @@ export async function waitForVfsFiles(
   // Best-effort barrier: if neither condition was met in time, proceed anyway.
   // The barrier only *reduces* the sync race; it never introduces a hard
   // failure (see the doc comment). Log what was still missing for diagnostics.
-  // eslint-disable-next-line no-console
+
   console.warn(
     `[waitForVfsFiles] proceeding after ${timeout}ms with ${missing.length} ` +
       `project file(s) not yet synced into the VFS: ${missing.join(', ')}`,

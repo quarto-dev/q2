@@ -14,7 +14,8 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
-import { classifyCommitOutcome, CommitStatusBulb } from './ReactPreview';
+import { CommitStatusBulb } from './ReactPreview';
+import { classifyCommitOutcome } from './reactPreviewUtils';
 
 afterEach(() => {
   cleanup();

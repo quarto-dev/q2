@@ -29,7 +29,7 @@ export default function UpdateAvailableToast({
   if (!pending || dismissed) return null;
 
   return (
-    <div className="update-available-toast" role="status">
+    <div className="qh-scope update-available-toast" role="status">
       <span>{notifications.updateAvailable}</span>
       <button
         type="button"

@@ -1,0 +1,38 @@
+# Fixtures of the `fixup-margin` topic (plan 4.4). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "caption-footnote.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "margin-figure.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "margin-footnote.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "margin-table.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "side-caption.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "table-footnote-float.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "table-footnote-plain.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "wide-table.qmd"
+gates = []
+plan = "4.4"
+[[fixture]]
+path = "margin-footnote-only.qmd"
+gates = []
+plan = "4.4"

@@ -59,6 +59,7 @@ jobs:
       run:
         shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
     env:
+      BINARYEN_VERSION: 132.0.0
       # One portable browser location for the cache step below.
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/ms-playwright-browsers
     if: github.repository == 'quarto-dev/q2'
@@ -79,26 +80,18 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
-      # Fix mtimes for build caching
-      - name: Restore file modification times
-        shell: bash
-        run: |
-          git ls-files | while read file; do
-            time=$(git log -1 --format='@%ct' -- "$file" 2>/dev/null || echo '@0')
-            [ "$time" != "@0" ] && touch -d "$time" "$file" 2>/dev/null || true
-          done
-
-      # Rust toolchain for WASM build. Use the named `@nightly` ref
-      # (not `@master`, which hard-errors without an explicit `toolchain:`
-      # input) — it installs the nightly toolchain; cargo then reads the
-      # pinned dated nightly from rust-toolchain.toml (bd-at72) at build
-      # time. Matches the pattern Carlos established for ts-test-suite.yml
-      # on main.
-      - name: Set up Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
         with:
-          targets: wasm32-unknown-unknown
-          components: rust-src
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
+
+      # The toolchain pinned in rust-toolchain.toml (bd-at72), with its
+      # wasm32 target and rust-src, and nothing else, so the rust-cache key
+      # stays stable (bd-xostyaa2).
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - name: Set up Clang
         uses: egor-tensin/setup-clang@v2
@@ -109,17 +102,29 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@wasm-pack
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # build-wasm.js verifies wasm-bindgen CLI matches the version
-      # pinned in Cargo.lock; install that exact version.
-      - name: Install wasm-bindgen-cli
+      # pinned in Cargo.lock; install that exact version, prebuilt
+      # (compiling it took ~100 s per leg).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
+        shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
-          echo "Installing wasm-bindgen-cli $VERSION"
-          cargo install -f wasm-bindgen-cli --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       # tree-sitter for grammar builds
       - name: Set up tree-sitter CLI (Linux)
@@ -151,14 +156,22 @@ jobs:
       # plan Phase 1). Pinned to the version local dev uses (Homebrew
       # binaryen 132) so CI and dev builds produce the same bytes.
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen@132.0.0
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       # WASM artifacts must exist before any package's `vite build` runs
       # (hub-client and q2-demos/* all import the WASM module).
       - name: Build WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: |
           cd hub-client
           npm run build:wasm
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       # pandoc.wasm.gz must be in hub-client/public/pandoc/ before the hub-client
       # build below: Vite copies public/ into dist/ at build time, so a later fetch

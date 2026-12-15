@@ -30,6 +30,7 @@ interface MorphIframeProps {
   // back to source .qmd files for cross-doc click navigation
   // (bd-lnd3).
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
 
   qmdContent: string;
   // Callback when user navigates to a different document (with optional anchor)
@@ -190,6 +191,7 @@ function MorphIframe({
   html,
   currentFilePath,
   projectFilePaths,
+  allowCreateDocument,
   qmdContent,
   onNavigateToDocument,
   onScroll,
@@ -228,9 +230,10 @@ function MorphIframe({
     postProcessIframe(iframe, {
       currentFilePath,
       projectFilePaths,
+      allowCreateDocument,
       onQmdLinkClick: handleQmdLinkClick,
     });
-  }, [currentFilePath, projectFilePaths, handleQmdLinkClick]);
+  }, [currentFilePath, projectFilePaths, allowCreateDocument, handleQmdLinkClick]);
 
   // Update iframe content when HTML changes
   useEffect(() => {

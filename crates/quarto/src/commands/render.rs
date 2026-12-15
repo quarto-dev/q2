@@ -74,8 +74,8 @@ pub struct RenderArgs {
     /// `EngineCapture` is plumbed through `RenderToFileOptions`.
     /// Falls through to the `QUARTO_REPLAY` env var if `None`.
     pub replay: Option<String>,
-    /// Leave intermediate files (not yet implemented).
-    #[allow(dead_code)]
+    /// Leave intermediate files in place (`keep-md: true` for every format, and for TeX output
+    /// `keep-tex: true` and `latex-clean: false`; see [`debug_overlay_args`]).
     pub debug: bool,
     /// Resolved attribution mode from the `--attribution=<value>`
     /// flag. `None` means "absent — defer to YAML." Phase 3c.
@@ -991,8 +991,11 @@ pub fn render_once(
     .map_err(RenderAbort::Dispatch)?;
 
     // `-M KEY:VALUE`: the runtime metadata layer for this render.
-    let overlay = quarto_core::metadata_flag::overlay_from_metadata_flags(&args.metadata)
-        .map_err(|e| RenderAbort::Other(anyhow::anyhow!(e)))?;
+    let overlay = quarto_core::metadata_flag::overlay_from_metadata_flags(&debug_overlay_args(
+        &args.metadata,
+        args.debug,
+    ))
+    .map_err(|e| RenderAbort::Other(anyhow::anyhow!(e)))?;
 
     // bd-45yw: load replay capture if --replay <path> or
     // QUARTO_REPLAY=<path> is set. Hard-fail on read errors and on
@@ -1026,8 +1029,13 @@ pub fn render_once(
         // `q2 render` never times out or cancels a long typst or pandoc run.
         cancellation: None,
         child_deadline: None,
+        tex_deadline: None,
+        tex_preview: false,
+        // `q2 render` logs the TeX progress (plan 6.7).
+        tex_progress: None,
+        tex_policy: Default::default(),
         capture_materialize_dir: None,
-        typst_target: None,
+        requested_artifact: None,
         captures: Default::default(),
         overlay,
         // `execute: record-sources` is read per document inside the render; no option sets it.
@@ -2015,9 +2023,26 @@ pub(crate) fn strip_ansi_escapes(s: &str) -> String {
     out
 }
 
+/// The `-M` arguments of a render: the user's, then (for `--debug`) the keys it implies. Quarto 1
+/// forces `keep-md`, `keep-tex` and `keep-typ` into the merged format metadata in debug mode
+/// (`config/metadata.ts:129-134`); q2 states them in the runtime overlay, last so that an
+/// explicit `-M latex-clean:true` does not undo the flag. `keep-md` applies to every format;
+/// `keep-tex` and `latex-clean` are read only by the TeX compile (plan 6.5b), so other formats
+/// are unaffected by them. `keep-typ` stays with `bd-pyxh7mit`.
+fn debug_overlay_args(metadata: &[String], debug: bool) -> Vec<String> {
+    let mut all = metadata.to_vec();
+    if debug {
+        all.push("keep-tex:true".to_string());
+        all.push("latex-clean:false".to_string());
+        all.push("keep-md:true".to_string());
+    }
+    all
+}
+
 /// Resolve format string to Format (without metadata)
 pub(crate) fn resolve_format(format_str: &str) -> Result<Format> {
-    Format::from_format_string(format_str).map_err(|e| anyhow::anyhow!("{}", e))
+    Format::resolve(format_str, &quarto_core::early::EarlySettings::default())
+        .map_err(|e| anyhow::anyhow!("{}", e))
 }
 
 /// What the format resolver decided for one render (F5a-D1).
@@ -2085,9 +2110,8 @@ fn resolve_render_formats(
         // Native formats (HTML, revealjs) render in-process. Every
         // pandoc-hybrid format (`FormatIdentifier::is_pandoc_hybrid`) routes
         // through Pandoc via `render_qmd_to_pandoc`. Only non-hybrid,
-        // non-native formats (Pdf for now — the latex/beamer epic owns it —
-        // and future enum additions that have not yet gained a
-        // `pandoc_writer_name_for` arm) are refused here.
+        // non-native formats (future enum additions that have not yet gained a
+        // pandoc target) are refused here.
         if !format.identifier.is_native() && !format.identifier.is_pandoc_hybrid() {
             return Err(RenderAbort::Other(anyhow::anyhow!(
                 "Format '{}' is not yet supported.",
@@ -2526,6 +2550,21 @@ fn emit_json_line<T: serde::Serialize>(value: &T) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn debug_appends_the_keep_keys_and_latex_clean_false_after_the_users_flags() {
+        let user = vec!["latex-clean:true".to_string()];
+        assert_eq!(debug_overlay_args(&user, false), user);
+        assert_eq!(
+            debug_overlay_args(&user, true),
+            [
+                "latex-clean:true",
+                "keep-tex:true",
+                "latex-clean:false",
+                "keep-md:true"
+            ]
+        );
+    }
+
     use super::*;
 
     use quarto_error_reporting::DiagnosticMessageBuilder;
@@ -4080,12 +4119,13 @@ mod render_once_tests {
     fn unsupported_format_aborts_before_any_render() {
         let temp = TempDir::new().unwrap();
         let dir = website(&temp);
-        // `pdf` is the load-bearing example of a still-refused format
-        // (non-native, non-pandoc-hybrid). `gfm` used to sit here, but the
-        // long-tail Phase 1 gate change admits it — and `e2e_render_gfm`
-        // pins that it now *succeeds*.
+        // Every known format is now native or pandoc-hybrid (plan 7.3 admitted the last one,
+        // `context`; `beamer` went in plan 7.2, `pdf` in plan 6.5a, `gfm` in the long-tail Phase 1
+        // gate change), so the refusal gate has no format to refuse today. What this pins is the
+        // property the gate shares with an unresolvable format: the render aborts before any
+        // document is rendered. An unknown format name stands in.
         let args = RenderArgs {
-            to: Some("pdf".to_string()),
+            to: Some("no-such-format".to_string()),
             ..args_for(&dir)
         };
         let err = render_once(&args, &mut quiet_presenter()).expect_err("must abort");

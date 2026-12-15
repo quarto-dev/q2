@@ -160,7 +160,8 @@ enum Commands {
         #[arg(long)]
         clean_cache: bool,
 
-        /// Leave intermediate files in place after render
+        /// Leave intermediate files in place after render (keeps the `.md` file the engines
+        /// leave, and for TeX output the `.tex` and the auxiliary files)
         #[arg(long)]
         debug: bool,
 
@@ -380,8 +381,9 @@ enum Commands {
         /// Uses none of the live-editing machinery, so --share,
         /// --allow-edit, --ui, --join, --no-project, --data-dir and
         /// --preview-dir don't combine with it. Only `html`,
-        /// `revealjs` and `typst` output can be served this way (a
-        /// typst PDF is shown in a pdf.js viewer).
+        /// `revealjs`, `typst`, `pdf` and `beamer` output can be served
+        /// this way (a PDF is shown in a pdf.js viewer; `pdf` and `beamer`
+        /// need `output-ext` unset or `pdf`).
         #[arg(
             long = "static",
             conflicts_with_all = ["join", "share", "no_project", "allow_edit", "data_dir", "preview_dir", "ui"]
@@ -403,7 +405,8 @@ enum Commands {
         /// `format:`, else the project's, else `html`. Wins over the
         /// document and the project, for every page at once: `--to typst`
         /// previews every page as a PDF, `--to revealjs` as slides. Only
-        /// `html`, `revealjs` and `typst` can be previewed; a document
+        /// `html`, `revealjs`, `typst`, `pdf` and `beamer` can be previewed
+        /// (`pdf` and `beamer` only when they build a PDF); a document
         /// with `output-ext: typ` passes but shows no live preview, since
         /// its format is `typst`, not `typst-pdf`. Not with `--ui editor`,
         /// which has its own settings UI, nor with `--join` or
@@ -420,8 +423,12 @@ enum Commands {
         /// the live preview, which renders one page at a time. `-M` and
         /// `--to` shape the rendered preview and downloads, not engine
         /// execution. With `--share` the values are served to every guest,
-        /// so do not put secrets in `-M`. Not with `--ui editor`, `--join`
-        /// or `--no-project`.
+        /// so do not put secrets in `-M`. With `--ui editor` only the TeX
+        /// host-policy keys (`pdf-engine-opt(s)`, `latex-makeindex*`,
+        /// `latex-tlmgr-opts`, `latex-input-paths`, `latex-auto-install`)
+        /// are accepted; the server applies them. Not with `--join` or
+        /// `--no-project`. With `--share` these keys are honored only from
+        /// the host's `-M`.
         #[arg(short = 'M', long, conflicts_with_all = ["join", "no_project"])]
         metadata: Vec<String>,
 
@@ -854,6 +861,60 @@ enum Commands {
         #[arg(long = "peer", value_name = "URL")]
         peers: Vec<String>,
 
+        /// Keep the project directory in sync with a project on another hub:
+        /// the hub's ws:// or wss:// sync URL. Needs --upstream-index. An
+        /// empty directory gets a copy of the project; a directory with files
+        /// must match the project the first time. Recorded in hub.json, so a
+        /// later `q2 hub` in the directory resumes the sync. Only project
+        /// files are synced, in both directions. A token is sent over wss://
+        /// only, except to this machine.
+        #[arg(
+            long,
+            value_name = "URL",
+            requires = "upstream_index",
+            conflicts_with_all = ["no_project", "peers"]
+        )]
+        upstream: Option<String>,
+
+        /// The upstream project: its index document id, or a share URL
+        /// (…/#/share/<id>?…). Requires --upstream.
+        #[arg(long, value_name = "ID_OR_SHARE_URL", requires = "upstream")]
+        upstream_index: Option<String>,
+
+        /// Sync the project directory with a Quarto Hub project on this Posit
+        /// Connect server (its https:// address). Needs --content. Tokens
+        /// come from `posit connect token` (sign in first with `posit connect
+        /// login`) unless --token or --token-command is given. Only the
+        /// content's owner and Collaborators may sync; this is checked on
+        /// every start.
+        #[arg(
+            long,
+            value_name = "URL",
+            requires = "content",
+            conflicts_with_all = ["no_project", "peers", "upstream"]
+        )]
+        connect: Option<String>,
+
+        /// The Connect content whose Quarto Hub project to sync: its GUID, or
+        /// a Connect URL containing it. Requires --connect.
+        #[arg(long, value_name = "GUID_OR_URL", requires = "connect")]
+        content: Option<String>,
+
+        /// A command printing a bearer token for the upstream, run for every
+        /// connection attempt, e.g. 'posit connect token'. Arguments are split
+        /// like a POSIX shell's. Exit status 4 means "sign in again" and stops
+        /// the sync. Not recorded: give it again when resuming a sync that
+        /// needs it.
+        #[arg(long, value_name = "COMMAND", conflicts_with = "no_project")]
+        token_command: Option<String>,
+
+        /// A bearer token for the upstream. Other users of this machine can
+        /// see command lines, so prefer $Q2_HUB_UPSTREAM_TOKEN, which is used
+        /// when the upstream is named with --upstream or --connect. Never
+        /// recorded. A refused token stops the sync.
+        #[arg(long, value_name = "TOKEN", conflicts_with_all = ["no_project", "token_command"])]
+        token: Option<String>,
+
         /// Listen exclusively on a unix domain socket instead of
         /// TCP+WebSocket; no TCP listener is bound. With no value, uses
         /// the convention path (<project>/.quarto/hub/hub.sock in project
@@ -881,7 +942,9 @@ enum Commands {
         )]
         socket_allow_uid: Vec<u32>,
 
-        /// Periodic filesystem sync interval in seconds.
+        /// How often, in seconds, every file is synced with its document,
+        /// as a fallback: edits from peers are written to disk as they
+        /// arrive, and edits on disk are picked up by the file watcher.
         /// Set to 0 to disable periodic sync.
         #[arg(long, default_value = "30")]
         sync_interval: u64,
@@ -1608,6 +1671,34 @@ mod cli_parse_tests {
         assert!(reject(Editor, None, &none, &none).is_ok());
     }
 
+    /// Plan 8.4: `-M` with `--ui editor` is accepted for the host-policy TeX keys only.
+    #[test]
+    fn preview_editor_accepts_metadata_for_host_policy_keys_only() {
+        use crate::commands::preview::reject_render_flags_with_editor as reject;
+        use quarto_preview::PreviewUi::{Editor, Viewer};
+        let none: [String; 0] = [];
+        let ok = [
+            "latex-auto-install:true".to_string(),
+            "pdf-engine-opts:[-x]".to_string(),
+        ];
+        assert!(reject(Editor, None, &ok, &none).is_ok());
+        let nested = ["format:{pdf:{latex-tlmgr-opts:[--y]}}".to_string()];
+        assert!(reject(Editor, None, &nested, &none).is_ok());
+        let mixed = [
+            "latex-auto-install:true".to_string(),
+            "toc:true".to_string(),
+        ];
+        let err = reject(Editor, None, &mixed, &none).unwrap_err().to_string();
+        for part in ["-M", "--ui editor", "latex-auto-install", "--ui viewer"] {
+            assert!(err.contains(part), "{part}: {err}");
+        }
+        assert!(reject(Viewer, None, &mixed, &none).is_ok());
+        // `--to` and `--profile` stay refused next to host-policy `-M`.
+        let p = ["p".to_string()];
+        assert!(reject(Editor, Some("pdf"), &ok, &none).is_err());
+        assert!(reject(Editor, None, &ok, &p).is_err());
+    }
+
     /// F8-D9: `provide-hub` takes `-M` (repeatable) and no `--to` or
     /// `--profile`.
     #[test]
@@ -1923,9 +2014,12 @@ fn run() -> Result<()> {
             metadata,
             no_execute,
             dry_run,
+            pandoc_args,
             ..
         } => commands::render::execute(commands::render::RenderArgs {
-            metadata,
+            // `--pdf-engine` and `--pdf-engine-opt` after `--` join the `-M` layer (D46).
+            metadata: quarto_core::metadata_flag::with_pdf_engine_flags(&metadata, &pandoc_args)
+                .map_err(|e| anyhow::anyhow!(e))?,
             inputs,
             to,
             output,
@@ -2177,6 +2271,12 @@ fn run() -> Result<()> {
             port,
             host,
             peers,
+            upstream,
+            upstream_index,
+            connect,
+            content,
+            token_command,
+            token,
             sync_interval,
             no_watch,
             watch_debounce,
@@ -2198,6 +2298,14 @@ fn run() -> Result<()> {
             port,
             host,
             peers,
+            upstream: commands::hub::UpstreamArgs {
+                url: upstream,
+                index: upstream_index,
+                connect,
+                content,
+                token_command,
+                token,
+            },
             sync_interval,
             no_watch,
             watch_debounce,

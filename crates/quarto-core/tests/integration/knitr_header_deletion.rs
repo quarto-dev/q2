@@ -90,7 +90,7 @@ fn keys_for(record: &Record, text: &str) -> Vec<UnitKey> {
 #[test]
 fn a_real_knitr_record_demotes_a_unit_whose_header_key_was_deleted() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     for option in ["echo", "fig.cap"] {
@@ -142,7 +142,7 @@ fn a_real_knitr_record_demotes_a_unit_whose_header_key_was_deleted() {
 #[test]
 fn a_real_knitr_record_is_fresh_unchanged_and_stale_without_its_header() {
     if !r_available() {
-        eprintln!("SKIP: R with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: R with knitr not available");
         return;
     }
     let metadata = std::collections::BTreeMap::new();

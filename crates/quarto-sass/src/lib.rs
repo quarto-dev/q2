@@ -56,10 +56,11 @@ pub const CSS_BUILD_ID: &str = include_str!(concat!(env!("OUT_DIR"), "/css_build
 
 pub use brand_layer::brand_to_layers;
 pub use bundle::{
-    REVEAL_BUILTIN_THEMES, assemble_bootstrap, assemble_reveal_scss, assemble_scss,
-    assemble_themes, assemble_with_theme, assemble_with_user_layers, load_bootstrap_framework,
-    load_quarto_layer, load_quarto_reveal_layer, load_reveal_framework, load_reveal_theme_layer,
-    load_theme, load_title_block_layer, resolve_reveal_theme_name,
+    REVEAL_BUILTIN_THEMES, assemble_bootstrap, assemble_reveal_scss,
+    assemble_reveal_scss_with_highlight, assemble_scss, assemble_themes, assemble_with_theme,
+    assemble_with_user_layers, load_bootstrap_framework, load_quarto_layer,
+    load_quarto_reveal_layer, load_reveal_framework, load_reveal_theme_layer, load_theme,
+    load_title_block_layer, resolve_reveal_theme_name,
 };
 pub use bundle::{is_known_highlight_palette, known_highlight_palettes};
 pub use compile::{
@@ -67,9 +68,9 @@ pub use compile::{
     compile_reveal_theme_css, compile_theme_css, compile_with_doc_vars,
 };
 pub use config::{
-    BrandModes, BrandPathResolver, DarkThemeConfig, HighlightStyle, ResolvedVariants, ThemeConfig,
-    brand_base_dir, ignored_pandoc_themes, resolve_adaptive_highlight, resolve_brand,
-    resolve_brand_modes, resolve_brand_variants,
+    BrandModes, BrandPathResolver, DarkThemeConfig, HighlightStyle, ResolvedVariants,
+    RevealHighlightStyle, ThemeConfig, brand_base_dir, ignored_pandoc_themes,
+    resolve_adaptive_highlight, resolve_brand, resolve_brand_modes, resolve_brand_variants,
 };
 pub use error::SassError;
 pub use layer::{merge_layers, parse_layer, parse_layer_from_parts};

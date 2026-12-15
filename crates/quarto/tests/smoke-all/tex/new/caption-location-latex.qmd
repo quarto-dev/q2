@@ -1,0 +1,15 @@
+---
+title: Figure caption location
+format: latex
+fig-cap-location: top
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\}\s*\\caption\{\\label\{fig-top\}Top caption\}\s*\\centering'
+        -
+          - '\\pandocbounded[^\n]*\s*\}\s*\\caption\{\\label\{fig-top\}'
+---
+
+![Top caption](img/elephant.jpg){#fig-top}

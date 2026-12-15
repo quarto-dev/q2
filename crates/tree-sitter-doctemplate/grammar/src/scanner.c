@@ -94,6 +94,26 @@ static bool lookahead_is_space(TSLexer *lexer) {
     return (lexer->lookahead == ' ' || lexer->lookahead == '\t');
 }
 
+// True when the lookahead could continue a variable name
+// (`variable_name` in grammar.js: /[A-Za-z][A-Za-z0-9._-]*/).
+static bool lookahead_continues_name(TSLexer *lexer) {
+    return lookahead_is_alpha(lexer) || lookahead_is_num(lexer) ||
+        lexer->lookahead == '_' || lexer->lookahead == '.' ||
+        lexer->lookahead == '-';
+}
+
+// Emit a keyword only at a word boundary, as Pandoc does: `$iframe$`,
+// `$forest$` and `$elsewhere$` are variables, not `if`, `for` and `else`
+// followed by junk (GH #1543). Returning false hands the input back to the
+// internal lexer, which reads a variable name.
+#define EMIT_KEYWORD(TOKEN) \
+do { \
+    if (lookahead_continues_name(lexer)) { \
+        return false; \
+    } \
+    EMIT_TOKEN(TOKEN); \
+} while (0)
+
 static bool parse_bare_partial_identifier(TSLexer *lexer) {
     do {
         lexer->advance(lexer, false);
@@ -136,9 +156,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead == 'f') {
         LEX_STRING("for");
         if (kw_type == 1) {
-            EMIT_TOKEN(KEYWORD_FOR_1);
+            EMIT_KEYWORD(KEYWORD_FOR_1);
         } else {
-            EMIT_TOKEN(KEYWORD_FOR_2);
+            EMIT_KEYWORD(KEYWORD_FOR_2);
         }
     }
     if (lexer->lookahead == 'e') {
@@ -148,15 +168,15 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             if (lexer->lookahead == 'i') {
                 LEX_STRING("if");
                 if (kw_type == 1) {
-                    EMIT_TOKEN(KEYWORD_ELSEIF_1);
+                    EMIT_KEYWORD(KEYWORD_ELSEIF_1);
                 } else {
-                    EMIT_TOKEN(KEYWORD_ELSEIF_2);
+                    EMIT_KEYWORD(KEYWORD_ELSEIF_2);
                 }
             } else {
                 if (kw_type == 1) {
-                    EMIT_TOKEN(KEYWORD_ELSE_1);
+                    EMIT_KEYWORD(KEYWORD_ELSE_1);
                 } else {
-                    EMIT_TOKEN(KEYWORD_ELSE_2);
+                    EMIT_KEYWORD(KEYWORD_ELSE_2);
                 }
             }
         }
@@ -165,27 +185,30 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             if (lexer->lookahead == 'i') {
                 LEX_STRING("if");
                 if (kw_type == 1) {
-                    EMIT_TOKEN(KEYWORD_ENDIF_1);
+                    EMIT_KEYWORD(KEYWORD_ENDIF_1);
                 } else {
-                    EMIT_TOKEN(KEYWORD_ENDIF_2);
+                    EMIT_KEYWORD(KEYWORD_ENDIF_2);
                 }
             }
             if (lexer->lookahead == 'f') {
                 LEX_STRING("for");
                 if (kw_type == 1) {
-                    EMIT_TOKEN(KEYWORD_ENDFOR_1);
+                    EMIT_KEYWORD(KEYWORD_ENDFOR_1);
                 } else {
-                    EMIT_TOKEN(KEYWORD_ENDFOR_2);
+                    EMIT_KEYWORD(KEYWORD_ENDFOR_2);
                 }
             }
         }
+        // No keyword starts with `e` other than the ones above; don't fall
+        // through to the `if` check with the `e` already consumed.
+        return false;
     }
     if (lexer->lookahead == 'i') {
         LEX_STRING("if");
         if (kw_type == 1) {
-            EMIT_TOKEN(KEYWORD_IF_1);
+            EMIT_KEYWORD(KEYWORD_IF_1);
         } else {
-            EMIT_TOKEN(KEYWORD_IF_2);
+            EMIT_KEYWORD(KEYWORD_IF_2);
         }
     }
     return false;

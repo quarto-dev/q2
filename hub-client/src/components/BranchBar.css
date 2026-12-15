@@ -1,4 +1,4 @@
-.branch-bar {
+:where(.qh-scope) .branch-bar, :where(.qh-scope):is(.branch-bar) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -9,13 +9,13 @@
   font-size: 12px;
 }
 
-.branch-bar-icon {
+:where(.qh-scope) .branch-bar-icon, :where(.qh-scope):is(.branch-bar-icon) {
   color: var(--editor-text-muted);
   font-size: 13px;
   flex-shrink: 0;
 }
 
-.branch-bar-chips {
+:where(.qh-scope) .branch-bar-chips, :where(.qh-scope):is(.branch-bar-chips) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -25,7 +25,7 @@
   scrollbar-width: thin;
 }
 
-.branch-chip {
+:where(.qh-scope) .branch-chip, :where(.qh-scope):is(.branch-chip) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -43,24 +43,24 @@
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
-.branch-chip:hover:not(:disabled) {
+:where(.qh-scope) .branch-chip:hover:not(:disabled), :where(.qh-scope):is(.branch-chip:hover:not(:disabled)) {
   background: var(--view-toggle-hover-bg);
   color: var(--editor-text);
 }
 
-.branch-chip.active {
+:where(.qh-scope) .branch-chip.active, :where(.qh-scope):is(.branch-chip.active) {
   background: var(--header-preview-bg);
   border-color: var(--header-preview-bg);
   color: var(--header-preview-text);
   font-weight: 600;
 }
 
-.branch-chip:disabled {
+:where(.qh-scope) .branch-chip:disabled, :where(.qh-scope):is(.branch-chip:disabled) {
   opacity: 0.5;
   cursor: default;
 }
 
-.branch-chip-delete {
+:where(.qh-scope) .branch-chip-delete, :where(.qh-scope):is(.branch-chip-delete) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -72,19 +72,19 @@
   opacity: 0.6;
 }
 
-.branch-chip-delete:hover {
+:where(.qh-scope) .branch-chip-delete:hover, :where(.qh-scope):is(.branch-chip-delete:hover) {
   opacity: 1;
   background: color-mix(in srgb, var(--editor-text) 15%, var(--editor-header-bg));
 }
 
-.branch-bar-actions {
+:where(.qh-scope) .branch-bar-actions, :where(.qh-scope):is(.branch-bar-actions) {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
 
-.branch-action-btn {
+:where(.qh-scope) .branch-action-btn, :where(.qh-scope):is(.branch-action-btn) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -101,44 +101,44 @@
   transition: background 0.15s, color 0.15s;
 }
 
-.branch-action-btn:hover:not(:disabled) {
+:where(.qh-scope) .branch-action-btn:hover:not(:disabled), :where(.qh-scope):is(.branch-action-btn:hover:not(:disabled)) {
   background: var(--view-toggle-hover-bg);
   color: var(--editor-text);
 }
 
-.branch-action-btn:disabled {
+:where(.qh-scope) .branch-action-btn:disabled, :where(.qh-scope):is(.branch-action-btn:disabled) {
   opacity: 0.5;
   cursor: default;
 }
 
 /* While the diff view is active: same filled accent as the active chip. */
-.branch-action-btn.comparing {
+:where(.qh-scope) .branch-action-btn.comparing, :where(.qh-scope):is(.branch-action-btn.comparing) {
   background: var(--header-preview-bg);
   border-color: var(--header-preview-bg);
   color: var(--header-preview-text);
   font-weight: 600;
 }
 
-.branch-action-btn.comparing:hover:not(:disabled) {
+:where(.qh-scope) .branch-action-btn.comparing:hover:not(:disabled), :where(.qh-scope):is(.branch-action-btn.comparing:hover:not(:disabled)) {
   background: var(--header-preview-bg);
   color: var(--header-preview-text);
   opacity: 0.9;
 }
 
-.branch-merge-btn {
+:where(.qh-scope) .branch-merge-btn, :where(.qh-scope):is(.branch-merge-btn) {
   background: var(--accent-action-bg);
   border-color: var(--accent-action-bg);
   color: var(--text-on-accent);
   font-weight: 600;
 }
 
-.branch-merge-btn:hover:not(:disabled) {
+:where(.qh-scope) .branch-merge-btn:hover:not(:disabled), :where(.qh-scope):is(.branch-merge-btn:hover:not(:disabled)) {
   background: var(--btn-accent-hover-bg);
   border-color: var(--btn-accent-hover-bg);
   color: var(--text-on-accent);
 }
 
-.branch-name-input {
+:where(.qh-scope) .branch-name-input, :where(.qh-scope):is(.branch-name-input) {
   height: 22px;
   width: 130px;
   padding: 0 8px;
@@ -150,7 +150,7 @@
   outline: none;
 }
 
-.branch-name-input:focus-visible {
+:where(.qh-scope) .branch-name-input:focus-visible, :where(.qh-scope):is(.branch-name-input:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }

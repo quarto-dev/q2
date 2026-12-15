@@ -528,7 +528,11 @@ mod tests {
         use crate::format::Format;
         let q = "[++ x]\n";
         assert_eq!(
-            run_transform(Format::from_format_string("typst").unwrap(), q).await,
+            run_transform(
+                Format::resolve("typst", &crate::early::EarlySettings::default()).unwrap(),
+                q
+            )
+            .await,
             "Para[{#quarto-insert()[}x{];}]"
         );
         for other in [Format::html(), Format::pdf(), Format::docx()] {

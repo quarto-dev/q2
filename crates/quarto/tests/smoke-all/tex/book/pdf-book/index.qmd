@@ -1,0 +1,19 @@
+---
+_quarto:
+  render-project: true
+  tests:
+    pdf:
+      ensurePdfRegexMatches:
+        -
+          - 'Part One'
+          - '1\s+First chapter'
+          - '2\s+Second chapter'
+          - 'A\s+Extra'
+          - 'CHAPTWO_TEXT sees Chapter 1'
+        -
+          - 'Chapter\s*\?\?'
+---
+
+# Preface {.unnumbered}
+
+PREFACE_TEXT

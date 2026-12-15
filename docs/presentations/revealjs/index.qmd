@@ -285,6 +285,13 @@ this deck uses the built-in `dark` theme. `white` aliases to `default` and
 `black` aliases to `dark`. [View source](https://github.com/quarto-dev/q2/tree/main/examples/presentations/09-themes)
 ::::
 
+Code in a deck is colored with the `arrow` palette: its light variant on a
+light theme and its dark variant on a dark one. To use another palette, set
+`syntax-highlighting:` as described in
+[Syntax highlighting](../../guides/formats/html/themes.qmd#syntax-highlighting).
+A single-variant palette such as `monokai` also sets the background of the
+code blocks.
+
 ## Footer and logo
 
 To repeat a line of text along the bottom of every slide, set `footer:`. To pin

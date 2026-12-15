@@ -4,7 +4,7 @@
 When one bad or flaky test breaks many PRs at once, the test is the
 problem, not the PRs. This script samples finished, failed CI runs from:
 
-  - the open `autofix` PRs (always),
+  - the bot's open PRs (always),
   - a few recently updated non-autofix PRs, and
   - the latest few commits on `main`,
 
@@ -113,7 +113,7 @@ def key_crate(key):
     return key.split(" ", 1)[0].split("::", 1)[0] if is_nextest_key(key) else None
 
 
-def collect(root, max_runs=20, other_prs=8, main_commits=3):
+def collect(root, bot, max_runs=20, other_prs=8, main_commits=3):
     """Return the shared-failure analysis as a dict (see module docstring)."""
     crates = crate_dirs(root)
     notes, budget = [], [max_runs]
@@ -128,12 +128,13 @@ def collect(root, max_runs=20, other_prs=8, main_commits=3):
             keys |= run_failures(r["id"])
         return keys
 
-    fields = "number,title,headRefOid,labels,files,isDraft,updatedAt"
-    autofix = gh(["pr", "list", "--repo", REPO, "--state", "open", "--label", "autofix",
+    fields = "number,title,headRefOid,labels,files,isDraft,updatedAt,author"
+    autofix = gh(["pr", "list", "--repo", REPO, "--state", "open", "--author", bot,
                   "--limit", "50", "--json", fields])
     others = [p for p in gh(["pr", "list", "--repo", REPO, "--state", "open", "--limit", "40",
                              "--json", fields])
-              if not any(l["name"] == "autofix" for l in p["labels"])]
+              if (p["author"]["login"] or "").lower() != bot.lower()
+              and not any(l["name"] == "autofix" for l in p["labels"])]
     others = sorted(others, key=lambda p: p["updatedAt"], reverse=True)[:other_prs]
 
     prs = {}
@@ -204,13 +205,14 @@ def classify(prs, main_fail, crates):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--bot", required=True, help="login of the sweep's bot account")
     ap.add_argument("--max-runs", type=int, default=20)
     ap.add_argument("--other-prs", type=int, default=8)
     ap.add_argument("--main-commits", type=int, default=3)
     a = ap.parse_args()
     root = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
                           capture_output=True, text=True).stdout.strip()
-    json.dump(collect(root, a.max_runs, a.other_prs, a.main_commits), sys.stdout, indent=1)
+    json.dump(collect(root, a.bot, a.max_runs, a.other_prs, a.main_commits), sys.stdout, indent=1)
     print()
 
 

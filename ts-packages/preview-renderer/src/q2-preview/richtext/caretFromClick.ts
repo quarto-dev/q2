@@ -24,6 +24,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
+import type { DragTextSelection } from '../dragSelectionCapture';
 
 /**
  * Move the caret to the document position under the given viewport coordinates.
@@ -43,8 +44,49 @@ export function placeCaretFromClick(
     return true;
 }
 
+// Coordinate hit-testing loses endpoint affinity when identical text is split
+// into different DOM text nodes in the preview and editor (notably in Firefox).
+function textOffsetPosition(editor: Editor, offset: number): number | null {
+    const view = editor.view;
+    const doc = view.dom.ownerDocument;
+    const showText = doc.defaultView?.NodeFilter.SHOW_TEXT;
+    if (showText === undefined || offset < 0) return null;
+    const walker = doc.createTreeWalker(view.dom, showText);
+    let remaining = offset;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        const length = node.data.length;
+        if (remaining <= length) {
+            try {
+                const pos = view.posAtDOM(node, remaining);
+                return pos >= 0 ? pos : null;
+            } catch {
+                return null;
+            }
+        }
+        remaining -= length;
+    }
+    return null;
+}
+
+function textSelectionPositions(editor: Editor, text: DragTextSelection) {
+    let hasNonTextInlineLeaf = false;
+    editor.view.state.doc.descendants((node) => {
+        if (node.isInline && node.isLeaf && !node.isText) hasNonTextInlineLeaf = true;
+        return !hasNonTextInlineLeaf;
+    });
+    if (hasNonTextInlineLeaf) return null;
+    const doc = editor.view.dom.ownerDocument;
+    const block = doc.createRange();
+    block.selectNodeContents(editor.view.dom);
+    if (block.toString() !== text.block.replaceAll('\n', ' ')) return null;
+    const anchorPos = textOffsetPosition(editor, text.anchorOffset);
+    const headPos = textOffsetPosition(editor, text.headOffset);
+    return anchorPos === null || headPos === null ? null : { anchorPos, headPos };
+}
+
 /**
- * Recreate a drag selection from the viewport coordinates of its two
+ * Recreate a drag selection from exact text offsets when the editor has the
+ * same text-only content, otherwise from the viewport coordinates of its two
  * endpoints (bd-abo9m23f). `anchor` is where the drag started, `head` where
  * it released — passed through in that order so a backward drag stays
  * backward and Shift-Arrow keeps extending from the release end.
@@ -63,16 +105,20 @@ export function placeSelectionFromDrag(
     editor: Editor,
     anchor: { x: number; y: number },
     head: { x: number; y: number },
+    text?: DragTextSelection,
 ): boolean {
     const view = editor.view;
-    const anchorHit = view.posAtCoords({ left: anchor.x, top: anchor.y });
-    const headHit = view.posAtCoords({ left: head.x, top: head.y });
-    if (!anchorHit || !headHit) return false;
+    const textPositions = text ? textSelectionPositions(editor, text) : null;
+    const anchorPos = textPositions?.anchorPos ??
+        view.posAtCoords({ left: anchor.x, top: anchor.y })?.pos;
+    const headPos = textPositions?.headPos ??
+        view.posAtCoords({ left: head.x, top: head.y })?.pos;
+    if (anchorPos === undefined || headPos === undefined) return false;
 
     const { state } = view;
     const selection = TextSelection.between(
-        state.doc.resolve(anchorHit.pos),
-        state.doc.resolve(headHit.pos),
+        state.doc.resolve(anchorPos),
+        state.doc.resolve(headPos),
     );
     // Degenerate (both endpoints at one position, or no text positions found):
     // report a miss so the caller's caret fallback owns the collapsed case.

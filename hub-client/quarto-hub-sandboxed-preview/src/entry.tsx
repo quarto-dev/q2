@@ -77,6 +77,15 @@ import {
 } from '@quarto/preview-renderer/q2-preview';
 import { renderSlot } from '@quarto/preview-renderer/q2-preview/utils';
 import { PreviewTitleBlock } from '@quarto/preview-renderer/q2-preview/custom/PreviewTitleBlock';
+import { COMMENT_EDIT, sameCommentableKind } from '@quarto/preview-renderer/q2-preview/custom/CommentBlock';
+import {
+    appendCommentToBlock,
+    commentLineBreaksAllowed,
+    commentTextToInlines,
+    inlineSlot,
+    isComment,
+    makeCommentSpan,
+} from '@quarto/preview-renderer/utils/commentEdits';
 import {
     buildCustomRegistry,
     type ComponentExports,
@@ -86,6 +95,7 @@ import { makeIframeMessageDispatcher } from './iframeMessageDispatch';
 import { init as initServiceWorker } from './registerServiceWorker';
 import { rewriteThemeCssUrls } from './assetPolicy';
 import { installScrollClickBridge, scrollDocumentToLine } from './scrollClickBridge';
+import { parentMessageChannel } from './parentMessageChannel';
 
 // Directory the compiled theme artifact lives in on the VFS
 // (DEFAULT_CSS_ARTIFACT_PATH's dir) — relative url() refs in the CSS are
@@ -96,29 +106,42 @@ const THEME_CSS_VFS_DIR = '.quarto/project-artifacts';
 // Renderer-surface global for user TSX overrides, identical to the
 // q2-preview entry's (the surface is part of the render-components
 // contract, so the sandboxed preview exposes the same names).
-(window as any).__Q2_PREVIEW_RENDERER__ = {
-    renderChildren,
-    renderNode,
-    renderSlot,
-    Node,
-    Block,
-    Inline,
-    previewRegistry,
-    extractMetaString,
-    extractMetaBool,
-    extractMetaStringList,
-    inlinesToPlainText,
-    blocksToPlainText,
-    PreviewTitleBlock,
-    usePreviewEdit,
-    useNodeAttribution,
-    AttributionLookupContext,
-    useCurrentActor,
-    CurrentActorContext,
-};
+Object.assign(window, {
+    __Q2_PREVIEW_RENDERER__: {
+        renderChildren,
+        renderNode,
+        renderSlot,
+        Node,
+        Block,
+        Inline,
+        previewRegistry,
+        extractMetaString,
+        extractMetaBool,
+        extractMetaStringList,
+        inlinesToPlainText,
+        blocksToPlainText,
+        PreviewTitleBlock,
+        usePreviewEdit,
+        useNodeAttribution,
+        AttributionLookupContext,
+        useCurrentActor,
+        CurrentActorContext,
+        // Comment editing, as the built-in comment chrome does it: a render
+        // component that replaces the chrome (a host's own comment gutter) adds
+        // a comment with these and `usePreviewEdit().commitSubtreeEdit`.
+        isComment,
+        inlineSlot,
+        commentLineBreaksAllowed,
+        commentTextToInlines,
+        makeCommentSpan,
+        appendCommentToBlock,
+        sameCommentableKind,
+        COMMENT_EDIT,
+    },
+});
 
 let root: ReturnType<typeof createRoot> | null = null;
-let customRegistry: Record<string, React.ComponentType<any>> = {};
+let customRegistry: ComponentExports = {};
 // Last UPDATE_AST payload, cached so a LOAD_CUSTOM_COMPONENTS that
 // arrives with no accompanying AST change (a `.tsx` edit re-transpiled
 // by the parent) can repaint the current document with the rebuilt
@@ -134,7 +157,7 @@ const registerSlideNavigator = (nav: ((index: number) => void) | null) => {
     revealSlideNavigator = nav;
 };
 const postSlideChanged = (index: number) => {
-    window.parent.postMessage({ type: 'SLIDE_CHANGED', index }, parentOrigin);
+    parentMessageChannel.post({ type: 'SLIDE_CHANGED', index });
 };
 
 /** Same payload shape as the q2-preview entry's UpdateAstPayload. */
@@ -152,6 +175,7 @@ interface UpdateAstPayload {
      */
     assetManifest?: Record<string, string>;
     projectFilePaths?: readonly string[];
+    allowCreateDocument?: boolean;
     pendingAnchor?: string | null;
     pendingAnchorEpoch?: number;
     renderedContent?: string;
@@ -182,24 +206,13 @@ const dispatch = makeIframeMessageDispatcher({
     },
 });
 
-// The embedding origin, pinned from the first accepted parent message —
-// used as the targetOrigin for everything this frame posts up, so a
-// navigated-away parent can never receive document content. '*' only
-// until the parent has spoken (IFRAME_READY and any bridge posts that
-// somehow precede the first UPDATE_AST).
-let parentOrigin = '*';
-
 // Module-top message handler. Registered before `IFRAME_READY` is
 // posted so the parent's `UPDATE_THEME` (which can fire immediately
 // after `IFRAME_READY` from a sibling `useEffect`) is never dropped.
 window.addEventListener('message', (event) => {
-    // Only the embedding window may drive this renderer — any window can
-    // postMessage a frame, and a forged UPDATE_AST would otherwise paint
-    // attacker content. `event.source` cannot be spoofed.
-    if (event.source !== window.parent) return;
+    if (!parentMessageChannel.accepts(event)) return;
     const data = event.data;
     if (!data || typeof data.type !== 'string') return;
-    if (event.origin) parentOrigin = event.origin;
     if (data.type === 'SET_SLIDE') {
         // Drive the reveal deck imperatively (no AST re-render). No-op when
         // the current preview isn't a slide deck (no navigator registered).
@@ -274,8 +287,7 @@ function scrollToAnchorInDocument(anchor: string): boolean {
 async function loadCustomComponents(componentsCode: Record<string, string>) {
     // Tied to dynamic user-TSX imports — materialize React and katex
     // when LOAD_CUSTOM_COMPONENTS arrives.
-    (window as any).React = React;
-    (window as any).katex = katex;
+    Object.assign(window, { React, katex });
 
     const loadedModules: ComponentExports[] = [];
     for (const [componentName, code] of Object.entries(componentsCode)) {
@@ -308,6 +320,7 @@ function updateAst(payload: UpdateAstPayload) {
         currentFilePath,
         assetManifest,
         projectFilePaths,
+        allowCreateDocument,
         pendingAnchor,
         pendingAnchorEpoch,
         renderedContent,
@@ -335,6 +348,7 @@ function updateAst(payload: UpdateAstPayload) {
                 currentFilePath={currentFilePath}
                 assetManifest={assetManifest ?? {}}
                 projectFilePaths={projectFilePaths}
+                allowCreateDocument={allowCreateDocument}
                 pendingAnchor={pendingAnchor}
                 pendingAnchorEpoch={pendingAnchorEpoch}
                 renderedContent={renderedContent}
@@ -350,27 +364,21 @@ function updateAst(payload: UpdateAstPayload) {
                 registerSlideNavigator={registerSlideNavigator}
                 onSlideChange={postSlideChanged}
                 onAstRendered={() => {
-                    window.parent.postMessage({ type: 'AST_RENDERED' }, parentOrigin);
+                    parentMessageChannel.post({ type: 'AST_RENDERED' });
                 }}
                 onNavigateToDocument={(path, anchor) => {
-                    window.parent.postMessage(
-                        { type: 'NAVIGATE_TO_DOCUMENT', path, anchor },
-                        parentOrigin,
-                    );
+                    parentMessageChannel.post({ type: 'NAVIGATE_TO_DOCUMENT', path, anchor });
                 }}
                 setAst={(newAst) => {
                     // PreviewNodeEditPayload: pass through directly without
                     // rewrapping custom nodes (it's not a PandocAST).
                     if ((newAst as unknown as { __isPreviewNodeEdit?: boolean }).__isPreviewNodeEdit) {
-                        window.parent.postMessage({ type: 'SET_AST', ast: newAst }, parentOrigin);
+                        parentMessageChannel.post({ type: 'SET_AST', ast: newAst });
                         return;
                     }
                     // Rewrap JS-native CustomNodes back to wire-format
                     // Div/Span before posting.
-                    window.parent.postMessage(
-                        { type: 'SET_AST', ast: rewrapCustomNodes(newAst) },
-                        parentOrigin,
-                    );
+                    parentMessageChannel.post({ type: 'SET_AST', ast: rewrapCustomNodes(newAst) });
                 }}
             />,
         );
@@ -389,7 +397,7 @@ function updateAst(payload: UpdateAstPayload) {
 // Installed once at module top — the document persists for the iframe's
 // lifetime (React re-renders the body; the frame never reloads).
 installScrollClickBridge(window, document, (msg) => {
-    window.parent.postMessage(msg, parentOrigin);
+    parentMessageChannel.post(msg);
 });
 
 // Register the asset-proxy service worker, then signal readiness. The
@@ -405,5 +413,5 @@ initServiceWorker()
         console.error('[Q2SandboxedPreview] service worker init failed:', err);
     })
     .finally(() => {
-        window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
+        parentMessageChannel.post({ type: 'IFRAME_READY' });
     });

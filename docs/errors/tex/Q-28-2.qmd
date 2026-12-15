@@ -1,0 +1,45 @@
+---
+title: "Invalid Format and Engine Combination"
+description: "The `pdf-engine` value cannot be used with the output format."
+code: Q-28-2
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-2` — Invalid Format and Engine Combination
+
+> The `pdf-engine` value cannot be used with the output format.
+
+## What this means
+
+The `pdf-engine` you chose is a TeX engine, but it cannot produce the output format you asked for. Quarto stops before it writes any TeX.
+
+## Why this happens
+
+- A `beamer` document uses `pdf-engine: context`. Beamer is a LaTeX class, so it needs a LaTeX engine (`pdflatex`, `xelatex`, `lualatex` or `latexmk`).
+- A `context` document uses a LaTeX engine such as `xelatex`. The `context` format needs the `context` engine.
+
+## How to fix
+
+Change the engine or the format so that they belong to the same TeX family:
+
+```yaml
+format:
+  beamer:
+    pdf-engine: xelatex
+```
+
+or
+
+```yaml
+format:
+  pdf:
+    pdf-engine: context
+```
+
+## Related errors
+
+- [`Q-28-1`](Q-28-1.qmd): the `pdf-engine` value is not a supported engine at all.

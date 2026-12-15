@@ -84,7 +84,7 @@ fn render_book_to_typst_with_options(
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,

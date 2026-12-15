@@ -2,14 +2,14 @@
 title: 'Client-side full-text search for Quarto 2 websites: Quarto 1 port + engine survey (bd-eip0naf4)'
 date: 2026-10-14
 description: 'Assessment for porting Quarto 1 website search to Quarto 2 with a modern engine in place of Fuse.js + monolithic search.json: what Quarto 1 does, what q2 already has, measured index sizes, a survey of client-side search engines in 2026, and a recommended architecture (Pagefind as a native Rust library) with open design questions.'
-status: in-progress  # Go-ahead given 2026-10-14; phases/todo below are the living checklist
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PRs #836 and #838; all phases landed incl. book search (tests in crates/quarto-core/tests/integration/website_search.rs); bd-d88bj5r1 (own overlay) is a separate later strand
 braid:
   strand: bd-eip0naf4
 ---
 
 **Strand:** bd-eip0naf4 (epic; child of the websites epic bd-0tr6; related: bd-mdet0yoy hub-client FTS, bd-ulgr JS dependency design, bd-6cme sidebar search).
 **Branch:** `braid/bd-eip0naf4-website-search` (topic branch in the main checkout, based on `main` @ `80faa63f4`; no worktree).
-**Status (2026-10-14, implementation started):** the seven design questions are settled (§ Design decisions), federated search is in scope with the config sketch in § Federated search across sites (the user chose to start from it and adjust in early prereleases), and the wasm32 fork question is sized (§ wasm32 fork feasibility). The go-ahead was given on 2026-10-14; § Phases and todo is the living checklist, updated as work lands.
+**Status (2026-12-15, done; PRs #836 and #838 merged; see frontmatter):** originally (2026-10-14, implementation started): the seven design questions are settled (§ Design decisions), federated search is in scope with the config sketch in § Federated search across sites (the user chose to start from it and adjust in early prereleases), and the wasm32 fork question is sized (§ wasm32 fork feasibility). The go-ahead was given on 2026-10-14; § Phases and todo is the living checklist, updated as work lands.
 
 Investigation artifacts (all under `claude-notes/plans/website-search-investigation/`):
 

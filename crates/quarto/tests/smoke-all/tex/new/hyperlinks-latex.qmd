@@ -1,0 +1,28 @@
+---
+title: Hyperlinks
+format:
+  latex:
+    colorlinks: true
+    linkcolor: blue
+    urlcolor: red
+    citecolor: green
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'colorlinks=true'
+          - 'linkcolor=\{blue\}'
+          - 'urlcolor=\{red\}'
+          - 'citecolor=\{green\}'
+          - '\\href\{https://example\.com/page\?a=1&b=2\}\{external link\}'
+          - '\\url\{https://example\.org\}'
+          - '\\hyperref\[sec-target\]\{section link\}'
+          - '\\section\{Target heading\}\\label\{sec-target\}'
+        -
+          - '\\href\{https://example\.org\}'
+---
+
+# Target heading {#sec-target}
+
+An [external link](https://example.com/page?a=1&b=2), an autolink <https://example.org>, and a [section link](#sec-target). Also @sec-target.

@@ -37,11 +37,13 @@ async fn guest_syncs_project_through_tunnel() {
         port: 0,
         project_root: Some(project.path().to_path_buf()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
         engine_policy: Default::default(),
         record_sources: quarto_core::record::RecordSources::preview_default(),
+        tex_deadline: Some(quarto_preview::DEFAULT_TEX_DEADLINE),
         resource_html_files: Vec::new(),
         cache_dir: None,
         allow_edit: false,
@@ -68,6 +70,7 @@ async fn guest_syncs_project_through_tunnel() {
     let (guest, tunnel_client) = TunnelClient::bind(
         TunnelClientConfig {
             preset: EndpointPreset::HermeticLoopback,
+            ..Default::default()
         },
         ticket,
         "127.0.0.1:0".parse().unwrap(),

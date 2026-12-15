@@ -27,9 +27,10 @@ interface ProjectTabProps {
    * download filename stem so the folder and filename stay in lock-step.
    */
   onExportZip: (rootDir: string) => Uint8Array;
+  showSyncServer?: boolean;
 }
 
-export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
+export default function ProjectTab({ project, onExportZip, showSyncServer = true }: ProjectTabProps) {
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -77,7 +78,8 @@ export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
       const previewPane = document.querySelector('.preview-pane') as HTMLElement;
 
       if (!previewPane) {
-        alert(tabs.project.errorNoPreview);
+        setExportError(tabs.project.errorNoPreview);
+        setTimeout(() => setExportError(null), 5000);
         return;
       }
 
@@ -103,7 +105,8 @@ export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
       }, 'image/png');
     } catch (error) {
       console.error('Failed to capture screenshot:', error);
-      alert(tabs.project.errorScreenshot);
+      setExportError(tabs.project.errorScreenshot);
+      setTimeout(() => setExportError(null), 5000);
     } finally {
       setIsCapturing(false);
     }
@@ -132,10 +135,10 @@ export default function ProjectTab({ project, onExportZip }: ProjectTabProps) {
         </Tooltip>
       </div>
 
-      <div className="project-tab-section">
+      {showSyncServer && <div className="project-tab-section">
         <label className="section-label">{tabs.project.syncServerLabel}</label>
         <div className="sync-server">{project.syncServer}</div>
-      </div>
+      </div>}
 
       <div className="project-tab-actions">
         <button

@@ -13,11 +13,18 @@ import { CheckIcon, CopyIcon, DownloadIcon } from './icons';
 import Tooltip from './Tooltip';
 import { download } from '../strings';
 import './DownloadAsControl.css';
-import type { Diagnostic, DownloadFormat, DownloadStatus } from '../pandoc/downloadController';
+import type { DownloadFormat, DownloadStatus } from '../pandoc/downloadController';
 import { doneText, liveText, workingText } from '../pandoc/downloadText';
-import { TYPST_PDF_KEY } from '../pandoc/formatKeys';
+import { BOOK_FORMATS } from '../pandoc/formatKeys';
 import { bookScopeMetadata, type RenderMetadata } from '../pandoc/bookScope';
-import type { ImportDiagnostic } from '../pandoc/importService';
+import {
+  diagExtras,
+  diagText,
+  warningsCopyText,
+  type ListedDiagnostic,
+} from './downloadDiagnostics';
+
+export type { ListedDiagnostic } from './downloadDiagnostics';
 
 export interface DownloadAsControlProps {
   formats: DownloadFormat[];
@@ -32,27 +39,6 @@ export interface DownloadAsControlProps {
   onOpen?: () => void;
   onCancel: () => void;
   onDismiss: () => void;
-}
-
-/** What the list renders: Download-as's diagnostics, and an import report's (which adds TS-side host codes). */
-export type ListedDiagnostic = Diagnostic | ImportDiagnostic;
-
-const diagText = (d: ListedDiagnostic): { code?: string; title: string; detail?: string } => {
-  if (d.origin === 'host') return { code: d.code, title: d.message };
-  // typst's own diagnostics: the message, and where in the generated .typ it was raised.
-  if (d.origin === 'typst') return { title: d.message, detail: d.range ? `${d.path} ${d.range}` : d.path };
-  return { code: d.code, title: d.title, detail: d.problem };
-};
-
-/** One diagnostic as plain text, the way the list shows it. */
-const diagLine = (d: ListedDiagnostic): string => {
-  const t = diagText(d);
-  return `${t.code ? `[${t.code}] ` : ''}${t.title}${t.detail ? `: ${t.detail}` : ''}`;
-};
-
-/** The warnings as plain text, one per line (not the panel's headline). */
-export function warningsCopyText(warnings: ListedDiagnostic[]): string {
-  return warnings.map(diagLine).join('\n');
 }
 
 /** Small icon button, top-right of the panel, that copies `text`; the icon turns to a check for a moment. */
@@ -87,20 +73,31 @@ export function DiagnosticList({ diagnostics }: { diagnostics: ListedDiagnostic[
     <ul className="download-diagnostics">
       {diagnostics.map((d, i) => {
         const t = diagText(d);
+        const x = diagExtras(d);
+        // A multi-line problem (a TeX `!` block) keeps its line breaks in a preformatted block; one line stays inline.
+        const block = t.detail?.includes('\n') ?? false;
         return (
           <li key={i} className={`download-diagnostic download-diagnostic-${d.kind}`}>
             {t.code && <span className="download-diagnostic-code">[{t.code}] </span>}
             {t.title}
-            {t.detail ? `: ${t.detail}` : ''}
+            {t.detail && !block ? `: ${t.detail}` : ''}
+            {block && <pre className="download-diagnostic-block">{t.detail}</pre>}
+            {x.hints.map((h, j) => (
+              <div key={`h${j}`} className="download-diagnostic-hint">
+                {h}
+              </div>
+            ))}
+            {x.details.map((c, j) => (
+              <pre key={`d${j}`} className="download-diagnostic-block">
+                {c}
+              </pre>
+            ))}
           </li>
         );
       })}
     </ul>
   );
 }
-
-/** Formats that are a whole book when the document is a chapter; docx and pptx always download the active chapter. */
-const BOOK_FORMATS: readonly string[] = ['typst', TYPST_PDF_KEY, 'epub'];
 
 export default function DownloadAsControl({ formats, status, disabledReason, onSelect, book, onOpen, onCancel, onDismiss }: DownloadAsControlProps) {
   const [open, setOpen] = useState(false);
@@ -150,9 +147,10 @@ export default function DownloadAsControl({ formats, status, disabledReason, onS
                 </MenuItem>
               </Fragment>
             ) : (
-              // The plain entry of a format that consolidates a book means "this page", so it says so; the
-              // other formats have no whole-book output and send no `book-scope`.
-              <MenuItem key={f.key} onSelect={() => (BOOK_FORMATS.includes(f.key) ? onSelect(f, bookScopeMetadata('chapter')) : onSelect(f))}>
+              // The plain entry of a format that consolidates a book means "this page", so it says so, but only
+              // inside a book project: a standalone document sends no `book-scope` (the resolver would answer
+              // `chapter` with a Q-5-46 notice). The other formats have no whole-book output and send none.
+              <MenuItem key={f.key} onSelect={() => (book && BOOK_FORMATS.includes(f.key) ? onSelect(f, bookScopeMetadata('chapter')) : onSelect(f))}>
                 {f.label}
               </MenuItem>
             ),

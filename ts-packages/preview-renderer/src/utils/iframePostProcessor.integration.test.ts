@@ -181,4 +181,75 @@ describe('postProcessIframe: cross-doc click interception (bd-lnd3)', () => {
     clickAnchor(iframe, '#t');
     expect(clicks).toEqual([{ anchor: 'section' }]);
   });
+
+  it('turns only unresolved project links into text when creation is unavailable', () => {
+    const { iframe, clicks } = makeIframe(`
+      <a id="missing-source" href="missing.qmd#lost" role="link" tabindex="0" onclick="window.__unresolvedClick = true">Missing source</a>
+      <a id="missing-artifact" href="/.quarto/project-artifacts/missing.html#lost">Missing artifact</a>
+      <a id="existing-source" href="about.qmd#intro">Existing source</a>
+      <a id="existing-artifact" href="/.quarto/project-artifacts/about.html#intro">Existing artifact</a>
+      <a id="external" href="https://example.com/missing.qmd">External</a>
+    `);
+    postProcessIframe(iframe, {
+      currentFilePath: 'index.qmd',
+      projectFilePaths: PROJECT_FILES,
+      allowCreateDocument: false,
+      onQmdLinkClick: (arg) => {
+        if ('path' in arg) clicks.push({ path: arg.path, anchor: arg.anchor });
+      },
+    });
+
+    const doc = iframe.contentDocument!;
+    for (const id of ['missing-source', 'missing-artifact']) {
+      const unresolved = doc.querySelector(`#${id}`)!;
+      expect(unresolved.tagName).toBe('SPAN');
+      expect(unresolved.getAttribute('href')).toBeNull();
+      expect(unresolved.getAttribute('role')).toBeNull();
+      expect(unresolved.getAttribute('tabindex')).toBeNull();
+      expect(unresolved.getAttribute('onclick')).toBeNull();
+      expect(unresolved.closest('a')).toBeNull();
+    }
+
+    const existingSource = doc.querySelector('#existing-source')!;
+    expect(existingSource.tagName).toBe('A');
+    expect(existingSource.getAttribute('href')).toBe('about.qmd#intro');
+    expect(clickAnchor(iframe, '#existing-source')).toBe(false);
+    expect(clicks).toContainEqual({ path: '/about.qmd', anchor: 'intro' });
+
+    const existingArtifact = doc.querySelector('#existing-artifact')!;
+    expect(existingArtifact.tagName).toBe('A');
+    expect(existingArtifact.getAttribute('href')).toBe('/.quarto/project-artifacts/about.html#intro');
+    expect(clickAnchor(iframe, '#existing-artifact')).toBe(false);
+    expect(clicks).toContainEqual({ path: 'about.qmd', anchor: 'intro' });
+
+    const external = doc.querySelector('#external')!;
+    expect(external.tagName).toBe('A');
+    expect(external.getAttribute('href')).toBe('https://example.com/missing.qmd');
+    expect(external.getAttribute('target')).toBe('_blank');
+    expect(external.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('keeps unresolved project links active when creation is available', () => {
+    const { iframe, clicks } = makeIframe(`
+      <a id="missing-source" href="missing.qmd#lost">Missing source</a>
+      <a id="missing-artifact" href="/.quarto/project-artifacts/missing.html#lost">Missing artifact</a>
+    `);
+    postProcessIframe(iframe, {
+      currentFilePath: 'index.qmd',
+      projectFilePaths: PROJECT_FILES,
+      allowCreateDocument: true,
+      onQmdLinkClick: (arg) => {
+        if ('path' in arg) clicks.push({ path: arg.path, anchor: arg.anchor });
+      },
+    });
+
+    for (const id of ['missing-source', 'missing-artifact']) {
+      expect(iframe.contentDocument!.querySelector(`#${id}`)!.tagName).toBe('A');
+      expect(clickAnchor(iframe, `#${id}`)).toBe(false);
+    }
+    expect(clicks).toEqual([
+      { path: '/missing.qmd', anchor: 'lost' },
+      { path: 'missing.qmd', anchor: 'lost' },
+    ]);
+  });
 });

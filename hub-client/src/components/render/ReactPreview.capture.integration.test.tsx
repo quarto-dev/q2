@@ -65,13 +65,13 @@ function baseProps(
 ) {
   return {
     content: '---\nformat: q2-preview\nengine: knitr\n---\n\n```{r}\n1 + 1\n```\n',
-    currentFile: { path: 'doc.qmd', name: 'doc.qmd' } as any,
+    currentFile: { path: 'doc.qmd', docId: 'doc-1' },
     files: [],
     fileContents: new Map([['doc.qmd', 'x']]),
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},

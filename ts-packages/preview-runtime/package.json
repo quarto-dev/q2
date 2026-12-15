@@ -16,6 +16,11 @@
       "source": "./src/index.ts",
       "import": "./dist/index.js"
     },
+    "./texProgress": {
+      "types": "./src/texProgress.ts",
+      "source": "./src/texProgress.ts",
+      "import": "./dist/texProgress.js"
+    },
     "./test-utils/*": {
       "types": "./src/test-utils/*.ts",
       "source": "./src/test-utils/*.ts",

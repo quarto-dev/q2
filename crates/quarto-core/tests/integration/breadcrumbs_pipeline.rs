@@ -270,3 +270,81 @@ fn breadcrumbs_section_with_own_href_links_it() {
         breadcrumb_region(html)
     );
 }
+
+/// GH #1546 (bd-xygsu15r): a sidebar `section:` title is inline
+/// markdown, in the sidebar and in the breadcrumbs, as in Quarto 1.
+/// An image in the title resolves page-relative on both surfaces.
+/// Section ids come from the entry's position, not its text, so they
+/// are the same as for a plain-text title.
+#[test]
+fn section_title_markdown_renders_in_sidebar_and_breadcrumbs() {
+    let outputs = render_project(|dir| {
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             website:\n  title: Site\n  sidebar:\n    contents:\n      - index.qmd\n      - section: \"![](/images/dot.svg){.sidebar-icon}__Guides__\"\n        contents:\n          - guide/first.qmd\n      - section: \"**Bold** and *italic*\"\n        contents:\n          - guide/second.qmd\n",
+        );
+        write(&dir.join("index.qmd"), "---\ntitle: Home\n---\n\nHi.\n");
+        write(
+            &dir.join("guide/first.qmd"),
+            "---\ntitle: First\n---\n\nFirst.\n",
+        );
+        write(
+            &dir.join("guide/second.qmd"),
+            "---\ntitle: Second\n---\n\nSecond.\n",
+        );
+        write(
+            &dir.join("images/dot.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>",
+        );
+    });
+    let html = find_html(&outputs, "guide/first.html");
+
+    assert!(
+        !html.contains("__Guides__") && !html.contains("**Bold**"),
+        "section markdown must not appear literally; got:\n{}",
+        html
+    );
+    // Sidebar: the ids are positional and unchanged by the markup.
+    assert!(
+        html.contains(
+            "<span class=\"menu-text\" id=\"quarto-sidebar-section-2-label\"><strong>Bold</strong> and <em>italic</em></span>"
+        ),
+        "sidebar section title should render as markdown; got:\n{}",
+        html
+    );
+    let guides_label = html
+        .split("id=\"quarto-sidebar-section-1-label\">")
+        .nth(1)
+        .and_then(|rest| rest.split("</span>").next())
+        .unwrap_or_else(|| panic!("no section-1 label; got:\n{}", html));
+    assert!(
+        guides_label.contains("src=\"../images/dot.svg\"")
+            && guides_label.contains("<strong>Guides</strong>"),
+        "sidebar section image should be page-relative; got: {}",
+        guides_label
+    );
+    // Breadcrumbs: same markup, same page-relative image, in both the
+    // title-block and the mobile secondary-nav instance.
+    let crumb_open = "<li class=\"breadcrumb-item\"><a href=\"first.html\">";
+    let guides_crumbs: Vec<&str> = html
+        .split(crumb_open)
+        .skip(1)
+        .filter_map(|rest| rest.split("</a></li>").next())
+        .filter(|crumb| crumb.contains("Guides"))
+        .collect();
+    assert_eq!(
+        guides_crumbs.len(),
+        2,
+        "expected a Guides crumb in each breadcrumb instance; got:\n{}",
+        html
+    );
+    for crumb in guides_crumbs {
+        assert!(
+            crumb.contains("src=\"../images/dot.svg\"")
+                && crumb.contains("<strong>Guides</strong>"),
+            "breadcrumb section image should be page-relative; got: {}",
+            crumb
+        );
+    }
+}

@@ -23,7 +23,7 @@ function setup(props: Partial<React.ComponentProps<typeof DownloadAsControl>> = 
 
 const mk = (key: string, label: string, extension: string): DownloadFormat => ({ key, label, extension, mime: 'x/y' });
 const EPUB = mk('epub', 'EPUB (.epub)', 'epub');
-const PDF2 = mk('typst-pdf', 'PDF (.pdf)', 'pdf');
+const PDF2 = mk('typst-pdf', 'PDF via Typst (.pdf)', 'pdf');
 const TYPST2 = mk('typst', 'Typst source (.typ)', 'typ');
 const PPTX = mk('pptx', 'PowerPoint (.pptx)', 'pptx');
 
@@ -31,42 +31,65 @@ describe('DownloadAsControl: book chapters (R9)', () => {
   const open = () => fireEvent.click(screen.getByRole('button', { name: 'Download as' }));
   const items = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
 
-  it('a chapter gets "Download book as" plus "This chapter only" for typst, pdf and epub; docx and pptx keep one entry', () => {
+  it('a chapter gets "Download book as" plus "This chapter only" for docx, typst, pdf and epub; pptx keeps one entry', () => {
     setup({ formats: [DOCX, PPTX, EPUB, TYPST2, PDF2], book: { chapter: true } });
     open();
     expect(items()).toEqual([
-      'Word',
+      'Download book as Word',
+      'This chapter onlyWord',
       'PowerPoint (.pptx)',
       'Download book as EPUB (.epub)',
       'This chapter onlyEPUB (.epub)',
       'Download book as Typst source (.typ)',
       'This chapter onlyTypst source (.typ)',
-      'Download book as PDF (.pdf)',
-      'This chapter onlyPDF (.pdf)',
+      'Download book as PDF via Typst (.pdf)',
+      'This chapter onlyPDF via Typst (.pdf)',
     ]);
   });
 
   it('selecting passes the book-scope metadata: book for the book, chapter for this chapter only; ordinary entries pass the format alone', () => {
-    const { onSelect } = setup({ formats: [DOCX, EPUB], book: { chapter: true } });
+    const { onSelect } = setup({ formats: [DOCX, EPUB, PPTX], book: { chapter: true } });
     open();
     fireEvent.click(screen.getByRole('menuitem', { name: /Download book as EPUB/ }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'book' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only\s*EPUB/ }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'chapter' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
-    expect(onSelect).toHaveBeenLastCalledWith(DOCX);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Download book as Word/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'book' });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: /This chapter only\s*Word/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'chapter' });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PowerPoint (.pptx)' }));
+    expect(onSelect).toHaveBeenLastCalledWith(PPTX);
   });
 
-  it('the plain entry of a format that consolidates a book (a page that is not a chapter) sends chapter; docx sends nothing', () => {
-    const { onSelect } = setup({ formats: [DOCX, EPUB], book: { chapter: false } });
+  it('the plain entry of a book format on a page in a book that is not a chapter sends chapter; pptx sends nothing', () => {
+    const { onSelect } = setup({ formats: [DOCX, EPUB, PPTX], book: { chapter: false } });
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
+    expect(onSelect).toHaveBeenLastCalledWith(DOCX, { 'book-scope': 'chapter' });
     open();
     fireEvent.click(screen.getByRole('menuitem', { name: 'EPUB (.epub)' }));
     expect(onSelect).toHaveBeenLastCalledWith(EPUB, { 'book-scope': 'chapter' });
     open();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Word' }));
-    expect(onSelect).toHaveBeenLastCalledWith(DOCX);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PowerPoint (.pptx)' }));
+    expect(onSelect).toHaveBeenLastCalledWith(PPTX);
+  });
+
+  it('a document outside any book sends no book-scope from the plain entry of any format (no Q-5-46 notice)', () => {
+    for (const book of [null, undefined]) {
+      const { onSelect } = setup({ formats: [DOCX, EPUB, TYPST2, PDF2], book });
+      open();
+      for (const f of [DOCX, EPUB, TYPST2, PDF2]) {
+        fireEvent.click(screen.getByRole('menuitem', { name: f.label }));
+        expect(onSelect).toHaveBeenLastCalledWith(f);
+        open();
+      }
+      cleanup();
+    }
   });
 
   it('a page that is not a chapter, and a document outside a book, get the ordinary entries with no mention of the book', () => {
@@ -267,5 +290,43 @@ describe('DownloadAsControl', () => {
       },
     });
     expect(screen.getByText(/did not finish within 120 s/)).toBeTruthy();
+  });
+
+  it('characterization (plan 8.6): host and typst diagnostics, which carry no hints or details, render as one plain line', () => {
+    setup({
+      status: {
+        phase: 'failed',
+        clickId: 1,
+        format: DOCX,
+        state: 'timeout',
+        notices: [],
+        diagnostics: [
+          { origin: 'host', kind: 'error', code: 'pandoc-timeout', message: 'pandoc did not finish within 120 s' },
+          { origin: 'typst', kind: 'error', message: 'unknown variable: x', path: '/doc/doc.typ', range: '3:1-3:2', stage: 'typst' },
+        ],
+      },
+    });
+    const items = [...document.querySelectorAll('ul.download-diagnostics > li')];
+    expect(items.map((li) => li.textContent)).toEqual([
+      '[pandoc-timeout] pandoc did not finish within 120 s',
+      'unknown variable: x: /doc/doc.typ 3:1-3:2',
+    ]);
+    expect(document.querySelector('.download-diagnostics pre, .download-diagnostic-hint')).toBeNull();
+  });
+
+  it('characterization (plan 8.6): a one-line Rust diagnostic with no hints or details keeps its single-line form', () => {
+    setup({
+      status: {
+        phase: 'failed',
+        clickId: 1,
+        format: DOCX,
+        state: 'pandoc-error',
+        notices: [],
+        diagnostics: [{ origin: 'rust', kind: 'error', code: 'Q-20-3', title: 'pandoc failed', problem: 'exit status: 83' }],
+      },
+    });
+    const items = [...document.querySelectorAll('ul.download-diagnostics > li')];
+    expect(items.map((li) => li.textContent)).toEqual(['[Q-20-3] pandoc failed: exit status: 83']);
+    expect(document.querySelector('.download-diagnostics pre')).toBeNull();
   });
 });

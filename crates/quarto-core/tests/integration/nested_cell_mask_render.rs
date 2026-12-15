@@ -154,8 +154,9 @@ fn t1_t2_t3_fixture() -> String {
 #[test]
 fn t1_displayed_r_fence_does_not_execute() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t1_displayed_r_fence_does_not_execute"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t1_displayed_r_fence_does_not_execute",
         );
         return;
     }
@@ -181,8 +182,9 @@ fn t1_displayed_r_fence_does_not_execute() {
 #[test]
 fn t2_displayed_r_fence_shows_original_opener_no_marker_anywhere() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t2_displayed_r_fence_shows_original_opener_no_marker_anywhere"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t2_displayed_r_fence_shows_original_opener_no_marker_anywhere",
         );
         return;
     }
@@ -220,7 +222,10 @@ fn t2_displayed_r_fence_shows_original_opener_no_marker_anywhere() {
 #[test]
 fn t3_real_cell_still_executes() {
     if !knitr_render_available() {
-        eprintln!("SKIP: knitr (Rscript + package) not available — t3_real_cell_still_executes");
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t3_real_cell_still_executes",
+        );
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -242,8 +247,9 @@ fn t3_real_cell_still_executes() {
 #[test]
 fn t4_echo_false_display_block_neither_runs_nor_loses_its_source() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t4_echo_false_display_block_neither_runs_nor_loses_its_source"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t4_echo_false_display_block_neither_runs_nor_loses_its_source",
         );
         return;
     }
@@ -287,8 +293,9 @@ fn t4_echo_false_display_block_neither_runs_nor_loses_its_source() {
 #[test]
 fn t5_displayed_python_in_r_document_does_not_kill_the_render() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t5_displayed_python_in_r_document_does_not_kill_the_render"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t5_displayed_python_in_r_document_does_not_kill_the_render",
         );
         return;
     }
@@ -406,8 +413,9 @@ fn t5_displayed_python_in_r_document_does_not_kill_the_render() {
 #[test]
 fn t6_blockquoted_display_block_stays_inside_the_blockquote() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t6_blockquoted_display_block_stays_inside_the_blockquote"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t6_blockquoted_display_block_stays_inside_the_blockquote",
         );
         return;
     }
@@ -448,8 +456,9 @@ fn t6_blockquoted_display_block_stays_inside_the_blockquote() {
 #[test]
 fn t7_whitespace_variant_openers_do_not_execute() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t7_whitespace_variant_openers_do_not_execute"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t7_whitespace_variant_openers_do_not_execute",
         );
         return;
     }
@@ -479,8 +488,9 @@ fn t7_whitespace_variant_openers_do_not_execute() {
 #[test]
 fn t8_bare_fenced_no_info_string_display_block_does_not_execute() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — t8_bare_fenced_no_info_string_display_block_does_not_execute"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — t8_bare_fenced_no_info_string_display_block_does_not_execute",
         );
         return;
     }
@@ -513,8 +523,9 @@ fn t8_bare_fenced_no_info_string_display_block_does_not_execute() {
 #[test]
 fn control_display_block_with_no_live_cell_renders_unchanged() {
     if !knitr_render_available() {
-        eprintln!(
-            "SKIP: knitr (Rscript + package) not available — control_display_block_with_no_live_cell_renders_unchanged"
+        quarto_test::skip_allowed(
+            "r-knitr",
+            "SKIP: knitr (Rscript + package) not available — control_display_block_with_no_live_cell_renders_unchanged",
         );
         return;
     }
@@ -590,9 +601,10 @@ fn t25_t26_fixture() -> String {
 #[test]
 fn t25_displayed_inline_expression_does_not_execute() {
     if !knitr_render_available() {
-        eprintln!(
+        quarto_test::skip_allowed(
+            "r-knitr",
             "SKIP: knitr (Rscript + package) not available — \
-             t25_displayed_inline_expression_does_not_execute"
+             t25_displayed_inline_expression_does_not_execute",
         );
         return;
     }
@@ -620,9 +632,10 @@ fn t25_displayed_inline_expression_does_not_execute() {
 #[test]
 fn t26_displayed_inline_expression_shows_original_spelling_no_marker() {
     if !knitr_render_available() {
-        eprintln!(
+        quarto_test::skip_allowed(
+            "r-knitr",
             "SKIP: knitr (Rscript + package) not available — \
-             t26_displayed_inline_expression_shows_original_spelling_no_marker"
+             t26_displayed_inline_expression_shows_original_spelling_no_marker",
         );
         return;
     }
@@ -686,7 +699,7 @@ fn no_marker(html: &str) {
 #[test]
 fn nested_inline_jupyter_shows_the_span_and_runs_a_plain_one() {
     if !jupyter_python_available() {
-        eprintln!("SKIP: jupyter python3 not available");
+        quarto_test::skip_allowed("jupyter", "SKIP: jupyter python3 not available");
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -706,7 +719,7 @@ fn nested_inline_jupyter_shows_the_span_and_runs_a_plain_one() {
 #[test]
 fn nested_inline_jupyter_include_and_title() {
     if !jupyter_python_available() {
-        eprintln!("SKIP: jupyter python3 not available");
+        quarto_test::skip_allowed("jupyter", "SKIP: jupyter python3 not available");
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -743,7 +756,7 @@ fn nested_inline_jupyter_include_and_title() {
 #[test]
 fn nested_inline_markdown_output_has_no_marker() {
     if !jupyter_python_available() {
-        eprintln!("SKIP: jupyter python3 not available");
+        quarto_test::skip_allowed("jupyter", "SKIP: jupyter python3 not available");
         return;
     }
     let tmp = TempDir::new().unwrap();
@@ -770,7 +783,7 @@ fn nested_inline_alone_without_cells_renders_unchanged() {
 #[test]
 fn nested_inline_knitr_brace_and_classic_spellings() {
     if !knitr_render_available() {
-        eprintln!("SKIP: knitr (Rscript + package) not available");
+        quarto_test::skip_allowed("r-knitr", "SKIP: knitr (Rscript + package) not available");
         return;
     }
     let live = "```{r}\n#| echo: false\nv <- paste0(\"INLINE\", \"RAN\")\n```\n\n";
@@ -825,7 +838,7 @@ fn nested_inline_julia_stays_literal_and_plain_runs() {
 fn nested_inline_error_in_live_span_next_to_masked_one_keeps_its_location() {
     // guard: passes before and after.
     if !jupyter_python_available() {
-        eprintln!("SKIP: jupyter python3 not available");
+        quarto_test::skip_allowed("jupyter", "SKIP: jupyter python3 not available");
         return;
     }
     let tmp = TempDir::new().unwrap();

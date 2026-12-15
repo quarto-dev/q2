@@ -44,7 +44,7 @@ const TOOLS: &[Tool] = &[
         package: "wasm-bindgen-cli",
         check_cmd: "wasm-bindgen",
         check_args: &["--version"],
-        required_version: Some("0.2.108"),
+        required_version: Some("0.2.114"),
         // Unlocked on purpose: see `wasm_bindgen_cli_is_installed_without_locked`.
         locked: false,
     },
@@ -99,7 +99,7 @@ fn cargo_install_args(tool: &Tool) -> Vec<&'static str> {
 
 fn install(tool: &Tool, use_binstall: bool) -> Result<()> {
     let package = tool.package;
-    // Build the versioned package spec, e.g. "wasm-bindgen-cli@0.2.108"
+    // Build the versioned package spec, e.g. "wasm-bindgen-cli@0.2.114"
     let versioned = tool
         .required_version
         .map_or_else(|| package.to_string(), |v| format!("{package}@{v}"));
@@ -163,6 +163,7 @@ pub fn run() -> Result<()> {
     check_cmake();
     check_node();
     check_pandoc();
+    check_tex();
     check_wasm_opt();
 
     Ok(())
@@ -304,6 +305,50 @@ fn wasm_opt_install_hints() -> &'static [&'static str] {
 /// Task 7 / Findings for Gordon, item 11(b).
 pub(crate) const PANDOC_HYBRID_MIN_VERSION: (u32, u32) = (3, 13);
 
+/// The pinned TinyTeX release the TeX tests run against. The authority is the
+/// CI workflow's `TINYTEX_VERSION`; `cargo xtask lint`'s `tinytex-pin-agreement`
+/// rule requires this constant and the setup section of `dev-docs/tex.md` to
+/// equal it. Bump procedure: `dev-docs/tex.md`.
+pub(crate) const TINYTEX_VERSION: &str = "v2026.12";
+
+/// Check for the TeX toolset (warn-only, like [`check_pandoc`]): a TeX engine,
+/// `tectonic`, `rsvg-convert` and `context`. The TeX tests skip without them; `cargo
+/// xtask verify` and CI require them.
+fn check_tex() {
+    let found = match crate::tex_tools::detect() {
+        Ok(found) => found,
+        Err(e) => {
+            println!("  ⚠ TeX: {e}");
+            return;
+        }
+    };
+    let mut missing = Vec::new();
+    if !found.engine {
+        missing.push(format!(
+            "a TeX engine (looked in {})",
+            crate::tex_tools::searched_places()
+        ));
+    }
+    if !found.tectonic {
+        missing.push("tectonic".to_string());
+    }
+    if !found.rsvg_convert {
+        missing.push("rsvg-convert".to_string());
+    }
+    if !found.context {
+        missing.push("context (ConTeXt; `tlmgr install context`)".to_string());
+    }
+    if missing.is_empty() {
+        println!("\n  TeX — engine, tectonic, rsvg-convert and context found");
+    } else {
+        println!(
+            "\n  Warning: missing for the TeX tests: {}.\n  They skip without them. \
+             Install TinyTeX {TINYTEX_VERSION} (see dev-docs/tex.md).",
+            missing.join("; ")
+        );
+    }
+}
+
 /// Check for Pandoc 3.6+ (optional — needed only for pampa comparison tests).
 ///
 /// Also advises (still warn-only) on the separate, stricter
@@ -408,7 +453,7 @@ mod tests {
         // __wbindgen_object_drop_ref"). CI installs unlocked and gets 0.24.5.
         let args = cargo_install_args(tool("wasm-bindgen-cli"));
         assert!(!args.contains(&"--locked"), "{args:?}");
-        assert_eq!(args[..3], ["install", "--version", "0.2.108"]);
+        assert_eq!(args[..3], ["install", "--version", "0.2.114"]);
     }
 
     #[test]

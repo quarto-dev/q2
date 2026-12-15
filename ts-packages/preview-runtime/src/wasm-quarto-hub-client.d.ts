@@ -226,6 +226,12 @@ declare module 'wasm-quarto-hub-client' {
      * host H8, which compiles the request's `.typ`).
      */
     hidden: boolean;
+    /**
+     * Produced by the native render route only (`latex-pdf`): `available` is false because
+     * pandoc.wasm cannot build it, and the resolver classes it `download` only for a host that
+     * passes `nativeRender`.
+     */
+    native_only: boolean;
   }
 
   /** JSON `{ formats: PandocFormatInfo[] }`: the formats pandoc.wasm can produce, in menu order. */
@@ -352,7 +358,7 @@ declare module 'wasm-quarto-hub-client' {
     | { success: false; error: string };
   export function resolve_pandoc_formats(
     path: string,
-    options?: { contentOverride?: string; to?: string; metadata?: Record<string, unknown> },
+    options?: { contentOverride?: string; to?: string; metadata?: Record<string, unknown>; nativeRender?: boolean },
   ): string;
   /** `{ hits, misses }` of the resolver's project cache. Test support. */
   export function project_cache_stats(): string;

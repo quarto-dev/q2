@@ -191,6 +191,7 @@ fn image(path: &str, read_file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Cell
     let (mime, value) = match ext.as_str() {
         "png" => ("image/png", Value::String(b64(&bytes))),
         "jpg" | "jpeg" => ("image/jpeg", Value::String(b64(&bytes))),
+        "pdf" => ("application/pdf", Value::String(b64(&bytes))),
         "svg" => (
             "image/svg+xml",
             Value::String(String::from_utf8(bytes).ok()?),
@@ -228,12 +229,22 @@ fn asis(text: &str, mime: &str, widget: bool, knit_meta: Option<&str>) -> CellOu
     if let Some(meta) = knit_meta {
         knitr.insert("knit_meta".to_string(), json!(meta));
     }
-    let metadata = if knitr.is_empty() {
-        json!({"quarto_markdown_passthrough": true})
-    } else {
-        json!({"quarto_knitr": knitr, "quarto_markdown_passthrough": true})
-    };
-    CellOutput::DisplayData { data, metadata }
+    // Raw LaTeX is not document markdown: it is the animation block `capture.R` builds for a
+    // LaTeX target (plan 9.3), which stands for a plot. Left unmarked, the presenter writes
+    // it as a raw `{=tex}` block through its TeX display-data ranking (plan 9.2), and
+    // `results = "hide"` keeps it, as it keeps a plot.
+    let passthrough = mime != "text/latex";
+    let mut metadata = serde_json::Map::new();
+    if !knitr.is_empty() {
+        metadata.insert("quarto_knitr".to_string(), Value::Object(knitr));
+    }
+    if passthrough {
+        metadata.insert("quarto_markdown_passthrough".to_string(), json!(true));
+    }
+    CellOutput::DisplayData {
+        data,
+        metadata: Value::Object(metadata),
+    }
 }
 
 #[cfg(test)]
@@ -378,8 +389,47 @@ mod tests {
     fn unreadable_or_unsupported_figure_is_a_fallback() {
         let c = chunk(json!([{"class": "plot", "files": ["d/p-1.png"]}]));
         assert!(pieces_to_cell(&c, &no_files).is_none());
-        let pdf = chunk(json!([{"class": "plot", "files": ["d/p-1.pdf"]}]));
-        assert!(pieces_to_cell(&pdf, &|_| Some(vec![0])).is_none());
+        let tiff = chunk(json!([{"class": "plot", "files": ["d/p-1.tiff"]}]));
+        assert!(pieces_to_cell(&tiff, &|_| Some(vec![0])).is_none());
+    }
+
+    #[test]
+    fn a_latex_asis_piece_is_a_raw_block_not_passthrough_markdown() {
+        let (_, outputs) = map(json!([
+            {"class": "asis", "text": "\\animategraphics{1}{f-}{1}{2}", "mime": "text/latex"},
+        ]));
+        match &outputs[0] {
+            CellOutput::DisplayData { data, metadata } => {
+                assert_eq!(data["text/latex"], json!("\\animategraphics{1}{f-}{1}{2}"));
+                assert!(metadata.get("quarto_markdown_passthrough").is_none());
+            }
+            o => panic!("{o:?}"),
+        }
+    }
+
+    #[test]
+    fn a_pdf_plot_maps_to_an_application_pdf_output() {
+        let c = chunk(json!([{"class": "plot", "files": ["d/p-1.pdf"]}]));
+        let read = |_: &str| Some(vec![0x25, 0x50, 0x44, 0x46]);
+        let (_, result) = pieces_to_cell(&c, &read).expect("a pdf figure no longer falls back");
+        match &result.outputs[0] {
+            CellOutput::DisplayData { data, metadata } => {
+                assert_eq!(data["application/pdf"], json!("JVBERg=="));
+                assert_eq!(metadata["quarto_file_path"], "d/p-1.pdf");
+            }
+            o => panic!("{o:?}"),
+        }
+    }
+
+    #[test]
+    fn a_pdf_in_include_graphics_maps_too() {
+        let c = chunk(json!([{"class": "image_paths", "paths": ["x.PDF"]}]));
+        let read = |_: &str| Some(vec![1]);
+        let (_, result) = pieces_to_cell(&c, &read).expect("maps");
+        assert!(matches!(
+            &result.outputs[0],
+            CellOutput::DisplayData { data, .. } if data.contains_key("application/pdf")
+        ));
     }
 
     #[test]

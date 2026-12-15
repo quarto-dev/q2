@@ -30,6 +30,7 @@ pub mod capture_driver;
 pub mod config;
 pub mod deps;
 pub mod diagnostics;
+pub mod host_tex;
 pub mod import_route;
 pub mod join_frontend;
 pub mod pdf_preview;
@@ -42,6 +43,7 @@ pub mod share;
 pub mod static_mode;
 
 pub use render_flags::RenderFlags;
+pub use render_helper::DEFAULT_TEX_DEADLINE;
 
 #[cfg(test)]
 mod route_tests;
@@ -173,6 +175,7 @@ static ALLOW_EDIT: OnceLock<bool> = OnceLock::new();
 /// bd-jt1etjbn). Set once at `run()` from [`PreviewConfig::ui`] and
 /// read by the SPA fallback handler. Same OnceLock pattern as above.
 static PREVIEW_UI: OnceLock<PreviewUi> = OnceLock::new();
+static INITIAL_PAGE: OnceLock<String> = OnceLock::new();
 
 /// Editor-mode boot params for `--join` guests (bd-7htq16rx): the
 /// share-route coordinates the host's own boot URL is built from.
@@ -247,6 +250,8 @@ pub struct PreviewConfig {
     /// narrow (a project_root of `~/Downloads` must not pull in
     /// sibling files).
     pub single_file: Option<PathBuf>,
+    /// Project-relative page selected by the CLI for the initial viewer boot.
+    pub initial_page: Option<String>,
     /// Directory the hub's samod store + lockfile live in. Typically a
     /// `tempfile::TempDir` so each `q2 preview` is ephemeral. The
     /// caller owns the `TempDir` so it survives until `run()` returns.
@@ -271,6 +276,10 @@ pub struct PreviewConfig {
     /// wins. `-M 'execute: {record-sources: ...}'` sets it; the default is
     /// [`RecordSources::preview_default`](quarto_core::record::RecordSources::preview_default).
     pub record_sources: quarto_core::record::RecordSources,
+    /// Budget for one whole TeX compile of a preview render (`QUARTO_PREVIEW_TEX_TIMEOUT`,
+    /// D33); `None` is no deadline. Stored with [`render_helper::set_tex_deadline`] before the
+    /// server binds.
+    pub tex_deadline: Option<std::time::Duration>,
     /// Resources-scoped `.html` files (project-root-relative) to carry
     /// into the VFS as text, so the preview iframe post-processor can
     /// inline embedded example decks via `srcdoc` (bd-kjrpya2d). The CLI
@@ -351,6 +360,12 @@ where
     // OPR-6: under `--share` the host's record source list is the ceiling for what a guest's
     // render request may read (`execute: record-sources` in the document or the request).
     render_helper::set_record_sources_ceiling(config.share.then(|| config.record_sources.clone()));
+    render_helper::set_tex_deadline(config.tex_deadline);
+    // Plan 8.4 (D34): the host's `-M` keys that choose executables, honored only from here.
+    host_tex::set_host_tex_policy(host_tex::HostTexPolicy::from_overlay(
+        config.render.metadata.as_ref(),
+        config.share,
+    ));
 
     // bd-kjrpya2d: resolve the project's `resources:` set to (output-relative
     // → disk path) so the artifact route can SERVE embedded-example decks +
@@ -383,6 +398,13 @@ where
     // Phase 4 (bd-jt1etjbn): stash the UI choice for the SPA fallback
     // handler before the server starts serving.
     let _ = PREVIEW_UI.set(config.ui);
+    if let Some(page) = config
+        .initial_page
+        .as_deref()
+        .filter(|page| !page.is_empty())
+    {
+        let _ = INITIAL_PAGE.set(page.to_string());
+    }
 
     // Fire-and-forget: warm the render WASM's runtime gzip off the
     // serving path (see prewarm_shared_wasm_gz) so the session's first
@@ -539,7 +561,7 @@ where
             config.allow_edit,
             config::engine_can_run(config.engine_policy, &config.record_sources),
             share_ready_rx,
-            |banner| println!("\n{banner}\n"),
+            |message| println!("{message}"),
         ))
     } else {
         None
@@ -820,6 +842,8 @@ pub fn extend_with_preview(
                 render_helper::BODY_LIMIT,
             )),
         )
+        // Plan 8.3: the progress snapshot of the TeX build for a path (polling, D35).
+        .route("/api/preview/status", get(pdf_preview::status_handler))
         // Plan 7 (P7-D1): document import for the embed; native pandoc runs the
         // reader. The body limit rises to the source cap on this route only.
         .route(
@@ -860,6 +884,11 @@ async fn preview_config_handler() -> Response {
     let mut body = serde_json::json!({ "allowEdit": allow_edit });
     if let Some(boot) = EDITOR_BOOT.get() {
         body["editorBoot"] = serde_json::to_value(boot).expect("EditorBootInfo always serializes");
+    }
+    if current_ui() == PreviewUi::Viewer
+        && let Some(page) = INITIAL_PAGE.get()
+    {
+        body["initialPage"] = serde_json::Value::String(page.clone());
     }
     // F8: `--to` / `-M` for the browser's renders. Absent when neither
     // flag was given, so a flagless session answers as it always did.
@@ -1483,11 +1512,13 @@ mod tests {
             port: 0,
             project_root: None,
             single_file: None,
+            initial_page: None,
             data_dir: PathBuf::from("unused"),
             spa_dir_override: None,
             engine_registry: None,
             engine_policy: EnginePolicy::Manual,
             record_sources: quarto_core::record::RecordSources::preview_default(),
+            tex_deadline: Some(crate::DEFAULT_TEX_DEADLINE),
             resource_html_files: Vec::new(),
             cache_dir: None,
             allow_edit,

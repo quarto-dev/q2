@@ -1,0 +1,15 @@
+---
+title: A callout with a listing and a figure
+---
+
+::: {.callout-note}
+## A note
+
+```{#lst-code .python lst-cap="A listing in a callout"}
+print("hi")
+```
+
+![A figure inside a callout](fig.png){#fig-in}
+:::
+
+See @lst-code and @fig-in.

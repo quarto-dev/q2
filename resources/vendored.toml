@@ -112,7 +112,7 @@ title = "Vendored or forked Rust crates"
 
 [[asset]]
 id = "pandoc-filters"
-title = "Quarto 1 Lua filter stack, pandoc datadir and Typst template partials"
+title = "Quarto 1 Lua filter stack, pandoc datadir, Typst template partials and latex template tree"
 paths = ["resources/pandoc-filters"]
 policy = "track"
 group = "quarto-cli"
@@ -122,9 +122,13 @@ upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", tr
   "src/resources/filters",
   "src/resources/pandoc/datadir",
   "src/resources/formats/typst/pandoc/quarto",
+  "src/resources/formats/pdf/pandoc",
+  "src/resources/formats/beamer/pandoc",
 ] }
 guards = [
   "xtask lint::vendored_pandoc_filters",
+  "quarto-core test(latex_template_manifest)",
+  "quarto-core test(beamer_template_manifest)",
   "xtask lint::pandoc_pin",
   "quarto-core pandoc_transport / pandoc_typst_writer integration tests",
 ]
@@ -141,6 +145,23 @@ lint); a quarto-cli bump that requires a newer pandoc also moves
 `pandoc-wasm`. callout.lua and theorem.lua emit `@preview/...` Typst imports:
 if a re-copy changes those versions, `typst-packages` must move too (the
 typst hermeticity test in quarto-core fails until it does).
+
+latex-template/ (plus the sibling latex-template.sha256 manifest) is the 23-file
+pdf template tree from src/resources/formats/pdf/pandoc (template.tex, 15
+Quarto-division .tex partials, 7 Pandoc-division .latex partials; the
+reference copies latex.template and latex.common are skipped). The seven
+.latex partials track Pandoc's own template, so refresh them whenever
+PANDOC_PIN moves (dev-docs/pandoc-wasm-bump.md), not only on a quarto-cli
+bump. Rewrite the manifest after any refresh; the latex_template_manifest
+test fails until it agrees with the embedded tree.
+
+beamer-template/ (plus beamer-template.sha256) is the 22-file beamer tree from
+src/resources/formats/beamer/pandoc: the same partials as the pdf tree minus
+document-metadata (the reference copies beamer.template and latex.common are
+skipped). Its six .latex partials (after-header-includes, common,
+font-settings, fonts, hypersetup, passoptions) also track Pandoc's own
+template, so refresh them with the pdf tree's whenever PANDOC_PIN moves, and
+rewrite the manifest (beamer_template_manifest test).
 '''
 
 [[asset]]
@@ -177,6 +198,29 @@ working set is vendored (typst.toml, the .typ closure, LICENSE/README);
 Directory names carry the version (`preview/<name>/<version>/`), so a bump is
 a rename plus the `@preview/<name>:<version>` imports in pandoc-filters'
 Lua and typst-template, which must change in the same commit.
+'''
+
+[[asset]]
+id = "tex-fixup-source"
+title = "Quarto 1 TypeScript ported to crates/quarto-core/src/tex_fixup (README only)"
+paths = ["resources/tex-fixup-source"]
+policy = "track"
+group = "quarto-cli"
+version = "v1.11.6"
+version_sources = [{ kind = "file-contains", file = "resources/tex-fixup-source/README.md" }]
+upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = [
+  "src/format/pdf/format-pdf.ts",
+  "src/command/render/output-tex.ts",
+] }
+guards = ["quarto-core tex_fixup::tests (slot order and the processLines contract)"]
+procedure = "resources/tex-fixup-source/README.md#refreshing"
+license = "MIT"
+notes = '''
+No bytes are copied: the README records the ported TypeScript and its ref so a
+pin bump cannot change one half of a marker pair silently (the Lua markers are
+in `pandoc-filters`, the text pass that resolves them is ported from these
+files). A newer ref is a reason to look only when `outdated` reports these
+upstream paths changed.
 '''
 
 [[asset]]

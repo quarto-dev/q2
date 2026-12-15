@@ -288,6 +288,7 @@ mod tests {
             format: Format::docx(),
             content: String::new(),
             is_intermediate: true,
+            tex_job: None,
             supporting_files: vec![],
             metadata: ConfigValue::new_map(vec![], SourceInfo::for_test()),
             source_context: quarto_source_map::SourceContext::new(),

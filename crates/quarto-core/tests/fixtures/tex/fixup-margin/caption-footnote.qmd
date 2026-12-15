@@ -1,0 +1,5 @@
+---
+title: Footnote in a caption
+---
+
+![Figure caption with a note.^[CAPTION_NOTE_TEXT]](fig.png){#fig-cap}

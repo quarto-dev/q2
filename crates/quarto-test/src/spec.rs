@@ -14,9 +14,9 @@ use serde_yaml::Value;
 
 use crate::assertions::{
     Assertion, EnsureCssRegexMatches, EnsureFileRegexMatches, EnsureHtmlElements,
-    EnsurePdfMetadata, EnsurePdfRegexMatches, EnsurePdfTextPositions, EnsureTypstFileRegexMatches,
-    FileExists, FolderExists, NoErrors, NoErrorsOrWarnings, PathDoesNotExist,
-    PdfMetadataExpectation, PrintsMessage, ShouldError,
+    EnsureLatexFileRegexMatches, EnsurePdfMetadata, EnsurePdfRegexMatches, EnsurePdfTextPositions,
+    EnsureTypstFileRegexMatches, FileExists, FolderExists, NoErrors, NoErrorsOrWarnings,
+    PathDoesNotExist, PdfMetadataExpectation, PrintsMessage, ShouldError,
 };
 
 /// Configuration for when/whether to run tests.
@@ -138,15 +138,64 @@ pub struct TestSpec {
     /// smoke-all runners share one DSL grammar. Plan:
     /// claude-notes/plans/2026-08-24-preview-render-dom-parity-harness.md
     pub dom_parity: bool,
+    /// `expect-fail: "<reason>"` — this spec is known not to pass yet (plan
+    /// 6.12). A failing spec is reported as an expected failure with this
+    /// reason; a passing one fails the run ("unexpectedly passed"), so the tag
+    /// cannot outlive the fix. The reason starts with `plan <id>:` or `D<n>:`.
+    pub expect_fail: Option<String>,
+    /// Assertion kinds in the YAML that this runner does not know, in
+    /// document order. Only filled when unknown kinds are recorded rather
+    /// than rejected (a tolerant parse).
+    pub unsupported: Vec<String>,
+}
+
+impl TestSpec {
+    /// The format key up to the first `+` or `-`: `pdf` for `pdf+without`,
+    /// `beamer` for `beamer-smart`. The gate classifies a spec by this.
+    pub fn base_format(&self) -> &str {
+        base_format(&self.format)
+    }
+
+    /// Whether rendering this spec's format builds a PDF through a TeX engine.
+    pub fn needs_tex(&self) -> bool {
+        matches!(self.base_format(), "pdf" | "beamer")
+    }
+}
+
+/// The part of a format string before the first `+` or `-` modifier.
+pub fn base_format(format: &str) -> &str {
+    format.split(['+', '-']).next().unwrap_or(format)
 }
 
 /// Parse test specifications from document YAML metadata.
 ///
 /// Looks for `_quarto.tests` in the metadata and extracts test specs
 /// for each format key found.
+#[cfg(test)]
 pub fn parse_test_specs(
     metadata: &Value,
     input_path: &Path,
+) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+    parse_test_specs_with(metadata, input_path, ParseMode::Strict)
+}
+
+/// How [`parse_test_specs_with`] treats an assertion kind it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseMode {
+    /// An unknown kind is a parse error.
+    Strict,
+    /// An unknown kind is recorded in [`TestSpec::unsupported`].
+    Tolerant,
+}
+
+/// Parse the test specifications under `_quarto.tests` in a document's YAML
+/// metadata, one per format key. `mode` decides what an unknown assertion
+/// kind does: [`ParseMode::Strict`] rejects it, [`ParseMode::Tolerant`]
+/// records it in the spec's `unsupported` list.
+pub fn parse_test_specs_with(
+    metadata: &Value,
+    _input_path: &Path,
+    mode: ParseMode,
 ) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
     let quarto = match metadata.get("_quarto") {
         Some(v) => v,
@@ -176,7 +225,7 @@ pub fn parse_test_specs(
             continue;
         }
 
-        let spec = parse_format_spec(format_name, format_value, input_path)
+        let spec = parse_format_spec(format_name, format_value, metadata, mode)
             .with_context(|| format!("parsing test spec for format '{}'", format_name))?;
         specs.push(spec);
     }
@@ -185,11 +234,18 @@ pub fn parse_test_specs(
 }
 
 /// Parse a single format's test specification.
-fn parse_format_spec(format: &str, value: &Value, _input_path: &Path) -> Result<TestSpec> {
+fn parse_format_spec(
+    format: &str,
+    value: &Value,
+    metadata: &Value,
+    mode: ParseMode,
+) -> Result<TestSpec> {
     let mut assertions: Vec<Box<dyn Assertion>> = Vec::new();
     let mut check_warnings = true;
     let mut expects_error = false;
     let mut dom_parity = false;
+    let mut expect_fail = None;
+    let mut unsupported = Vec::new();
 
     if let Some(map) = value.as_mapping() {
         for (key, assertion_value) in map {
@@ -209,6 +265,19 @@ fn parse_format_spec(format: &str, value: &Value, _input_path: &Path) -> Result<
                         assertion_value,
                         "ensureTypstFileRegexMatches",
                         EnsureTypstFileRegexMatches::new,
+                    )?;
+                    assertions.push(Box::new(assertion));
+                }
+                "ensureLatexFileRegexMatches" => {
+                    if !keep_tex_set(metadata, format) {
+                        anyhow::bail!(
+                            "ensureLatexFileRegexMatches requires setting 'keep-tex: true' (in format.{format}.keep-tex or at the top level)"
+                        );
+                    }
+                    let assertion = parse_regex_assertion(
+                        assertion_value,
+                        "ensureLatexFileRegexMatches",
+                        EnsureLatexFileRegexMatches::new,
                     )?;
                     assertions.push(Box::new(assertion));
                 }
@@ -286,9 +355,19 @@ fn parse_format_spec(format: &str, value: &Value, _input_path: &Path) -> Result<
                         .as_bool()
                         .context("dom-parity must be a boolean")?;
                 }
-                other => {
-                    anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
+                "expect-fail" => {
+                    let reason = assertion_value
+                        .as_str()
+                        .context("expect-fail must be a string reason")?;
+                    validate_expect_fail_reason(reason)?;
+                    expect_fail = Some(reason.to_string());
                 }
+                other => match mode {
+                    ParseMode::Strict => {
+                        anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
+                    }
+                    ParseMode::Tolerant => unsupported.push(other.to_string()),
+                },
             }
         }
     }
@@ -299,7 +378,53 @@ fn parse_format_spec(format: &str, value: &Value, _input_path: &Path) -> Result<
         check_warnings,
         expects_error,
         dom_parity,
+        expect_fail,
+        unsupported,
     })
+}
+
+/// An `expect-fail` reason names what makes the spec pass: `plan <id>: ...`
+/// (the plan that fixes it), `bd-<id>: ...` (the braid strand that owns the
+/// gap once no plan does; plan 5.2) or `D<n>: ...` (a deliberate, standing
+/// deferral).
+fn validate_expect_fail_reason(reason: &str) -> Result<()> {
+    let names_a_plan = reason.strip_prefix("plan ").is_some_and(|rest| {
+        rest.split_once(':').is_some_and(|(id, _)| {
+            !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+        })
+    });
+    let names_a_strand = reason.strip_prefix("bd-").is_some_and(|rest| {
+        rest.split_once(':').is_some_and(|(id, _)| {
+            !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+    });
+    let names_a_decision = reason.strip_prefix('D').is_some_and(|rest| {
+        rest.split_once(':')
+            .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    });
+    if names_a_plan || names_a_strand || names_a_decision {
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "expect-fail reason must start with 'plan <id>:', 'bd-<id>:' or 'D<n>:' (got: {reason:?})"
+        )
+    }
+}
+
+/// Whether the document sets `keep-tex: true` for this test key: under
+/// `format.<key>`, under `format.<base format>`, or at the top level
+/// (Quarto 1: `smoke-all.test.ts`, "requires setting 'keep-tex: true'").
+fn keep_tex_set(metadata: &Value, format_key: &str) -> bool {
+    let is_true = |v: Option<&Value>| v.and_then(Value::as_bool) == Some(true);
+    if is_true(metadata.get("keep-tex")) {
+        return true;
+    }
+    let Some(formats) = metadata.get("format") else {
+        return false;
+    };
+    [format_key, base_format(format_key)]
+        .into_iter()
+        .any(|key| is_true(formats.get(key).and_then(|f| f.get("keep-tex"))))
 }
 
 /// Parse `fileExists` assertion.
@@ -1032,5 +1157,289 @@ mod tests {
         let assertion = parse_ensure_file_regex_matches(&yaml).unwrap();
         assert_eq!(assertion.matches.len(), 1);
         assert_eq!(assertion.no_matches.len(), 0);
+    }
+
+    fn specs_of(yaml: &str) -> Result<Vec<TestSpec>> {
+        let metadata: Value = serde_yaml::from_str(yaml).unwrap();
+        parse_test_specs(&metadata, Path::new("doc.qmd")).map(|(_, specs)| specs)
+    }
+
+    #[test]
+    fn latex_file_regex_requires_keep_tex() {
+        let yaml = r#"
+format: pdf
+_quarto:
+  tests:
+    pdf:
+      ensureLatexFileRegexMatches:
+        - ['\\section']
+        - []
+"#;
+        let err = format!("{:#}", specs_of(yaml).unwrap_err());
+        assert!(
+            err.contains("requires setting 'keep-tex: true'"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn latex_file_regex_accepts_keep_tex_in_format_or_top_level() {
+        for head in [
+            "format:\n  pdf:\n    keep-tex: true",
+            "keep-tex: true\nformat: pdf",
+        ] {
+            let yaml = format!(
+                "{head}\n_quarto:\n  tests:\n    pdf:\n      ensureLatexFileRegexMatches:\n        - ['x']\n        - []\n"
+            );
+            let specs = specs_of(&yaml).unwrap();
+            assert_eq!(specs[0].assertions[0].name(), "ensureLatexFileRegexMatches");
+        }
+    }
+
+    #[test]
+    fn format_variant_keys_are_kept_verbatim_one_spec_per_key() {
+        let yaml = r#"
+format: latex
+_quarto:
+  tests:
+    latex-smart:
+      noErrors: default
+    latex+without:
+      noErrors: default
+    beamer-smart:
+      noErrors: default
+    beamer+without:
+      noErrors: default
+"#;
+        let specs = specs_of(yaml).unwrap();
+        let keys: Vec<_> = specs.iter().map(|s| s.format.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "latex-smart",
+                "latex+without",
+                "beamer-smart",
+                "beamer+without"
+            ]
+        );
+        let base: Vec<_> = specs.iter().map(|s| s.base_format()).collect();
+        assert_eq!(base, ["latex", "latex", "beamer", "beamer"]);
+        let needs: Vec<_> = specs.iter().map(|s| s.needs_tex()).collect();
+        assert_eq!(needs, [false, false, true, true]);
+    }
+
+    #[test]
+    fn expect_fail_is_per_key_and_needs_a_plan_or_decision_reason() {
+        let yaml = r#"
+_quarto:
+  tests:
+    latex:
+      expect-fail: "plan 4.2: float hold"
+      noErrors: default
+    typst:
+      noErrors: default
+    pdf:
+      expect-fail: "D2: verapdf is deferred"
+    context:
+      expect-fail: "bd-qnylgu69: the brand shortcode"
+"#;
+        let specs = specs_of(yaml).unwrap();
+        assert_eq!(
+            specs[0].expect_fail.as_deref(),
+            Some("plan 4.2: float hold")
+        );
+        assert_eq!(specs[1].expect_fail, None);
+        assert_eq!(
+            specs[2].expect_fail.as_deref(),
+            Some("D2: verapdf is deferred")
+        );
+        assert_eq!(
+            specs[3].expect_fail.as_deref(),
+            Some("bd-qnylgu69: the brand shortcode")
+        );
+
+        for bad in [
+            "\"later\"",
+            "\"plan : x\"",
+            "\"Dx: y\"",
+            "\"bd-: z\"",
+            "true",
+        ] {
+            let yaml = format!("_quarto:\n  tests:\n    latex:\n      expect-fail: {bad}\n");
+            assert!(specs_of(&yaml).is_err(), "{bad} must be rejected");
+        }
+    }
+
+    #[test]
+    fn polarity_counts_follow_the_kind_table() {
+        use crate::assertions::{NoErrorsOrWarnings, Polarity};
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+            keep-tex: true
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElements:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureTypstFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureLatexFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureCssRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfTextPositions:
+                    -
+                      - subject: { text: "X", role: P }
+                        relation: above
+                        object: { text: "Y", role: P }
+                    -
+                      - subject: { text: "Z", role: P }
+                        relation: below
+                        object: { text: "Y", role: P }
+                      - subject: { text: "W", role: P }
+                  ensurePdfMetadata:
+                    title: ""
+                    keywords: ["k1", "k2"]
+                  printsMessage:
+                    - { level: WARN, regex: "w" }
+                    - { level: WARN, regex: "w", negate: true }
+                  fileExists:
+                    outputPath: "out.html"
+                    supportPath: "style.css"
+                  folderExists: "dir"
+                  pathDoesNotExist: "gone"
+                  shouldError: default
+                  noErrors: true
+                  noErrorsOrWarnings: true
+            "#,
+        )
+        .unwrap();
+        let (_, specs) = parse_test_specs(&yaml, std::path::Path::new("test.qmd")).unwrap();
+
+        let actual: Vec<(&str, usize, usize)> = specs[0]
+            .assertions
+            .iter()
+            .map(|a| {
+                let p = a.polarity();
+                (a.name(), p.positive, p.negative)
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                ("ensureHtmlElements", 2, 1),
+                ("ensureFileRegexMatches", 2, 1),
+                ("ensureTypstFileRegexMatches", 2, 1),
+                ("ensureLatexFileRegexMatches", 2, 1),
+                ("ensurePdfRegexMatches", 2, 1),
+                ("ensureCssRegexMatches", 2, 1),
+                ("ensurePdfTextPositions", 2, 1),
+                ("ensurePdfMetadata", 2, 0),
+                ("printsMessage", 1, 0),
+                ("printsMessage", 0, 1),
+                ("fileExists", 1, 0),
+                ("fileExists", 1, 0),
+                ("folderExists", 1, 0),
+                ("pathDoesNotExist", 0, 1),
+                ("shouldError", 1, 0),
+                ("noErrors", 0, 0),
+                ("noErrorsOrWarnings", 0, 0),
+            ]
+        );
+
+        assert_eq!(
+            NoErrorsOrWarnings::new().polarity(),
+            Polarity {
+                positive: 0,
+                negative: 0
+            }
+        );
+    }
+
+    fn tolerant(yaml: &str) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+        let value: Value = serde_yaml::from_str(yaml).unwrap();
+        parse_test_specs_with(&value, std::path::Path::new("t.qmd"), ParseMode::Tolerant)
+    }
+
+    #[test]
+    fn tolerant_parse_records_unknown_kinds_and_keeps_known_ones() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  ensureFileRegexMatches:
+                    - ["a"]
+                  noErrors: true
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureHtmlElementCount"]);
+        assert_eq!(specs[0].assertions.len(), 2);
+        assert!(!specs[0].check_warnings);
+    }
+
+    #[test]
+    fn tolerant_parse_keeps_the_implicit_default() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureDocxXpath: x
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureDocxXpath"]);
+        assert!(specs[0].check_warnings);
+        assert!(specs[0].assertions.is_empty());
+    }
+
+    #[test]
+    fn tolerant_parse_still_rejects_a_malformed_known_kind() {
+        let err = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  folderExists: 3
+            "#,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("folderExists must be a string path"),
+            "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn strict_parse_still_rejects_unknown_kinds() {
+        let value: Value = serde_yaml::from_str(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+            "#,
+        )
+        .unwrap();
+        let err = parse_test_specs(&value, std::path::Path::new("t.qmd")).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Unknown assertion type: 'ensureHtmlElementCount'"),
+            "got: {err:#}"
+        );
     }
 }

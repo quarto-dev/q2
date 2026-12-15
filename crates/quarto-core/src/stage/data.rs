@@ -509,6 +509,27 @@ pub struct ExecutedDocument {
 
 /// Rendered output before relocation/postprocessing.
 ///
+/// The hand-off from `PandocWriteStage` to `TexCompileStage` (decisions D23 and D24 of the TeX
+/// output epic): everything the compile needs that the written `.tex` does not carry. It holds
+/// no `tinytex` type, so the type compiles for wasm too. Plans 6.5b and 6.6 add their fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TexJob {
+    /// The `.tex` Pandoc wrote, beside the source document (Quarto 1's in-place recipe).
+    pub tex_path: PathBuf,
+    /// The path the PDF must reach: the requested output.
+    pub final_path: PathBuf,
+    /// Whether the user named that path (`--output`, or a project `output-dir`). When not, the PDF
+    /// stays in `latex-output-dir` if one is set (plan 6.5b).
+    pub output_requested: bool,
+    /// Whether q2's citeproc resolved the citations upstream of Pandoc, so the compile runs no
+    /// bibliography tool.
+    pub citeproc_resolved: bool,
+    /// The document's `bibliography:` files, resolved (for the bibliography tools).
+    pub bibliography_files: Vec<PathBuf>,
+    /// The dispatch the format resolved with: family, route, writer.
+    pub selection: crate::tex_dispatch::TexDispatch,
+}
+
 /// The document has been rendered to its output format (HTML, LaTeX, etc.)
 /// but has not yet been moved to its final location.
 #[derive(Debug)]
@@ -523,6 +544,9 @@ pub struct RenderedOutput {
     pub content: String,
     /// True for intermediate formats (e.g., LaTeX before PDF compilation)
     pub is_intermediate: bool,
+    /// The compile hand-off, set by `PandocWriteStage` when q2's own TeX compile builds the PDF
+    /// (route Ours). `None` for every other render.
+    pub tex_job: Option<TexJob>,
     /// Supporting files (CSS, images, etc.)
     pub supporting_files: Vec<PathBuf>,
     /// Document metadata from the AST (for template rendering)

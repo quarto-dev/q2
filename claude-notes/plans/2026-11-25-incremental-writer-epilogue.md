@@ -2,7 +2,7 @@
 title: 'pampa: incremental writer keeps the bytes after the last block'
 date: 2026-11-25
 description: 'The incremental QMD writer dropped everything after the last block, such as trailing blank lines, on every write. Copy that region verbatim, the way the front matter region before the first block is copied.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1379 (d7d6666c3): writers/incremental.rs, incremental_writer_tests.rs
 ---
 
 **Braid:** bd-0qpc59zp · **Issue:** <https://github.com/quarto-dev/q2/issues/963>

@@ -44,8 +44,7 @@ run-name: >-
 on:
   schedule:
     # 03:00 EST / 04:00 EDT — an hour after the e2e nightly
-    # (hub-client-e2e.yml, 0 7 * * *) so the two never race for the
-    # same rust-cache write window.
+    # (hub-client-e2e.yml, 0 7 * * *).
     - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:

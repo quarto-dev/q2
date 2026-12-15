@@ -138,6 +138,32 @@ describe('ProjectTab', () => {
         expect.objectContaining({ useCORS: true }),
       );
     });
+
+    it('shows an inline error when there is no preview to capture', async () => {
+      vi.stubGlobal('alert', vi.fn(() => {
+        throw new Error('Unexpected native alert');
+      }));
+      previewPane.remove();
+      render(<ProjectTab project={makeProject('Demo')} onExportZip={vi.fn()} />);
+
+      fireEvent.click(screen.getByText('📸 Screenshot Preview'));
+
+      expect((await screen.findByText('Preview pane not found')).className).toBe('export-error');
+    });
+
+    it('shows an inline error when the screenshot fails', async () => {
+      vi.stubGlobal('alert', vi.fn(() => {
+        throw new Error('Unexpected native alert');
+      }));
+      mockHtml2canvas.mockRejectedValue(new Error('Capture failed'));
+      render(<ProjectTab project={makeProject('Demo')} onExportZip={vi.fn()} />);
+
+      fireEvent.click(screen.getByText('📸 Screenshot Preview'));
+
+      expect(
+        (await screen.findByText('Failed to capture screenshot. Please try again.')).className,
+      ).toBe('export-error');
+    });
   });
 
   it('does not offer project switching — the header switcher owns that', () => {

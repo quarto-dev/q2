@@ -20,6 +20,15 @@ export function DownloadOnlyView({ format, busy, onDownload }: { format: Downloa
   );
 }
 
+export function UnsupportedFormatView({ formatKey }: { formatKey: string }) {
+  return (
+    <div className="download-only-pane" data-testid="unsupported-format-pane">
+      <h2>Preview unavailable for {formatKey}</h2>
+      <p>This format is not supported by the local editor's isolated preview.</p>
+    </div>
+  );
+}
+
 export function NeitherView({ formatKey }: { formatKey: string }) {
   return (
     <div className="download-only-pane" data-testid="neither-pane">
