@@ -311,7 +311,12 @@ fn resolve_preview_page_finds_renders_and_refuses() {
     lsp.request("initialize", json!({ "capabilities": {} }))
         .unwrap();
     lsp.notify("initialized", json!({}));
-    let root_wire = root.to_string_lossy().replace('\\', "/");
+    // The server reports roots without Windows' verbatim `\\?\` prefix,
+    // which `std::fs::canonicalize` adds.
+    let root_wire = root
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "/");
 
     // No session yet: the root, and nothing started.
     let about = uri(&root.join("about.qmd"));

@@ -1575,7 +1575,9 @@ mod tests {
         assert_eq!(advert.port, session.ready.port);
         assert_eq!(advert.host, session.ready.host);
         assert_eq!(advert.url, session.ready.url);
-        assert_eq!(advert.root, quarto_util::to_forward_slashes(&root));
+        // The session's own canonical form (no `\\?\` prefix on Windows).
+        let session_root = quarto_system_runtime::canonicalize(&root).unwrap();
+        assert_eq!(advert.root, quarto_util::to_forward_slashes(&session_root));
         assert_eq!(advert.page_lookup, "/__q2-preview/page");
         session.stop().await;
         assert!(!path.exists(), "removed on a clean stop");
