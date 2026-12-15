@@ -960,15 +960,18 @@ function Workspace({
   // renders, with the failure in its error banner and Retry re-running
   // the collections initialization. A project-open failure
   // (`connectionError`) takes precedence, since it is the more recent,
-  // user-triggered one. Ephemeral preview boots show nothing: the
-  // preview works without a project set.
+  // user-triggered one, unless it has no Retry and the root failed too:
+  // then the root failure and its Retry show. Ephemeral preview boots
+  // show nothing: the preview works without a project set.
   const projectSetError =
     !ephemeralHub && projectSetState.status === 'error'
       ? (projectSetState.error ?? 'Could not load your project list.')
       : null;
-  const homeError = connectionError ?? projectSetError;
+  const showConnectionError =
+    connectionError !== null && (lastOpenAttempt !== null || projectSetError === null);
+  const homeError = showConnectionError ? connectionError : projectSetError;
   const homeRetry =
-    connectionError !== null
+    showConnectionError
       ? lastOpenAttempt !== null
         ? () => void handleSelectProject(lastOpenAttempt.project, lastOpenAttempt.filePathOverride)
         : undefined
