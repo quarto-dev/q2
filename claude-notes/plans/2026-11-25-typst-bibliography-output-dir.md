@@ -2,7 +2,7 @@
 title: 'typst: copy bibliography and csl files into output-dir before typst compile'
 date: 2026-11-25
 description: 'A Typst project render with an output-dir and citeproc false failed, because typst compile resolves the bibliography file next to the .typ in the output directory and nothing copied it there. The resource collector now queues those copies.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1396 (resource_collector.rs queues bibliography/csl copies; test pandoc_typst_bibliography_output_dir.rs)
 ---
 
 **Braid:** bd-ofy6olsm

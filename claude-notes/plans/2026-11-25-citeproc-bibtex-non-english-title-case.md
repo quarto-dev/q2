@@ -2,7 +2,7 @@
 title: 'citeproc: keep BibTeX title case for non-English entries'
 date: 2026-11-25
 description: 'BibTeX titles were converted to sentence case whatever their language, so proper nouns in Dutch titles lost their capitals. As in Pandoc, only English titles are converted now; the language comes from the entry, then the document lang, then English.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1364
 ---
 
 **Braid:** bd-jtnle3px

@@ -2,6 +2,7 @@
 title: "Q-2-62: unquoted attribute value containing a comma"
 date: 2026-11-25
 description: "Give `widths=1,3` a coded diagnostic and stop the follow-on errors at later fences (GH 1339)."
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1401 as Q-2-62 (error corpus, tests crates/pampa/tests/integration/test_attr_unquoted_comma_value.rs, docs/errors/markdown/Q-2-62.qmd)
 ---
 
 Strand: bd-e8vm6sf2. Issue: <https://github.com/quarto-dev/q2/issues/1339>.

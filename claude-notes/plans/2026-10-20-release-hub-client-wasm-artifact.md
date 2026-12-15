@@ -2,7 +2,7 @@
 title: 'Release asset: hub-client WASM package for Connect satellite builds (bd-m7oy2asc)'
 date: 2026-10-20
 description: 'build-editor.sh in connect-satellites needs the gitignored `crates/wasm-quarto-hub-client/pkg` inside a q2 checkout at its pinned tag; package it once in web-payloads and publish `quarto-hub-client-wasm-<version>.tar.gz` (checksummed + minisigned) as a release asset.'
-status: phases 1-2 landed; dry-run dispatch + real-release confirmation pending
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #872 (release-pipeline.yml web-payloads packaging); asset quarto-hub-client-wasm-2.0.52.tar.gz (+sha256, minisig) present on the v2.0.52 release
 braid:
   strand: bd-m7oy2asc
 ---

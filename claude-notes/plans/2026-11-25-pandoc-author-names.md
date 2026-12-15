@@ -2,7 +2,7 @@
 title: 'pandoc-hybrid: give pandoc plain author names'
 date: 2026-11-25
 description: 'An author written as a map (name, affiliation) reached the pandoc writers as a MetaMap, which docx, pptx and epub ignore. Rewrite such entries to plain names before pandoc runs and keep the raw entries in authors, as Quarto 1 does.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1388 (540bd5ee1): pandoc_filters/author_names.rs, pandoc_meta_mapping.rs test
 ---
 
 **Braid:** bd-ivuvakyv

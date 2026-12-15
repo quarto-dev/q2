@@ -2,7 +2,7 @@
 title: 'Listing item titles are flattened to plain text, then re-parsed as markdown (bd-8a9eum6p)'
 date: 2026-10-09
 description: 'Keeps the markup in listing item titles, subtitles and descriptions through the listing re-parse, so code spans survive and a title such as `_brand.yml` no longer makes the whole listing disappear.'
-status: in-progress  # Design agreed (D1–D7) on 2026-10-09; implementation in progress. Progress is tracked in the Phases checklists.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #812 (f6d6f6fc4 + tests 1d5b3adc2, 11cfff2da); listing item prose kept as inlines
 braid:
   strand: bd-8a9eum6p
   priority: P1

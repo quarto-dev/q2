@@ -2,7 +2,7 @@
 title: 'listings: default and grid field defaults match Quarto 1'
 date: 2026-11-25
 description: 'Default and grid listings without fields defaulted to an 11-field set, so items showed categories and reading time that Quarto 1 leaves out. Use the Quarto 1 sets and add categories only when the listing sets categories.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1356
 ---
 
 **Braid:** bd-p6m552at

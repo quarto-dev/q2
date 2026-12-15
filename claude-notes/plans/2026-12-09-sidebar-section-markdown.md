@@ -2,7 +2,7 @@
 title: 'websites: markdown in sidebar section titles'
 date: 2026-12-09
 description: 'A sidebar `section:` title is parsed as inline markdown, so it renders formatted in the sidebar and both breadcrumb instances, with page-relative image paths.'
-status: done
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1557 (sidebar section path in transforms/config_markdown.rs; tests in breadcrumbs_pipeline.rs)
 braid:
   strand: bd-xygsu15r
   priority: P2

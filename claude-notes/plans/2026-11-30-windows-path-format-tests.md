@@ -2,7 +2,7 @@
 title: 'Windows: path-format test failures (bd-pbkgxxqo)'
 date: 2026-11-30
 description: 'Triage of the 45 Windows path-format test failures from the first Windows baseline run, sorted into three mechanisms with a test-side or product-side fix each.'
-status: in-progress  # Epic: work split into child strands, see Work split
+status: in-progress  # verified 2026-12-15 against main 8a1eeafc2: #1441 (bd-1d09k1lf) and #1528 (bd-ilue4z3m) merged; open children remain: bd-53wp33wh, bd-7lh9rj6h, bd-evl9rad7, bd-fxorfb9r, bd-i67sz7b0, bd-jhz2pw4k, bd-n2d7pki4, bd-y9d8wss3; full Windows baseline run still needed
 braid:
   strand: bd-pbkgxxqo
 ---

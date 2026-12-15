@@ -2,7 +2,7 @@
 title: 'list-table: honor header-cols as body row-head columns'
 date: 2026-11-25
 description: 'A list-table ignored header-cols and passed it through as a table attribute. The reader now stores it as the body row-head column count, and the HTML and qmd writers honor it.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1390 (postprocess.rs reader, html.rs and qmd.rs writers; test_json_div_transforms.rs, incremental_writer_tests.rs)
 ---
 
 **Braid:** bd-0r0d9u5s · **Issue:** <https://github.com/quarto-dev/q2/issues/1335>

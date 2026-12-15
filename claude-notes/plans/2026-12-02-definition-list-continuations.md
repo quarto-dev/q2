@@ -1,6 +1,7 @@
 ---
 title: "qmd-syntax-helper: keep tab and lazy continuation lines in definitions"
 date: 2026-12-02
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1457 (qmd-syntax-helper definition_lists_test.rs)
 description: "find_definition_lists stops a definition at its first line when continuation lines are tab-indented or lazy, so the conversion cuts definitions in half."
 ---
 

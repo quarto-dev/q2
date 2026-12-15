@@ -2,7 +2,7 @@
 title: 'q2-preview: remove `CommentBlock`\''s per-block wrapper `<div>` (bd-q2wqj24c)'
 date: 2026-09-10
 description: 'Removes the wrapper `div` that `CommentBlock` adds around each block in q2-preview, so theme rules using direct child selectors match `q2 render` again, by moving comment bubbles into a shared body-level layer.'
-status: done  # Implemented and verified 2026-09-10 (Phases 0–5; only the changelog entry and the push remain). Committed on the PR #670 branch.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed via PR #670 (8f2e58025 body-level comment overlay; changelog 5ff6f2968)
 braid:
   strand: bd-q2wqj24c
   priority: P2

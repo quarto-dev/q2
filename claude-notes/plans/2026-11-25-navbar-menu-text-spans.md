@@ -2,7 +2,7 @@
 title: 'navigation: wrap navbar link text in menu-text spans'
 date: 2026-11-25
 description: 'Navbar links and dropdown toggles wrote their text bare, unlike Quarto 1 and the q2 sidebar. Wrap it in a menu-text span, and wrap dropdown entries in a dropdown-text span.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1387
 ---
 
 **Braid:** bd-6vi83y03

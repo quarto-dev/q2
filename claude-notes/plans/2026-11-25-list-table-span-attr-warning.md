@@ -2,7 +2,7 @@
 title: "pampa: warn on a list-table cell that starts with a non-empty colspan/rowspan span"
 date: 2026-11-25
 description: "A list-table cell reads colspan and rowspan only from an empty leading span. A span with content kept the attributes silently; it now warns Q-2-61 and suggests the empty-span form."
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1405 as Q-2-61 (pampa desugar.rs; tests crates/pampa/tests/integration/test_list_table_cell_span.rs)
 ---
 
 **Braid:** bd-mzgvwa2h

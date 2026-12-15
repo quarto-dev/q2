@@ -2,7 +2,7 @@
 title: 'crossref: a custom cite prefix replaces the kind in HTML'
 date: 2026-11-25
 description: 'A crossref written as [Fig. @fig-a] rendered as "Figure 1" in HTML because the native renderer ignored the cite prefix slot. Use the prefix in place of the kind, as Q1 and the pandoc shim do.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1367 (crates/quarto-core/src/transforms/crossref_render.rs + unit tests)
 ---
 
 **Braid:** bd-rkl1red0 · **Issue:** <https://github.com/quarto-dev/q2/issues/1318>

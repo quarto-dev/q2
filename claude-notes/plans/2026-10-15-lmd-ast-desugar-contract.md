@@ -2,7 +2,7 @@
 title: 'A structural desugaring contract for AST that does not come from the qmd reader (bd-7gqr148v, GH #846)'
 date: 2026-10-15
 description: 'list-table and definition-list divs built from AST nodes in an lmd cell never become Table / DefinitionList, and a list-table written inside a fragment hits an emitter gap. Diagnosis, the set of markdown desugaring steps every pandoc.read()-like entry point is promised to get, where that set is applied today and where it is missing, and a phased fix.'
-status: draft  # decisions D1–D4 settled 2026-10-16; awaiting go-ahead to implement
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #850; crates/pampa/src/pandoc/desugar.rs applied to lmd cell results, Table emission in fragments, pandoc.read json
 braid:
   strand: bd-7gqr148v
 ---

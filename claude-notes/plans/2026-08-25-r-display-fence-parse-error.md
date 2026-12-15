@@ -2,7 +2,7 @@
 title: 'R display fences (\`\`\` r) are a fatal parse error (bd-knitr-inline-r-eats-fence-2ofk91x1)'
 date: 2026-08-25
 description: 'Fixes the knitr inline-R preprocessing pattern so that R display fences with a language but no braces stop being read as inline expressions, which currently makes the whole page fail to parse.'
-status: done  # **Implemented** on branch `braid/bd-knitr-inline-r-eats-fence-2ofk91x1-r-display-fence-parse-error` (`7e6e479ba`). All phases done; not yet pushed.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #600 (88fc87eae); guarded INLINE_R_PATTERN in crates/quarto-core/src/engine/knitr/preprocess.rs with display-fence tests
 braid:
   strand: bd-knitr-inline-r-eats-fence-2ofk91x1
   priority: P0

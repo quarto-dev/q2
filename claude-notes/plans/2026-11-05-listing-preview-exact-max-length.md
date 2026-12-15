@@ -2,6 +2,7 @@
 title: 'Keep an exactly-max-length listing preview whole (bd-bpdh0rqh)'
 date: 2026-11-05
 description: 'The derived first-paragraph listing preview and the feed partial description keep text of exactly max-description-length characters whole, matching the truncateNode helper in Quarto 1.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1070 (post_render_upgrade/reader.rs and feed/reader_ext.rs, with unit tests)
 braid:
   strand: bd-bpdh0rqh
 ---

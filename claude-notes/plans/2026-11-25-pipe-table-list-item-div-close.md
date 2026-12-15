@@ -2,7 +2,7 @@
 title: 'tree-sitter-qmd: pipe table ending a list item before a closing div fence'
 date: 2026-11-25
 description: 'A pipe table that ended a list item inside a fenced div, directly followed by the closing colon fence, gave a parse error. The scanner now re-matches the open blocks on the fence line, so the list item closes before the div does.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1373 (37f692629); scanner.c fix, pipe_table.txt corpus case and issue-1333 snapshot
 ---
 
 **Braid:** bd-imcsjv3l · **Issue:** <https://github.com/quarto-dev/q2/issues/1333>

@@ -2,7 +2,7 @@
 title: 'Default and grid listings nest every item one level deeper (bd-mlmkev01)'
 date: 2026-10-09
 description: 'Fixes default and grid listings that nested each item one level deeper than the last, so listings past about 90 items hit the parser depth limit and vanished; the item templates now end with a blank line.'
-status: done  # Implemented on the topic branch (design settled with the user 2026-10-09; see Decisions).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #810 (listing-default/grid templates end with a blank line; listing_pipeline.rs tests); custom-template detection is bd-sgd9desh
 braid:
   strand: bd-mlmkev01
   priority: P1

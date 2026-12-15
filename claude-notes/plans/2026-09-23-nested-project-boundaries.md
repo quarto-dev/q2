@@ -2,7 +2,7 @@
 title: 'Nested projects: `_quarto.yml` as a render-list boundary (bd-nested-projects-xyb28wnl)'
 date: 2026-09-23
 description: 'Makes `_quarto.yml` subdirectories a render-list boundary, so the implicit walk skips them with one warning per render and explicit references into them only warn.'
-status: in-progress  # The design is settled (see "Design decisions"). Implementation is in progress on this branch.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #722 (Q-5-31/Q-5-32; crates/quarto/tests/integration/nested_projects_cli.rs); Phase 3 split to bd-smerrfma
 braid:
   strand: bd-nested-projects-xyb28wnl  # parent epic bd-uk8zgkha
   priority: P2

@@ -2,7 +2,7 @@
 title: 'Hub-only project templates (surface-gated `ProjectChoice`)'
 date: 2026-09-15
 description: 'Adds a surface gate to project templates so some appear only in the hub-client New project menu and not in `q2 create project`, using a placeholder template until a real one replaces it.'
-status: in-progress  # Phases 1–4 complete and verified; Phase 5 hand-off to Carlos (replace `hub-placeholder`, then PR). Branch `braid/bd-d147nkqx-hub-only-project-templates`.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #684 (cf934b07d, a768a6591): Surface gating in quarto-project-create choices.rs; hub-placeholder id now ships the real welcome-tour template
 braid:
   strand: bd-d147nkqx
   priority: P2

@@ -2,7 +2,7 @@
 title: 'Jupyter: set matplotlib figure options in the Python kernel (bd-bfxl9mvb)'
 date: 2026-11-30
 description: 'The Jupyter Python setup request now runs Quarto 1 matplotlib setup, so fig-width, fig-height, fig-dpi and fig-format reach matplotlib.'
-status: implemented
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1420 (python_matplotlib_setup in crates/quarto-core/src/engine/execute_info.rs + tests)
 braid:
   strand: bd-bfxl9mvb
 ---

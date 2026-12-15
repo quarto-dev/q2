@@ -2,7 +2,7 @@
 title: 'parse-errors: GLR dedup prefers the corpus-matched error state'
 date: 2026-11-25
 description: 'When two GLR versions fail at the same source position, report the one whose parser state has an error-corpus entry instead of whichever was visited first.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1378
 ---
 
 **Braid:** bd-pdqngppm · **Issue:** <https://github.com/quarto-dev/q2/issues/230>

@@ -2,7 +2,7 @@
 title: 'format.html.css files are neither copied into the site nor rebased per page (bd-format-css-not-copied-crn3bjdz)'
 date: 2026-08-14
 description: 'Copies stylesheets listed under `format.html.css` into the site and rebases their links per page, so project CSS no longer returns 404 on nested pages.'
-status: done  # Implementation complete on branch `braid/bd-format-css-not-copied-crn3bjdz` (commits `37758160` + `86a6f79d` on top of the investigation commits). All phases done; full `cargo xtask verify` green; preview verified in a real browser (false Q-5-29 fixed, css-application gap filed as bd-b3oq2fsy). Awaiting push/PR approval.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #538 (37758160e, 86a6f79da); crates/quarto-core/src/transforms/format_css.rs, tests in crates/quarto-core/tests/integration/format_css.rs
 braid:
   strand: bd-format-css-not-copied-crn3bjdz
   priority: P1

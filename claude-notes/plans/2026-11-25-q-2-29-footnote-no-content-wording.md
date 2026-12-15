@@ -2,6 +2,7 @@
 title: "Q-2-29: stop saying 'indented' for a footnote label with no text"
 date: 2026-11-25
 description: "Reword Q-2-29 to a neutral title, since three different inputs reach the same parser state."
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1403 (Q-2-29 reworded; error-corpus case Q-2-29-empty-label.qmd)
 ---
 
 # Q-2-29 wording (GH #947)

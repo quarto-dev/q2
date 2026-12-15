@@ -1,6 +1,7 @@
 ---
 title: "citeproc: BibTeX misc entries get an empty CSL type"
 date: 2026-11-25
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1365 (978ce9657): citeproc_filter.rs, test bibtex_misc_renders_as_generic_document
 description: "Map BibTeX misc, set, xdata and unknown entry types to an empty CSL type, matching Pandoc, so they no longer render as preprints."
 ---
 

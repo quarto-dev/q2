@@ -2,6 +2,7 @@
 title: 'Fix: restore knitr label visibility through PreEngineSugaringStage'
 date: 2026-09-28
 description: 'Restores label-derived knitr figure filenames, such as `fig-cars-1.svg`, by re-injecting the `label` option into the engine input that pre-engine sugaring had removed.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed as 1a0740cd8 (crates/quarto-core/src/crossref/label_reinject.rs, now fed to knitr via engine/knitr/label_reinsert.rs; tests in knitr_label_reinject.rs); orange-book workaround reverted in a536a0ec6
 braid:
   strand: bd-2lxj10z0
   priority: P2
