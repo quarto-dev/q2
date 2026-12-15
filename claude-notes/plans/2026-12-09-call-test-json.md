@@ -548,9 +548,10 @@ known assertion passed.
   `should_error_passes_on_the_expected_failed_render` (a filter calling
   `error("boom")`, `shouldError` plus `printsMessage` at `ERROR` for `boom`:
   `render.ok == false`, both assertions `passed`);
-  `render_project_document_uses_the_project_render` (a tempdir project whose
-  sibling document fails to render; the `render-project: true` document's
-  spec carries a `render-project` failure);
+  `render_project_document_uses_the_project_render` (a tempdir book with
+  only `index.qmd` and `format: pptx`, which the project render rejects
+  with Q-5-33; the `render-project: true` document's pptx spec carries a
+  `render-project` failure and its html spec is skipped);
   `unreadable_file_is_an_error_and_the_next_file_runs` (a non-UTF-8 `.qmd`
   before a passing one);
   `unknown_kind_wins_over_requires_js_skip` (file `failed`, spec reason says
@@ -590,10 +591,11 @@ The parent directory is not created.
   `report_in_a_missing_directory_fails` (message names the report path);
   `text_output_is_unchanged_without_json` (stdout holds
   `Results: 1 passed, 0 failed, 0 skipped`).
-- [x] Run them on the current code: the baseline checks
-  (`text_output_is_unchanged_without_json`, the missing path's exit and
-  message) pass; the contract checks fail, the binary reading `--json` as a
-  path (`File not found: --json`).
+- [x] Run them on the current code: `text_output_is_unchanged_without_json`
+  passes; every test that passes `--json` fails, the binary reading `--json`
+  as a path (`File not found: --json`). That includes
+  `missing_path_removes_a_stale_report`, whose `nope.qmd` message is never
+  reached on the baseline.
 - [x] Implement.
 - [x] `cargo nextest run -p quarto -E 'test(call_test_cli)'` passes.
 - [x] `cargo clippy -p quarto-test -p quarto --all-targets -- -D warnings` is clean.
