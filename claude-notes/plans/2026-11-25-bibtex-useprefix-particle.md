@@ -2,7 +2,7 @@
 title: 'citeproc: a BibTeX von-part is a dropping particle unless useprefix'
 date: 2026-11-25
 description: 'BibTeX conversion put the von-part of a name in the non-dropping particle. Pandoc and biblatex default to useprefix=false, which makes it a dropping particle; follow that, and honour useprefix in the options field.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1366 (citeproc_filter.rs; test_load_bibtex_von_part_particle_follows_useprefix)
 ---
 
 **Braid:** bd-8zcsxlco

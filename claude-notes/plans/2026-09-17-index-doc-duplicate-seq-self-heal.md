@@ -2,6 +2,7 @@
 title: 'Automatic self-heal for a duplicate-seq-stuck index document'
 date: 2026-09-17
 description: 'Lets a hub-client browser recover automatically when its index document stops receiving peer updates after a duplicate sequence number collision, by swapping in a fresh handle instead of a manual IndexedDB wipe.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in #689 (installDuplicateSeqRecovery in ts-packages/quarto-sync-client/src/client.ts); root cause later removed by the author-ID epic bd-o1yn1fqy (#758)
 braid:
   strand: bd-6f21d4c6
   priority: P1

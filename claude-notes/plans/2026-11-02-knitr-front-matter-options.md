@@ -1,6 +1,7 @@
 ---
 title: 'knitr: forward the front-matter knitr map to R (bd-kw0i6h1x)'
 date: 2026-11-02
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1024 (engine/knitr/mod.rs forwards knitr: as format metadata; test_build_format_config_forwards_knitr_metadata)
 description: 'build_format_config never filled KnitrFormatConfig.metadata, so the knitr opts_chunk and opts_knit options in the front matter were silently dropped; forward the knitr key as format$metadata$knitr.'
 braid:
   strand: bd-kw0i6h1x

@@ -2,7 +2,7 @@
 title: 'TS engines (julia, marimo): deliver the execute environment (bd-x3h4zjhl)'
 date: 2026-11-12
 description: 'Give julia and marimo cells the per-document variables (`QUARTO_DOCUMENT_*`, `QUARTO_EXECUTE_INFO`, `QUARTO_FIG_*`, `QUARTO_PROJECT_ROOT`) and the project environment (`_environment` files, `QUARTO_PROFILE`) through one optional `executeEnv` field on the TS execute protocol.'
-status: done  # Decisions final 2026-11-12 (Gordon), after a design/implementation review
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in 7506e5805, d804ce49b, 64ed31f65, fe2e16f20, dc8beb180 (executeEnv on the TS execute protocol, node host, marimo and julia delivery, docs)
 braid:
   strand: bd-x3h4zjhl
 ---

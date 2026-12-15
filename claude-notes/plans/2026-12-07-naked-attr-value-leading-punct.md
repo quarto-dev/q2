@@ -1,7 +1,7 @@
 ---
 title: "Naked attribute values with a leading punctuation character"
 date: 2026-12-07
-status: done
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1489 (scanner.c parse_language_specifier; test_attr_naked_value_leading_punct.rs, corpus inline-attributes.txt)
 description: "GH #1462: accept leading minus, dot and underscore in naked attribute values, as pandoc does."
 ---
 

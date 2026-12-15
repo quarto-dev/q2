@@ -2,7 +2,7 @@
 title: 'Unicode ⟨ (U+27E8) and other non-ASCII brackets are uncoded parse errors (bd-angle-bracket-u27e8-parse-error-r6l55zmh)'
 date: 2026-09-25
 description: 'Fixes uncoded parse errors on non-ASCII opening and closing brackets such as ⟨ and 「 by treating every non-ASCII punctuation or symbol character as plain text in the grammar.'
-status: in-progress  # Design settled 2026-09-25; implementing option (b).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #732 (daca65500): grammar.js non-ASCII P/S class; tests crates/pampa/tests/integration/test_unicode_punctuation.rs + corpus nonascii-punct-as-str.txt
 braid:
   strand: bd-angle-bracket-u27e8-parse-error-r6l55zmh  # child of epic bd-uk8zgkha
   priority: P2

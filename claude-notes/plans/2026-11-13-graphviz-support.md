@@ -2,7 +2,7 @@
 title: 'Closing the Graphviz gap in Quarto 2 (bd-ijlapt70)'
 date: 2026-11-13
 description: 'Starting notes and a high-level plan for Graphviz (dot) diagram support, built as a rendering transform in parallel to Mermaid. Not yet ratified.'
-status: in-progress  # preview component and render transform built for the HTML family; the decisions in "Decisions to ratify" still need team ratification
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1206 (e05db5b81): transforms/graphviz.rs, smoke-all/graphviz/, preview GraphvizCodeBlock, docs diagrams.qmd; Typst/other formats tracked as bd-atz1c25y; hub-client changelog entry never added
 braid:
   strand: bd-ijlapt70
   priority: P2

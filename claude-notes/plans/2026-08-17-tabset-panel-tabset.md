@@ -2,7 +2,7 @@
 title: 'Tabsets (panel-tabset) are not implemented — tab titles leak into the TOC (bd-toc-tabset-titles-zq93gjvf)'
 date: 2026-08-17
 description: 'Implements `.panel-tabset` Divs as real Bootstrap tabsets so tab titles stop leaking into the table of contents, and grouped tabsets switch together and remember the chosen tab.'
-status: done  # Implemented 2026-08-17 — all phases complete, verified end-to-end (see § E2E evidence). Pending review/merge.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #541 (c6ec80a27): transforms/panel_tabset.rs + panel_tabset_resolve.rs; preview follow-up bd-47afd5ro, reveal bd-y5j0m776
 braid:
   strand: bd-toc-tabset-titles-zq93gjvf
   priority: P2

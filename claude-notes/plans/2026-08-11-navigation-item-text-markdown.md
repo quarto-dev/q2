@@ -2,7 +2,7 @@
 title: 'Navigation item `text:` is HTML-escaped; bare-string page-footer item becomes an empty link (bd-page-footer-items-f4th80mj)'
 date: 2026-08-11
 description: 'Makes navigation item `text:` values in navbars, sidebars and footers parse as markdown instead of escaped literals, so entities, emphasis and shortcodes render, and bare footer strings stop producing empty links.'
-status: done  # **Implemented and verified.** All six design questions answered by Carlos (see "Settled decisions"); all five defects fixed and verified end-to-end; full workspace suite green. Awaiting PR + review.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #507 (config_markdown.rs MARKDOWN_CONFIG_PATHS, NavigationItem.bare_text in footer_generate.rs; tests in config_markdown, render_html, footer)
 braid:
   strand: bd-page-footer-items-f4th80mj
   priority: P1

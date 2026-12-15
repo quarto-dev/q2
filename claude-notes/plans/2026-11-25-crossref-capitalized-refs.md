@@ -1,6 +1,7 @@
 ---
 title: "crossref: capitalized references (@Fig-a)"
 date: 2026-11-25
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1399 (badddfc61): crossref_resolve.rs/crossref_render.rs, CrossrefResolvedRef.test.tsx
 description: "Resolve `@Fig-a` against `#fig-a` and capitalize the reference prefix, as Quarto 1 does (GH #1319)."
 ---
 

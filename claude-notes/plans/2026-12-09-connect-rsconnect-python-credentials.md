@@ -1,7 +1,7 @@
 # `q2 publish posit-connect`: read rsconnect-python's saved servers
 
 **Strand:** bd-rsconnect-python-servers-a2zncyzk (related: bd-uww8gfzs, interactive login).
-**Status:** implemented (2026-12-09); see §8. All questions decided (§6).
+**Status:** superseded (verified 2026-12-15 against main 8a1eeafc2): implemented in #1555, then replaced by #1572, which removed the servers.json reader (rsconnect_python.rs) in favor of `posit connect token`; see `2026-12-10-connect-posit-cli.md`. All questions decided (§6).
 **Context:** `claude-notes/plans/2026-12-01-publish-posit-connect.md` §4.3 (credentials);
 `crates/quarto-publish/src/posit_connect/accounts.rs`.
 **Source read:** `external-sources/rsconnect-python` at `7d06ebe8b` (2026-12-09),

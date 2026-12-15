@@ -2,7 +2,7 @@
 title: 'Populate quarto.doc.language in the Lua API'
 date: 2026-12-14
 description: 'Fixes GitHub issue 1569: Lua filters and shortcodes see the resolved language terms as quarto.doc.language, as in Quarto 1.'
-status: done
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1587 (quarto.doc.language set in crates/pampa/src/lua/quarto_doc.rs; test lua_doc_language.rs)
 braid:
   strand: bd-1yal1irf
 ---

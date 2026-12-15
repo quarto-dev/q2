@@ -1,6 +1,7 @@
 ---
 title: "q2 docs llms: resolve a bare error code, rank the exact page first"
 date: 2026-12-02
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1456 (630fb671b); DocsEmbed::resolve in crates/quarto/src/commands/docs_llms.rs
 description: "A bare query such as Q-2-38 resolves to the one page with that stem, and lookup-miss suggestions list exact stem matches first."
 ---
 

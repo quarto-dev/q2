@@ -2,7 +2,7 @@
 title: 'lmd/pampa: numbers and booleans read as text in inline positions (bd-q4gnd5os)'
 date: 2026-10-16
 description: 'Option (a) of bd-iqd6niat: extend the fuzzy inline peekers so every inline sink of the pandoc API accepts a Lua number or boolean as its tostring text, registered as divergence D-numtext. Block positions stay strict.'
-status: in-progress  # PR #859 open 2026-10-16, awaiting CI and review
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #859 (text_scalar_to_string in pampa/src/lua/types.rs)
 braid:
   strand: bd-q4gnd5os
 ---

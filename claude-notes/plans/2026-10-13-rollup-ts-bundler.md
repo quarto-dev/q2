@@ -1,7 +1,7 @@
 # Replace the embedded esbuild binary with rollup run under Node
 
-> **Status (2026-10-13): implemented on `feature/rollup-ts-bundler`, one commit
-> stacked on `feature/node-ts-engine-extensions` (#829).**
+> **Status (2026-12-15): landed on main as c2a10f256 (originally one commit on
+> `feature/rollup-ts-bundler`, stacked on `feature/node-ts-engine-extensions`, #829).**
 
 Strand: bd-which-ts-bundler-l3iebero. Predecessor attempts: embedded esbuild (P6 of
 `2026-10-13-ts-engines-deno-to-node.md`), rolldown linked into q2 (branch

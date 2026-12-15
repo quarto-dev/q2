@@ -2,7 +2,7 @@
 title: 'fig-alt never reaches the image alt text (bd-ykjwiqcc, GH #877)'
 date: 2026-10-21
 description: 'q2 leaves `fig-alt` as a custom attribute, so HTML writes `data-fig-alt` with an empty or caption-valued `alt`, and docx writes an empty or caption-valued `descr`. Fold `fig-alt` (and the `alt` key-value) into the Image alt inlines in one format-neutral Normalization-phase transform, ahead of every render-side consumer.'
-status: implemented  # PR open; CI confirmation pending
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #888 (image_alt_normalize.rs transform; tests in crates/quarto-core/tests/integration/fig_alt.rs)
 braid:
   strand: bd-ykjwiqcc
 ---

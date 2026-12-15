@@ -1,5 +1,6 @@
 ---
 title: "toc-expand: finish Quarto 1 parity"
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1097 (Q-13-19 in crates/quarto-core/src/transforms/toc_render.rs; smoke-all toc/toc-expand-zero.qmd, toc-expand-invalid.qmd)
 ---
 
 **Strand:** bd-kr6721bn. **Status:** approved 2026-11-06; implemented.

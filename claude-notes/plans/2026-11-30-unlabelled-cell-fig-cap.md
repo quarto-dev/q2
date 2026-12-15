@@ -1,6 +1,7 @@
 ---
 title: "Unlabelled fig-cap on an executable cell"
 date: 2026-11-30
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1417 (crossref/codeblock_shorthand.rs; unlabelled_fig_cap_on_an_executable_cell_stays_in_the_body)
 description: "Keep an executable cell's unlabelled fig-cap in the body so the plot becomes a captioned figure (GH #1409)."
 ---
 

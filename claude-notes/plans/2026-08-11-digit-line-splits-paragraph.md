@@ -2,7 +2,7 @@
 title: 'Continuation line starting with a digit terminates the paragraph (bd-digit-line-splits-paragraph-w6tod0gh)'
 date: 2026-08-11
 description: 'Stops a continuation line that begins with a digit from ending the paragraph, following CommonMark, so a line wrap inside link text no longer fails with an unclosed span error.'
-status: done  # Implemented on `braid/bd-digit-line-splits-paragraph-w6tod0gh-continuation-line-starting-digit`. Design questions answered by the user 2026-08-11; see "Answers" and "Implementation record" below.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: fix landed in 92737cdd4 (peek_ordered_marker / peek_dash_plus_opens_block in tree-sitter-markdown scanner.c; corpus paragraph.txt, indented-continuation.txt; pampa test_indented_continuation.rs)
 braid:
   strand: bd-digit-line-splits-paragraph-w6tod0gh
   priority: P1

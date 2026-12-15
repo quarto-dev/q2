@@ -2,7 +2,7 @@
 title: 'Publish q2 releases to PyPI (bd-2p7dwmqe)'
 date: 2026-11-13
 description: 'Ship each q2 release on PyPI as a small sdist that downloads and checksum-verifies the platform binary at install time, published by GitHub OIDC trusted publishing straight from the release pipeline.'
-status: in-progress  # 0.45.0 live on PyPI; awaiting first automatic release run
+status: done  # verified 2026-12-15 against main 8a1eeafc2: #1201/#1208 merged; publish-pypi.yml dispatched automatically by release.yml, six successful runs through 2026-12-11. Unverified: PyPI co-maintainers (pypi.org admin task)
 braid:
   strand: bd-2p7dwmqe
 ---

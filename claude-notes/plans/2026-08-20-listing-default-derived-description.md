@@ -2,7 +2,7 @@
 title: 'Default listing emits no description for items without explicit `description:` (bd-listing-default-no-derived-desc-m0wrr8ty)'
 date: 2026-08-20
 description: 'Investigates why default-type listings show no derived description for pages without `description:`, tracing it to a listing stage missing from the Pass-1 profile pipeline that feeds listings.'
-status: draft  # Investigation — pending design alignment with user. **Do not start implementation until the user gives the go-ahead.**
+status: superseded  # verified 2026-12-15 against main 8a1eeafc2: folded into 2026-10-09-listing-description-precedence.md; fix landed in PRs #814/#817 (build_head_stages, tests in listing_description_precedence.rs)
 braid:
   strand: bd-listing-default-no-derived-desc-m0wrr8ty
   priority: P3

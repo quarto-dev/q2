@@ -1,6 +1,7 @@
 ---
 title: "List-table row attributes from a leading empty span"
 date: 2026-11-25
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1400 (tests/integration/test_list_table_row_attrs.rs)
 description: "Accept pandoc-ext/list-table row attributes (GH #1336) and keep them through the HTML and qmd writers."
 ---
 

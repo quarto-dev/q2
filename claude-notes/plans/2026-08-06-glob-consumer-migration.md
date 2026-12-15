@@ -2,7 +2,7 @@
 title: 'Migrate remaining glob consumers onto the shared glob API'
 date: 2026-08-06
 description: 'Migrates the remaining glob consumers (`project.render`, `resources:`, `sidebar.auto:`) onto the shared glob API so a pattern means the same thing everywhere, fixing silent failures such as ignored negation and dropped leading slashes.'
-status: in-progress  # Phases 0–6 complete. All four consumers are migrated onto the shared API, every failure mode is diagnosed, and full `cargo xtask verify` (including the hub-client WASM leg) passes. Two small items remain — a user-facing docs page and `sidebar.auto` invalid-pattern reporting; see "Remaining".
+status: in-progress  # verified 2026-12-15 against main 8a1eeafc2: phases 0-6 merged in #461. Remaining: a user-facing glob-semantics docs page (coordinate with bd-2nb6i1qv, open) and sidebar.auto invalid/escaping pattern reporting (bd-bd9oagvm, open)
 braid:
   strand: bd-mt7a6uc4  # discovered-from:bd-v7ixzsp5
   priority: P3

@@ -2,7 +2,7 @@
 title: 'Hephaestus (`.hep` plot document) support in Quarto 2'
 date: 2026-09-17
 description: 'Surveys how Quarto 2 should consume hephaestus `.hep` plot documents, recommending conversion to SVG for HTML-family output with PNG rasterization as an optional extra, across render, preview and hub-client.'
-status: in-progress  # phases 1–2 implemented (branch `feature/bd-3qych45b-hephaestus-hep-svg`, PR #688); phases 3–5 filed as child strands. The `image` error subsystem is **`Q-19-*`** (it was `Q-18-*` until the 2026-09-19 merge of main, where `engine` had taken 18).
+status: in-progress  # verified 2026-12-15 against main 8a1eeafc2: phases 1-2 merged in #688 (transforms/hephaestus.rs, preview via hephaestus-svg-wasm). Remaining: open children bd-l6e3sd45 (brand typography), bd-myfwwmki + bd-74sxnthr (light/dark), bd-br9bmysi (PNG/PDF/typst), bd-9t5nmq81, bd-qcltc0ll. Image error subsystem is Q-19-*
 braid:
   strand: bd-3qych45b
   priority: P2
