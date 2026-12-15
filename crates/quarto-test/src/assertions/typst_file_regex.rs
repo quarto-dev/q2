@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use super::regex_patterns::{compile_patterns, verify_patterns};
-use super::{Assertion, VerifyContext};
+use super::{Assertion, Polarity, VerifyContext};
 
 /// Assertion that verifies the kept Typst intermediate against regex patterns.
 #[derive(Debug)]
@@ -41,6 +41,13 @@ impl EnsureTypstFileRegexMatches {
 impl Assertion for EnsureTypstFileRegexMatches {
     fn name(&self) -> &str {
         "ensureTypstFileRegexMatches"
+    }
+
+    fn polarity(&self) -> Polarity {
+        Polarity {
+            positive: self.match_patterns.len(),
+            negative: self.no_match_patterns.len(),
+        }
     }
 
     fn verify(&self, context: &VerifyContext) -> Result<()> {

@@ -143,6 +143,10 @@ pub struct TestSpec {
     /// reason; a passing one fails the run ("unexpectedly passed"), so the tag
     /// cannot outlive the fix. The reason starts with `plan <id>:` or `D<n>:`.
     pub expect_fail: Option<String>,
+    /// Assertion kinds in the YAML that this runner does not know, in
+    /// document order. Only filled when unknown kinds are recorded rather
+    /// than rejected (a tolerant parse).
+    pub unsupported: Vec<String>,
 }
 
 impl TestSpec {
@@ -167,9 +171,31 @@ pub fn base_format(format: &str) -> &str {
 ///
 /// Looks for `_quarto.tests` in the metadata and extracts test specs
 /// for each format key found.
+#[cfg(test)]
 pub fn parse_test_specs(
     metadata: &Value,
+    input_path: &Path,
+) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+    parse_test_specs_with(metadata, input_path, ParseMode::Strict)
+}
+
+/// How [`parse_test_specs_with`] treats an assertion kind it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseMode {
+    /// An unknown kind is a parse error.
+    Strict,
+    /// An unknown kind is recorded in [`TestSpec::unsupported`].
+    Tolerant,
+}
+
+/// Parse the test specifications under `_quarto.tests` in a document's YAML
+/// metadata, one per format key. `mode` decides what an unknown assertion
+/// kind does: [`ParseMode::Strict`] rejects it, [`ParseMode::Tolerant`]
+/// records it in the spec's `unsupported` list.
+pub fn parse_test_specs_with(
+    metadata: &Value,
     _input_path: &Path,
+    mode: ParseMode,
 ) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
     let quarto = match metadata.get("_quarto") {
         Some(v) => v,
@@ -199,7 +225,7 @@ pub fn parse_test_specs(
             continue;
         }
 
-        let spec = parse_format_spec(format_name, format_value, metadata)
+        let spec = parse_format_spec(format_name, format_value, metadata, mode)
             .with_context(|| format!("parsing test spec for format '{}'", format_name))?;
         specs.push(spec);
     }
@@ -208,12 +234,18 @@ pub fn parse_test_specs(
 }
 
 /// Parse a single format's test specification.
-fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<TestSpec> {
+fn parse_format_spec(
+    format: &str,
+    value: &Value,
+    metadata: &Value,
+    mode: ParseMode,
+) -> Result<TestSpec> {
     let mut assertions: Vec<Box<dyn Assertion>> = Vec::new();
     let mut check_warnings = true;
     let mut expects_error = false;
     let mut dom_parity = false;
     let mut expect_fail = None;
+    let mut unsupported = Vec::new();
 
     if let Some(map) = value.as_mapping() {
         for (key, assertion_value) in map {
@@ -330,9 +362,12 @@ fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<Te
                     validate_expect_fail_reason(reason)?;
                     expect_fail = Some(reason.to_string());
                 }
-                other => {
-                    anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
-                }
+                other => match mode {
+                    ParseMode::Strict => {
+                        anyhow::bail!("Unknown assertion type: '{}' in format '{}'", other, format);
+                    }
+                    ParseMode::Tolerant => unsupported.push(other.to_string()),
+                },
             }
         }
     }
@@ -344,6 +379,7 @@ fn parse_format_spec(format: &str, value: &Value, metadata: &Value) -> Result<Te
         expects_error,
         dom_parity,
         expect_fail,
+        unsupported,
     })
 }
 
@@ -1232,5 +1268,178 @@ _quarto:
             let yaml = format!("_quarto:\n  tests:\n    latex:\n      expect-fail: {bad}\n");
             assert!(specs_of(&yaml).is_err(), "{bad} must be rejected");
         }
+    }
+
+    #[test]
+    fn polarity_counts_follow_the_kind_table() {
+        use crate::assertions::{NoErrorsOrWarnings, Polarity};
+
+        let yaml: Value = serde_yaml::from_str(
+            r#"
+            keep-tex: true
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElements:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureTypstFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureLatexFileRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensureCssRegexMatches:
+                    - ["a", "b"]
+                    - ["c"]
+                  ensurePdfTextPositions:
+                    -
+                      - subject: { text: "X", role: P }
+                        relation: above
+                        object: { text: "Y", role: P }
+                    -
+                      - subject: { text: "Z", role: P }
+                        relation: below
+                        object: { text: "Y", role: P }
+                      - subject: { text: "W", role: P }
+                  ensurePdfMetadata:
+                    title: ""
+                    keywords: ["k1", "k2"]
+                  printsMessage:
+                    - { level: WARN, regex: "w" }
+                    - { level: WARN, regex: "w", negate: true }
+                  fileExists:
+                    outputPath: "out.html"
+                    supportPath: "style.css"
+                  folderExists: "dir"
+                  pathDoesNotExist: "gone"
+                  shouldError: default
+                  noErrors: true
+                  noErrorsOrWarnings: true
+            "#,
+        )
+        .unwrap();
+        let (_, specs) = parse_test_specs(&yaml, std::path::Path::new("test.qmd")).unwrap();
+
+        let actual: Vec<(&str, usize, usize)> = specs[0]
+            .assertions
+            .iter()
+            .map(|a| {
+                let p = a.polarity();
+                (a.name(), p.positive, p.negative)
+            })
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                ("ensureHtmlElements", 2, 1),
+                ("ensureFileRegexMatches", 2, 1),
+                ("ensureTypstFileRegexMatches", 2, 1),
+                ("ensureLatexFileRegexMatches", 2, 1),
+                ("ensurePdfRegexMatches", 2, 1),
+                ("ensureCssRegexMatches", 2, 1),
+                ("ensurePdfTextPositions", 2, 1),
+                ("ensurePdfMetadata", 2, 0),
+                ("printsMessage", 1, 0),
+                ("printsMessage", 0, 1),
+                ("fileExists", 1, 0),
+                ("fileExists", 1, 0),
+                ("folderExists", 1, 0),
+                ("pathDoesNotExist", 0, 1),
+                ("shouldError", 1, 0),
+                ("noErrors", 0, 0),
+                ("noErrorsOrWarnings", 0, 0),
+            ]
+        );
+
+        assert_eq!(
+            NoErrorsOrWarnings::new().polarity(),
+            Polarity {
+                positive: 0,
+                negative: 0
+            }
+        );
+    }
+
+    fn tolerant(yaml: &str) -> Result<(Option<RunConfig>, Vec<TestSpec>)> {
+        let value: Value = serde_yaml::from_str(yaml).unwrap();
+        parse_test_specs_with(&value, std::path::Path::new("t.qmd"), ParseMode::Tolerant)
+    }
+
+    #[test]
+    fn tolerant_parse_records_unknown_kinds_and_keeps_known_ones() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  ensureFileRegexMatches:
+                    - ["a"]
+                  noErrors: true
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureHtmlElementCount"]);
+        assert_eq!(specs[0].assertions.len(), 2);
+        assert!(!specs[0].check_warnings);
+    }
+
+    #[test]
+    fn tolerant_parse_keeps_the_implicit_default() {
+        let (_, specs) = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureDocxXpath: x
+            "#,
+        )
+        .unwrap();
+        assert_eq!(specs[0].unsupported, vec!["ensureDocxXpath"]);
+        assert!(specs[0].check_warnings);
+        assert!(specs[0].assertions.is_empty());
+    }
+
+    #[test]
+    fn tolerant_parse_still_rejects_a_malformed_known_kind() {
+        let err = tolerant(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+                  folderExists: 3
+            "#,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("folderExists must be a string path"),
+            "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn strict_parse_still_rejects_unknown_kinds() {
+        let value: Value = serde_yaml::from_str(
+            r#"
+            _quarto:
+              tests:
+                html:
+                  ensureHtmlElementCount: 3
+            "#,
+        )
+        .unwrap();
+        let err = parse_test_specs(&value, std::path::Path::new("t.qmd")).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("Unknown assertion type: 'ensureHtmlElementCount'"),
+            "got: {err:#}"
+        );
     }
 }
