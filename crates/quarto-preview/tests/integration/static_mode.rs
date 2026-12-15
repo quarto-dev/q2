@@ -72,6 +72,7 @@ fn router(root: PathBuf, default_file: Option<&str>) -> (Router, ReloadHub) {
             default_file: default_file.map(str::to_string),
             page_requests: None,
             pdfjs: None,
+            page_lookup: None,
         },
         hub.clone(),
     );
@@ -88,6 +89,7 @@ fn router_with_page_requests(root: PathBuf) -> (Router, tokio::sync::mpsc::Recei
             default_file: None,
             page_requests: Some(tx),
             pdfjs: None,
+            page_lookup: None,
         },
         ReloadHub::new(),
     );
@@ -618,6 +620,7 @@ fn pdf_router(
             default_file: default_file.map(str::to_string),
             page_requests: Some(tx),
             pdfjs,
+            page_lookup: None,
         },
         ReloadHub::new(),
     );
