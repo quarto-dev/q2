@@ -2,7 +2,7 @@
 title: 'Resolve a source file to its preview page (bd-0eu69rf6)'
 date: 2026-12-15
 description: 'Adds `quarto/resolvePreviewPage` to `q2 lsp` and a page-lookup endpoint to the static-preview server, so a tool can map a source file to its project root and its page URL in a running preview.'
-status: approved  # Q1–Q3 decided 2026-12-15
+status: in-progress  # built on braid/bd-0eu69rf6-resolve-source-file-its; done when the PR merges
 braid:
   strand: bd-0eu69rf6  # related: bd-43pywabl (F3 session advertisement), bd-foum4ql3 (previewStart)
   priority: P2
@@ -69,152 +69,174 @@ the LSP, or of the session that actually rendered the page.
 
 ### Phase 1: tests (TDD)
 
-- [ ] `PageIndex`: a page known after a render, unknown before, replaced on
-  re-render, and keyed by canonical path (a symlinked or `..` path finds the
-  same entry).
-- [ ] `PreviewRegistry` (`crates/quarto-lsp/src/preview.rs`, the fake
-  launcher in its test module):
-  - [ ] `resolve` with no session: `root` set, `previewId`/`url` null, and
-    the launcher's `start` never called.
-  - [ ] `resolve` with a ready session and a known page: page URL returned.
-  - [ ] `resolve` with a ready session and an unknown page: `url` null,
-    `previewId` and `sessionUrl` set.
-  - [ ] `resolve` while the session is booting, `wait: false`: answered at
-    once as `no-page`.
-  - [ ] `wait: true`, unknown page: the session is asked to render the file,
-    and the request is answered after that render with `rendered`.
-  - [ ] `wait: true`, booting session: answered after the boot render, and
-    triggers a render of the file only if the boot render did not include it.
-  - [ ] `wait: true`, the file is not an input of the project (excluded,
-    `_`-prefixed, wrong extension): answered at once with `not-an-input`,
-    no render.
-  - [ ] `wait: true`, the render fails: answered with `render-failed`,
-    `url` null.
-  - [ ] `wait: true`, `--no-watch` session: answered at once with
-    `no-page` (that session never re-renders).
-  - [ ] `wait: true`, the session stops mid-wait: the waiter is answered
-    with an error, like a `previewStart` waiter.
-  - [ ] `wait: true` with no session: answered at once with `no-session`.
-    `resolve` never starts a session; that is `previewStart`'s job.
-  - [ ] `previewStart` for an unknown page sets `exact: false`; a known page
-    sets `exact: true`.
-- [ ] Server dispatch (`crates/quarto-lsp/src/server.rs`): a request for
-  `quarto/resolvePreviewPage` on a server without `HostServices.previews`
-  answers MethodNotFound, like `previewStart`.
-- [ ] Static server route (`crates/quarto-preview/src/static_mode/server.rs`):
-  - [ ] known path: 200 with the URL path;
-  - [ ] path inside the root but not rendered: 404;
-  - [ ] path outside the root, or relative: 400;
-  - [ ] missing `path` parameter: 400;
-  - [ ] `wait=true` on an unrendered input: 200 once the render finishes;
-  - [ ] `wait=true` past the server's time limit: 504, and the render
-    continues.
-- [ ] Session advertisement: `run_session` writes
-  `.quarto/preview/session.json` under the root once the server listens,
-  removes it on a clean stop, and a reader treats a file whose pid is dead
-  as absent.
-- [ ] End-to-end (`crates/quarto/tests/integration/`): start
-  `q2 preview --static --no-browser` on a fixture project with `output-dir`
-  set, query the route for a nested page, and fetch the returned URL (200,
-  and the HTML holds the page's title).
+- [x] Static server route, against a fake session on the lookup channel
+  (`crates/quarto-preview/tests/integration/static_page_lookup.rs`): a
+  rendered page is 200 with its URL path and the decoded source path; `wait`
+  (`true`/`1`/`false`/`0`) reaches the session; `no-page` and `not-an-input`
+  are 404, `render-failed` 422; a missing or relative `path` or an unknown
+  `wait` is 400 and never reaches the session; no answer within the limit
+  is 504; a dropped request is 503; without a lookup the route is a plain
+  404.
+- [x] Session loop (`run_session` in process, tests in
+  `crates/quarto/src/commands/preview_static.rs`): a rendered page answers
+  from the index, also for a `..` spelling of the path; a text file, a file
+  in a dot-directory, a missing file and a file outside the project are
+  `not-an-input` without a render; `wait` renders a file written after boot
+  and answers `rendered`; `wait` on a `_`-prefixed file renders and answers
+  `not-an-input`; `wait` on a page whose filter is missing answers
+  `render-failed`; a `--no-watch` session answers `no-page` with and
+  without `wait`; a lone document's session refuses its neighbour.
+- [x] `PreviewRegistry` (fake launcher, `crates/quarto-lsp/src/preview.rs`):
+  `no-session` with the root and nothing started; a ready session is asked
+  and its reply becomes the response (a second reply for the same ticket is
+  ignored); statuses without a page keep `url` null and carry `sessionUrl`;
+  while booting, `wait: false` answers `no-page` at once and `wait: true`
+  parks until ready; a stop fails parked and in-flight resolves; a session
+  error fails the resolve; `previewStart` reports `exact` both while
+  booting and once ready.
+- [x] JSON-RPC adapter (`crates/quarto-lsp/tests/integration/host.rs`):
+  MethodNotFound for all three preview requests without preview services;
+  `no-session` with the root through `serve_with`; bad params (no uri, a
+  non-file uri, a non-boolean `wait`) are InvalidParams.
+- [x] Session advertisement: unit tests in
+  `crates/quarto-preview/src/static_mode/advert.rs` (camelCase JSON, no
+  temporary file left, replace, remove only our own, an unreadable file is
+  not ours); a running session writes it with its pid, host, port, URL and
+  root and removes it on a clean stop.
+- [x] End to end through the binaries:
+  `preview_static_e2e::a_tool_finds_the_session_and_resolves_pages_through_it`
+  (read `session.json`, resolve an existing page, `wait` on a file written
+  after boot and fetch it, refuse `_quarto.yml`) and
+  `lsp_preview::resolve_preview_page_finds_renders_and_refuses` (the same
+  through `q2 lsp`, plus `no-session` before any `previewStart`).
+- Not written: a separate `PageIndex` unit test. The session tests above
+  exercise it through the lookup (canonical keys, pages added by a
+  re-render).
 
 ### Phase 2: render-on-request in the session loop
 
-- [ ] Add a request channel to `run_session`'s select loop
-  (`crates/quarto/src/commands/preview_static.rs`, beside the watcher arm).
-  A request carries a source path and a reply sender. The loop treats the
-  path as a changed input: `classify` it, then queue the same subset render
-  a watcher event would cause, so there is one render path, not two. A
-  request for a path the last render already covers is answered from the
-  page index without rendering.
-- [ ] Replies go out when the render that includes the path finishes,
-  through the same `finish_render` step that updates `PageIndex`. Several
-  waiters on one path share one render.
-- [ ] Expose the channel to both hosts: the static HTTP server (Phase 4) and
-  `StaticSession` in `crates/quarto/src/commands/lsp.rs` (Phase 5).
+- [x] `run_session` owns a `PageRequest` channel beside the watcher arm.
+  `lookup_step` answers from the page index, refuses what can never be a
+  page, answers `no-page` without `wait` (or in a `--no-watch` session),
+  and otherwise merges the action `classify` gives the path into the
+  pending render, so a lookup takes the render path an edit takes. A new
+  file classifies as a full render, as its watcher event would.
+- [x] `LookupWaiters` keeps two lists: lookups waiting for the next render,
+  and lookups riding the render in flight. A lookup only rides a render
+  that started after it arrived. When the render finishes, the index
+  answers; otherwise a failed render answers `render-failed` and a clean
+  one `not-an-input` (the file did not become a page of the project).
+- [x] Both hosts get the channel's sending end: `SessionReady::page_lookup`
+  for `q2 lsp`, `StaticServerConfig::page_lookup` for the HTTP route.
 
 ### Phase 3: `PageIndex` as a lookup the server can call
 
-- [ ] `PageIndex` lives in the `quarto` binary crate; the static server lives
-  in `quarto-preview`, which cannot depend on it. Give the server a lookup
-  seam: a `PageLookup` trait or `Arc<dyn Fn(&Path) -> Option<String>>` passed
-  in the server's config, implemented by `PageIndex`. Alternative: move
-  `PageIndex` into `quarto-preview::static_mode`. It depends only on
-  `RenderReport` and `output_url`, so the move may be the cleaner option;
-  decide while implementing and record the choice here.
-- [ ] Canonicalize the queried path once, at the seam, the same way
-  `StaticSession::url_for` does.
+- [x] Not needed. The route asks the session loop over the channel instead
+  of reading the index itself, so `PageIndex` stays in the binary crate.
+  The loop canonicalizes the path, as `StaticSession::url_for` does.
 
 ### Phase 4: static-server route
 
-- [ ] `GET /api/preview/page?path=<absolute source path>[&wait=true]`
-  answers `{ "status": ..., "path": "/plans/foo.html" }`, a URL path
-  relative to the server's origin. The caller already has the origin.
-  Status codes: 200 `rendered`, 404 `no-page` / `not-an-input`, 422
-  `render-failed`, 400 for a bad `path`, 504 when `wait` hits the time
-  limit (60 s; the render goes on, so a retry finds the page).
-- [ ] The route is read-only, so the server's usual host checks are enough
-  (it binds `127.0.0.1` by default). Check whether `--host 0.0.0.0` should
-  hide the route, since it reveals absolute source paths.
+- [x] `GET /__q2-preview/page?path=<absolute source path>[&wait=true]`,
+  under the static server's reserved prefix (`/api/preview/*` belongs to the
+  live preview's server). It answers
+  `{ "status": ..., "path": "/plans/foo.html" }` with `Cache-Control:
+  no-store`: 200 `rendered`, 404 `no-page` / `not-an-input`, 422
+  `render-failed`, 400 for a missing or relative `path` or an unknown
+  `wait`, 503 `session-stopped`, 504 `timeout` after 60 s (the render goes
+  on).
+- [x] A path outside the project is `not-an-input` (404), not 400 as first
+  planned: only the session knows where its project ends.
+- [x] `--host 0.0.0.0` keeps the route. It answers only for files that
+  are pages of the project, and the server already serves those pages to
+  anyone who can reach it. It can trigger a render of a project input,
+  which a page view already can (lazy execution).
 
 ### Phase 5: LSP method
 
-- [ ] Request `quarto/resolvePreviewPage { textDocument: { uri }, wait? }` →
-  `{ status, root, previewId, url, sessionUrl }`:
-  - `wait` (default false): if the session has not rendered the file,
-    render it first and answer afterwards (Decisions, Q1).
-  - `status`: `rendered`, `no-session`, `no-page`, `not-an-input` or
-    `render-failed`.
-  - `root`: always set, from `PreviewLauncher::session_key`, which needs no
-    session. Forward slashes on the wire (`quarto_util::to_forward_slashes`),
-    like `previewStart`.
-  - `previewId`: the running session for that root, or null.
-  - `url`: the file's page in that session, or null when there is no
-    session or the session has not rendered the file.
-  - `sessionUrl`: the session's start page, or null with no session, so a
-    caller can still offer something when `url` is null.
-- [ ] `PreviewRegistry::resolve`. With `wait: false` it answers at once from
-  the registry. With `wait: true` it parks the request as a waiter, the way
-  `previewStart` parks requests while a session boots, and answers it from
-  the event arm. It never starts a session.
-- [ ] `PreviewSession` gets a method to request a render of one path
-  (Phase 2's channel); `StaticSession` implements it, and the fake launcher
-  in the tests records the calls.
-- [ ] Advertise it under the existing `experimental.quarto.preview`. Bump
-  `PREVIEW_PROTOCOL_VERSION` to 2, since clients gate features on it.
+- [x] `quarto/resolvePreviewPage { textDocument: { uri }, wait? }` →
+  `{ status, root, previewId, url, sessionUrl }`, as specified under
+  Decisions, Q1. `root` comes from `PreviewLauncher::session_key` and is
+  set even with no session.
+- [x] `PreviewRegistry::resolve` answers at once with no session, or while
+  booting without `wait`. Otherwise it hands the session a ticket through
+  `PreviewSession::resolve_page`; the session answers with
+  `PreviewEvent::PageResolved` through its event sink, and the event arm
+  turns that into the response. Requests that `wait` while the session
+  boots are parked and handed over on `Ready`. A stop fails them all.
+- [x] `StaticSession::resolve_page` asks the session loop on the preview
+  runtime, with no time limit (the registry fails the request if the
+  session stops), and makes the page path a full URL.
+- [x] `PREVIEW_PROTOCOL_VERSION` is 2. The VS Code extension only checks
+  that the version is a number.
 
 ### Phase 6: make `previewStart` say when it fell back
 
-- [ ] Add `exact: bool` to the `previewStart` result (per Q2). Callers that
-  ignore it see no change.
-- [ ] Update the protocol description in
-  `claude-notes/plans/2026-11-17-q2-vscode-extension.md` (D-C) and any
-  extension code that reads the result.
+- [x] `exact: bool` in the `previewStart` result.
+- [x] Protocol description updated in
+  `claude-notes/plans/2026-11-17-q2-vscode-extension.md` (D-C). The
+  extension (`editors/vscode/src/preview.ts`) does not read the new field.
 
 ### Phase 7: session advertisement (Q3)
 
-- [ ] Settle the location and the stale-file and multi-format questions
-  listed under Decisions, Q3, and record the answers there.
-- [ ] Write the file from `run_session` once the server listens, so both
-  `q2 preview --static` and LSP-hosted sessions advertise. Write it
-  atomically (temp file + rename) and remove it on a clean stop.
-- [ ] Note the final format on bd-43pywabl.
-- [ ] End-to-end: start `q2 preview --static`, read `session.json`, query
-  the page route on the advertised port with `wait=true` for a file created
-  after the session started, and fetch the page.
+- [x] Location and the open questions settled; see Decisions, Q3.
+- [x] Written from `run_session` once the server listens, so
+  `q2 preview --static` and LSP-hosted sessions both advertise; atomic
+  (temporary file, then rename); removed on a clean stop only if it is
+  still ours.
+- [x] Format noted on bd-43pywabl.
+- [x] End to end: the `preview_static_e2e` test above.
 
 ### Phase 8: finish
 
-- [ ] `cargo nextest run -p quarto-lsp -p quarto-preview -p quarto`,
-  `cargo clippy` with `-D warnings` on each.
-- [ ] Manual end-to-end run: `cargo run --bin q2 -- preview --static
-  --no-browser claude-notes`, then `curl` the route for a plan file, then
-  open the URL. Record the invocation and output here.
-- [ ] Manual LSP run: send `initialize` + `quarto/resolvePreviewPage` over
-  stdio, before and after `previewStart`. Record the responses here.
-- [ ] User-facing docs, if the route or method gets a page (decide in
-  review; the LSP's custom methods may not be documented for users yet).
-- [ ] Set `status: done`.
+- [x] `cargo nextest run -p quarto-preview -p quarto-lsp -p quarto` (1590
+  passed before the advertisement commit) and `cargo clippy` with
+  `-D warnings` on each.
+- [x] Manual end-to-end runs, recorded below.
+- [x] User-facing docs: "Opening a page from another tool" in
+  `docs/guides/projects/preview.qmd`, covering the advertisement and the
+  route. The LSP methods have no user page; their contract is the
+  doc comment in `crates/quarto-lsp/src/preview.rs`.
+- [ ] Set `status: done` once the PR merges.
+
+## Manual end-to-end runs (2026-12-15)
+
+`./target/debug/q2 preview --static --no-browser claude-notes`; the
+advertisement appeared after the boot render (about 16 s):
+
+```json
+{ "version": 1, "pid": 76486, "host": "127.0.0.1", "port": 64560,
+  "url": "http://127.0.0.1:64560/",
+  "root": "/Users/cscheid/rooms/room-3/q2/claude-notes",
+  "format": null, "pageLookup": "/__q2-preview/page" }
+```
+
+Querying the route with `curl` (path percent-encoded with `jq @uri`):
+
+```text
+this plan          -> 200 {"path":"/plans/2026-12-15-resolve-preview-page.html","status":"rendered"}
+                      the page's <title> is "Resolve a source file to its preview page (bd-0eu69rf6) – q2 claude-notes"
+_quarto.yml, wait  -> 404 {"path":null,"status":"not-an-input"}
+plans%2Fx.md       -> 400 {"error":"`path` must be absolute","status":"bad-request"}
+new scratch plan   -> 404 {"path":null,"status":"no-page"}
+  same, wait=true  -> 200 {"path":"/plans/zz-scratch-lookup-check.html","status":"rendered"}
+                      after 8.5 s (a full-site render, as the file's watcher event causes);
+                      the page held the file's marker text
+```
+
+SIGINT stopped the preview and removed `session.json`. The scratch file was
+deleted afterwards.
+
+Over stdio against `q2 lsp` (a Python driver, on a two-file website):
+
+```text
+preview protocol: 2
+resolve before start: {"status": "no-session", "root": ".../lspproj", "previewId": null, "url": null, "sessionUrl": null}
+previewStart:         {"exact": true, "previewId": "preview-1", "url": "http://127.0.0.1:64572/index.html", ...}
+resolve new, no wait: {"status": "no-page", "previewId": "preview-1", "url": null, "sessionUrl": "http://127.0.0.1:64572/", ...}
+resolve new, wait:    {"status": "rendered", "url": "http://127.0.0.1:64572/plans/new.html", ...}
+advertisement after exit exists: False
+```
 
 ## Decisions
 
@@ -262,13 +284,21 @@ finds that file, checks that the pid is alive, and queries the route.
 
 This strand builds the advertisement, for both `q2 preview --static` and
 LSP-hosted sessions, since both run `run_session`. bd-43pywabl has a
-comment saying F3 should reuse the format. Questions to settle while
-building it:
+comment saying F3 should reuse the format. The questions, as settled:
 
-- stale files after a crash (check the pid; on Windows also check that the
-  port answers);
-- two sessions for one root with different `--to` values;
-- whether the file belongs under `.quarto/`, which `q2 render` may clean.
+- **Location.** `<project dir>/.quarto/preview/session.json`; for a lone
+  document, the document's directory. Nothing cleans `.quarto/preview/`
+  (the sweep covers `.quarto/preview-out/` only), and the watch policy
+  ignores dot-directories, so writing it never triggers a render.
+- **Stale files.** A clean stop removes the file; a killed session leaves
+  it. Readers check that `pid` is alive (and may check that the port
+  answers). q2 itself has no reader yet, so it carries no pid check.
+- **Two sessions for one root** (another `--to`, or two lone documents in
+  one directory): the last one started owns the file. A stopping session
+  removes it only if it still names that session's pid and port, so it
+  never removes a newer session's advertisement.
+- **Format.** `{version, pid, host, port, url, root, format, pageLookup}`,
+  `version` 1; `root` uses forward slashes, and `format` is `--to` or null.
 
 ## Notes
 
