@@ -3980,8 +3980,12 @@ mod tests {
         let ast = run_full(vec![div]).await;
         let (_, label) = rendered_proof(&ast.blocks[0]);
         assert_eq!(label, "*Remark 1*. ");
-        let Block::Div(out) = &ast.blocks[0] else { panic!() };
-        let Block::Paragraph(p) = &out.content[0] else { panic!() };
+        let Block::Div(out) = &ast.blocks[0] else {
+            panic!()
+        };
+        let Block::Paragraph(p) = &out.content[0] else {
+            panic!()
+        };
         assert_eq!(p.content.len(), 1);
         assert!(matches!(out.content[1], Block::HorizontalRule(_)));
     }

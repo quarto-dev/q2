@@ -87,7 +87,8 @@ pub(crate) const PROOF_TYPES: &[(&str, &str)] = &[
 /// Proof-like ref-type prefixes and the `type` each one selects (Q1's
 /// `prf`/`rem`/`sol` categories). `prf` is not in q2's built-in registry,
 /// so a `prf-` id only matches once it is registered.
-const PROOF_REF_TYPES: &[(&str, &str)] = &[("prf", "proof"), ("rem", "remark"), ("sol", "solution")];
+const PROOF_REF_TYPES: &[(&str, &str)] =
+    &[("prf", "proof"), ("rem", "remark"), ("sol", "solution")];
 
 /// How a Div was recognized as proof-like.
 struct ProofMatch {
