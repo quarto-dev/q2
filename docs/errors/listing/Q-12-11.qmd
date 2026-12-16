@@ -18,10 +18,10 @@ categories:
 ## What this means
 
 The `categories:` key on a listing controls how categories are
-collected and displayed in the categories sidebar — possible
-modes include the default tag-cloud-style view, an unnumbered
-list, a numbered count view, and outright disabling the
-sidebar. Quarto renders one sidebar per page, so when multiple
+collected and displayed in the categories sidebar: a list with item counts (`true` or `numbered`), a
+list without counts (`unnumbered`), a word cloud (`cloud`), or
+no sidebar (`false`). `true` and `numbered` are the same mode,
+so mixing them does not trigger this warning. Quarto renders one sidebar per page, so when multiple
 listings on the same page disagree on the mode, only one mode
 can apply.
 

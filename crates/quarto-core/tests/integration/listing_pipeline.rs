@@ -863,6 +863,52 @@ Third body.
     );
 }
 
+/// GH #1610: `categories: numbered` is Quarto 1's documented name for
+/// the counted list. Q2 parsed it as disabled, so the page got no
+/// sidebar at all. The fixture is the issue's repro.
+#[test]
+fn listing_with_categories_numbered_renders_counted_sidebar_e2e() {
+    let (_dir, outputs) = render_project(|p| {
+        write(
+            &p.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\nwebsite:\n  title: t\nformat: html\n",
+        );
+        write(
+            &p.join("index.qmd"),
+            "---\ntitle: Home\nlisting:\n  contents: posts\n  categories: numbered\n---\n",
+        );
+        write(
+            &p.join("posts/a/index.qmd"),
+            "---\ntitle: A\ndate: 2026-01-01\ncategories: [x, y]\n---\n",
+        );
+        write(
+            &p.join("posts/b/index.qmd"),
+            "---\ntitle: B\ndate: 2026-01-02\ncategories: [x]\n---\n",
+        );
+    });
+
+    let host = html_for(&outputs, "index");
+    let sidebar = extract_sidebar_block(host);
+    assert!(
+        sidebar.contains(r#"<div class="quarto-listing-category category-default">"#),
+        "expected the counted (category-default) sidebar; got:\n{sidebar}"
+    );
+    for pill in [
+        r#"<div class="category" data-category="">All <span class="quarto-category-count">(2)</span></div>"#,
+        r#"<div class="category" data-category="eA==">x <span class="quarto-category-count">(2)</span></div>"#,
+        r#"<div class="category" data-category="eQ==">y <span class="quarto-category-count">(1)</span></div>"#,
+    ] {
+        assert!(
+            sidebar.contains(pill),
+            "missing {pill}; sidebar:\n{sidebar}"
+        );
+    }
+    assert!(
+        host.contains(r#"<div id="quarto-margin-sidebar""#),
+        "expected #quarto-margin-sidebar wrapper; got:\n{host}"
+    );
+}
+
 // ─────────── L5 snapshot tests #30–33 ──────────────────────────────
 //
 // Snapshot only the L5-owned subsets of the rendered HTML — the
