@@ -12,38 +12,36 @@ import { PROOF } from '../quartoClasses';
 import { makeSlotSetter } from '../utils';
 
 /**
- * Proof — q2-preview port of `render_proof` at
- * `crates/quarto-core/src/transforms/crossref_render.rs:534-585`.
+ * Proof — q2-preview port of `render_proof` in
+ * `crates/quarto-core/src/transforms/crossref_render.rs`, which follows
+ * Q1's `customnodes/proof.lua`. One component serves proofs, remarks and
+ * solutions (`plain_data.type`).
  *
  * Output structure:
  * ```
- * <div [id] class="proof">
- *   <p><em>Proof.</em> {first paragraph's inlines}</p>
+ * <div [id] class="... proof [remark|solution]">
+ *   <p><span class="proof-title"><em>{kind}[ {n}]</em>[ ({title})]. </span>{first paragraph}</p>
  *   {remaining content blocks}
  * </div>
  * ```
  *
- * No `proof-title` class — the label is an inline italic
- * `<em>Proof.</em>` (or the user's title with a literal `.`
- * appended) prepended to the body's first paragraph. Default label
- * text is the literal `"Proof."` (period included).
+ * If the body does not start with a non-empty paragraph, the label gets a
+ * `<p>` of its own.
  *
- * `plain_data` (writer: `transforms/proof.rs:145`; keys mirrored from
- * `crates/quarto-pandoc-types/resources/custom-node-schema.json`):
- *   - `kind` (string, hardcoded `"Proof"`): not used by render —
- *     the displayed label is `"Proof."` regardless.
- *   - `type` (string): also not consumed by this component today.
+ * `plain_data` (writer: `transforms/proof.rs` `convert_div`; keys mirrored
+ * from `crates/quarto-pandoc-types/resources/custom-node-schema.json`):
+ *   - `kind`: the label word. The HTML renderer uses the localized
+ *     `environment-<type>-title` term instead; the preview has no language
+ *     terms yet (bd-hamxar01), and `kind` is the same in English.
+ *   - `type`: `"proof"`, `"remark"` or `"solution"`.
+ *   - `ref_type`, `identifier`, `order`: only on a `rem-`/`sol-` block;
+ *     `order.order` is the number.
  *
  * Identifier rule mirrors Theorem / FloatRefTarget — empty
  * `node.attr[0]` produces no `id` attribute on the wrapper.
- *
- * `PROOF_PLAIN_DATA_KEYS` exists purely so `schemaConformance.test.ts`'s
- * T4.3 has something to compare Proof's schema key set against — this
- * component reads `plain_data` for neither key and that is unchanged
- * by this array's addition.
  */
 
-export const PROOF_PLAIN_DATA_KEYS = ['kind', 'type'] as const;
+export const PROOF_PLAIN_DATA_KEYS = ['kind', 'type', 'ref_type', 'identifier', 'order'] as const;
 
 export const Proof = ({ node, onNavigateToDocument, setLocalAst }: NodeArgs<CustomBlockNode>) => {
     const ctx = useContext(PreviewContext);
@@ -58,9 +56,15 @@ export const Proof = ({ node, onNavigateToDocument, setLocalAst }: NodeArgs<Cust
             ? titleSlot.value
             : undefined;
 
-    const userClasses = node.attr[1];
-    const classList = [...userClasses];
-    if (!classList.includes(PROOF)) classList.push(PROOF);
+    const plain = (node.plain_data ?? {}) as Record<string, unknown>;
+    const proofType = (plain.type as string | undefined) ?? PROOF;
+    const kind = (plain.kind as string | undefined) ?? 'Proof';
+    const number = (plain.order as { order?: number } | undefined)?.order;
+
+    // The author's classes, then `proof`, then the type (Q1's order).
+    const classList = node.attr[1].filter((c) => c !== PROOF && c !== proofType);
+    classList.push(PROOF);
+    if (proofType !== PROOF) classList.push(proofType);
 
     const id = node.attr[0];
 
@@ -69,7 +73,8 @@ export const Proof = ({ node, onNavigateToDocument, setLocalAst }: NodeArgs<Cust
     const contentSlot = node.slots.content;
     const blocks: BlockNode[] =
         contentSlot && contentSlot.kind === 'blocks' ? contentSlot.value : [];
-    const firstIsPara = blocks.length > 0 && blocks[0].t === 'Para';
+    const firstIsPara =
+        blocks.length > 0 && blocks[0].t === 'Para' && (blocks[0] as ParaBlock).c.length > 0;
     const firstParaInlines: InlineNode[] = firstIsPara
         ? (blocks[0] as ParaBlock).c
         : [];
@@ -101,27 +106,31 @@ export const Proof = ({ node, onNavigateToDocument, setLocalAst }: NodeArgs<Cust
         setSlot('title')({ kind: 'inlines', value: next });
     };
 
+    const label = (
+        <span className="proof-title">
+            <em>{number !== undefined ? `${kind} ${number}` : kind}</em>
+            {titleInlines && (
+                <>
+                    {' ('}
+                    {titleInlines.map((inl, i) => (
+                        <Node
+                            key={i}
+                            node={inl}
+                            onNavigateToDocument={onNavigateToDocument}
+                            setLocalAst={setTitleInline(i)}
+                        />
+                    ))}
+                    {')'}
+                </>
+            )}
+            {'. '}
+        </span>
+    );
+
     return (
         <div className={classList.join(' ')} id={id || undefined} {...affordanceAttr}>
             <p>
-                <em>
-                    {titleInlines ? (
-                        <>
-                            {titleInlines.map((inl, i) => (
-                                <Node
-                                    key={i}
-                                    node={inl}
-                                    onNavigateToDocument={onNavigateToDocument}
-                                    setLocalAst={setTitleInline(i)}
-                                />
-                            ))}
-                            {'.'}
-                        </>
-                    ) : (
-                        'Proof.'
-                    )}
-                </em>
-                {' '}
+                {label}
                 {firstParaInlines.map((inl, i) => (
                     <Node
                         key={i}
