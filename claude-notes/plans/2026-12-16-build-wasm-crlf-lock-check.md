@@ -21,7 +21,8 @@ Priority 2 bug, filed 2026-12-16. `lockedWasmBindgenVersion()` in `hub-client/sc
 ## Dependency graph
 
 - **discovered-from** bd-e1x239z5 (in progress): found while rebuilding the WASM for that strand's E2E work.
-- **parent-child** bd-eehxwr29 (open epic, "Enforce preserve line-ending policy across q2"): a reader that assumes LF, which is the epic's bug class. Its Layer 0 LF pin (`.gitattributes`, bd-mv2ggmr5) is not in place for this lock file (`git ls-files --eol`: `i/lf w/crlf attr/`).
+- **discovered-from** detail (bd-e1x239z5, read in full): a hub-client E2E fix whose next step is `npm run build:wasm` on Windows for the App.test.tsx work; that rebuild is where the stale-CLI failure was hit. It does not depend on this fix.
+- **parent-child** bd-eehxwr29 (open epic, "Enforce preserve line-ending policy across q2"): a reader that assumes LF is the epic's bug class. bd-mv2ggmr5 (closed, PR #353) pinned only pampa fixtures and snapshots, so `Cargo.lock` is still unpinned (`git ls-files --eol`: `i/lf w/crlf attr/`). The epic design (`claude-notes/designs/byte-offset-invariant.md`, on branch `docs/line-ending-handling-analysis`, not on `main`) scopes the invariant to source bytes and puts served build artifacts out of scope; a build script reading a lock file is tooling, so tolerating CRLF in the reader is the right class of fix, not a preserve-policy question.
 - No `blocks` or `related` edges.
 
 ## What the code looks like today
@@ -34,7 +35,12 @@ old regex (\n):     null
 new regex (\r?\n):  0.2.114
 ```
 
-`hub-client/scripts/build-wasm.js:99` is the only reader; `checkWasmBindgenVersion()` (line 113) downgrades `null` to `console.warn` and returns. `crates/xtask/src/dev_setup.rs:41` documents the same lock-pinning requirement but does not parse the lock with a regex (not checked further).
+`hub-client/scripts/build-wasm.js:99` is the only reader; `checkWasmBindgenVersion()` (line 113) downgrades `null` to `console.warn` and returns. Other readers of the lock:
+
+- `crates/xtask/src/dev_setup.rs:40-47` does not read the lock: it hardcodes `required_version: Some("0.2.114")`. CRLF does not affect it, but it can drift from the lock (out of scope here).
+- Six CI workflows (`build-local-editor`, `hub-client-e2e`, `q2-preview-spa-e2e`, `release-pipeline`, `ts-test-suite`, `vscode-extension-e2e`) read the version with `awk '/^name = "wasm-bindgen"$/{getline; …}' Cargo.lock`. The `$` anchor would also fail on a CRLF lock. Whether a Windows runner checks the lock out as CRLF was not checked (unverified). `hub-client-e2e`, `q2-preview-spa-e2e` and `test-suite` have an opt-in `windows-latest` dispatch input, so this is reachable only on a manual Windows dispatch.
+
+The script has no test today: `hub-client/vitest.config.ts` includes only `src/**/*.test.ts(x)`, and `hub-client/scripts/` holds no tests.
 
 ## Proposed phases (draft)
 
@@ -45,8 +51,10 @@ new regex (\r?\n):  0.2.114
 ## Open design questions for the user
 
 1. **Unreadable version.** Should `lockedWasmBindgenVersion() === null` become a hard error (exit 1 with the install hint unavailable), or stay a warning once the CRLF case is fixed? The strand suggests a hard error; the cost is that a future lock format change blocks the build until the script is updated.
-2. **Test shape.** `build-wasm.js` has no test seam today. Do we extract the parse into a small exported function with a vitest unit test, or accept the manual proof command as the only check?
-3. **Layer 0.** Should this strand also pin `Cargo.lock` to `eol=lf` in `.gitattributes`, or leave that to bd-mv2ggmr5? Pinning alone would not protect existing CRLF checkouts without a renormalize, so the regex fix is needed either way.
+2. **Test shape.** `build-wasm.js` has no test seam and vitest only collects `src/**`. Do we extract the parse into a small module with a unit test (this needs a vitest include change, and then the `ci-test-suite-unwired` lint may apply), or accept the manual proof command as the only check?
+3. **LF pin for `Cargo.lock`.** bd-mv2ggmr5 is closed and covered only pampa, so no open strand pins this file. Should this strand add `crates/wasm-quarto-hub-client/Cargo.lock text eol=lf` (and the root `Cargo.lock`, which the CI awk reads) to `.gitattributes`? Existing CRLF checkouts would need a delete-and-recheckout to pick it up (a plain `git checkout` skips them, per the bd-mv2ggmr5 notes), so the regex fix is needed either way.
+4. **Same-function defect.** `installed.includes(expected)` (line ~128) is a substring test: a lock at `0.2.11` would accept an installed `0.2.114`. Fix it here (compare the parsed version token exactly) or file it separately?
+5. **CI awk readers.** Make the six workflow awk lines CRLF-tolerant here, or leave them since CI runs Linux by default?
 
 ## Risks / tradeoffs (draft)
 
