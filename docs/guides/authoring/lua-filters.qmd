@@ -596,6 +596,23 @@ the two apart can test `quarto.version >= "2"`: true here, false on Quarto 1.
 (Releases before 2.0.49 were numbered `0.x`; a filter that tested
 `quarto.version < "1"` to detect them needs updating.)
 
+## Reporting warnings
+
+`quarto.warn(message, element)` and `quarto.log.warning(...)` report a
+warning diagnostic; `quarto.error(message, element)` and
+`quarto.log.error(...)` report an error. All four are listed with the
+render's other diagnostics, and `q2 render --strict` fails on the warnings.
+(In Quarto 1, `quarto.log.warning` and `quarto.log.error` only printed a line
+to the terminal.) `quarto.log.info`, `debug` and `trace` still just print,
+when `quarto.log.setloglevel` allows it.
+
+A diagnostic points at the source location of `element` when one is given
+and it came from the document. Otherwise:
+
+- in a shortcode handler, it points at the shortcode in the document, with a
+  note naming the handler's Lua file and line;
+- in a filter, it names the filter's Lua file and line.
+
 ## Failing a render
 
 Three ways to stop, from gentlest to bluntest:
