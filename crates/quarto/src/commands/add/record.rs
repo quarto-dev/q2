@@ -23,8 +23,15 @@
 //! - **A newer schema version is not read with this version's rules.**
 //!   It is reported as [`EditKind::NewerRecord`], so replacing it needs
 //!   `--force`, the same as a local edit.
+//!
+//! The format is specified for other tools in
+//! `docs/guides/extensions/source-record.qmd` (GH #1177; the URL is in
+//! the record's header), with a JSON Schema at
+//! `docs/schemas/quarto-source-record.v1.schema.json`. A change to what
+//! this file writes or checks is a change to that spec.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +40,28 @@ use sha2::{Digest, Sha256};
 use crate::commands::common::plan::CommandFailure;
 
 pub const RECORD_FILENAME: &str = ".quarto-source.yml";
+
+/// Files the operating system drops into folders on its own (Finder's
+/// `.DS_Store`, Windows Explorer's `Thumbs.db` and `desktop.ini`). They
+/// are not part of an extension: `q2 add` neither installs nor hashes
+/// them, so opening the folder doesn't count as a local edit. The list
+/// is part of the spec; changing it changes which files the hashes
+/// cover, so it would mean a new record version.
+const OS_JUNK_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// Whether a file name is one of [`OS_JUNK_FILES`], compared ignoring
+/// ASCII case (the file systems that create them are case-insensitive).
+fn is_os_junk(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    OS_JUNK_FILES
+        .iter()
+        .any(|junk| junk.eq_ignore_ascii_case(&name))
+}
+
+/// Whether the last component of a relative path is an OS junk file.
+pub fn is_os_junk_path(rel: &Path) -> bool {
+    rel.file_name().is_some_and(is_os_junk)
+}
 
 /// Written above the YAML body so someone who opens the file knows it
 /// is machine-owned and what editing it would break.
@@ -43,6 +72,8 @@ const RECORD_HEADER: &str = "\
 # installed file. Before replacing this extension, `q2 add` compares the
 # files against these hashes and refuses (without --force) to overwrite
 # local changes.
+#
+# Format: https://quarto-dev.github.io/q2/guides/extensions/source-record.html
 ";
 
 /// Directory depth past which a tree walk gives up. Real extensions are
@@ -185,7 +216,13 @@ pub fn inspect(dir: &Path) -> Result<Inspection, CommandFailure> {
 
     let current = hash_tree(dir)?;
     let mut edits = Vec::new();
-    for (path, hash) in &record.files {
+    // An older q2, or another tool, may have listed an OS junk file.
+    // Those are outside the hash rule, so the entry is not checked.
+    let recorded = record
+        .files
+        .iter()
+        .filter(|(path, _)| !is_os_junk_path(Path::new(path.as_str())));
+    for (path, hash) in recorded {
         match current.get(path) {
             None => edits.push(LocalEdit {
                 path: path.clone(),
@@ -289,12 +326,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// sha256 every file under `dir`, keyed by its `/`-separated path
-/// relative to `dir`. The record at the top level is excluded.
+/// relative to `dir`. The record at the top level and OS junk files
+/// ([`is_os_junk_path`]) are excluded.
 pub fn hash_tree(dir: &Path) -> Result<BTreeMap<String, String>, CommandFailure> {
     let mut out = BTreeMap::new();
     for rel in list_files(dir)? {
         let key = slash_path(&rel);
-        if key == RECORD_FILENAME {
+        if key == RECORD_FILENAME || is_os_junk_path(&rel) {
             continue;
         }
         let bytes = std::fs::read(dir.join(&rel)).map_err(|e| {
@@ -310,7 +348,10 @@ pub fn hash_tree(dir: &Path) -> Result<BTreeMap<String, String>, CommandFailure>
 
 /// Every regular file under `dir`, relative to it, sorted. Symlinks are
 /// followed (a local source is the user's own tree), bounded by
-/// [`MAX_DEPTH`].
+/// [`MAX_DEPTH`]. OS junk files are listed too: removing an installed
+/// extension clears read-only bits through this list, and a read-only
+/// `Thumbs.db` left set would make the removal fail on Windows. Callers
+/// that install or hash skip them with [`is_os_junk_path`].
 pub fn list_files(dir: &Path) -> Result<Vec<PathBuf>, CommandFailure> {
     let mut out = Vec::new();
     walk(dir, Path::new(""), 0, &mut out)?;
@@ -609,5 +650,84 @@ mod tests {
     fn line_ending_conversions() {
         assert_eq!(crlf_to_lf(b"a\r\nb\rc\n"), b"a\nb\rc\n");
         assert_eq!(lf_to_crlf(b"\na\r\nb\n"), b"\r\na\r\nb\r\n");
+    }
+
+    // OS junk files (GH #1177)
+
+    #[test]
+    fn os_junk_names_match_at_any_depth_ignoring_case() {
+        for junk in [
+            ".DS_Store",
+            "Thumbs.db",
+            "thumbs.db",
+            "Desktop.ini",
+            "lua/.DS_Store",
+        ] {
+            assert!(is_os_junk_path(Path::new(junk)), "{junk}");
+        }
+        for name in [
+            "DS_Store",
+            "Thumbs.db.lua",
+            "my.DS_Store",
+            ".DS_Store/x.lua",
+        ] {
+            assert!(!is_os_junk_path(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn hashing_leaves_os_junk_files_out() {
+        let dir = tree(&[
+            ("_extension.yml", "x"),
+            (".DS_Store", "junk"),
+            ("lua/Thumbs.db", "junk"),
+        ]);
+        assert_eq!(
+            hash_tree(dir.path()).unwrap().keys().collect::<Vec<_>>(),
+            ["_extension.yml"]
+        );
+    }
+
+    #[test]
+    fn os_junk_files_appearing_after_install_are_not_edits() {
+        let dir = tree(&[("_extension.yml", "x"), ("lua/f.lua", "y")]);
+        write_record(dir.path());
+        std::fs::write(dir.path().join(".DS_Store"), "junk").unwrap();
+        std::fs::write(dir.path().join("lua/desktop.ini"), "junk").unwrap();
+        assert_eq!(state(dir.path()).unwrap(), InstalledState::Unmodified);
+    }
+
+    #[test]
+    fn a_record_that_lists_an_os_junk_file_is_checked_without_it() {
+        // An older q2, or another tool, hashed it; it is gone now (or
+        // changed), and neither counts as an edit.
+        let dir = tree(&[("_extension.yml", "x")]);
+        let mut record = record_for(dir.path());
+        record
+            .files
+            .insert("Thumbs.db".into(), sha256_hex(b"old thumbnails"));
+        std::fs::write(dir.path().join(RECORD_FILENAME), record.to_yaml().unwrap()).unwrap();
+        assert_eq!(state(dir.path()).unwrap(), InstalledState::Unmodified);
+        std::fs::write(dir.path().join("Thumbs.db"), "new thumbnails").unwrap();
+        assert_eq!(state(dir.path()).unwrap(), InstalledState::Unmodified);
+    }
+
+    #[test]
+    fn list_files_still_lists_os_junk_files() {
+        // Removing an installed extension clears read-only bits through
+        // this list, so it must reach a read-only `Thumbs.db` as well.
+        let dir = tree(&[("_extension.yml", "x"), ("Thumbs.db", "junk")]);
+        assert_eq!(
+            list_files(dir.path()).unwrap(),
+            [PathBuf::from("Thumbs.db"), PathBuf::from("_extension.yml")]
+        );
+    }
+
+    #[test]
+    fn the_header_links_the_published_spec() {
+        assert!(
+            RECORD_HEADER
+                .contains("https://quarto-dev.github.io/q2/guides/extensions/source-record.html")
+        );
     }
 }
