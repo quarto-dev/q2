@@ -1497,12 +1497,18 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
                 source_info: source_info.clone(),
             })
         };
+        // `[-@fig-a]` (suppress-author): the number alone. Q1 refs.lua
+        // checks the cite prefix first, then `cite.mode ~= SuppressAuthor`
+        // before adding the label (bd-tlmq086u).
+        let suppress_label =
+            node.plain_data.get("cite_mode").and_then(|v| v.as_str()) == Some("suppress_author");
         match (cite_prefix, num) {
             (Some(mut prefix), Some(num)) => {
                 prefix.push(str_inline(format!("\u{a0}{num}")));
                 prefix
             }
             (Some(prefix), None) => prefix,
+            (None, Some(num)) if suppress_label => vec![str_inline(num)],
             (None, Some(num)) => vec![str_inline(format!("{label}\u{a0}{num}"))],
             (None, None) => vec![str_inline(label)],
         }
@@ -2602,6 +2608,44 @@ mod tests {
             panic!();
         };
         assert_eq!(s.text, "\u{a0}1");
+    }
+
+    /// `[-@fig-a]` renders the number alone; a cite prefix still wins over
+    /// suppress-author, as in Q1 refs.lua (bd-tlmq086u).
+    #[tokio::test]
+    async fn suppress_author_ref_renders_number_only() {
+        let link_text = |prefix: Option<&'static str>| async move {
+            let Inline::Cite(mut c) = cite("fig-a") else {
+                unreachable!()
+            };
+            c.citations[0].mode = CitationMode::SuppressAuthor;
+            if let Some(p) = prefix {
+                c.citations[0].prefix = vec![str_inline(p)];
+            }
+            let ast = run_full(vec![
+                fig_div("fig-a", "Cap"),
+                Block::Paragraph(Paragraph {
+                    content: vec![Inline::Cite(c)],
+                    source_info: si(),
+                }),
+            ])
+            .await;
+            let Block::Paragraph(p) = &ast.blocks[1] else {
+                panic!();
+            };
+            let Inline::Link(link) = &p.content[0] else {
+                panic!("expected Link, got {:?}", p.content[0]);
+            };
+            link.content
+                .iter()
+                .map(|i| match i {
+                    Inline::Str(s) => s.text.clone(),
+                    _ => "?".into(),
+                })
+                .collect::<String>()
+        };
+        assert_eq!(link_text(None).await, "1");
+        assert_eq!(link_text(Some("Fig.")).await, "Fig.\u{a0}1");
     }
 
     #[tokio::test]
