@@ -44,9 +44,9 @@ The script has no test today, and it cannot be imported by one: line 211 calls `
 
 ## Proposed phases (draft)
 
-- Phase 0 — Test plan: extract the parse into a side-effect-free `.mjs` module next to `build-wasm.js` (no shebang, and no call at import time), and write a unit test under `hub-client/src/` on synthetic LF and CRLF lock text. Confirm the CRLF case fails first.
-- Phase 1 — Change the regex to `\r?\n` and make a null version a hard error.
-- Phase 2 — Verify end to end. The strand's proof command (mismatched CLI, exit before `Step 1/3`) also passes on an LF lock today, so it does not exercise this bug. Require all of: a CRLF lock (`git ls-files --eol` shows `w/crlf`), a mismatched `wasm-bindgen` on `PATH`, `Q2_WASM_PREBUILT` unset, then `npm run build:wasm` from `hub-client` must print the version-mismatch error and exit nonzero before `Step 1/3`. Also run it before the fix to see the warning and the late failure.
+- Phase 0 — Test plan: extract the parse into a side-effect-free `.mjs` module next to `build-wasm.js` (no shebang, and no call at import time), and write a unit test under `hub-client/src/` on synthetic LF and CRLF lock text, plus text with no `wasm-bindgen` entry (null). Confirm the CRLF case fails first.
+- Phase 1 — Change the regex to `\r?\n` (chosen over splitting into lines: same behavior, smaller diff) and make a null version a hard error. Implementation starts only on Chris's go-ahead.
+- Phase 2 — Verify end to end. The strand's proof command (mismatched CLI, exit before `Step 1/3`) also passes on an LF lock today, so it does not exercise this bug. Require all of: a CRLF lock (`git ls-files --eol` shows `w/crlf`), a mismatched `wasm-bindgen` on `PATH`, `Q2_WASM_PREBUILT` unset, then `npm run build:wasm` from `hub-client` must print the version-mismatch error and exit nonzero before `Step 1/3`. Also run it before the fix, up to the `Warning: could not read wasm-bindgen version from Cargo.lock` line, to see the check skipped; stop it there (the late schema failure takes about 13 minutes and needs a real older CLI, since the script runs `wasm-bindgen --target web` only after compiling). Then check the two new hard-error cases: a missing lock and a lock whose text has no `wasm-bindgen` entry (a scratch copy of the crate directory is enough) must each exit nonzero before compilation, with the lock path and filesystem error for the first and the parser guidance for the second.
 
 ## Decisions (2026-12-16)
 
@@ -61,11 +61,7 @@ Settled with Chris after an advisor review of the options:
 
 No. Cargo accepts a CRLF `Cargo.lock`. `src/ops/lockfile.rs:221-225` in rust-lang/cargo compares the existing and the new lock with `orig.lines().eq(current.lines())`, which ignores the CR, so a CRLF lock that is logically unchanged is left alone. DeepWiki adds that a rewrite always emits LF (unverified against source) and that `Cargo.lock text eol=lf` is a conventional Git setting but not a Cargo requirement (no Cargo documentation found to cite). A CRLF lock is therefore a valid checkout state, and the defect is `build-wasm.js` assuming LF. An LF pin would not be the fix.
 
-## Open points
-
-- Whether the parse should accept `\r?\n` in the regex (smallest change, decided above) or split the text into lines first. Same behavior; the regex is the smaller diff.
-
 ## Risks / tradeoffs (draft)
 
 - The pre-flight `cargo xtask verify --skip-hub-build` was not run: workspace-wide verification is ask-first on this machine, and the change is confined to a Node script.
-- The proof needs a mismatched `wasm-bindgen` on `PATH`. The installed CLI is now `0.2.114`, equal to the lock (checked 2026-12-16), so a mismatch must be created: installing an older CLI touches the global cargo bin, while a stub `wasm-bindgen` earlier on `PATH` printing another version would not (not tried).
+- The proof needs a mismatched `wasm-bindgen` on `PATH`. The installed CLI is now `0.2.114`, equal to the lock (checked 2026-12-16), so a mismatch must be created: installing an older CLI touches the global cargo bin, while a stub `wasm-bindgen` earlier on `PATH` printing another version would not (not tried). A stub is enough only for checking that the fixed preflight rejects the mismatch before compilation; it cannot reproduce the late schema failure.
