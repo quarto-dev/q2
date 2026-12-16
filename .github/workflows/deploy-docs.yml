@@ -58,7 +58,7 @@ jobs:
         run: cargo xtask stage-doc-examples
 
       - name: Render docs
-        run: cargo run --bin q2 -- render docs
+        run: cargo run --bin q2 -- render docs --strict
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
