@@ -50,24 +50,16 @@ async function connectAndLoadContents(
     authorId = (window as Window & { __QUARTO_TEST_AUTHOR_ID__?: string })
       .__QUARTO_TEST_AUTHOR_ID__ ?? authorId;
   }
-  // Offline-first: a 1 ms peer probe, so a cached project opens straight
-  // from IndexedDB and the socket lands in the background. (This was
-  // briefly 400 ms so the online indicator wouldn't flash Offline→Online
-  // on open; instant opens won over that cosmetic — see
-  // claude-notes/plans/2026-08-28-instant-project-open.md.)
+  // Offline-first: production builds pass no peerTimeoutMs, so connect()
+  // never waits for a peer; a cached project opens straight from
+  // IndexedDB and the socket lands in the background (see
+  // claude-notes/plans/2026-08-28-instant-project-open.md).
   //
-  // The smoke-all E2E env always starts with EMPTY storage and must sync
-  // every doc from the (local) server, so it needs a much longer wait:
-  // opening before the socket connects means loadFileDocuments races it —
-  // under CI contention the render-target doc loses, is marked
-  // unavailable, and the preview fails "Path not found" (stage
-  // EDITOR_NO_PREVIEW; sometimes the index loses it too → CONNECT_STALL).
+  // E2E builds start with EMPTY storage and must sync every doc from the
+  // local server: without a wait, the index doc can be reported
+  // unavailable before a peer connects and the open fails (smoke-all
+  // CONNECT_STALL, bd-e1x239z5), so they wait up to 30 s.
   //
-  // Ephemeral (q2 preview embed) sessions have no cache to open from, so
-  // a 1 ms probe can only lose: under Firefox's per-host WebSocket
-  // handshake serialization, stale tabs retrying a dead port delay the
-  // new server's handshake past it and the index doc comes back
-  // "unavailable" (bd-ug0doz5q). Give them the long budget.
   // Ephemeral storage mode (bd-sw4xy1vw): the q2 preview embed build
   // keeps the automerge document cache in memory — each preview session
   // is a fresh origin, so a persisted cache could never hit and would
@@ -75,6 +67,7 @@ async function connectAndLoadContents(
   const policy = repositoryConnectionPolicy(syncServer);
   if (isLocalEditor()) await disconnectProjectForRuntime();
   const files = await connect(policy.resolvedSyncServer, indexDocId, authorId, screenName, color, {
+    ...(import.meta.env.VITE_E2E === '1' ? { peerTimeoutMs: 30000 } : {}),
     storage: policy.storage,
     network: policy.network,
     storageAdapter: policy.storageAdapter,
@@ -136,8 +129,7 @@ export function useWorkspaceProjectLifecycle({
   const [lastOpenAttempt, setLastOpenAttempt] = useState<
     { project: ProjectEntry; filePathOverride?: string } | null
   >(null);
-
-  const clearConnectionSnapshot = useCallback(() => {
+  const clearSyncSnapshot = useCallback(() => {
     setProject(null);
     setFiles([]);
     setFolders([]);
@@ -146,8 +138,11 @@ export function useWorkspaceProjectLifecycle({
     setBinaryFileVersions(new Map());
     setFileContents(new Map());
     setIsOnline(false);
-    setConnectionError(null);
   }, []);
+  const clearConnectionSnapshot = useCallback(() => {
+    clearSyncSnapshot();
+    setConnectionError(null);
+  }, [clearSyncSnapshot]);
   const resetConnectionSnapshot = useCallback(() => {
     clearConnectionSnapshot();
     setLastOpenAttempt(null);
@@ -177,17 +172,27 @@ export function useWorkspaceProjectLifecycle({
     onTeardown?.(teardownWorkspace);
   }, [onTeardown, teardownWorkspace]);
 
-  const openProject = useCallback(async (targetProject: ProjectEntry, generation: number) => {
-    const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
-    if (!operationIsCurrent(generation) || newAuthorId === null) return false;
-    clearConnectionSnapshot();
-    const { files: loadedFiles, contents } = await connectAndLoadContents(
-      targetProject.syncServer,
-      targetProject.indexDocId,
-      newAuthorId,
-      screenName,
-      cursorColor,
-    );
+  // A failed open, author lookup included, is recorded as the retry target
+  // for the home's error banner, whether the open came from a selector
+  // click or a URL.
+  const openProject = useCallback(async (targetProject: ProjectEntry, generation: number, filePathOverride?: string) => {
+    let loaded: Awaited<ReturnType<typeof connectAndLoadContents>>;
+    try {
+      const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
+      if (!operationIsCurrent(generation) || newAuthorId === null) return false;
+      clearConnectionSnapshot();
+      loaded = await connectAndLoadContents(
+        targetProject.syncServer,
+        targetProject.indexDocId,
+        newAuthorId,
+        screenName,
+        cursorColor,
+      );
+    } catch (err) {
+      if (operationIsCurrent(generation)) setLastOpenAttempt({ project: targetProject, filePathOverride });
+      throw err;
+    }
+    const { files: loadedFiles, contents } = loaded;
     if (!operationIsCurrent(generation)) return false;
     setProject(targetProject);
     setFiles(loadedFiles);
@@ -195,12 +200,24 @@ export function useWorkspaceProjectLifecycle({
     return true;
   }, [resolveAuthorId, screenName, cursorColor, operationIsCurrent, clearConnectionSnapshot]);
 
-  const disconnectForRoute = useCallback(async (generation: number) => {
+  // selectorError: Workspace navigated to the selector to report this
+  // error. It is set after the disconnect, which reports the closing
+  // project offline; keepRetry keeps lastOpenAttempt as its Retry target.
+  const disconnectForRoute = useCallback(async (
+    generation: number,
+    selectorError?: { message: string; keepRetry: boolean },
+  ) => {
     if (isLocalEditor()) await disconnectProjectForRuntime();
     else await disconnect();
     if (!operationIsCurrent(generation)) return;
-    resetConnectionSnapshot();
-  }, [operationIsCurrent, resetConnectionSnapshot]);
+    if (selectorError === undefined) {
+      resetConnectionSnapshot();
+      return;
+    }
+    clearSyncSnapshot();
+    setConnectionError(selectorError.message);
+    if (!selectorError.keepRetry) setLastOpenAttempt(null);
+  }, [operationIsCurrent, clearSyncSnapshot, resetConnectionSnapshot]);
 
   const connectToSharedProject = useCallback(
     async (
@@ -312,7 +329,7 @@ export function useWorkspaceProjectLifecycle({
     setLastOpenAttempt({ project: selectedProject, filePathOverride });
 
     try {
-      const opened = await openProject(selectedProject, generation);
+      const opened = await openProject(selectedProject, generation, filePathOverride);
       if (!opened) return;
       setLastOpenAttempt(null);
 

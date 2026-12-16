@@ -303,7 +303,7 @@ export interface RecoveryBackoffOptions {
  * never waits for a peer: it builds (or is given) a repo and finds
  * documents through it, from storage or from a peer once one is there.
  * `peerTimeoutMs` / `requireOnline` opt in to a wait; the hub-client app
- * must not pass either.
+ * must not pass either, except `peerTimeoutMs` in its E2E builds.
  */
 export interface ConnectOptions {
   /**
@@ -312,7 +312,8 @@ export interface ConnectOptions {
    * `Infinity` waits with no deadline. When the wait times out the
    * connection carries on without a peer, unless `requireOnline` is set.
    * For server-backed callers and tests that need documents to be on the
-   * hub before continuing — never the hub-client app.
+   * hub before continuing — never the hub-client app outside its E2E
+   * builds.
    */
   peerTimeoutMs?: number;
   /**

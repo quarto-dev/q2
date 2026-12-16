@@ -71,6 +71,7 @@ const mocks = vi.hoisted(() => {
     auth: { auth: null as AuthState | null, loading: true },
     identity,
     collectionStatus: 'connected',
+    collectionError: null as string | null,
     syncHandlers: { current: null as WorkspaceSyncHandlers | null },
     realEditorComposition: false,
     projectEditorProps: { current: null as Record<string, unknown> | null },
@@ -89,6 +90,7 @@ const mocks = vi.hoisted(() => {
     homeProps: {
       current: null as {
         error?: string | null;
+        onRetry?: () => void;
         onSelectProject: (p: ProjectEntry) => Promise<void>;
         onProjectCreated: (
           files: Array<{ path: string; content_type: 'text'; content: string }>,
@@ -214,7 +216,7 @@ vi.mock('./hooks/useCollectionSets', () => ({
         collections: [],
         projects: [],
         unreachable: [],
-        error: null,
+        error: mocks.collectionError,
         legacyProjects: [],
       },
       mocks.collectionSetsActions,
@@ -428,6 +430,7 @@ vi.stubGlobal('matchMedia', (query: string) => ({
 vi.mock('./components/ProjectsHome', () => ({
   default: (props: {
     error?: string | null;
+    onRetry?: () => void;
     onSelectProject: (p: ProjectEntry) => Promise<void>;
     onProjectCreated: (
       files: Array<{ path: string; content_type: 'text'; content: string }>,
@@ -442,7 +445,7 @@ vi.mock('./components/ProjectsHome', () => ({
 }));
 
 vi.mock('./components/ProjectSelector', () => ({
-  default: () => <div data-testid="project-selector-stub" />,
+  default: (props: { error?: string | null }) => <div data-testid="project-selector-stub">{props.error}</div>,
 }));
 
 vi.mock('./components/InviteLanding', () => ({
@@ -518,6 +521,7 @@ beforeEach(() => {
   mocks.auth.auth = null;
   mocks.auth.loading = true;
   mocks.collectionStatus = 'connected';
+  mocks.collectionError = null;
   mocks.identity.userName = 'Anonymous Badger';
   mocks.identity.updatedAt = mocks.identity.createdAt;
   mocks.syncHandlers.current = null;
@@ -1118,6 +1122,97 @@ describe('workspace routing and connection lifecycle', () => {
     });
     expect(mocks.editorProps.current!.fileContents?.get('index.qmd')).toBe('# Hello');
     expect(mocks.editorProps.current!.fileContents?.get('late.qmd')).toBe('# Arrived late');
+  });
+
+  it('shows a failed URL open on the projects home with a Retry that reopens it', async () => {
+    const unavailable = 'project index document doc-1 is unavailable on the sync server';
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.projectStorageGet.mockResolvedValue(ENTRY);
+    mocks.connect.mockRejectedValueOnce(new Error(unavailable));
+    window.location.hash = '#/p/p1';
+    const view = render(<App />);
+
+    await waitFor(() => expect(view.getByTestId('projects-home-stub').textContent).toBe(unavailable));
+    expect(window.location.hash).toBe('#/');
+    // The route disconnect after the redirect must not erase the error.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByTestId('projects-home-stub').textContent).toBe(unavailable);
+    expect(mocks.homeProps.current!.onRetry).toBeTypeOf('function');
+
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+    await act(async () => {
+      mocks.homeProps.current!.onRetry!();
+    });
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    expect(mocks.connect).toHaveBeenCalledTimes(2);
+    expect(mocks.connect.mock.calls[1].slice(0, 2)).toEqual([ENTRY.syncServer, ENTRY.indexDocId]);
+    expect(window.location.hash).toBe('#/p/p1');
+  });
+
+  it('shows "Project not found" without a Retry after leaving an open project', async () => {
+    const view = await renderHostedProject();
+    mocks.projectStorageGet.mockImplementation(async (id: string) => (id === 'p1' ? ENTRY : undefined));
+
+    await act(async () => {
+      window.location.hash = '#/p/missing';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(view.getByTestId('projects-home-stub').textContent).toBe(
+        'Project not found. It may have been deleted.',
+      ),
+    );
+    expect(mocks.homeProps.current!.onRetry).toBeUndefined();
+  });
+
+  it('keeps the project-list error and its Retry when a URL project is missing', async () => {
+    const listError = 'Could not reach the sync server.';
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.collectionStatus = 'error';
+    mocks.collectionError = listError;
+    mocks.projectStorageGet.mockResolvedValue(undefined);
+    window.location.hash = '#/p/missing';
+    const view = render(<App />);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    // The list error shows before the URL is handled too: let the
+    // not-found report and its route disconnect settle, then assert once.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByTestId('projects-home-stub').textContent).toBe(listError);
+    act(() => {
+      mocks.homeProps.current!.onRetry!();
+    });
+    expect(mocks.collectionSetsActions.retry).toHaveBeenCalledOnce();
+  });
+
+  // The classic selector has no Retry, so the list error has nothing to
+  // offer over the reason the link failed.
+  it('keeps "Project not found" on the classic selector when the project list failed too', async () => {
+    localStorage.setItem('qh-ui-variant', 'classic');
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.collectionStatus = 'error';
+    mocks.collectionError = 'Could not reach the sync server.';
+    mocks.projectStorageGet.mockResolvedValue(undefined);
+    window.location.hash = '#/p/missing';
+    const view = render(<App />);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByTestId('project-selector-stub').textContent).toBe(
+      'Project not found. It may have been deleted.',
+    );
   });
 });
 

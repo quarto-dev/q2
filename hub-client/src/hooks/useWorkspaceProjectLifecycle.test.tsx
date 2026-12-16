@@ -3,7 +3,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileEntry, ProjectEntry } from '@quarto/preview-renderer/types/project';
 import type { ActorIdentity, CaptureRef } from '@quarto/preview-runtime';
 import type { setSyncHandlers } from '@quarto/preview-runtime';
@@ -70,7 +70,9 @@ const projectB = { ...projectA, id: 'project-b', indexDocId: 'automerge:b', desc
 const fileA: FileEntry = { path: 'a.qmd', docId: 'doc-a' };
 const fileB: FileEntry = { path: 'b.qmd', docId: 'doc-b' };
 
-function renderLifecycle() {
+function renderLifecycle(
+  resolveAuthorId: (indexDocId: string) => Promise<string | null | undefined> = async () => 'author',
+) {
   const projectSetState: CollectionSetsState = {
     status: 'loading',
     collections: [],
@@ -82,7 +84,7 @@ function renderLifecycle() {
   const navigateToProjectSelector = vi.fn();
   const view = renderHook(() => useWorkspaceProjectLifecycle({
     active: true,
-    resolveAuthorId: async () => 'author',
+    resolveAuthorId,
     screenName: 'Test User',
     cursorColor: '#123456',
     projectSetStateRef: { current: projectSetState },
@@ -200,5 +202,129 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
     expectEmptySnapshot(result);
     expect(h.disconnect).toHaveBeenCalledTimes(1);
     if (kind === 'explicit') expect(navigateToProjectSelector).toHaveBeenCalledWith({ replace: true });
+  });
+
+  // Workspace reports an open failure by setting the error and navigating
+  // to the selector; the route change then calls disconnectForRoute with
+  // the error, which must still close the open project (bd-e1x239z5).
+  it('keeps the error but closes the open project on a route disconnect that reports an error', async () => {
+    const { result } = renderLifecycle();
+    await openProject(result);
+    seedConnectionSnapshot(result);
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
+
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
+    });
+
+    expect(h.disconnect).toHaveBeenCalledTimes(1);
+    expect(result.current.project).toBeNull();
+    expect(result.current.files).toEqual([]);
+    expect(result.current.isOnline).toBe(false);
+    expect(result.current.connectionError).toBe('Project not found. It may have been deleted.');
+  });
+
+  // disconnect() reports the closing project going offline, which would
+  // replace the route error with the offline banner.
+  it('keeps the route error over the offline report of the closing project', async () => {
+    const { result } = renderLifecycle();
+    await openProject(result);
+    h.disconnect.mockImplementation(async () => {
+      h.connectionOptions?.setConnectionError('Connection lost - working offline');
+    });
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
+
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
+    });
+
+    expect(result.current.connectionError).toBe('Project not found. It may have been deleted.');
+  });
+
+  it('drops an earlier retry target when the route error has none', async () => {
+    const { result } = renderLifecycle();
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectA, result.current.operationGenerationRef.current),
+      ).rejects.toThrow('index document is unavailable');
+    });
+    expect(result.current.lastOpenAttempt).not.toBeNull();
+    act(() => result.current.setConnectionError('Project not found. It may have been deleted.'));
+
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'Project not found. It may have been deleted.', keepRetry: false });
+    });
+
+    expect(result.current.lastOpenAttempt).toBeNull();
+  });
+
+  // A failed open started from a URL has no selector click behind it; the
+  // recorded attempt is what gives the home's error banner a Retry, so it
+  // must survive the route disconnect too.
+  it('records a failed open as the retry target and keeps it when the route error asks to', async () => {
+    const { result } = renderLifecycle();
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectB, result.current.operationGenerationRef.current, 'docs/intro.qmd'),
+      ).rejects.toThrow('index document is unavailable');
+    });
+    act(() => result.current.setConnectionError('index document is unavailable'));
+    await act(async () => {
+      await result.current.disconnectForRoute(result.current.operationGenerationRef.current, { message: 'index document is unavailable', keepRetry: true });
+    });
+
+    expect(result.current.connectionError).toBe('index document is unavailable');
+    expect(result.current.lastOpenAttempt).toEqual({ project: projectB, filePathOverride: 'docs/intro.qmd' });
+  });
+
+  // The author lookup throws on a server error (authService.resolveAuthorId);
+  // the Retry offered with that error must reopen this project, not the one
+  // an earlier failed open recorded.
+  it('records an open that fails in the author lookup as the retry target', async () => {
+    const { result } = renderLifecycle(async (indexDocId) => {
+      if (indexDocId === projectB.indexDocId) throw new Error('author lookup failed: 500');
+      return 'author';
+    });
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectA, result.current.operationGenerationRef.current),
+      ).rejects.toThrow('index document is unavailable');
+    });
+
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectB, result.current.operationGenerationRef.current, 'b.qmd'),
+      ).rejects.toThrow('author lookup failed: 500');
+    });
+
+    expect(result.current.lastOpenAttempt).toEqual({ project: projectB, filePathOverride: 'b.qmd' });
+  });
+});
+
+describe('useWorkspaceProjectLifecycle peer wait', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('waits up to 30 s for a peer in E2E builds', async () => {
+    vi.stubEnv('VITE_E2E', '1');
+    const { result } = renderLifecycle();
+
+    await openProject(result);
+
+    expect(h.connect.mock.calls[0]![5]).toMatchObject({ peerTimeoutMs: 30000 });
+  });
+
+  it('does not wait for a peer outside E2E builds', async () => {
+    vi.stubEnv('VITE_E2E', '');
+    const { result } = renderLifecycle();
+
+    await openProject(result);
+
+    expect(h.connect.mock.calls[0]![5]).not.toHaveProperty('peerTimeoutMs');
   });
 });
