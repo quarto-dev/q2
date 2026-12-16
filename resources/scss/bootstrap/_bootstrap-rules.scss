@@ -2592,6 +2592,7 @@ figure .quarto-notebook-link {
 .sidebar .quarto-alternate-notebooks ul li a,
 .sidebar .quarto-alternate-formats ul li a,
 .sidebar nav[role="doc-toc"] > ul li a {
+  display: block;
   line-height: 1.1rem;
   padding-bottom: 0.2rem;
   padding-top: 0.2rem;

@@ -514,3 +514,40 @@ fn test_all_three_injected_orders_revert_together_when_reverted() {
         "expected Q1's own counter for fig to land on 1, got:\n{plain}"
     );
 }
+
+/// bd-igafiaxw: a numbered remark (`rem-` id) through the docx leg. Q1's
+/// `proof.lua` takes the label's number from `crossref.index.entries`,
+/// which external mode never builds; the shim registers Q2's order there.
+/// The injected `4` is an order Q1 would never compute on its own.
+///
+/// Revert hunk: removing the `indexAddEntry` call in the shim's
+/// `route_proof` leaves the label unnumbered ("Remark.").
+#[test]
+fn test_injected_remark_order_survives_under_external_mode() {
+    assert_pandoc_available();
+
+    let (ast_json, params_json) =
+        build_ast_and_params_from_content("remark.qmd", b"::: {#rem-a}\nRemark body.\n:::\n");
+    let mut ast: Value = serde_json::from_str(&ast_json).expect("valid wire JSON");
+    assert!(
+        inject_wire_order(&mut ast, "Proof", 4),
+        "expected to find a Proof wire node to inject an order into"
+    );
+    let ast_json = ast.to_string();
+
+    let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
+    let out_path = out_dir.path().join("out.docx");
+    let outcome = run_main_lua(&ast_json, "docx", &params_json, &out_path);
+    assert!(
+        outcome.status.success(),
+        "expected exit 0, got {:?}, stderr:\n{}",
+        outcome.status,
+        outcome.stderr
+    );
+
+    let plain = docx_to_plain(&out_path);
+    assert!(
+        plain.contains("Remark 4. Remark body."),
+        "expected the label \"Remark 4.\", got:\n{plain}"
+    );
+}

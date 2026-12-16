@@ -168,13 +168,13 @@ fn navbar_site_ships_fixed_header_and_both_scripts() {
     // Script tags, in load order (bootstrap before quarto-nav pair,
     // headroom before nav within the pair).
     let bootstrap = html
-        .find("src=\"site_libs/quarto/bootstrap.bundle.min.js\"")
+        .find("src=\"site_libs/quarto/bootstrap.bundle.min.js?v=")
         .expect("bootstrap script tag");
     let headroom = html
-        .find("src=\"site_libs/quarto-nav/headroom.min.js\"")
+        .find("src=\"site_libs/quarto-nav/headroom.min.js?v=")
         .expect("headroom script tag");
     let nav = html
-        .find("src=\"site_libs/quarto-nav/quarto-nav.js\"")
+        .find("src=\"site_libs/quarto-nav/quarto-nav.js?v=")
         .expect("quarto-nav script tag");
     assert!(
         bootstrap < headroom && headroom < nav,
@@ -225,7 +225,7 @@ fn pinned_navbar_omits_headroom_script_only() {
         "pinned still needs the body compensation; got:\n{html}"
     );
     assert!(
-        html.contains("src=\"site_libs/quarto-nav/quarto-nav.js\""),
+        html.contains("src=\"site_libs/quarto-nav/quarto-nav.js?v="),
         "pinned still ships the offset machinery; got:\n{html}"
     );
     assert!(
@@ -258,7 +258,7 @@ fn sidebar_only_site_ships_js_but_no_nav_fixed() {
          requires `#quarto-header.fixed-top nav.navbar`); got:\n{html}"
     );
     assert!(
-        html.contains("src=\"site_libs/quarto-nav/quarto-nav.js\""),
+        html.contains("src=\"site_libs/quarto-nav/quarto-nav.js?v="),
         "the fixed header still needs the offset machinery; got:\n{html}"
     );
 }

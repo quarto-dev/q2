@@ -264,7 +264,7 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
             let replacement = render_theorem(take_custom_node(node), fs);
             *block = replacement;
         } else if node.type_name == PROOF {
-            let replacement = render_proof(take_custom_node(node), terms);
+            let replacement = render_proof(take_custom_node(node), terms, fs);
             *block = replacement;
         }
     }
@@ -1233,29 +1233,56 @@ fn prepend_theorem_label(mut content: Blocks, label: Inlines, source_info: Sourc
     }
 }
 
-/// Convert a Proof custom node into a `Div` with an italicized
-/// "Proof." prefix (or the user's title).
-///
-/// Shape:
+/// Convert a Proof custom node (a proof, remark or solution) into Q1's
+/// HTML shape (`customnodes/proof.lua`, the non-LaTeX/Typst/JATS branch):
 ///
 /// ```html
-/// <div class="proof">
-///   <p><em>Proof.</em> First body...</p>
+/// <div id="rem-a" class="proof remark">
+///   <p><span class="proof-title"><em>Remark 1</em> (Name). </span>First body...</p>
 ///   <p>Second body...</p>
 /// </div>
 /// ```
 ///
-/// Proofs never carry a number. The id (if any) flows through on the
-/// Div's `id` attribute so anchor links still work.
-fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
+/// The label word is the `environment-<type>-title` term ("Proof" →
+/// "Demostración", …). The number appears only on a block the indexer
+/// numbered (a `rem-`/`sol-` id); ` (Name)` only with a title. When the
+/// body does not start with a non-empty paragraph the label gets a
+/// paragraph of its own, as in Q1. The id (if any) stays on the Div so
+/// anchor links work.
+fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>, fs: &FloatState) -> Block {
     let source_info = node.source_info.clone();
+    let str_ = |text: &str| {
+        Inline::Str(Str {
+            text: text.to_string(),
+            source_info: source_info.clone(),
+        })
+    };
+    let space = || {
+        Inline::Space(Space {
+            source_info: source_info.clone(),
+        })
+    };
+
+    let proof_type = node
+        .plain_data
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("proof")
+        .to_string();
+    let number = plain_order(&node.plain_data)
+        .map(|o| format_crossref_number(&o, fs.chapters, fs.chapter_seed.as_ref()));
+
+    // Classes: the author's, then `proof`, then the type (Q1 inserts
+    // `proof` for remarks/solutions and the type's own name for all).
     let mut attr = node.attr;
-    if !attr.1.iter().any(|c| c == "proof") {
-        attr.1.push("proof".to_string());
+    attr.1.retain(|c| c != "proof" && *c != proof_type);
+    attr.1.push("proof".to_string());
+    if proof_type != "proof" {
+        attr.1.push(proof_type.clone());
     }
 
     let mut slots = node.slots;
-    let content: Blocks = match slots.remove("content") {
+    let mut content: Blocks = match slots.remove("content") {
         Some(Slot::Blocks(bs)) => bs,
         _ => Vec::new(),
     };
@@ -1264,45 +1291,55 @@ fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
         _ => None,
     };
 
-    // Build the italic label: "*Proof.* " or "*Custom title.* ".
-    let mut em_content: Inlines = match title {
-        Some(t) => {
-            let mut inlines = t;
-            inlines.push(Inline::Str(Str {
-                text: ".".to_string(),
-                source_info: source_info.clone(),
-            }));
-            inlines
-        }
-        None => {
-            // `environment-proof-title` term ("Proof" → "Demostración", …);
-            // the trailing period matches Q1's proof label shape.
-            let proof_title = terms
-                .and_then(|t| t.get("environment-proof-title"))
-                .unwrap_or("Proof");
-            vec![Inline::Str(Str {
-                text: format!("{proof_title}."),
-                source_info: source_info.clone(),
-            })]
-        }
-    };
-    // Make the label italic via Emph.
-    let label: Inlines = vec![
-        Inline::Emph(quarto_pandoc_types::inline::Emph {
-            content: std::mem::take(&mut em_content),
-            source_info: source_info.clone(),
-        }),
-        Inline::Str(Str {
-            text: " ".to_string(),
-            source_info: source_info.clone(),
-        }),
-    ];
+    let env_title = terms
+        .and_then(|t| t.get(&format!("environment-{proof_type}-title")))
+        .unwrap_or(crate::transforms::proof::english_label(&proof_type))
+        .to_string();
+    let mut em_content = vec![str_(&env_title)];
+    if let Some(n) = number {
+        em_content.push(space());
+        em_content.push(str_(&n));
+    }
+    let mut span_content = vec![Inline::Emph(quarto_pandoc_types::inline::Emph {
+        content: em_content,
+        source_info: source_info.clone(),
+    })];
+    if let Some(t) = title {
+        span_content.push(space());
+        span_content.push(str_("("));
+        span_content.extend(t);
+        span_content.push(str_(")"));
+    }
+    span_content.push(str_("."));
+    span_content.push(space());
+    let label = Inline::Span(Box::new(Span {
+        attr: (
+            String::new(),
+            vec!["proof-title".to_string()],
+            hashlink::LinkedHashMap::new(),
+        )
+            .into(),
+        content: span_content,
+        source_info: source_info.clone(),
+        attr_source: AttrSourceInfo::empty(),
+    }));
 
-    let body = prepend_theorem_label(content, label, source_info.clone());
+    match content.first_mut() {
+        Some(Block::Paragraph(first)) if !first.content.is_empty() => {
+            first.content.insert(0, label);
+        }
+        _ => content.insert(
+            0,
+            Block::Paragraph(quarto_pandoc_types::block::Paragraph {
+                content: vec![label],
+                source_info: source_info.clone(),
+            }),
+        ),
+    }
 
     Block::Div(Box::new(Div {
         attr,
-        content: body,
+        content,
         source_info,
         attr_source: AttrSourceInfo::empty(),
     }))
@@ -1460,12 +1497,18 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
                 source_info: source_info.clone(),
             })
         };
+        // `[-@fig-a]` (suppress-author): the number alone. Q1 refs.lua
+        // checks the cite prefix first, then `cite.mode ~= SuppressAuthor`
+        // before adding the label (bd-tlmq086u).
+        let suppress_label =
+            node.plain_data.get("cite_mode").and_then(|v| v.as_str()) == Some("suppress_author");
         match (cite_prefix, num) {
             (Some(mut prefix), Some(num)) => {
                 prefix.push(str_inline(format!("\u{a0}{num}")));
                 prefix
             }
             (Some(prefix), None) => prefix,
+            (None, Some(num)) if suppress_label => vec![str_inline(num)],
             (None, Some(num)) => vec![str_inline(format!("{label}\u{a0}{num}"))],
             (None, None) => vec![str_inline(label)],
         }
@@ -2565,6 +2608,44 @@ mod tests {
             panic!();
         };
         assert_eq!(s.text, "\u{a0}1");
+    }
+
+    /// `[-@fig-a]` renders the number alone; a cite prefix still wins over
+    /// suppress-author, as in Q1 refs.lua (bd-tlmq086u).
+    #[tokio::test]
+    async fn suppress_author_ref_renders_number_only() {
+        let link_text = |prefix: Option<&'static str>| async move {
+            let Inline::Cite(mut c) = cite("fig-a") else {
+                unreachable!()
+            };
+            c.citations[0].mode = CitationMode::SuppressAuthor;
+            if let Some(p) = prefix {
+                c.citations[0].prefix = vec![str_inline(p)];
+            }
+            let ast = run_full(vec![
+                fig_div("fig-a", "Cap"),
+                Block::Paragraph(Paragraph {
+                    content: vec![Inline::Cite(c)],
+                    source_info: si(),
+                }),
+            ])
+            .await;
+            let Block::Paragraph(p) = &ast.blocks[1] else {
+                panic!();
+            };
+            let Inline::Link(link) = &p.content[0] else {
+                panic!("expected Link, got {:?}", p.content[0]);
+            };
+            link.content
+                .iter()
+                .map(|i| match i {
+                    Inline::Str(s) => s.text.clone(),
+                    _ => "?".into(),
+                })
+                .collect::<String>()
+        };
+        assert_eq!(link_text(None).await, "1");
+        assert_eq!(link_text(Some("Fig.")).await, "Fig.\u{a0}1");
     }
 
     #[tokio::test]
@@ -3837,61 +3918,120 @@ mod tests {
         assert_eq!(s.text, "Theorem\u{a0}1");
     }
 
-    fn proof_div(title: Option<&str>, body: &str) -> Block {
+    fn proof_like_div(id: &str, class: &str, title: Option<&str>, body: &str) -> Block {
         let mut kvs = LinkedHashMap::new();
         if let Some(t) = title {
             kvs.insert("name".into(), t.to_string());
         }
+        let classes = if class.is_empty() {
+            vec![]
+        } else {
+            vec![class.to_string()]
+        };
         Block::Div(Box::new(Div {
-            attr: (String::new(), vec!["proof".into()], kvs).into(),
+            attr: (id.to_string(), classes, kvs).into(),
             content: vec![para(body)],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
         }))
     }
 
-    #[tokio::test]
-    async fn proof_renders_with_italic_label() {
-        let ast = run_full(vec![proof_div(None, "body text")]).await;
-        let Block::Div(div) = &ast.blocks[0] else {
-            panic!("expected Div, got {:?}", ast.blocks[0]);
-        };
-        assert!(div.attr.1.iter().any(|c| c == "proof"));
-        let Block::Paragraph(p) = &div.content[0] else {
-            panic!()
-        };
-        // First inline should be Emph("Proof."), then Space " ", then body.
-        let Inline::Emph(em) = &p.content[0] else {
-            panic!("expected Emph, got {:?}", p.content[0])
-        };
-        let Inline::Str(s) = &em.content[0] else {
-            panic!()
-        };
-        assert_eq!(s.text, "Proof.");
+    fn proof_div(title: Option<&str>, body: &str) -> Block {
+        proof_like_div("", "proof", title, body)
     }
 
-    #[tokio::test]
-    async fn proof_with_custom_title_renders_italic() {
-        let ast = run_full(vec![proof_div(Some("of Theorem 1"), "...")]).await;
-        let Block::Div(div) = &ast.blocks[0] else {
-            panic!()
-        };
-        let Block::Paragraph(p) = &div.content[0] else {
-            panic!()
-        };
-        let Inline::Emph(em) = &p.content[0] else {
-            panic!()
-        };
-        // Should be "of Theorem 1" + ".".
-        let parts: Vec<String> = em
-            .content
+    /// Flatten inlines to text (`Space` → " ", `Emph` marked as `*..*`).
+    fn proof_label_text(inlines: &[Inline]) -> String {
+        inlines
             .iter()
             .map(|i| match i {
                 Inline::Str(st) => st.text.clone(),
+                Inline::Space(_) => " ".into(),
+                Inline::Emph(e) => format!("*{}*", proof_label_text(&e.content)),
                 _ => "?".into(),
             })
-            .collect();
-        assert_eq!(parts, vec!["of Theorem 1", "."]);
+            .collect()
+    }
+
+    /// The rendered Div's classes and its `span.proof-title` text (Q1's
+    /// `customnodes/proof.lua` HTML shape).
+    fn rendered_proof(block: &Block) -> (Vec<String>, String) {
+        let Block::Div(div) = block else {
+            panic!("expected Div, got {block:?}");
+        };
+        let Block::Paragraph(p) = &div.content[0] else {
+            panic!("expected Paragraph, got {:?}", div.content[0])
+        };
+        let Inline::Span(span) = &p.content[0] else {
+            panic!("expected Span, got {:?}", p.content[0])
+        };
+        assert_eq!(span.attr.1, vec!["proof-title".to_string()]);
+        (div.attr.1.clone(), proof_label_text(&span.content))
+    }
+
+    #[tokio::test]
+    async fn proof_renders_with_italic_label() {
+        let ast = run_full(vec![proof_div(None, "body text")]).await;
+        let (classes, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(classes, vec!["proof"]);
+        assert_eq!(label, "*Proof*. ");
+    }
+
+    /// Q1 keeps the word "Proof" and puts the title in parentheses.
+    #[tokio::test]
+    async fn proof_with_custom_title_renders_italic() {
+        let ast = run_full(vec![proof_div(Some("of Theorem 1"), "...")]).await;
+        let (_, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(label, "*Proof* (of Theorem 1). ");
+    }
+
+    /// bd-igafiaxw: remarks and solutions get Q1's label and classes; only
+    /// `rem-`/`sol-` ids are numbered, per type.
+    #[tokio::test]
+    async fn remark_and_solution_labels_and_numbers() {
+        let ast = run_full(vec![
+            proof_like_div("rem-a", "remark", None, "a"),
+            proof_like_div("", "remark", None, "b"),
+            proof_like_div("sol-c", "", Some("Name"), "c"),
+            proof_like_div("rem-d", "", None, "d"),
+        ])
+        .await;
+        let got: Vec<(Vec<String>, String)> = ast.blocks.iter().map(rendered_proof).collect();
+        let classes = || vec!["proof".to_string(), "remark".to_string()];
+        assert_eq!(
+            got,
+            vec![
+                (classes(), "*Remark 1*. ".to_string()),
+                (classes(), "*Remark*. ".to_string()),
+                (
+                    vec!["proof".to_string(), "solution".to_string()],
+                    "*Solution 1* (Name). ".to_string()
+                ),
+                (classes(), "*Remark 2*. ".to_string()),
+            ]
+        );
+    }
+
+    /// A body that doesn't start with a paragraph gets the label in a
+    /// paragraph of its own, as in Q1.
+    #[tokio::test]
+    async fn proof_label_gets_own_paragraph_before_non_paragraph_body() {
+        let mut div = proof_like_div("rem-a", "remark", None, "x");
+        let Block::Div(d) = &mut div else { panic!() };
+        d.content = vec![Block::HorizontalRule(
+            quarto_pandoc_types::block::HorizontalRule { source_info: si() },
+        )];
+        let ast = run_full(vec![div]).await;
+        let (_, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(label, "*Remark 1*. ");
+        let Block::Div(out) = &ast.blocks[0] else {
+            panic!()
+        };
+        let Block::Paragraph(p) = &out.content[0] else {
+            panic!()
+        };
+        assert_eq!(p.content.len(), 1);
+        assert!(matches!(out.content[1], Block::HorizontalRule(_)));
     }
 
     // === Uncaptioned aligned images (Q1 `render_html_fixups` `Para`) ===

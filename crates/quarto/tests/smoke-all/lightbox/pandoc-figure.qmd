@@ -11,7 +11,7 @@ _quarto:
         - - 'a.lightbox[title="A Lovely Image"][href="images/mv-0.png"] > img'
         - []
       ensureFileRegexMatches:
-        - - 'script src="[^"]*glightbox/glightbox\.min\.js"'
+        - - 'script src="[^"]*glightbox/glightbox\.min\.js(\?v=[0-9a-f]+)?"'
           - 'class="quarto-figure quarto-figure-center">\s*.figure>\s*.p>\s*.a href="images/mv-0\.png" class="lightbox"'
         - []
 ---

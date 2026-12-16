@@ -63,10 +63,23 @@ impl EnsureCssRegexMatches {
     }
 }
 
-/// Extract local stylesheet hrefs from HTML content.
+/// The file path an href names, or `None` for an external URL
+/// (http://, https://, //). The query and fragment are dropped: linked
+/// assets carry a `?v=<hash>` cache-busting version (GH #1608), which is
+/// not part of the file's name on disk.
+fn local_href_path(href: &str) -> Option<String> {
+    if href.starts_with("http://") || href.starts_with("https://") || href.starts_with("//") {
+        return None;
+    }
+    let end = href.find(['?', '#']).unwrap_or(href.len());
+    Some(href[..end].to_string())
+}
+
+/// Extract local stylesheet paths from HTML content.
 ///
 /// Finds `<link ... rel="stylesheet" ... href="...">` tags and returns
-/// the href values, skipping external URLs (http://, https://, //).
+/// the href values as file paths (see [`local_href_path`]), skipping
+/// external URLs.
 fn extract_stylesheet_hrefs(html: &str) -> Vec<String> {
     // Match <link> tags with rel="stylesheet" and extract href
     let link_re = Regex::new(r#"<link\b[^>]*\brel=["']stylesheet["'][^>]*>"#).expect("valid regex");
@@ -75,14 +88,10 @@ fn extract_stylesheet_hrefs(html: &str) -> Vec<String> {
     let mut hrefs = Vec::new();
     for link_match in link_re.find_iter(html) {
         let link_tag = link_match.as_str();
-        if let Some(href_cap) = href_re.captures(link_tag) {
-            let href = &href_cap[1];
-            // Skip external URLs
-            if href.starts_with("http://") || href.starts_with("https://") || href.starts_with("//")
-            {
-                continue;
-            }
-            hrefs.push(href.to_string());
+        if let Some(href_cap) = href_re.captures(link_tag)
+            && let Some(path) = local_href_path(&href_cap[1])
+        {
+            hrefs.push(path);
         }
     }
 
@@ -91,14 +100,11 @@ fn extract_stylesheet_hrefs(html: &str) -> Vec<String> {
         Regex::new(r#"<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\brel=["']stylesheet["'][^>]*>"#)
             .expect("valid regex");
     for cap in link_re2.captures_iter(html) {
-        let href = &cap[1];
-        if href.starts_with("http://") || href.starts_with("https://") || href.starts_with("//") {
-            continue;
-        }
         // Avoid duplicates
-        let href_str = href.to_string();
-        if !hrefs.contains(&href_str) {
-            hrefs.push(href_str);
+        if let Some(path) = local_href_path(&cap[1])
+            && !hrefs.contains(&path)
+        {
+            hrefs.push(path);
         }
     }
 
@@ -221,6 +227,16 @@ mod tests {
         "#;
         let hrefs = extract_stylesheet_hrefs(html);
         assert_eq!(hrefs, vec!["local.css"]);
+    }
+
+    #[test]
+    fn test_extract_stylesheet_hrefs_drops_query_and_fragment() {
+        let html = r#"
+            <link rel="stylesheet" href="doc_files/styles.css?v=42f8498c3d949dad">
+            <link href="theme.css#x" rel="stylesheet">
+        "#;
+        let hrefs = extract_stylesheet_hrefs(html);
+        assert_eq!(hrefs, vec!["doc_files/styles.css", "theme.css"]);
     }
 
     #[test]

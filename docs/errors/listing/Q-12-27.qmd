@@ -1,0 +1,59 @@
+---
+title: "Unknown Listing categories Value"
+description: "A listing's categories: is not true, false, numbered, unnumbered or cloud, so the sidebar falls back to the numbered list."
+code: Q-12-27
+subsystem: listing
+status: stub
+since: "99.9.9"
+categories:
+  - listing
+---
+
+# `Q-12-27` — Unknown Listing `categories:` Value
+
+> A listing's `categories:` is not `true`, `false`, `numbered`,
+> `unnumbered` or `cloud`. The categories sidebar is shown as the
+> numbered list, as in Quarto 1.
+
+## What this means
+
+A listing's `categories:` option turns on the categories sidebar in
+the page margin and chooses its style. It accepts these values:
+
+| Value | Sidebar |
+|---|---|
+| `true` or `numbered` | A list of categories, each with its item count, after an "All" entry |
+| `unnumbered` | A list of categories without counts |
+| `cloud` | A word cloud, sized by how many items carry each category |
+| `false` | No sidebar |
+
+This warning fires when the value is anything else, most often a typo
+or a capitalized name:
+
+``` markdown
+---
+title: Blog
+listing:
+  contents: posts
+  categories: Numbered
+---
+```
+
+Quarto 1 treats any such value as `numbered`, and Quarto 2 does the
+same, so the page still gets the numbered list. When the value is close
+to one of the names above, the warning suggests it.
+
+## How to fix
+
+Use one of the values in the table, in lowercase:
+
+``` markdown
+---
+title: Blog
+listing:
+  contents: posts
+  categories: numbered
+---
+```
+
+To turn the sidebar off, write `categories: false`.

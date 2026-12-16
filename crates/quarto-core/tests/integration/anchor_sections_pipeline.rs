@@ -120,7 +120,7 @@ fn headings_get_anchored_and_the_runtime_ships() {
         "the title h1 is never anchored:\n{index}"
     );
     assert!(
-        index.contains("src=\"site_libs/anchor/anchor.min.js\""),
+        index.contains("src=\"site_libs/anchor/anchor.min.js?v="),
         "script tag missing:\n{index}"
     );
     assert!(index.contains("anchorJS.add('.anchored')"), "init missing");

@@ -68,7 +68,7 @@ fn rendered_quarto_reveal_css() -> String {
         render_to_file(&qmd_path, "revealjs", &options, runtime).expect("revealjs render failed");
     let html = read(&result.output_path);
     let href_end = html
-        .find("quarto-reveal.css\"")
+        .find("quarto-reveal.css?v=")
         .expect("the deck links quarto-reveal.css")
         + "quarto-reveal.css".len();
     let href_start = html[..href_end].rfind('"').expect("href opening quote") + 1;
@@ -98,7 +98,8 @@ fn rendered_reveal_theme_css(contents: &str) -> String {
         .find("revealjs/theme-")
         .expect("the deck links its compiled theme");
     let href_start = html[..name_start].rfind('"').expect("href opening quote") + 1;
-    let href_end = href_start + html[href_start..].find('"').expect("href closing quote");
+    // The href up to its `?v=` cache-busting version (GH #1608).
+    let href_end = href_start + html[href_start..].find('?').expect("href version");
     let css_path = result
         .output_path
         .parent()
@@ -1078,7 +1079,8 @@ fn render_revealjs_with_linked(contents: &str, needle: &str) -> (String, Vec<Str
         while let Some(start) = rest.find(attr) {
             let after = &rest[start + attr.len()..];
             let end = after.find('"').expect("closing quote");
-            let url = &after[..end];
+            // The path without its `?v=` cache-busting version (GH #1608).
+            let url = after[..end].split('?').next().unwrap();
             if url.contains(needle) {
                 linked.push(read(&dir.join(url)));
             }
@@ -1096,7 +1098,8 @@ fn script_srcs(html: &str) -> Vec<String> {
     while let Some(start) = rest.find(needle) {
         let after = &rest[start + needle.len()..];
         let end = after.find('"').expect("closing quote");
-        out.push(after[..end].to_string());
+        // The path without its `?v=` cache-busting version (GH #1608).
+        out.push(after[..end].split('?').next().unwrap().to_string());
         rest = &after[end..];
     }
     out

@@ -98,6 +98,8 @@ fn linked_css(html_path: &Path) -> Vec<(PathBuf, String)> {
     html.split("href=\"")
         .skip(1)
         .filter_map(|rest| rest.split('"').next())
+        // The path without its `?v=` cache-busting version (GH #1608).
+        .map(|href| href.split('?').next().unwrap())
         .filter(|href| href.ends_with(".css") && !href.contains("://"))
         .map(|href| {
             let path = base.join(href);

@@ -557,7 +557,12 @@
 # because `_bootstrap-rules.scss` gained Q1's `:root { --quarto-* }`
 # variables and `table.gt_table` rules (_quarto-rules.scss:589-647).
 # doc.html unchanged: the baseline document has no gt table.
-doc_files/styles.css 42f8498c3d949dad03c4b134f9a5e63668dd03d94322aec41e975af7ce212693
+# Re-captured 2026-12-16 (bd-hc65j94b, GH #1615): doc_files/styles.css
+# changed because the margin-sidebar list-link rule in
+# `_bootstrap-rules.scss` gained `display: block` (port of
+# quarto-cli#15443). Verified the only delta: without that one line the
+# test passes against the previous hash. doc.html unchanged.
+doc_files/styles.css 554a10961bc7e5add3c04ae7877f4cd9311e74ea20d5607e527f626bf141277f
 # Re-captured 2026-11-30 (bd-l1bar4ad, GH #1419): doc.html changed because
 # the AnchorJS init now passes `icon: '\ue9cb'` (Q1's link glyph) instead of
 # `icon: ''`. Verified the only delta: putting `icon: ''` back in the new

@@ -553,13 +553,13 @@ fn revealjs_links_assets_instead_of_inlining() {
     hrefs.push(format!("talk_files/{theme}"));
     for href in &hrefs {
         assert!(
-            html.contains(&format!(r#"<link rel="stylesheet" href="{href}">"#)),
+            html.contains(&format!(r#"<link rel="stylesheet" href="{href}?v="#)),
             "expected a <link> to {href}; head was:\n{}",
             &html[..html.len().min(1200)]
         );
     }
     assert!(
-        html.contains(r#"<script src="talk_files/revealjs/reveal.js"></script>"#),
+        html.contains(r#"<script src="talk_files/revealjs/reveal.js?v="#),
         "expected a <script src> for reveal.js"
     );
 
@@ -838,12 +838,12 @@ fn revealjs_extension_format_uses_reveal_theme_and_assets() {
     let html = read(&result.output_path);
 
     assert!(
-        html.contains(r#"<script src="talk_files/revealjs/reveal.js"></script>"#),
+        html.contains(r#"<script src="talk_files/revealjs/reveal.js?v="#),
         "expected the extension deck to load reveal.js; head was:\n{}",
         &html[..html.len().min(1200)]
     );
     assert!(
-        html.contains(r#"<link rel="stylesheet" href="talk_files/revealjs/reveal.css">"#),
+        html.contains(r#"<link rel="stylesheet" href="talk_files/revealjs/reveal.css?v="#),
         "expected the extension deck to link reveal.css"
     );
     let theme = theme_href(&html);

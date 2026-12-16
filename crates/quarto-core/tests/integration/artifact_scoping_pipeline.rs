@@ -65,12 +65,18 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// byte-identity guarantee for all other bytes while absorbing version
 /// churn — the baseline never needs re-capturing for a version bump.
 /// (`CARGO_PKG_VERSION` here is the workspace version, identical to what
-/// the generator embeds.) Non-HTML artifacts carry no version, so they
-/// are hashed raw.
+/// the generator embeds.) The `?v=<hash>` cache-busting version on each
+/// linked asset URL (GH #1608) is dropped for a similar reason: it tracks
+/// the bytes of the vendored scripts, which change whenever one is
+/// upgraded, while this test pins the rendering. Non-HTML artifacts carry
+/// no version, so they are hashed raw.
 fn normalize_for_hash(rel: &str, bytes: Vec<u8>) -> Vec<u8> {
     if rel.ends_with(".html") {
-        String::from_utf8_lossy(&bytes)
-            .replace(env!("CARGO_PKG_VERSION"), "VERSION")
+        let html = String::from_utf8_lossy(&bytes).replace(env!("CARGO_PKG_VERSION"), "VERSION");
+        regex::Regex::new(r#"\?v=[0-9a-f]{16}""#)
+            .unwrap()
+            .replace_all(&html, "\"")
+            .into_owned()
             .into_bytes()
     } else {
         bytes
@@ -367,7 +373,8 @@ fn extract_theme_stylesheet_href(html: &str) -> String {
         let end = after
             .find('"')
             .expect("malformed <link>: missing closing quote on href");
-        let href = &after[..end];
+        // The path without its `?v=` cache-busting version (GH #1608).
+        let href = after[..end].split('?').next().unwrap();
         if href.contains("/quarto/quarto-theme-") {
             return href.to_string();
         }
