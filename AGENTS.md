@@ -28,7 +28,7 @@ Always follow TDD workflow: write/update tests BEFORE implementing features. Whe
 
 **NEVER push to the remote repository without explicit user permission.** Always:
 1. Stage and commit changes as needed
-2. **Run the tests for what you changed** — the specific tests covering the feature or fix (`cargo nextest run -p <crate> [filter]`), plus `cargo clippy -p <crate> --all-targets -- -D warnings`
+2. **Run the tests for what you changed** — the specific tests covering the feature or fix (`cargo nextest run -p <crate> [filter]`), plus `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo fmt --all -- --check` (CI gates on it, and clippy does not catch formatting)
 3. Ask the user for permission before pushing
 4. Only push after receiving explicit approval
 
@@ -715,7 +715,7 @@ When diagnosing issues, do NOT jump to conclusions (e.g., 'race condition') befo
 
 This repository has Claude Code hooks configured in `.claude/settings.json`.
 
-**Post-tool-use hook**: Automatically runs `cargo fmt` on any Rust file after it's edited or written.
+**Post-tool-use rustfmt hook** (`.claude/hooks/format-rust.sh`): after an Edit or Write to a `.rs` file, runs `rustfmt` on that file. After a Bash command, runs `rustfmt` on every modified or untracked `.rs` file that changed since the hook last ran, so bulk edits made with `sed`, `perl`, scripts or `git apply` are formatted too. Each file is formatted with its crate's edition, as `cargo fmt --all` does. The hook runs after the whole command, so a single Bash call that both edits and commits (`sed … && git commit`) commits unformatted code: edit and commit in separate calls, and still run `cargo fmt --all -- --check` before pushing.
 
 **Required tools** (must be installed on the system):
 - `jq` - for parsing JSON input in hook scripts
