@@ -2410,7 +2410,9 @@ mod tests {
             .find("<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>")
             .expect("search box present");
         let toggler_pos = html.find("navbar-toggler").expect("toggler present");
-        let collapse_pos = html.find("id=\"navbarCollapse\"").expect("collapse present");
+        let collapse_pos = html
+            .find("id=\"navbarCollapse\"")
+            .expect("collapse present");
         let tools_pos = html.find("quarto-navbar-tools").expect("tools present");
         assert!(toggler_pos < collapse_pos, "got: {html}");
         assert!(collapse_pos < tools_pos, "got: {html}");
@@ -2418,7 +2420,9 @@ mod tests {
         // The box stays outside the collapse: the collapse div has closed
         // and only the container/nav closers follow the box.
         assert!(
-            html[box_pos..].starts_with("<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>\n  </div>\n</nav>"),
+            html[box_pos..].starts_with(
+                "<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>\n  </div>\n</nav>"
+            ),
             "box sits right after the collapse, outside it; got: {html}"
         );
         assert!(!html.contains("<div class=\"quarto-search\""));
