@@ -190,6 +190,17 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   `pre-shortcodes-filter` entry's flag is changed from `has_shortcodes` to
   `q2_lua_shortcodes_disabled`, the same flag-gate as in `main.lua`; Rust owns
   shortcode expansion, and the Lua pass double-expanded escaped shortcodes.
+- `resources/pandoc-filters/filters/quarto-post/latex.lua` — patched (ours,
+  bd-bsfr5p6u; no upstream PR — marked `QUARTO2-PATCH`). A numbered
+  callout's LaTeX title takes the `crossref-<type>-title` term from the
+  `language` param when one is set, as q2's HTML does (`crossref:
+  nte-title: …` reaches it through `language_resolve`; Quarto 1's schema
+  rejects that key and no shipped catalog defines the term for a callout
+  type). The simple box's fallback is the localized `callout-<type>-title`
+  term rather than the English category prefix, so `lang: nl` reads
+  "Opmerking 1" in both appearances. Test:
+  `test_latex_callout_title_honors_crossref_title_option` in
+  `crates/quarto-core/tests/integration/pandoc_shim.rs`.
 - `resources/pandoc-filters/filters/quarto2-shim.lua` — new (ours, Task 8;
   body implemented across P5 Tasks 1-8, plus a post-review fix wave).
   Decodes Q2's wire-format `CustomNode` scaffold back into real Q1 nodes,
