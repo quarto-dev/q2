@@ -590,7 +590,8 @@ fn book_pages_ship_the_icon_font() {
     let href = ch1
         .split("href=\"")
         .skip(1)
-        .map(|rest| rest.split('"').next().unwrap())
+        // The path without its `?v=` cache-busting version (GH #1608).
+        .map(|rest| rest.split('"').next().unwrap().split('?').next().unwrap())
         .find(|url| url.ends_with("bootstrap-icons.css"))
         .unwrap_or_else(|| panic!("no icon stylesheet link: {ch1}"));
     let css = project_dir.join("_book").join(href);
@@ -1166,7 +1167,8 @@ book:
         let mut local_assets = Vec::new();
         for attr in ["href=\"", "src=\""] {
             for chunk in html.split(attr).skip(1) {
-                let url = chunk.split('"').next().unwrap();
+                // The path without its `?v=` cache-busting version (GH #1608).
+                let url = chunk.split('"').next().unwrap().split('?').next().unwrap();
                 let is_asset = url.ends_with(".css") || url.ends_with(".js");
                 let is_remote = url.contains("://") || url.starts_with("//");
                 if is_asset && !is_remote {

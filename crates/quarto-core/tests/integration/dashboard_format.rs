@@ -118,7 +118,8 @@ fn linked_theme_css(output: &Path, html: &str) -> String {
     let dir = output.parent().unwrap();
     let mut all = String::new();
     for link in doc.select(&sel) {
-        let href = link.value().attr("href").unwrap();
+        // The path without its `?v=` cache-busting version (GH #1608).
+        let href = link.value().attr("href").unwrap().split('?').next().unwrap();
         if href.starts_with("http") {
             continue;
         }
@@ -319,7 +320,8 @@ fn dashboard_ships_runtime_scripts_in_order() {
     let doc = scraper::Html::parse_document(&html);
     let srcs: Vec<String> = select(&doc, "script[src]")
         .iter()
-        .map(|s| s.value().attr("src").unwrap().to_string())
+        // The path without its `?v=` cache-busting version (GH #1608).
+        .map(|s| s.value().attr("src").unwrap().split('?').next().unwrap().to_string())
         .collect();
     let pos = |name: &str| {
         srcs.iter()

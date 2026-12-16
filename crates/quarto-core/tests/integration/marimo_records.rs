@@ -386,11 +386,16 @@ fn marimo_record_replays_without_engine() {
         runtime.clone(),
     )
     .expect("live render");
-    // The file render links its assets under `doc_files/`; the in-memory render has no output
-    // directory and links them bare. That is layout, not engine output.
+    // The file render links its assets under `doc_files/`, with a `?v=` cache-busting version
+    // (GH #1608); the in-memory render has no output directory and links them bare. That is
+    // layout, not engine output.
     let live = std::fs::read_to_string(&live_result.output_path)
         .unwrap()
         .replace("doc_files/", "");
+    let live = regex::Regex::new(r#"\?v=[0-9a-f]{16}""#)
+        .unwrap()
+        .replace_all(&live, "\"")
+        .into_owned();
 
     let replayed = tokio::runtime::Builder::new_current_thread()
         .enable_all()
