@@ -94,13 +94,9 @@ function run(cmd, args, opts = {}) {
  * Returns a string like "0.2.108", or null if it can't be determined.
  */
 function lockedWasmBindgenVersion() {
-  try {
-    const lockPath = join(wasmCrate, 'Cargo.lock');
-    const text = readFileSync(lockPath, 'utf-8');
-    return parseLockedWasmBindgenVersion(text);
-  } catch {
-    return null;
-  }
+  const lockPath = join(wasmCrate, 'Cargo.lock');
+  const text = readFileSync(lockPath, 'utf-8');
+  return parseLockedWasmBindgenVersion(text);
 }
 
 /**
@@ -109,10 +105,20 @@ function lockedWasmBindgenVersion() {
  * build error ("schema version … must exactly match").
  */
 function checkWasmBindgenVersion() {
-  const expected = lockedWasmBindgenVersion();
+  let expected;
+  try {
+    expected = lockedWasmBindgenVersion();
+  } catch (err) {
+    const lockPath = join(wasmCrate, 'Cargo.lock');
+    console.error(`Error: could not read wasm-bindgen lock file: ${lockPath}`);
+    console.error(`  ${err.message}`);
+    process.exit(1);
+  }
   if (!expected) {
-    console.warn('Warning: could not read wasm-bindgen version from Cargo.lock');
-    return;
+    console.error('Error: no wasm-bindgen version found in Cargo.lock.');
+    console.error('The lock file format may have changed.');
+    console.error('Update the parser in hub-client/scripts/wasm-bindgen-lock.mjs.');
+    process.exit(1);
   }
 
   const result = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf-8' });
