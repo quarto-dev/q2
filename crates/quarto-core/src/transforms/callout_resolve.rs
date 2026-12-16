@@ -364,7 +364,12 @@ fn resolve_callout(
             classes.push(cls.clone());
         }
     }
-    let outer_attr: Attr = (orig_id.clone(), classes, orig_attrs.clone()).into();
+    // `title=` is the callout's title option, already consumed into the
+    // title slot; emitting it would add an HTML `title` tooltip to the
+    // whole callout. Q1 drops it too (quarto-cli#15051, GH #1600).
+    let mut outer_attrs = orig_attrs.clone();
+    outer_attrs.remove("title");
+    let outer_attr: Attr = (orig_id.clone(), classes, outer_attrs).into();
 
     // Reserve unique ids for the collapse wrapper. Q1-parity
     // naming (callouts.lua:281, 307, 310, 316-317):

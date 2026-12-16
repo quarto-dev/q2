@@ -319,8 +319,10 @@ fn extract_attr_value(attr: &Attr, key: &str) -> Option<String> {
 ///
 /// Returns `None` when the attribute is absent, empty, or does not reduce
 /// to inline content — in each case the caller falls back to a leading
-/// heading. The `title=` key is deliberately left on `div.attr`; Q1 keeps
-/// it on the rendered div, and so do we.
+/// heading. The `title=` key stays on `div.attr` (and so on the Callout
+/// node, where filters can still read it); `CalloutResolveTransform`
+/// drops it from the rendered `.callout` div, as Q1 does since
+/// quarto-cli#15051 (GH #1600).
 fn title_from_attribute(
     attr: &Attr,
     attr_source: &AttrSourceInfo,
@@ -641,6 +643,50 @@ mod tests {
             "expected a Code inline for `renv`; got {inlines:?}"
         );
         assert_eq!(inlines_text(inlines), "Use renv today");
+    }
+
+    /// The outer `.callout` div of the first resolved callout in `text`.
+    async fn resolved_outer_attr(text: &str) -> Attr {
+        let (mut ast, _diags, _ctx) = parse_and_transform(text).await;
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+        crate::transforms::CalloutResolveTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+        match ast.blocks.iter().find(|b| matches!(b, Block::Div(_))) {
+            Some(Block::Div(div)) => div.attr.clone(),
+            _ => panic!("expected a resolved callout Div; got {:?}", ast.blocks),
+        }
+    }
+
+    // GH #1600 / quarto-cli#15051: the `title=` option sets the callout's
+    // title; it must not leak onto the rendered div as an HTML `title`.
+    #[tokio::test]
+    async fn attribute_title_is_not_kept_on_the_rendered_div_with_id() {
+        let attr =
+            resolved_outer_attr("::: {#c1 .callout-note title=\"Titled\"}\nBody.\n:::\n").await;
+        assert_eq!(attr.0, "c1");
+        assert!(
+            attr.2.get("title").is_none(),
+            "title= leaked onto the .callout div: {attr:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn attribute_title_is_not_kept_on_the_rendered_div_with_other_attrs() {
+        let attr = resolved_outer_attr(
+            "::: {.callout-tip title=\"Plain\" data-foo=\"bar\"}\nBody.\n:::\n",
+        )
+        .await;
+        assert!(
+            attr.2.get("title").is_none(),
+            "title= leaked onto the .callout div: {attr:?}"
+        );
+        assert_eq!(attr.2.get("data-foo").map(String::as_str), Some("bar"));
     }
 
     #[tokio::test]
