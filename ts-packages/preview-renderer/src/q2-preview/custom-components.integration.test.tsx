@@ -132,16 +132,28 @@ function theoremAst(opts: {
     };
 }
 
-function proofAst(opts: { title?: any[]; content?: any[]; identifier?: string }) {
+function proofAst(opts: {
+    title?: any[];
+    content?: any[];
+    identifier?: string;
+    type?: string;
+    kind?: string;
+    order?: number;
+}) {
     const slots: Record<string, any> = {
         content: { kind: 'blocks', value: opts.content ?? [PARA(STR('body'))] },
     };
     if (opts.title !== undefined) slots.title = { kind: 'inlines', value: opts.title };
+    const plain_data: Record<string, any> = {
+        kind: opts.kind ?? 'Proof',
+        type: opts.type ?? 'proof',
+    };
+    if (opts.order !== undefined) plain_data.order = { section: [], order: opts.order };
     return {
         t: 'CustomBlock',
         type_name: 'Proof',
         slots,
-        plain_data: { kind: 'Proof' },
+        plain_data,
         attr: [opts.identifier ?? '', [], []],
     };
 }
@@ -571,24 +583,43 @@ describe('Theorem', () => {
 });
 
 describe('Proof', () => {
-    it('renders <em>Proof.</em> as the default label and DOES NOT have a proof-title class', () => {
+    // Q1's `customnodes/proof.lua` HTML shape, as `render_proof` emits it.
+    it('renders the default label in span.proof-title', () => {
         const { container } = mount([proofAst({ content: [PARA(STR('body'))] })]);
         const div = container.querySelector(`div.${PROOF}`);
         expect(div).not.toBeNull();
-        // Label inside first <p>
-        const em = div!.querySelector('p > em');
-        expect(em).not.toBeNull();
-        expect(em!.textContent).toBe('Proof.');
-        // No proof-title class anywhere.
-        expect(container.querySelector('.proof-title')).toBeNull();
+        expect(div!.className).toBe('proof');
+        const span = div!.querySelector('p > span.proof-title');
+        expect(span!.querySelector('em')!.textContent).toBe('Proof');
+        expect(span!.textContent).toBe('Proof. ');
     });
 
-    it('renders an authored title with appended period inside <em>', () => {
+    it('keeps the word Proof and puts an authored title in parentheses', () => {
         const { container } = mount([
             proofAst({ title: [STR('Custom title')], content: [PARA(STR('body'))] }),
         ]);
-        const em = container.querySelector(`div.${PROOF} > p > em`);
-        expect(em!.textContent).toBe('Custom title.');
+        const span = container.querySelector(`div.${PROOF} > p > span.proof-title`);
+        expect(span!.textContent).toBe('Proof (Custom title). ');
+    });
+
+    it('numbers a remark and adds its type class (bd-igafiaxw)', () => {
+        const { container } = mount([
+            proofAst({ identifier: 'rem-a', type: 'remark', kind: 'Remark', order: 2 }),
+        ]);
+        const div = container.querySelector('div#rem-a');
+        expect(div!.className).toBe('proof remark');
+        const span = div!.querySelector('p > span.proof-title');
+        expect(span!.querySelector('em')!.textContent).toBe('Remark 2');
+    });
+
+    it('puts the label in its own paragraph when the body does not start with one', () => {
+        const { container } = mount([
+            proofAst({ type: 'solution', kind: 'Solution', content: [{ t: 'HorizontalRule' }] }),
+        ]);
+        const div = container.querySelector(`div.${PROOF}`);
+        const p = div!.querySelector('p');
+        expect(p!.textContent).toBe('Solution. ');
+        expect(div!.querySelector('hr')).not.toBeNull();
     });
 });
 

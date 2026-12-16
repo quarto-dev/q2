@@ -3098,3 +3098,50 @@ fn test_ordinary_document_without_wire_nodes_is_unchanged() {
         );
     }
 }
+
+/// L-TIER
+///
+/// bd-igafiaxw: a numbered remark (`rem-` id) through the LaTeX branch.
+/// `proof.lua` emits `\begin{refremark}`, which compiles only if
+/// `crossrefMetaInject` put the theorem environments into the preamble —
+/// and that keys off `crossref.using_theorems`, which Q1 sets when it
+/// parses the Div. The shim replaces that parse, so it must set the flag.
+/// (Before the proof sugar knew `rem-` ids, the Div became a float and
+/// the Lua filters crashed.)
+///
+/// Revert hunk: removing `crossref.using_theorems = true` from the shim's
+/// `route_proof` drops the `\newtheorem{refremark}` definition.
+#[test]
+fn test_numbered_remark_latex_defines_its_environment() {
+    assert_pandoc_available();
+
+    let (ast_json, params_json) =
+        build_ast_and_params_from_content("remark.qmd", b"::: {#rem-a}\nRemark body.\n:::\n");
+    let mut params: serde_json::Value = serde_json::from_str(&params_json).expect("valid JSON");
+    params
+        .as_object_mut()
+        .expect("params blob is an object")
+        .remove("crossref-numbering");
+    let params_json = params.to_string();
+    let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
+    let out_path = out_dir.path().join("out.tex");
+
+    let (outcome, captured_ast) =
+        run_main_lua_capturing_ast(&ast_json, "latex", &params_json, &out_path);
+    assert!(
+        outcome.status.success(),
+        "expected exit 0, got {:?}, stderr:\n{}",
+        outcome.status,
+        outcome.stderr
+    );
+
+    let ast_text = captured_ast.to_string();
+    assert!(
+        ast_text.contains("\\\\begin{refremark}"),
+        "expected a \\begin{{refremark}} RawInline, got:\n{ast_text}"
+    );
+    assert!(
+        ast_text.contains("\\\\newtheorem{refremark}"),
+        "expected the preamble to define refremark, got:\n{ast_text}"
+    );
+}

@@ -77,6 +77,8 @@ const FLOAT_FIGURE: &str = "![Beta caption](x.png){#fig-beta}\n";
 const THEOREM_TITLE: &str = "::: {#thm-a .theorem name=\"P\"}\nSome theorem body.\n:::\n";
 const THEOREM_NO_TITLE: &str = "::: {#thm-b .theorem}\nSome theorem body.\n:::\n";
 const PROOF: &str = "::: {.proof}\nSome proof body.\n:::\n";
+// bd-igafiaxw: a `rem-` id makes a numbered proof-like block.
+const REMARK_ID: &str = "::: {#rem-a}\nSome remark body.\n:::\n";
 const EQUATION: &str = "$$\ne = mc^2\n$$ {#eq-a}\n";
 // `@Fig-alpha` classifies as a crossref (Task 3's classify-fix lowercases
 // the id before the registry lookup), but the crossref *index* lookup
@@ -118,6 +120,7 @@ const FIXTURES: &[(&str, &str)] = &[
     ("theorem_title", THEOREM_TITLE),
     ("theorem_no_title", THEOREM_NO_TITLE),
     ("proof", PROOF),
+    ("remark_id", REMARK_ID),
     ("equation", EQUATION),
     ("crossref_resolved_ref", CROSSREF_RESOLVED_REF),
     ("duplicate_id", DUPLICATE_ID),
@@ -594,13 +597,9 @@ async fn proof_key_set_has_no_order() {
     assert_keys_equal(&schema, "Proof", observed, &[]);
 }
 
-// T3.1: `Proof.type` (`proof.rs`'s `convert_div`). The key-set equality
-// above is the real discriminator — Q2's proof sugar handles `.proof`
-// only, so the *value* can only ever be `"proof"` today, and asserting
-// the value alone couldn't tell "derived" apart from "hardcoded" (the
-// plan's vacuity note). This value check is retained only as a shape
-// check; if `.remark`/`.solution` ever join the proof sugar, it must gain
-// value cases.
+// T3.1: `Proof.type` (`proof.rs`'s `convert_div`). The `.proof` case;
+// `remark_id_key_set_includes_crossref_triple_and_order` below is the value
+// case that tells "derived" apart from "hardcoded".
 #[tokio::test]
 async fn proof_type_field_equals_proof() {
     let (wrappers, _diags) = run_harness(PROOF).await;
@@ -610,6 +609,28 @@ async fn proof_type_field_equals_proof() {
         .as_ref()
         .expect("Proof wrapper must carry data-custom-data");
     assert_eq!(data["type"], "proof");
+}
+
+// bd-igafiaxw: a `rem-` id selects the remark type and the crossref
+// triple, so crossref-index numbers it.
+#[tokio::test]
+async fn remark_id_key_set_includes_crossref_triple_and_order() {
+    let (wrappers, _diags) = run_harness(REMARK_ID).await;
+    let schema = quarto_pandoc_types::load().expect("schema loads");
+    let w = only_wrapper_of_type(&wrappers, "Proof");
+    let observed = w
+        .data_keys
+        .as_ref()
+        .expect("Proof wrapper must carry data-custom-data");
+    assert_keys_equal(
+        &schema,
+        "Proof",
+        observed,
+        &["ref_type", "identifier", "order"],
+    );
+    let data = w.data.as_ref().expect("data-custom-data");
+    assert_eq!(data["type"], "remark");
+    assert_eq!(data["ref_type"], "rem");
 }
 
 // T2.1: Equation — the identifier is unique, so it earns `order` too.
