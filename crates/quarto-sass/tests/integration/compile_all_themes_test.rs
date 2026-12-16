@@ -310,3 +310,30 @@ fn test_compiled_css_resets_source_code_pre_margin() {
          found bodies: {div_bodies:?}"
     );
 }
+
+/// Regression test for GH #1615 (port of quarto-cli#15443): the margin
+/// sidebar's list links (`.toc-actions`, code links, other links,
+/// alternate formats/notebooks, and the TOC) carry vertical padding, so
+/// they must be block-level or neighbouring links overlap.
+#[test]
+fn test_compiled_css_margin_sidebar_links_are_block() {
+    let css = compile_theme(BuiltInTheme::Cosmo).expect("Cosmo should compile");
+
+    // Expanded output puts each selector of the list on its own line, so
+    // `rule_bodies` (single-selector) doesn't apply; take the text from
+    // the first selector to the closing brace instead.
+    let bodies: Vec<&str> = css
+        .split("\n.sidebar .toc-actions ul li a,\n")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}').map(|(body, _)| body))
+        .collect();
+    assert!(
+        !bodies.is_empty(),
+        "the margin-sidebar link rule should be present"
+    );
+    assert!(
+        bodies.iter().any(|body| body.contains("display: block")),
+        "the margin-sidebar link rule should set display: block \
+         (GH #1615); found bodies: {bodies:?}"
+    );
+}

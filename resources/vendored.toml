@@ -385,6 +385,8 @@ callout spacing). NOT ported, because they span templates/JS too:
 skip-to-content (7eebb00b9, also _bootstrap-variables; bd-rbd3jq4n) and the
 accessible dark-mode switch (fa48b15ea; bd-ix7psky0). Regenerate the dart-sass
 parity fixtures when re-copying anything here.
+Post-v1.11.6 fix ported ahead of the next resync: quarto-cli#15443
+(`display: block` on the margin-sidebar list links; GH #1615, bd-hc65j94b).
 '''
 
 [[asset]]
