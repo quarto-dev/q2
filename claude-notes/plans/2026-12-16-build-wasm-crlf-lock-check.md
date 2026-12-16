@@ -11,7 +11,7 @@ braid:
 
 ## Outcome
 
-Implemented as specified below: extraction in `f52ecc7c1`, CRLF-aware parse and hard errors in `69037aa32`, changelog in `0792da259`. Verified 2026-12-16: `npx vitest run src/services/wasmBindgenLock.test.ts` (4 passed), `npx tsc -b` and `npm run lint` clean, and the step 5 scratch run with a CRLF lock (0 bare LF) set to `0.2.999` exits 1 with the version-mismatch error before `Step 1/3`. Remaining gate: the PR's TS Test Suite (`npm run build:all`).
+Implemented as specified below: extraction in `f52ecc7c1`, CRLF-aware parse and hard errors in `69037aa32`, changelog in `0792da259`. Verified 2026-12-16: `npx vitest run src/services/wasmBindgenLock.test.ts` (4 passed), `npx tsc -b` and `npm run lint` clean, and the step 5 scratch run with a CRLF lock (0 bare LF) set to `0.2.999` exits 1 with the version-mismatch error before `Step 1/3`. The same scratch with the lock deleted exits 1 with the read error and path; with a lock without a `wasm-bindgen` package, exits 1 with the parser guidance; with the real CRLF lock, prints no warning and reaches `Step 1/3`. Remaining gate: the PR's TS Test Suite (`npm run build:all`).
 
 ## Triage verdict
 
