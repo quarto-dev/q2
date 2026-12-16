@@ -621,8 +621,14 @@ impl ShortcodeResolveTransform {
                 }
             }
             if state.engine.has_handler(&shortcode.name) {
-                return dispatch_lua_shortcode(&mut state.engine, shortcode, ctx, resolution_ctx)
-                    .await;
+                return dispatch_lua_shortcode(
+                    &mut state.engine,
+                    shortcode,
+                    ctx,
+                    resolution_ctx,
+                    diagnostics,
+                )
+                .await;
             }
         }
 
@@ -796,11 +802,16 @@ impl Default for ShortcodeResolveTransform {
 }
 
 /// Dispatch a shortcode call to the Lua engine and convert the result.
+///
+/// Diagnostics the handler raised during the call (`quarto.warn`,
+/// `quarto.log.warning`, …) are drained into `diagnostics` right away and
+/// located at this invocation — see [`locate_at_invocation`].
 async fn dispatch_lua_shortcode(
     engine: &mut pampa::lua::LuaShortcodeEngine,
     shortcode: &Shortcode,
     ctx: &ShortcodeContext<'_>,
     resolution_ctx: ResolutionContext,
+    diagnostics: &mut Vec<DiagnosticMessage>,
 ) -> ShortcodeResult {
     let args = shortcode_to_lua_args(shortcode, ctx.metadata);
     let call_ctx = match resolution_ctx {
@@ -808,7 +819,16 @@ async fn dispatch_lua_shortcode(
         ResolutionContext::Inline => pampa::lua::ShortcodeCallContext::Inline,
         ResolutionContext::Text => pampa::lua::ShortcodeCallContext::Text,
     };
-    match engine.call(&shortcode.name, &args, call_ctx).await {
+    let result = engine.call(&shortcode.name, &args, call_ctx).await;
+    // A failed drain leaves the entries for the end-of-transform extraction.
+    if let Ok(raised) = engine.take_diagnostics() {
+        diagnostics.extend(
+            raised
+                .into_iter()
+                .map(|d| locate_at_invocation(d, &shortcode.name, ctx.source_info)),
+        );
+    }
+    match result {
         Some(result) => lua_result_to_shortcode_result(result, ctx.source_info),
         None => {
             let diagnostic = DiagnosticMessageBuilder::warning("Shortcode handler not found")
@@ -825,6 +845,50 @@ async fn dispatch_lua_shortcode(
             })
         }
     }
+}
+
+/// Point a diagnostic a Lua shortcode handler raised at the shortcode's
+/// invocation in the document (bd-28bvg9ab).
+///
+/// Without an element, `quarto.warn` / `quarto.log.warning` locate the
+/// diagnostic at the calling Lua line — a `Generated { by: filter }` the
+/// renderer cannot map to a file position, so the user would get no hint of
+/// *which* `{{< kbd … >}}` was wrong. Such a location (or none) is replaced
+/// by the invocation span, and the Lua line is kept as a note. A location
+/// that already maps into a source (e.g. `quarto.warn(msg, el)` with an
+/// element from the document) is left alone.
+fn locate_at_invocation(
+    mut diag: DiagnosticMessage,
+    name: &str,
+    invocation: &SourceInfo,
+) -> DiagnosticMessage {
+    let lua_site = match &diag.location {
+        None => None,
+        Some(SourceInfo::Generated(g)) if g.from.is_empty() => {
+            if g.by.kind == "filter" {
+                let path = g.by.data.get("filter_path").and_then(|v| v.as_str());
+                let line = g.by.data.get("line").and_then(|v| v.as_u64());
+                path.map(|p| match line {
+                    Some(l) if l > 0 => format!("{p}:{l}"),
+                    _ => p.to_string(),
+                })
+            } else {
+                None
+            }
+        }
+        Some(_) => return diag,
+    };
+    diag.location = Some(invocation.clone());
+    let note = match lua_site {
+        Some(site) => format!("Raised by the `{name}` shortcode handler at `{site}`"),
+        None => format!("Raised by the `{name}` shortcode handler"),
+    };
+    diag.details.push(quarto_error_reporting::DetailItem {
+        kind: quarto_error_reporting::DetailKind::Note,
+        content: note.into(),
+        location: None,
+    });
+    diag
 }
 
 /// Convert a q2 `Shortcode` to pampa's `ShortcodeArgs` for Lua dispatch.
@@ -3817,6 +3881,79 @@ mod tests {
                 panic!("Expected Paragraph");
             }
             assert!(ctx.diagnostics.is_empty());
+        }
+
+        /// bd-28bvg9ab: a handler's `quarto.log.warning` / `quarto.warn`
+        /// becomes a warning located at the shortcode invocation (the Lua
+        /// line it came from is kept as a note), one per call.
+        #[tokio::test]
+        async fn lua_shortcode_warnings_are_located_at_the_invocation() {
+            let tmp = TempDir::new().unwrap();
+            let script_path = write_lua_script(
+                tmp.path(),
+                "kbdish.lua",
+                "return { kbdish = function(args)\n  quarto.log.warning(\"unknown os name\")\n  quarto.warn(\"also warned\")\n  return \"k\"\nend }\n",
+            );
+
+            let transform = ShortcodeResolveTransform::with_lua_support(
+                Vec::new(),
+                vec![make_extension("kbdish", vec![script_path])],
+                make_runtime(),
+                "html".to_string(),
+                None,
+                None,
+            );
+
+            let first_si = SourceInfo::original(FileId(0), 10, 25);
+            let second_si = SourceInfo::original(FileId(0), 40, 55);
+            let mut ast = Pandoc {
+                meta: ConfigValue::default(),
+                blocks: vec![Block::Paragraph(Paragraph {
+                    content: vec![
+                        Inline::Shortcode(Box::new(make_shortcode_with_si(
+                            "kbdish",
+                            vec![],
+                            first_si.clone(),
+                        ))),
+                        Inline::Shortcode(Box::new(make_shortcode_with_si(
+                            "kbdish",
+                            vec![],
+                            second_si.clone(),
+                        ))),
+                    ],
+                    source_info: dummy_source_info(),
+                })],
+            };
+
+            let project = make_test_project();
+            let doc = DocumentInfo::from_path("/project/doc.qmd");
+            let format = Format::html();
+            let binaries = BinaryDependencies::new();
+            let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+            transform.transform(&mut ast, &mut ctx).await.unwrap();
+
+            let got: Vec<(&str, Option<&SourceInfo>)> = ctx
+                .diagnostics
+                .iter()
+                .map(|d| (d.title.as_str(), d.location.as_ref()))
+                .collect();
+            assert_eq!(
+                got,
+                vec![
+                    ("unknown os name", Some(&first_si)),
+                    ("also warned", Some(&first_si)),
+                    ("unknown os name", Some(&second_si)),
+                    ("also warned", Some(&second_si)),
+                ]
+            );
+            for d in &ctx.diagnostics {
+                assert_eq!(d.kind, quarto_error_reporting::DiagnosticKind::Warning);
+                let note = d.details.last().expect("a note naming the Lua line");
+                let text = format!("{:?}", note.content);
+                assert!(text.contains("`kbdish` shortcode handler"), "{text}");
+                assert!(text.contains("kbdish.lua:"), "{text}");
+            }
         }
 
         #[tokio::test]
