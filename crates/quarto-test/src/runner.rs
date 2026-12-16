@@ -110,14 +110,11 @@ impl Drop for ProjectRenderCache {
         if std::env::var("QUARTO_TEST_KEEP_OUTPUTS").is_ok() {
             return;
         }
-        for project in self
-            .projects
-            .values()
-            .filter_map(|result| result.as_ref().ok())
-        {
+        for (project_root, result) in &self.projects {
+            let Ok(project) = result else { continue };
             for output in project.outputs.values().chain(project.fallback.iter()) {
                 if output.error.is_none() {
-                    remove_render_output(output);
+                    remove_project_render_output(project_root, output);
                 }
             }
         }
@@ -153,7 +150,7 @@ impl ProjectRenderCache {
     fn evict(&mut self, project_root: &Path) {
         if let Some(Ok(project)) = self.projects.remove(project_root) {
             for output in project.outputs.values().chain(project.fallback.iter()) {
-                remove_render_output(output);
+                remove_project_render_output(project_root, output);
             }
         }
     }
@@ -787,6 +784,31 @@ fn remove_render_output(output: &RenderOutput) {
     // litter the source tree. The assertions delete nothing.
     for ext in TEX_LEFTOVER_EXTENSIONS {
         let _ = fs::remove_file(output.output_path.with_extension(ext));
+    }
+}
+
+/// Remove a project render's outputs, as [`remove_render_output`] does, plus the TeX leftovers a
+/// project PDF leaves at the project root. A `pdf` book compiles beside its synthetic input, which
+/// is the project root, and copies only the PDF into the output directory, so `keep-tex: true`
+/// leaves `<root>/<title>.tex` there, as Quarto 1 does (LaTeX fix plan 4.1). Cleaning only beside
+/// `_book/<title>.pdf` missed it. Limited to PDF outputs: an HTML project's `_site/index.html`
+/// must not take a real `index.tex` input at the root with it.
+fn remove_project_render_output(project_root: &Path, output: &RenderOutput) {
+    remove_render_output(output);
+    let compiled = output
+        .output_path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+    let beside_root = output.output_path.parent() == Some(project_root);
+    let Some(file_name) = output.output_path.file_name() else {
+        return;
+    };
+    if !compiled || beside_root {
+        return;
+    }
+    let at_root = project_root.join(file_name);
+    for ext in TEX_LEFTOVER_EXTENSIONS {
+        let _ = fs::remove_file(at_root.with_extension(ext));
     }
 }
 
@@ -1742,6 +1764,60 @@ Content here.
             assert!(!dir.path().join(gone).exists(), "{gone} must be removed");
         }
         assert!(dir.path().join("d.qmd").exists(), "the source must stay");
+    }
+
+    #[test]
+    fn project_cleanup_removes_a_pdf_books_kept_tex_at_the_root() {
+        let root = tempfile::TempDir::new().unwrap();
+        let out = root.path().join("_book");
+        fs::create_dir(&out).unwrap();
+        fs::write(out.join("Book.pdf"), "x").unwrap();
+        for name in [
+            "Book.tex",
+            "Book.aux",
+            "Book.log",
+            "index.qmd",
+            "_quarto.yml",
+        ] {
+            fs::write(root.path().join(name), "x").unwrap();
+        }
+        remove_project_render_output(
+            root.path(),
+            &RenderOutput {
+                output_path: out.join("Book.pdf"),
+                error: None,
+                messages: vec![],
+            },
+        );
+        assert!(!out.join("Book.pdf").exists(), "the PDF must be removed");
+        for gone in ["Book.tex", "Book.aux", "Book.log"] {
+            assert!(!root.path().join(gone).exists(), "{gone} must be removed");
+        }
+        for kept in ["index.qmd", "_quarto.yml"] {
+            assert!(root.path().join(kept).exists(), "{kept} is a source");
+        }
+    }
+
+    #[test]
+    fn project_cleanup_spares_a_root_tex_beside_an_html_output() {
+        let root = tempfile::TempDir::new().unwrap();
+        let out = root.path().join("_site");
+        fs::create_dir(&out).unwrap();
+        fs::write(out.join("index.html"), "x").unwrap();
+        fs::write(root.path().join("index.tex"), "x").unwrap();
+        remove_project_render_output(
+            root.path(),
+            &RenderOutput {
+                output_path: out.join("index.html"),
+                error: None,
+                messages: vec![],
+            },
+        );
+        assert!(!out.join("index.html").exists());
+        assert!(
+            root.path().join("index.tex").exists(),
+            "an input, not a leftover"
+        );
     }
 
     #[test]
