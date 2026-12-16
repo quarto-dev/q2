@@ -2,7 +2,7 @@
 title: 'build-wasm.js skips the wasm-bindgen version check on a CRLF Cargo.lock (bd-zjjlbcnv)'
 date: 2026-12-16
 description: 'The lock-version regex in build-wasm.js only matches LF, so on a Windows CRLF checkout the wasm-bindgen CLI check is silently skipped and a mismatched CLI only fails about 13 minutes later; accept CRLF and make an unreadable version fatal.'
-status: done
+status: in-progress  # done once the PR's TS Test Suite passes
 braid:
   strand: bd-zjjlbcnv
 ---
