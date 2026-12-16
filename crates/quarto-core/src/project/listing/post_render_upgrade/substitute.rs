@@ -38,6 +38,13 @@ use crate::project::listing::placeholders::{DESC_REGEX, IMG_REGEX};
 
 use super::reader::{PreviewImage, ReaderOptions, RenderedExtraction, extract};
 
+#[derive(Clone)]
+enum SiblingPreview {
+    Missing,
+    InvalidUtf8,
+    Extracted(RenderedExtraction),
+}
+
 /// Walk every output file, replacing description / image envelope
 /// markers with engine-rendered previews from sibling outputs.
 ///
@@ -48,11 +55,13 @@ use super::reader::{PreviewImage, ReaderOptions, RenderedExtraction, extract};
 /// I/O errors other than `NotFound` propagate up and abort
 /// `post_render` (per plan §"Risks and mitigations" #6: silently
 /// swallowing read errors would mask filesystem misconfiguration).
-/// `NotFound` on a sibling output file emits `Q-12-13` and the L1
-/// fallback is retained.
+/// A missing sibling output retains the L1 fallback. Warn with
+/// `Q-12-13` unless `is_unselected` identifies the href as a project
+/// page outside the current partial render.
 pub fn substitute_listing_placeholders(
     project: &ProjectContext,
     output_paths: &[PathBuf],
+    is_unselected: &dyn Fn(&str) -> bool,
     runtime: &dyn SystemRuntime,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) -> Result<()> {
@@ -67,10 +76,8 @@ pub fn substitute_listing_placeholders(
         .build()
         .map_err(|e| QuartoError::other(format!("IMG_REGEX failed to compile: {e}")))?;
 
-    // Per-call cache keyed on absolute sibling path. Value is
-    // `None` when the sibling was missing (cached so we don't
-    // re-stat); `Some(extraction)` otherwise.
-    let mut cache: HashMap<PathBuf, Option<RenderedExtraction>> = HashMap::new();
+    // Cache reads (including misses) by absolute sibling path.
+    let mut cache: HashMap<PathBuf, SiblingPreview> = HashMap::new();
 
     for host_path in output_paths {
         let bytes = match runtime.file_read(host_path) {
@@ -105,7 +112,7 @@ pub fn substitute_listing_placeholders(
         // by absolute path).
         let after_desc = substitute_descriptions(
             &host_html,
-            host_path,
+            is_unselected,
             project,
             runtime,
             &desc_re,
@@ -143,11 +150,11 @@ pub fn substitute_listing_placeholders(
 
 fn substitute_descriptions(
     host_html: &str,
-    _host_path: &Path,
+    is_unselected: &dyn Fn(&str) -> bool,
     project: &ProjectContext,
     runtime: &dyn SystemRuntime,
     re: &regex::Regex,
-    cache: &mut HashMap<PathBuf, Option<RenderedExtraction>>,
+    cache: &mut HashMap<PathBuf, SiblingPreview>,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) -> Result<String> {
     let mut out = String::with_capacity(host_html.len());
@@ -175,7 +182,7 @@ fn substitute_descriptions(
         })?;
 
         let replacement = match extraction {
-            Some(rx) => match rx.first_para_html.as_deref() {
+            SiblingPreview::Extracted(rx) => match rx.first_para_html.as_deref() {
                 Some(s) if !s.is_empty() => {
                     let opts = ReaderOptions {
                         max_length: if max_length == 0 {
@@ -199,8 +206,10 @@ fn substitute_descriptions(
                 }
                 _ => keep_description_fallback(inner, &href, diagnostics),
             },
-            // Sibling missing.
-            None => keep_description_fallback(inner, &href, diagnostics),
+            SiblingPreview::Missing if is_unselected(&href) => inner.to_string(),
+            SiblingPreview::Missing | SiblingPreview::InvalidUtf8 => {
+                keep_description_fallback(inner, &href, diagnostics)
+            }
         };
 
         out.push_str(&replacement);
@@ -221,7 +230,7 @@ fn substitute_images(
     project: &ProjectContext,
     runtime: &dyn SystemRuntime,
     re: &regex::Regex,
-    cache: &mut HashMap<PathBuf, Option<RenderedExtraction>>,
+    cache: &mut HashMap<PathBuf, SiblingPreview>,
 ) -> Result<String> {
     let mut out = String::with_capacity(host_html.len());
     let mut last_end = 0usize;
@@ -250,7 +259,10 @@ fn substitute_images(
             ))
         })?;
 
-        let preview = extraction.as_ref().and_then(|rx| rx.preview_image.clone());
+        let preview = match extraction {
+            SiblingPreview::Extracted(rx) => rx.preview_image,
+            SiblingPreview::Missing | SiblingPreview::InvalidUtf8 => None,
+        };
 
         let replacement = if let Some(pi) = preview {
             // Engine-rendered preview image found.
@@ -387,15 +399,13 @@ fn resolve_preview_url(
 // ─────────────────────────────────────────────────────────────────
 
 /// Read+extract `path`, caching the result by absolute path.
-/// Returns `Ok(None)` when the file is missing (cached as a miss
-/// so subsequent envelopes referencing the same sibling don't
-/// re-stat); `Ok(Some(extraction))` on success. Other I/O errors
-/// surface as `Err`.
+/// Keeps missing files distinct from present files without valid UTF-8.
+/// I/O errors other than `NotFound` surface as `Err`.
 fn read_or_cached(
     path: &Path,
     runtime: &dyn SystemRuntime,
-    cache: &mut HashMap<PathBuf, Option<RenderedExtraction>>,
-) -> std::result::Result<Option<RenderedExtraction>, RuntimeError> {
+    cache: &mut HashMap<PathBuf, SiblingPreview>,
+) -> std::result::Result<SiblingPreview, RuntimeError> {
     let key = path.to_path_buf();
     if let Some(cached) = cache.get(&key) {
         return Ok(cached.clone());
@@ -408,11 +418,11 @@ fn read_or_cached(
                 // HTML stored on the extraction.
                 let mut rx = extract(&html, &ReaderOptions::default());
                 rx.cached_html = Some(html);
-                Some(rx)
+                SiblingPreview::Extracted(rx)
             }
-            Err(_) => None,
+            Err(_) => SiblingPreview::InvalidUtf8,
         },
-        Err(RuntimeError::Io(e)) if e.kind() == ErrorKind::NotFound => None,
+        Err(RuntimeError::Io(e)) if e.kind() == ErrorKind::NotFound => SiblingPreview::Missing,
         Err(e) => {
             return Err(e);
         }
@@ -460,6 +470,22 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::TempDir;
+
+    /// Run the substitution pass as a full render for these extraction tests.
+    fn substitute_listing_placeholders(
+        project: &ProjectContext,
+        output_paths: &[PathBuf],
+        runtime: &dyn SystemRuntime,
+        diagnostics: &mut Vec<DiagnosticMessage>,
+    ) -> Result<()> {
+        super::substitute_listing_placeholders(
+            project,
+            output_paths,
+            &|_| false,
+            runtime,
+            diagnostics,
+        )
+    }
 
     /// bd-scheme-href-path-normalized-w5zya82r — a preview `src` with
     /// any scheme is already absolute and passes through untouched.

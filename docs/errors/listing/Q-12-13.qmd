@@ -23,7 +23,9 @@ derives one from the rendered page: its first paragraph. This warning
 fires when Quarto found a first paragraph in the document *before*
 rendering but cannot find one in the rendered output: the output has
 only non-preview content (headings, raw HTML, ...), or the render did
-not produce a file Quarto could inspect.
+not produce a file Quarto could inspect. If a partial render did not
+select the listed page and its HTML does not exist yet, Quarto uses the
+fallback without warning.
 
 The item still appears in the listing, showing the paragraph Quarto
 found before rendering.
@@ -37,8 +39,7 @@ Common causes:
 
 - **A custom render path** (filter, post-processor) removed or wrapped
   the paragraph the preview pass would have used.
-- **The item's rendered output is missing** — for example, a partial
-  render that did not render the listed document.
+- **The item's expected rendered output is missing.**
 
 ## How to fix
 

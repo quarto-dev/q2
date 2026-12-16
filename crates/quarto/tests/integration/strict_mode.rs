@@ -263,6 +263,61 @@ fn strict_json_errors_kind_is_error() {
     }
 }
 
+fn listing_project() -> TempDir {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    write_file(
+        &dir.join("_quarto.yml"),
+        "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\nwebsite:\n  search: false\n",
+    );
+    write_file(
+        &dir.join("index.qmd"),
+        "---\ntitle: Listing\nlisting:\n  contents: posts/*.qmd\n---\n",
+    );
+    write_file(&dir.join("posts").join("first.qmd"), CLEAN_DOC);
+    write_file(
+        &dir.join("posts").join("second.qmd"),
+        "---\ntitle: Second post\n---\n\nFallback text for the second post.\n",
+    );
+    temp
+}
+
+#[test]
+fn strict_partial_listing_uses_unselected_pages_fallback_without_warning() {
+    let temp = listing_project();
+    let dir = canonical(temp.path());
+    let result = run_q2_render(&dir, &["--strict", "posts/first.qmd"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+
+    let site = dir.join("_site");
+    let listing = std::fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(listing.contains("Fallback text for the second post."));
+    assert!(site.join("posts").join("first.html").is_file());
+    assert!(!site.join("posts").join("second.html").exists());
+    assert!(result.status.success(), "stderr:\n{stderr}");
+    assert!(!stderr.contains("Q-12-13"), "stderr:\n{stderr}");
+}
+
+#[test]
+fn strict_partial_listing_warns_when_existing_html_has_no_preview() {
+    let temp = listing_project();
+    let dir = canonical(temp.path());
+    // The sibling was not selected, but its output exists and cannot
+    // supply a paragraph. This is not a routine missing-file fallback.
+    write_file(
+        &dir.join("_site").join("posts").join("second.html"),
+        "<html><body><main class=\"content\"><h2>Heading only</h2></main></body></html>",
+    );
+    let result = run_q2_render(&dir, &["--strict", "posts/first.qmd"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+
+    assert_eq!(result.status.code(), Some(1), "stderr:\n{stderr}");
+    assert!(
+        stderr.contains("Q-12-13") && stderr.contains("posts/second.html"),
+        "stderr:\n{stderr}"
+    );
+}
+
 /// Project render: a warning in one page of an otherwise-clean
 /// project exits 0 without `--strict` and non-zero with it.
 #[test]
