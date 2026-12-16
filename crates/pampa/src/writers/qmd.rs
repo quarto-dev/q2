@@ -1390,7 +1390,15 @@ fn cell_has_simple_content(content: &[Block]) -> bool {
 fn table_can_use_pipe_format(table: &Table) -> bool {
     // GH #1335: pipe tables have no row-head columns; only a list-table's
     // `header-cols` can express them.
-    if table_rowhead_columns(table) > 0 {
+    if table.bodies.iter().any(|b| b.rowhead_columns > 0) {
+        return false;
+    }
+
+    // Nor several bodies, body attributes or intermediate head rows: only
+    // a list-table's `.list-table-body` rows can (GH #1334). This also
+    // keeps a body's head rows, which the checks below don't look at,
+    // out of pipe tables (bd-ao03uwvm).
+    if (0..table.bodies.len()).any(|i| body_needs_nested_form(table, i)) {
         return false;
     }
 
@@ -1462,15 +1470,20 @@ fn table_can_use_pipe_format(table: &Table) -> bool {
 }
 
 /// The number of row-head columns to write as a list-table's
-/// `header-cols`. A list-table has one body; for a table with several,
-/// the largest count wins.
+/// `header-cols`: the first body's. A later body with a different count
+/// sets its own (GH #1334).
 fn table_rowhead_columns(table: &Table) -> usize {
-    table
-        .bodies
-        .iter()
-        .map(|b| b.rowhead_columns)
-        .max()
-        .unwrap_or(0)
+    table.bodies.first().map_or(0, |b| b.rowhead_columns)
+}
+
+/// Whether body `idx` of `table` is written as a `.list-table-body` row
+/// rather than as plain rows of the list-table (GH #1334). The reader
+/// puts plain rows into the body before the first nested table, or into
+/// the nested table's body after it, so only the first body can be plain
+/// rows, and only if it has nothing a plain row can't carry.
+fn body_needs_nested_form(table: &Table, idx: usize) -> bool {
+    let body = &table.bodies[idx];
+    idx > 0 || !is_empty_attr(&body.attr) || !body.head.is_empty()
 }
 
 /// Convert Alignment to character code for list-table
@@ -1642,22 +1655,76 @@ fn write_list_table(
         writeln!(buf)?;
     }
 
-    // Collect all rows
-    let mut all_rows: Vec<&Row> = Vec::new();
-    for row in &table.head.rows {
-        all_rows.push(row);
-    }
-    for body in &table.bodies {
-        for row in &body.body {
-            all_rows.push(row);
+    // The head rows, then the bodies, then the foot rows. A body that a
+    // plain row can't express is a `.list-table-body` row (GH #1334); the
+    // foot rows after it join it on reading, and `footer-rows` moves them
+    // back out.
+    write_list_table_rows(table.head.rows.iter(), buf, ctx)?;
+    let header_cols = table_rowhead_columns(table);
+    for (idx, body) in table.bodies.iter().enumerate() {
+        if body_needs_nested_form(table, idx) {
+            write_list_table_body(body, header_cols, buf, ctx)?;
+        } else {
+            write_list_table_rows(body.body.iter(), buf, ctx)?;
         }
     }
-    for row in &table.foot.rows {
-        all_rows.push(row);
-    }
+    write_list_table_rows(table.foot.rows.iter(), buf, ctx)?;
 
-    // Write each row as a bullet list item containing a nested bullet list of cells
-    for row in all_rows {
+    writeln!(buf, ":::")?;
+    Ok(())
+}
+
+/// Write a table body as a list-table row holding a `.list-table-body`
+/// div (GH #1334). The div carries the body's attributes, `header-rows`
+/// for its intermediate head rows, and `header-cols` when the body's
+/// row-head columns differ from the table's.
+fn write_list_table_body(
+    body: &quarto_pandoc_types::table::TableBody,
+    table_header_cols: usize,
+    buf: &mut dyn std::io::Write,
+    ctx: &mut QmdWriterContext,
+) -> std::io::Result<()> {
+    let (id, classes, own_kvs) = &*body.attr;
+    let mut div_classes = vec!["list-table-body".to_string()];
+    div_classes.extend(classes.iter().cloned());
+    let mut kvs: LinkedHashMap<String, String> = LinkedHashMap::new();
+    if !body.head.is_empty() {
+        kvs.insert("header-rows".to_string(), body.head.len().to_string());
+    }
+    if body.rowhead_columns != table_header_cols {
+        kvs.insert("header-cols".to_string(), body.rowhead_columns.to_string());
+    }
+    for (k, v) in own_kvs {
+        if !kvs.contains_key(k) {
+            kvs.insert(k.clone(), v.clone());
+        }
+    }
+    write!(buf, "* ::: ")?;
+    write_attr(&(id.clone(), div_classes, kvs), buf, ctx)?;
+    writeln!(buf)?;
+
+    // The rows, indented to stay inside the outer row's list item.
+    let mut rows_buf = Vec::<u8>::new();
+    write_list_table_rows(body.head.iter().chain(body.body.iter()), &mut rows_buf, ctx)?;
+    for line in String::from_utf8_lossy(&rows_buf).lines() {
+        if line.is_empty() {
+            writeln!(buf)?;
+        } else {
+            writeln!(buf, "  {}", line)?;
+        }
+    }
+    writeln!(buf, "  :::")?;
+    Ok(())
+}
+
+/// Write each row as a bullet list item containing a nested bullet list
+/// of cells.
+fn write_list_table_rows<'a>(
+    rows: impl Iterator<Item = &'a Row>,
+    buf: &mut dyn std::io::Write,
+    ctx: &mut QmdWriterContext,
+) -> std::io::Result<()> {
+    for row in rows {
         // Each row is "* - cell1\n  - cell2\n..."
         // A row's cells are one inner list, so its looseness decides whether
         // a cell's text reads as Para or Plain. A loose row gets a blank line
@@ -1760,7 +1827,6 @@ fn write_list_table(
         }
     }
 
-    writeln!(buf, ":::")?;
     Ok(())
 }
 

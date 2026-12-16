@@ -1,0 +1,60 @@
+---
+title: "List-table body option is ignored"
+description: "An option on a list-table's table body has no effect: an attribute span before the body, or `aligns`/`widths` on it."
+code: Q-2-65
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-65` — List-table body option is ignored
+
+> A list-table row that is a table starts a new table body. Attributes
+> in an empty span before that row, and `aligns` or `widths` on the
+> body, have no effect.
+
+## What this means
+
+A row of a list-table can be a table instead of a list of cells: a
+nested `.list-table-body` div, or a pipe table. Its rows become a new
+table body (`<tbody>` in HTML). Two options are ignored there:
+
+- **An attribute span before the body.** In an ordinary row, an empty
+  span before the cells, `- []{.highlight}`, sets the row's attributes.
+  A table body is not a row, so a span before it is dropped.
+- **`aligns` and `widths` on the body.** Columns belong to the whole
+  table, so only the outer `.list-table` div sets them.
+
+```markdown
+::: {.list-table aligns="l,r"}
+- - Fish
+  - Count
+- []{.highlight}
+  ::: {.list-table-body widths="1,1"}
+  - - Cod
+    - 12
+  :::
+:::
+```
+
+## How to fix
+
+Put the attributes on the body's own div, and set `aligns` and
+`widths` on the outer list-table:
+
+```markdown
+::: {.list-table aligns="l,r" widths="1,1"}
+- - Fish
+  - Count
+- ::: {.list-table-body .highlight}
+  - - Cod
+    - 12
+  :::
+:::
+```
+
+## Related errors
+
+- [`Q-2-35`](Q-2-35.qmd) — a list-table div with an invalid structure.

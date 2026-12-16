@@ -105,6 +105,66 @@ Rows that contain merged cells therefore have fewer list items than other rows:
 
 Here `Region` fills the first column of both header rows, and `2020` spans the two columns above `Number` and `Share`.
 
+### Multiple bodies
+
+A table can have several bodies, each a group of rows (a `<tbody>` in HTML).
+To start a new body, make a row a table instead of a list of cells: a nested div with the class `list-table-body`, or a pipe table.
+The nested table's rows go into the new body, and the attributes of a `list-table-body` div go on the body:
+
+```markdown
+::: {.list-table}
+- - Fish
+  - Ocean
+- ::: {.list-table-body .arctic}
+  - - Arctic char
+    - Arctic
+  :::
+- |               |           |
+  |---------------|-----------|
+  | Cod           | Atlantic  |
+  | Notothenioids | Antarctic |
+:::
+```
+
+This table has one header row and two bodies.
+The pipe table's header row is empty, so it adds no row.
+
+A `list-table-body` div takes the same attributes as a `list-table` div, except for those that belong to the whole table:
+
+- `header-rows` defaults to `0`.
+  A value above `0` makes the body's first rows header rows inside the body, such as a heading for a group of rows.
+  A pipe table's header row, unless it is empty, works the same way.
+- `header-cols` defaults to the table's `header-cols`.
+- `aligns` and `widths` are ignored ([`Q-2-65`](../../errors/markdown/Q-2-65.qmd)); set them on the outer `list-table` div.
+- A body can't have a caption, a footer, or bodies of its own ([`Q-2-35`](../../errors/markdown/Q-2-35.qmd)).
+
+```markdown
+::: {.list-table header-cols="1"}
+- - Model
+  - Year
+- ::: {.list-table-body header-rows="1"}
+  - - []{colspan="2"} United States
+  - - Viper
+    - 2017
+  :::
+- ::: {.list-table-body header-rows="1"}
+  - - []{colspan="2"} Italy
+  - - 458 Speciale
+    - 2015
+  :::
+:::
+```
+
+Rows after a nested body join that body, not a new one.
+The table's `header-rows` come from the start of the first body, and its `footer-rows` from the end of the last one.
+On its own, outside a list table, a `list-table-body` div is a list table with no header rows.
+
+This syntax comes from [pandoc-ext/list-table](https://github.com/pandoc-ext/list-table), which Quarto 1 uses.
+Quarto 2 differs from it in two ways:
+
+- **Header rows of a nested table.** Quarto 1 drops them; Quarto 2 keeps them as the body's header rows.
+- **`header-cols`.** Quarto 1 applies it to the first body only; Quarto 2 applies it to every body.
+
 ## Pipe tables
 
 Simple tables can also use Markdown's pipe syntax:
