@@ -70,7 +70,9 @@ const projectB = { ...projectA, id: 'project-b', indexDocId: 'automerge:b', desc
 const fileA: FileEntry = { path: 'a.qmd', docId: 'doc-a' };
 const fileB: FileEntry = { path: 'b.qmd', docId: 'doc-b' };
 
-function renderLifecycle() {
+function renderLifecycle(
+  resolveAuthorId: (indexDocId: string) => Promise<string | null | undefined> = async () => 'author',
+) {
   const projectSetState: CollectionSetsState = {
     status: 'loading',
     collections: [],
@@ -82,7 +84,7 @@ function renderLifecycle() {
   const navigateToProjectSelector = vi.fn();
   const view = renderHook(() => useWorkspaceProjectLifecycle({
     active: true,
-    resolveAuthorId: async () => 'author',
+    resolveAuthorId,
     screenName: 'Test User',
     cursorColor: '#123456',
     projectSetStateRef: { current: projectSetState },
@@ -276,6 +278,30 @@ describe('useWorkspaceProjectLifecycle connection snapshots', () => {
 
     expect(result.current.connectionError).toBe('index document is unavailable');
     expect(result.current.lastOpenAttempt).toEqual({ project: projectB, filePathOverride: 'docs/intro.qmd' });
+  });
+
+  // The author lookup throws on a server error (authService.resolveAuthorId);
+  // the Retry offered with that error must reopen this project, not the one
+  // an earlier failed open recorded.
+  it('records an open that fails in the author lookup as the retry target', async () => {
+    const { result } = renderLifecycle(async (indexDocId) => {
+      if (indexDocId === projectB.indexDocId) throw new Error('author lookup failed: 500');
+      return 'author';
+    });
+    h.connect.mockRejectedValueOnce(new Error('index document is unavailable'));
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectA, result.current.operationGenerationRef.current),
+      ).rejects.toThrow('index document is unavailable');
+    });
+
+    await act(async () => {
+      await expect(
+        result.current.openProject(projectB, result.current.operationGenerationRef.current, 'b.qmd'),
+      ).rejects.toThrow('author lookup failed: 500');
+    });
+
+    expect(result.current.lastOpenAttempt).toEqual({ project: projectB, filePathOverride: 'b.qmd' });
   });
 });
 

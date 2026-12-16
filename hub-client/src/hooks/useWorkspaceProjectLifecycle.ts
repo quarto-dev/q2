@@ -172,14 +172,15 @@ export function useWorkspaceProjectLifecycle({
     onTeardown?.(teardownWorkspace);
   }, [onTeardown, teardownWorkspace]);
 
-  // A failed open is recorded as the retry target for the home's error
-  // banner, whether the open came from a selector click or a URL.
+  // A failed open, author lookup included, is recorded as the retry target
+  // for the home's error banner, whether the open came from a selector
+  // click or a URL.
   const openProject = useCallback(async (targetProject: ProjectEntry, generation: number, filePathOverride?: string) => {
-    const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
-    if (!operationIsCurrent(generation) || newAuthorId === null) return false;
-    clearConnectionSnapshot();
     let loaded: Awaited<ReturnType<typeof connectAndLoadContents>>;
     try {
+      const newAuthorId = await resolveAuthorId(targetProject.indexDocId);
+      if (!operationIsCurrent(generation) || newAuthorId === null) return false;
+      clearConnectionSnapshot();
       loaded = await connectAndLoadContents(
         targetProject.syncServer,
         targetProject.indexDocId,
