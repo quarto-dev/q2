@@ -445,7 +445,7 @@ vi.mock('./components/ProjectsHome', () => ({
 }));
 
 vi.mock('./components/ProjectSelector', () => ({
-  default: () => <div data-testid="project-selector-stub" />,
+  default: (props: { error?: string | null }) => <div data-testid="project-selector-stub">{props.error}</div>,
 }));
 
 vi.mock('./components/InviteLanding', () => ({
@@ -1149,6 +1149,8 @@ describe('workspace routing and connection lifecycle', () => {
     });
     await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
     expect(mocks.connect).toHaveBeenCalledTimes(2);
+    expect(mocks.connect.mock.calls[1].slice(0, 2)).toEqual([ENTRY.syncServer, ENTRY.indexDocId]);
+    expect(window.location.hash).toBe('#/p/p1');
   });
 
   it('shows "Project not found" without a Retry after leaving an open project', async () => {
@@ -1190,6 +1192,27 @@ describe('workspace routing and connection lifecycle', () => {
       mocks.homeProps.current!.onRetry!();
     });
     expect(mocks.collectionSetsActions.retry).toHaveBeenCalledOnce();
+  });
+
+  // The classic selector has no Retry, so the list error has nothing to
+  // offer over the reason the link failed.
+  it('keeps "Project not found" on the classic selector when the project list failed too', async () => {
+    localStorage.setItem('qh-ui-variant', 'classic');
+    mocks.auth.loading = false;
+    mocks.auth.auth = ADA;
+    mocks.collectionStatus = 'error';
+    mocks.collectionError = 'Could not reach the sync server.';
+    mocks.projectStorageGet.mockResolvedValue(undefined);
+    window.location.hash = '#/p/missing';
+    const view = render(<App />);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByTestId('project-selector-stub').textContent).toBe(
+      'Project not found. It may have been deleted.',
+    );
   });
 });
 

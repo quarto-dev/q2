@@ -965,8 +965,10 @@ function Workspace({
   // the collections initialization. A project-open failure
   // (`connectionError`) takes precedence, since it is the more recent,
   // user-triggered one, unless it has no Retry and the root failed too:
-  // then the root failure and its Retry show. Ephemeral preview boots
-  // show nothing: the preview works without a project set.
+  // then the root failure and its Retry show. The classic selector has no
+  // Retry, so it shows the project-open failure whenever there is one.
+  // Ephemeral preview boots show nothing: the preview works without a
+  // project set.
   const projectSetError =
     !ephemeralHub && projectSetState.status === 'error'
       ? (projectSetState.error ?? 'Could not load your project list.')
@@ -1025,7 +1027,7 @@ function Workspace({
             <ProjectSelector
               onSelectProject={handleSelectProject}
               onProjectCreated={handleProjectCreated}
-              error={homeError}
+              error={connectionError ?? projectSetError}
               onSignOut={signedIn ? logout : undefined}
               authEmail={auth?.email}
               authPicture={auth?.picture}
