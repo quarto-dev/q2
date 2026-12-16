@@ -1126,6 +1126,13 @@
     "docs_url": "https://quarto.org/docs/errors/listing/Q-12-26",
     "since_version": "99.9.9"
   },
+  "Q-12-27": {
+    "subsystem": "listing",
+    "title": "Unknown Listing categories Value",
+    "message_template": "A listing's `categories:` is not `true`, `false`, `numbered`, `unnumbered` or `cloud`. The categories sidebar is shown as the numbered list, as in Quarto 1.",
+    "docs_url": "https://quarto.org/docs/errors/listing/Q-12-27",
+    "since_version": "99.9.9"
+  },
   "Q-13-1": {
     "subsystem": "navigation",
     "title": "Sidebar references missing document",

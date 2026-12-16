@@ -175,6 +175,21 @@ A `default` or `grid` listing with more items than its `page-size:`
 shows one page at a time, with page links below it. The default page
 size is 25 for `default` listings, 18 for `grid` and 30 for `table`.
 
+A listing's `categories:` option adds a categories sidebar to the page
+margin and picks its style:
+
+| `categories:` | Sidebar |
+|---|---|
+| `true` or `numbered` | A list of categories, each with its item count, after an "All" entry |
+| `unnumbered` | A list of categories without counts |
+| `cloud` | A word cloud, sized by how many items carry each category |
+| `false` (the default) | No sidebar |
+
+Any other value is treated as `numbered`, with a warning
+([`Q-12-27`](/errors/listing/Q-12-27.qmd)). When a page has several
+listings, the sidebar counts the items of every listing that turns it
+on, and takes its style from the first one.
+
 When `categories:` is on, clicking a category — in the sidebar list or
 on an item — narrows the listing to the items in that category, and a
 "No matching items" message stands in when nothing matches. The current
