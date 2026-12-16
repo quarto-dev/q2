@@ -25,6 +25,7 @@ pub fn hermetic_host_cfg() -> TunnelHostConfig {
 pub fn hermetic_client_cfg() -> TunnelClientConfig {
     TunnelClientConfig {
         preset: EndpointPreset::HermeticLoopback,
+        ..Default::default()
     }
 }
 

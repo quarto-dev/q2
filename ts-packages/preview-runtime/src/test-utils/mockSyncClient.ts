@@ -44,6 +44,7 @@ export interface MockSyncClient {
   // Standard SyncClient methods
   connect(syncServerUrl: string, indexDocId: string): Promise<FileEntry[]>;
   disconnect(): Promise<void>;
+  stopNetwork(): void;
   isConnected(): boolean;
   isFileBinary(path: string): boolean;
   getFileContent(path: string): string | null;
@@ -147,6 +148,10 @@ export function createMockSyncClient(
         callbacks.onFileRemoved(path);
       }
       connected = false;
+      callbacks.onConnectionChange?.(false);
+    },
+
+    stopNetwork(): void {
       callbacks.onConnectionChange?.(false);
     },
 

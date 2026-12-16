@@ -3,7 +3,7 @@ title: 'Flanking rules for `*` `_` `~` `^`: whitespace-adjacent delimiters are l
 date: 2026-09-25
 date-modified: 2026-09-25
 description: 'Makes `*`, `_`, `~` and `^` delimiters flanked by whitespace literal text rather than silently pairing them into emphasis or sub- and superscript, so `a * b` stops failing or pairing.'
-status: in-progress  # tiers 1 and 2 implemented on `braid/bd-star-as-str-qigl02pz-tree-sitter-qmd-parse`, not pushed
+status: done  # verified 2026-12-15 against main 8a1eeafc2: tiers 1-2 merged in #731 (scanner.c flanking rules, test/corpus/flanking-delimiters.txt, roundtrip fixtures); tier 3 is bd-unmatched-opener-literal-dni5aiwd; unchecked follow-ups below are out of scope
 braid:
   strand: bd-star-as-str-qigl02pz  # this plan; also tracks bd-whitespace-flanked-delimiters-0ncy8bgq (closed by tier 2)
   priority: P2

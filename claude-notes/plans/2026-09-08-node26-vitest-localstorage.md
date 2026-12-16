@@ -2,7 +2,7 @@
 title: 'hub-client vitest: 23 tests fail under Node 26 — `localStorage` global undefined (bd-lh30hlvd)'
 date: 2026-09-08
 description: 'Makes the Node 24 pin enforced in the repo, with an `xtask` version check and `engine-strict` in `.npmrc`, after Node 26 broke hub-client vitest tests through an undefined `localStorage` global.'
-status: in-progress  # Executing — direction agreed with the user on 2026-09-08 (see § Decision).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #664 (1c0fe1c67): xtask node_version.rs preflight, root .npmrc engine-strict, claude-notes/instructions/node-version.md; vitest-5/shim deferred to bd-s84z961e
 braid:
   strand: bd-lh30hlvd
   priority: P2

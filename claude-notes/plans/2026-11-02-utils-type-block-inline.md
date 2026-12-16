@@ -1,6 +1,7 @@
 ---
 title: "pandoc.utils.type: report Block, Inline and Attr like Pandoc"
 date: 2026-11-02
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1022 (658fc1084): pampa lua/utils.rs, tests in test_lua_utils.rs
 description: Make `pandoc.utils.type` return Pandoc's `__name` for elements and Attr instead of the element tag or a Rust type name.
 ---
 

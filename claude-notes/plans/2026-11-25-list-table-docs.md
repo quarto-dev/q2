@@ -2,7 +2,7 @@
 title: 'docs: document list-table attributes and fix the Q-2-35 advice'
 date: 2026-11-25
 description: 'The Tables guide was a TBD stub, and the Q-2-35 page told authors to use the same number of cells in every row, which merged cells contradict. Document the list-table and cell attributes and correct the error page.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1389 (258cf7a9a): docs/guides/authoring/tables.qmd and Q-2-35 page
 ---
 
 **Braid:** bd-cquh3j83

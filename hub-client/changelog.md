@@ -30,6 +30,12 @@ WASM rebuild is needed for a changelog-only edit.
 - [`93c097876`](https://github.com/quarto-dev/q2/commits/93c097876): Offer Retry on the projects home when a saved project opened from a link fails to connect or load, and keep the error when another project was open
 - [`14e6d2bff`](https://github.com/quarto-dev/q2/commits/14e6d2bff): Show the error on the projects home when a project fails to open, instead of returning there silently
 
+### 2026-12-14
+
+- [`30bc5c994`](https://github.com/quarto-dev/q2/commits/30bc5c994): When a `q2 preview` session ends, the editor page now stays open instead of returning to the project selector
+- [`6ccbb1940`](https://github.com/quarto-dev/q2/commits/6ccbb1940): The markup, split, and preview buttons in the document header are disabled when no file is open
+- [`71543078e`](https://github.com/quarto-dev/q2/commits/71543078e): Embedded hosts can now use the responsive sidebar drawer and its controller hook in their own layouts
+
 ### 2026-12-10
 
 - [`51d1a0220`](https://github.com/quarto-dev/q2/commits/51d1a0220): Comments in the preview editor can now be edited from their bubble with the new edit button

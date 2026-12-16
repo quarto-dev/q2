@@ -2,7 +2,7 @@
 title: 'Block-level editorial marks: `::: ++` / `::: --` / `::: >>`'
 date: 2026-09-24
 description: 'Adds block-level `::: ++`, `::: --` and `::: >>` editorial divs to the grammar, reusing the fenced-div note machinery and factoring out the shared closer tail so future sigil constructs are small local changes.'
-status: done  # **Implemented** (2026-09-24) on `braid/bd-an9gkxnp-qmd-block-level-editorial`: all phases done, `cargo xtask verify` green. Awaiting review/merge. Commits: `5337b87ef` (Phase 1), `3f8ac499c` (bd-2281lkrx panic fix), `54824ea1b` (Phases 2/2b/3), `aad95cb70` (Phase 4).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #723 (5337b87ef, 54824ea1b, aad95cb70)
 braid:
   strand: bd-an9gkxnp  # follow-up: bd-t1avfz0n (q2-preview block-comment chrome)
   priority: P2

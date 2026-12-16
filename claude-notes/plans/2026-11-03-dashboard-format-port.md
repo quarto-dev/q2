@@ -2,7 +2,7 @@
 title: 'Port the Quarto 1 dashboard format (bd-dashboard-format-k21hd4vy)'
 date: 2026-11-03
 description: 'Plan for `format: dashboard` in Q2: dashboard CustomNodes built by a sugar transform and lowered to bslib markup by a resolve transform, vendored bslib SCSS/JS, a per-format defaults layer, and a React preview mirror.'
-status: in-progress  # Phases 0-9 and docs first pass done 2026-11-04; in review
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1055: crates/quarto-core/src/dashboard/, tests dashboard_goldens/format/preview/website.rs, docs/dashboards/; deferred items (D7 Jupyter forwarding, bd-uqma6gec) tracked elsewhere
 braid:
   strand: bd-dashboard-format-k21hd4vy
 ---

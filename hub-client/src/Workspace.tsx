@@ -39,6 +39,7 @@ import {
   createNewProject,
   getProjectChoices,
   createProject as wasmCreateProject,
+  stopNetwork,
   type EditorContentChange,
 } from '@quarto/preview-runtime';
 import * as projectStorage from './services/projectStorage';
@@ -64,7 +65,7 @@ import { isEphemeralStorage } from './services/ephemeralStorage';
 import { repositoryConnectionPolicy } from './services/repositoryPolicy';
 import { resolveEditorRuntime } from './services/editorRuntime';
 import { probeHealth, startEphemeralServerWatchdog } from './services/ephemeralServerWatchdog';
-import { flush as flushProjectSets } from './services/projectSetService';
+import { disconnect as disconnectProjectSet, flush as flushProjectSets } from './services/projectSetService';
 import { fetchPreviewSessionConfig } from './services/previewConfig';
 import {
   disconnectProjectForRuntime,
@@ -170,7 +171,6 @@ function Workspace({
     lastOpenAttempt,
     operationGenerationRef,
     operationIsCurrent,
-    teardownWorkspace,
     openProject,
     disconnectForRoute,
     connectToSharedProject,
@@ -212,15 +212,19 @@ function Workspace({
   // Preview sessions: a dead per-run server never returns on this page's
   // port, and a stale tab retrying it starves the next server's
   // WebSocket handshakes in Firefox (bd-ug0doz5q). Stop retrying once
-  // /health says it is gone; reload if it comes back.
+  // /health says it is gone, but leave the open project on screen
+  // rather than dropping to the project selector; reload if it comes back.
   useEffect(() => {
     if (!active || !runtime.serverApis.health || !isEphemeralStorage()) return;
     return startEphemeralServerWatchdog({
       checkHealth: probeHealth,
-      teardown: teardownWorkspace,
+      teardown: async () => {
+        stopNetwork();
+        await disconnectProjectSet();
+      },
       onServerBack: () => window.location.reload(),
     });
-  }, [active, runtime.serverApis.health, teardownWorkspace]);
+  }, [active, runtime.serverApis.health]);
 
   // While sync is online, keep the sliding session alive: WS traffic
   // never slides the server-side idle window (validate-once at

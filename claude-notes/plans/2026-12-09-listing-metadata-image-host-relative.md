@@ -2,7 +2,7 @@
 title: 'listings: publish meta.listings item image relative to the host page'
 date: 2026-12-09
 description: 'The image of a listing item in meta.listings is now relative to the host page, as path already is, so pandoc.Image(it.image) works on pages in subfolders.'
-status: done
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1559 (host_relative_url for item image in crates/quarto-core/src/project/listing/metadata.rs, with unit test)
 braid:
   strand: bd-gke1lqjm
   priority: P2

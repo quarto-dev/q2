@@ -37,6 +37,10 @@
 //!   fetch) is reported on `StaticServerConfig::page_requests`, which
 //!   is how lazy code execution learns what the user is looking at
 //!   (plan Phase 3b).
+//! - `GET /__q2-preview/page?path=<source>[&wait=true]` maps a source
+//!   file to its page by asking the session ([`super::page_lookup`];
+//!   bd-0eu69rf6). Mounted only when the config carries a
+//!   [`PageLookup`]. Tests: `tests/integration/static_page_lookup.rs`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -53,6 +57,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::{BroadcastStream, WatchStream};
 
+use super::page_lookup::{LookupError, PAGE_PATH, PageLookup, PageStatus};
 use super::reload::ReloadHub;
 use crate::PdfjsTree;
 
@@ -129,6 +134,8 @@ pub struct StaticServerConfig {
     pub page_requests: Option<tokio::sync::mpsc::Sender<PathBuf>>,
     /// The pdf.js tree to serve under [`PDFJS_PREFIX`]; `None` serves raw PDFs as before.
     pub pdfjs: Option<PdfjsTree>,
+    /// Where [`PAGE_PATH`] lookups go; `None` leaves the route unmounted.
+    pub page_lookup: Option<PageLookup>,
 }
 
 #[derive(Clone)]
@@ -177,11 +184,90 @@ pub fn build_router(config: StaticServerConfig, hub: ReloadHub) -> Router {
         page_requests: config.page_requests,
         pdfjs: config.pdfjs,
     };
-    Router::new()
+    let mut router = Router::new()
         .route(EVENTS_PATH, get(events))
-        .route(CLIENT_PATH, get(client_script))
-        .fallback(serve_path)
-        .with_state(state)
+        .route(CLIENT_PATH, get(client_script));
+    if let Some(lookup) = config.page_lookup {
+        router = router.route(
+            PAGE_PATH,
+            get(move |query| page_lookup(lookup.clone(), query)),
+        );
+    }
+    router.fallback(serve_path).with_state(state)
+}
+
+/// The query of [`PAGE_PATH`]. Both fields are optional here so that a
+/// missing one is our 400 with a message, not the extractor's.
+#[derive(serde::Deserialize)]
+struct PageQuery {
+    path: Option<String>,
+    wait: Option<String>,
+}
+
+/// `GET /__q2-preview/page?path=<absolute source path>[&wait=true]`:
+/// 200 with the page's URL path, 404 when the session has no page for it
+/// (`no-page`, `not-an-input`), 422 when the render it asked for failed,
+/// 400 for a missing or relative `path` or an unknown `wait`, 503 when
+/// the session stopped, 504 when the answer took longer than the wait
+/// limit. The body is always JSON with a `status`.
+async fn page_lookup(
+    lookup: PageLookup,
+    axum::extract::Query(query): axum::extract::Query<PageQuery>,
+) -> Response {
+    let Some(path) = query.path.filter(|p| !p.is_empty()).map(PathBuf::from) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "status": "bad-request", "error": "missing `path`" }),
+        );
+    };
+    if !path.is_absolute() {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "status": "bad-request", "error": "`path` must be absolute" }),
+        );
+    }
+    let wait = match query.wait.as_deref() {
+        None | Some("false" | "0") => false,
+        Some("true" | "1") => true,
+        Some(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                serde_json::json!({
+                    "status": "bad-request",
+                    "error": "`wait` must be true, false, 1 or 0",
+                }),
+            );
+        }
+    };
+    match lookup.ask(path, wait).await {
+        Ok(answer) => {
+            let code = match answer.status {
+                PageStatus::Rendered => StatusCode::OK,
+                PageStatus::NoPage | PageStatus::NotAnInput => StatusCode::NOT_FOUND,
+                PageStatus::RenderFailed => StatusCode::UNPROCESSABLE_ENTITY,
+            };
+            json_response(code, serde_json::to_value(&answer).unwrap_or_default())
+        }
+        Err(LookupError::SessionStopped) => json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({ "status": "session-stopped" }),
+        ),
+        Err(LookupError::Timeout) => json_response(
+            StatusCode::GATEWAY_TIMEOUT,
+            serde_json::json!({ "status": "timeout" }),
+        ),
+    }
+}
+
+fn json_response(status: StatusCode, body: serde_json::Value) -> Response {
+    let mut response = (status, body.to_string()).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert(header::CACHE_CONTROL, NO_STORE);
+    response
 }
 
 /// `GET /__q2-preview/events`: one SSE stream per open page. A lagged

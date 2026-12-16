@@ -2,6 +2,7 @@
 title: 'GH issue #523 — `code-fold` vs `execute: echo: false`: assessment and fix plan'
 date: 2026-08-14
 description: 'Assesses why `execute: echo: false` does not hide cell source in q2, finding that the jupyter and knitr engines ignore the execute-visibility options and that `code-fold` is unimplemented, and plans the fix.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #530 (31d25d935): execute_scope on ExecutionContext, jupyter CellVisibility, knitr overlay_document_scope; tests in crates/quarto-core/tests/integration/engine_visibility.rs
 braid:
   strand: bd-nn2fou8h
   priority: P1

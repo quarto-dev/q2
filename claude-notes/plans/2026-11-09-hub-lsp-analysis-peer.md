@@ -2,7 +2,7 @@
 title: '`q2 hub-lsp`: a hub peer that answers document-structure questions over LSP'
 date: 2026-11-09
 description: 'Adds a q2 subcommand that joins a hub as a samod client peer, follows the projects named by its LSP workspace folders, and answers `quarto/projectComments` over stdio, so a host such as the Connect quartohub satellite can ask q2 about document structure.'
-status: in-progress  # phase 1 (prototype) done; phase 2 not started
+status: done  # verified 2026-12-15 against main 8a1eeafc2: strand scope (Phase 1) merged in PR #1224: crates/quarto-hub-lsp/, q2 hub-lsp subcommand; Phase 2 items are an unfiled later backlog
 braid:
   strand: bd-xaxuifhm
   priority: P2

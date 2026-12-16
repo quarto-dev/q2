@@ -2,6 +2,7 @@
 title: 'Port the Typst brand-yaml typography fixtures that pass today (bd-post2btu)'
 date: 2026-10-02
 description: 'Ports the Typst brand.yml typography fixtures that already pass into the smoke-all regression suite, and hands the failing ones to the separate issues that own their bugs.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: fixtures ported in 0cc0f8372 (smoke-all/typst/brand-yaml/typography); rest delegated to bd-7avt1ogu, bd-fzxdas1i, bd-hkf3r8i1
 braid:
   strand: bd-post2btu
   priority: P2

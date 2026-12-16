@@ -2,7 +2,7 @@
 title: 'cell-renderings: choose light/dark cell outputs in HTML, dashboard and Reveal.js'
 date: 2026-11-25
 description: 'Port of Quarto 1 cell-renderings.lua as a native transform, so a renderings light/dark cell gets light-content and dark-content classes in HTML and dashboard, and keeps only the brand-mode output in Reveal.js.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1398 (transforms/cell_renderings.rs)
 ---
 
 **Braid:** bd-2jg82psz ·

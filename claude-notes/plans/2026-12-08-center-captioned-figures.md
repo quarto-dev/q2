@@ -2,7 +2,7 @@
 title: "html: center captioned standalone figures"
 date: 2026-12-08
 description: "fig-align had no effect on a captioned standalone figure because the image was written bare inside the figure element."
-status: done
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1515 (wrap_standalone_figure in crossref_render.rs; smoke-all lightbox fixtures)
 ---
 
 Strand: bd-w4xjrndv. Issue: <https://github.com/quarto-dev/q2/issues/1500>.

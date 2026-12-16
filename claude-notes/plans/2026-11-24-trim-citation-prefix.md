@@ -2,7 +2,7 @@
 title: 'citeproc: trim leading and trailing space from citation prefixes'
 date: 2026-11-24
 description: 'The parser kept the space after a semicolon as the start of the next citation prefix, so a re-sorted citation started with a space. Trim prefixes the way the Pandoc reader does.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1330 (d3887df3d); make_cite_inline trims prefixes in crates/quarto-pandoc-types/src/inline.rs
 ---
 
 **Braid:** bd-whiavixk

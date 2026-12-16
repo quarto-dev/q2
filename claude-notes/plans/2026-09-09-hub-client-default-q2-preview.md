@@ -2,7 +2,7 @@
 title: 'hub-client: `q2-preview` becomes the default renderer; the full-DOM renderer gets its own format name'
 date: 2026-09-09
 description: 'Makes the q2-preview React renderer the default for `format: html` documents in hub-client, moves the old full-DOM renderer under the explicit `q2-html-render` format name, and adjusts the e2e suite to match.'
-status: in-progress  # Phases 1–7 done; Phase 4b partially worked (draft alert fixed, title-banner fixtures made renderer-neutral). PR #670 (https://github.com/quarto-dev/q2/pull/670) opened 2026-09-10 from `braid/bd-kltzdhle-hub-client-make-q2` with 6 fixtures still on the e2e DOM-assertion skip-list (see the Phase 4b table). The `CommentBlock` wrapper removal landed 2026-09-10 on this PR (plan `2026-09-10-commentblock-wrapper-removal.md`), leaving 5 fixtures skip-listed.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: PR #670 merged (9e5d519c0): q2-preview is the hub-client default, full-DOM renderer is format q2-html-render; remaining DOM_ASSERTIONS_PENDING_PARITY entries each tracked by their own strand
 braid:
   strand: bd-kltzdhle
   priority: P1

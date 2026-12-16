@@ -2,7 +2,7 @@
 title: 'Flaky test: admin_collect_lifecycle fails intermittently in full-workspace runs (bd-u0tldu4z)'
 date: 2026-08-10
 description: 'Traces an intermittent `admin_collect_lifecycle` test failure to doc-id case-folding on case-insensitive filesystems rather than timing, and proposes recovering ids with a checksum-validated case-variant search.'
-status: in-progress  # Part A implemented on `main` (user go-ahead 2026-08-10: "do Part A of bd-eb2wnxkp here"). bd-u0tldu4z stays open for a future dedicated stress verification; moved-store scenario confirmed out of scope; Parts B/C of the eb2wnxkp plan remain open questions on that strand.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: root cause was bd-eb2wnxkp case-folding; fix 875159bf5 (Part A) with deterministic tests in crates/quarto-hub/tests/integration/admin_doc_id_recovery.rs; Parts B/C belong to bd-eb2wnxkp
 braid:
   strand: bd-u0tldu4z
   priority: P3

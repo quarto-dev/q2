@@ -107,6 +107,7 @@ const mocks = vi.hoisted(() => {
     projectFlush: vi.fn(),
     projectInventory: vi.fn(),
     projectDisconnect: vi.fn(),
+    projectStopNetwork: vi.fn(),
     collectionFlush: vi.fn(),
     collectionDisconnect: vi.fn(),
     collectionSets: vi.fn(),
@@ -131,6 +132,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('@quarto/preview-runtime', () => ({
   connect: (...args: unknown[]) => mocks.connect(...args),
   disconnect: (...args: unknown[]) => mocks.projectDisconnect(...args),
+  stopNetwork: () => mocks.projectStopNetwork(),
   setSyncHandlers: (handlers: WorkspaceSyncHandlers) => {
     mocks.setSyncHandlers(handlers);
     mocks.syncHandlers.current = handlers;
@@ -897,6 +899,33 @@ describe('preview share routes', () => {
     await waitFor(() => expect(mocks.projectDisconnect).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(view.getByTestId('projects-home-stub')).toBeTruthy());
     expect(view.queryByTestId('editor-stub')).toBeNull();
+  });
+
+  it('keeps the editor open when the preview server goes away', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '1');
+    vi.stubEnv('VITE_EPHEMERAL_STORAGE', '1');
+    window.location.hash =
+      '#/share/doc-1?server=%2Fws&file=index.qmd&name=Preview&ephemeral=true';
+    mocks.connect.mockResolvedValue([{ path: 'index.qmd', docId: 'file-doc-1' }]);
+    mocks.getFileContent.mockReturnValue('# Hello');
+
+    const view = render(<App />);
+    await waitFor(() => expect(view.getByTestId('editor-stub')).toBeTruthy());
+    await waitFor(() => expect(mocks.startWatchdog).toHaveBeenCalled());
+    const { teardown } = mocks.startWatchdog.mock.lastCall![0] as {
+      teardown: () => void | Promise<void>;
+    };
+
+    await act(async () => {
+      await teardown();
+    });
+
+    expect(mocks.projectStopNetwork).toHaveBeenCalledOnce();
+    expect(mocks.projectDisconnect).not.toHaveBeenCalled();
+    expect(view.getByTestId('editor-stub')).toBeTruthy();
+    expect(view.queryByTestId('projects-home-stub')).toBeNull();
+    expect(mocks.editorProps.current!.fileContents?.get('index.qmd')).toBe('# Hello');
   });
 });
 

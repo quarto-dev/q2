@@ -260,6 +260,80 @@ the user), not for every detail.
   bd-1d6io for the annotated-qmd fixtures). **Takeaway:** we already rely on `-text`
   ourselves for the same reason.
 
+### Phase 3 decisions (2026-12-15, with Carlos)
+
+mcanouil answered the open points on #1177. Carlos confirmed them as q2 policy:
+
+- **Scope.** Spec first, for today's v1 shape. #1178 is a separate PR that follows and adds two
+  optional fields to the spec and schema. Under the version policy below that is not a version bump.
+- **Namespacing.** Each third-party tool writes only under one top-level map named after
+  itself (`quarto-wizard:`). Every other top-level key is reserved for q2. No `x-` prefix.
+- **Stability.** Any incompatible change bumps `version`. Adding optional keys does not. A
+  reader that sees a newer version refuses to verify or overwrite without explicit consent,
+  which is what q2 has done since #1176.
+- **OS junk files.** `.DS_Store`, `Thumbs.db` and `desktop.ini` are matched by file name at
+  any depth, case-insensitively (ASCII). They are left out of the hashes **and not
+  installed**. When checking, an old record that lists one is read as if it didn't, so the
+  file never shows up as `Missing`.
+- **Schema URL.** The docs site, at
+  `https://quarto-dev.github.io/q2/schemas/quarto-source-record.v1.schema.json`.
+- **Validator.** No new dependency is needed: `jsonschema 0.55` is already a dev-dependency
+  of `quarto-core`. Add the same line to `crates/quarto`'s dev-dependencies.
+
+### Phase 3 implementation
+
+1. **Junk-file rule** (`record.rs`, `install.rs`):
+   - `pub fn is_os_junk(name: &OsStr) -> bool` in `record.rs`, with the fixed list.
+   - Apply it in `hash_tree` and `copy_tree`, **not in `list_files`**. `clear_readonly`
+     uses `list_files` before `remove_dir_all` on Windows, and a read-only `Thumbs.db` has to
+     be cleared, or removing the extension fails.
+   - In `inspect`, skip any record entry whose last path component is junk, so a record
+     written by an older q2 (or another tool) still checks clean.
+   - Unit tests: a `.DS_Store` added after install leaves the extension `Unmodified`. A
+     record listing `Thumbs.db` with the file deleted is still `Unmodified`. A source that
+     ships `.DS_Store` doesn't install it. `clear_readonly` still reaches junk files
+     (cfg-free: `set_readonly` is portable).
+2. **JSON Schema**, at `docs/schemas/quarto-source-record.v1.schema.json`. This is the only
+   copy. It lives in the docs because that is what the site serves (add `schemas` to
+   `project.resources` in `docs/_quarto.yml`).
+   - draft 2020-12, `$id` = the URL above.
+   - `required: [version, source, kind, files]`. `version: {const: 1}`. `kind` is an enum of
+     the four kebab-case values. `ref` is a string. `files` has `propertyNames` (no leading
+     `/`, no `..` segment, no `\`), and each value matches `^[0-9a-f]{64}$`.
+   - `additionalProperties: true`. The "one map per tool" rule is a SHOULD in the spec, and
+     the schema doesn't enforce it. Being permissive keeps a cached copy of this schema
+     valid against records with future optional q2 keys (#1178) and against records whose
+     third-party keys q2 kept unchanged.
+3. **Schema test** (`crates/quarto/tests/integration/`, existing `add.rs`): install a
+   local-dir extension, convert the written record from YAML to `serde_json::Value`, and
+   validate it against the schema (`include_str!` across to
+   `docs/schemas/...`; check the number of `../`). Add negative cases: an uppercase hash,
+   a missing `files` key, `version: 2`. Mirror the existing `pandoc-request` schema test
+   in `quarto-core`.
+4. **Spec page**, `docs/guides/extensions/source-record.qmd` (add it to the sidebar next to
+   `ts-engines-node.qmd`). It should cover:
+   - the location and an example;
+   - each field;
+   - the version policy and what a reader does with a newer version;
+   - unknown keys (kept unchanged on rewrite, namespacing rule, and that a tool's own keys
+     may be stale when `files` no longer matches);
+   - the hash rules: sha256 of the raw on-disk bytes; lowercase hex; `/` paths relative to
+     the extension folder; symlinks followed; regular files only; only the top-level
+     `.quarto-source.yml` left out (nested ones are hashed); empty directories not
+     recorded; the junk-file list;
+   - `_extensions/.gitattributes` with `* -text` (writers SHOULD create it when absent);
+   - a link to the schema URL.
+
+   Link it from the `extensions.qmd` bullet. Render with `--strict`.
+5. **Record header** (`RECORD_HEADER`): add one comment line with the spec URL, so someone
+   who opens the file can find the format.
+6. **Docs bullet** in `extensions.qmd`: mention that junk files are ignored.
+
+Smaller defaults (change them if they're wrong): `__MACOSX/` directories from macOS-made zips
+are not handled. That is a separate decision, because they are directories, not file names.
+The ignore list is fixed in the spec, and changing it is a version bump, because it changes
+which files the hashes cover.
+
 ## Phase 4 — #1178: `track` and `commit` (discuss)
 
 The facts are cheaper to get than the issue assumes:
@@ -311,8 +385,8 @@ Questions for you:
 - [x] Merged: PR #1183 (8e55bf4e1, 2026-11-11). CI green on all platforms, including
   Clippy (Windows), which covered the local cross-check gap (`ring` needs a Windows C
   toolchain).
-- [ ] Phase 3 spec + schema (#1177): remaining questions are namespacing, the junk-files
-  ignore list, and where the schema lives.
+- [x] Phase 3 decisions settled (2026-12-15); see § Phase 3 decisions.
+- [ ] Phase 3 implementation (#1177): junk-file rule, schema, schema test, spec page, header line.
 - [ ] Phase 4 `track` / `commit` (#1178).
 
 ## Suggested sequencing

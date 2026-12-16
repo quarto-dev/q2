@@ -2,7 +2,7 @@
 title: 'hub: sync .bib and .csl files in project mode'
 date: 2026-11-25
 description: 'Project file discovery skipped bibliography and citation-style files, so the hub never synced them and documents with citations failed to render through it.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1357 (95801fc51): bib/csl classified as TextSource in quarto-project-files discovery.rs
 ---
 
 **Braid:** bd-zfss7xpk

@@ -234,6 +234,7 @@ async fn boot(
         port: 0,
         project_root: Some(dir.to_path_buf()),
         single_file: single_file.map(PathBuf::from),
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: Some(registry),

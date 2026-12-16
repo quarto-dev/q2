@@ -2,7 +2,7 @@
 title: 'Grid and default listings ignore fields: for everything but categories (bd-p80b9jy9)'
 date: 2026-10-09
 description: 'The built-in grid and default item templates gate only categories on the effective field set; gate every field block on its `show.*` flag as Quarto 1 does, so fields: [date, title, description] stops drawing image placeholders.'
-status: in-progress  # Implementation approved 2026-10-09
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #815 (eb52be75d): item-grid/item-default templates gate every block on show.<field>
 braid:
   strand: bd-p80b9jy9
 ---

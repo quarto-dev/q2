@@ -68,7 +68,7 @@ if (.s1_render) {
   # Mirrors knitr_options() in execute.R (the part that does not need rmarkdown).
   knitr::render_markdown()
   knitr::opts_knit$set(
-    quarto.version = 1, rmarkdown.pandoc.from = "markdown",
+    quarto.version = 2, rmarkdown.pandoc.from = "markdown",
     rmarkdown.pandoc.to = .s1_format$pandoc$to, rmarkdown.version = 3,
     rmarkdown.runtime = "static"
   )

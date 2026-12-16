@@ -145,7 +145,7 @@ function ProjectDocumentHeaderContent({
         sidebarDrawerId={sidebarDrawerId}
         splitFraction={splitFraction}
         onSetSplit={onSetSplit}
-        splitDisabled={currentFileIsImage || currentFileIsPlainText}
+        splitDisabled={currentFile === null || currentFileIsImage || currentFileIsPlainText}
         downloadControl={<ProjectDownloadAsControl />}
         printingEnabled={onOpenPrintable !== undefined}
         onOpenPrintable={onOpenPrintable}

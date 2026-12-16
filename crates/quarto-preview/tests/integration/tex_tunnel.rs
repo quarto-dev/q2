@@ -54,6 +54,7 @@ async fn share_boot(files: &[(&str, &str)]) -> Shared {
         port,
         project_root: Some(root.clone()),
         single_file: None,
+        initial_page: None,
         data_dir: data.path().to_path_buf(),
         spa_dir_override: None,
         engine_registry: None,
@@ -93,6 +94,7 @@ async fn share_boot(files: &[(&str, &str)]) -> Shared {
     let (guest, client) = TunnelClient::bind(
         TunnelClientConfig {
             preset: EndpointPreset::HermeticLoopback,
+            ..Default::default()
         },
         ticket,
         "127.0.0.1:0".parse().unwrap(),

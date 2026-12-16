@@ -830,6 +830,159 @@ fn a_trusted_archive_url_installs() {
 }
 
 // ====================================================================
+// The published contract (GH #1177)
+// ====================================================================
+
+/// The single copy of the schema, the one the docs site serves.
+const RECORD_SCHEMA: &str =
+    include_str!("../../../../docs/schemas/quarto-source-record.v1.schema.json");
+
+fn schema_errors(instance: &serde_json::Value) -> Vec<String> {
+    let schema: serde_json::Value = serde_json::from_str(RECORD_SCHEMA).unwrap();
+    let validator = jsonschema::validator_for(&schema).expect("schema compiles");
+    validator
+        .iter_errors(instance)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect()
+}
+
+fn record_json(dir: &Path) -> serde_json::Value {
+    serde_json::to_value(record(dir)).unwrap()
+}
+
+/// What `q2 add` writes validates against the published schema, with
+/// and without a `ref`, and with another tool's keys kept in it.
+#[test]
+fn the_record_q2_writes_validates_against_the_published_schema() {
+    let proj = project();
+    assert_succeeded(&run_q2_add(
+        proj.path(),
+        &[&path_arg(demo_source("1.0.0").path())],
+    ));
+    let installed = proj.path().join("_extensions/demo");
+    let errors = schema_errors(&record_json(&installed));
+    assert!(
+        errors.is_empty(),
+        "{errors:#?}\n{}",
+        read(&installed.join(".quarto-source.yml"))
+    );
+
+    let mut rec = record_json(&installed);
+    rec["ref"] = "v1.0.0".into();
+    rec["quarto-wizard"] = serde_json::json!({ "track": "branch" });
+    let errors = schema_errors(&rec);
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+/// The schema rejects what the spec rules out, so it is not vacuous.
+#[test]
+fn the_published_schema_rejects_records_that_break_the_spec() {
+    let proj = project();
+    assert_succeeded(&run_q2_add(
+        proj.path(),
+        &[&path_arg(demo_source("1.0.0").path())],
+    ));
+    let good = record_json(&proj.path().join("_extensions/demo"));
+    let hash = good["files"]["demo.lua"].clone();
+    let broken: Vec<(&str, Box<dyn Fn(&mut serde_json::Value)>)> = vec![
+        ("version 2", Box::new(|r| r["version"] = 2.into())),
+        (
+            "no files",
+            Box::new(|r| {
+                r.as_object_mut().unwrap().remove("files");
+            }),
+        ),
+        ("unknown kind", Box::new(|r| r["kind"] = "svn".into())),
+        (
+            "uppercase hash",
+            Box::new(|r| {
+                let upper = r["files"]["demo.lua"].as_str().unwrap().to_uppercase();
+                r["files"]["demo.lua"] = upper.into();
+            }),
+        ),
+        (
+            "short hash",
+            Box::new(|r| r["files"]["demo.lua"] = "abc123".into()),
+        ),
+        (
+            "backslash path",
+            Box::new({
+                let hash = hash.clone();
+                move |r| r["files"]["lua\\f.lua"] = hash.clone()
+            }),
+        ),
+        (
+            "absolute path",
+            Box::new({
+                let hash = hash.clone();
+                move |r| r["files"]["/etc/f.lua"] = hash.clone()
+            }),
+        ),
+        (
+            "parent segment",
+            Box::new({
+                let hash = hash.clone();
+                move |r| r["files"]["lua/../../f.lua"] = hash.clone()
+            }),
+        ),
+        (
+            "the record itself",
+            Box::new({
+                let hash = hash.clone();
+                move |r| r["files"][".quarto-source.yml"] = hash.clone()
+            }),
+        ),
+    ];
+    for (what, breaks) in broken {
+        let mut rec = good.clone();
+        breaks(&mut rec);
+        assert!(
+            !schema_errors(&rec).is_empty(),
+            "accepted a record with {what}: {rec}"
+        );
+    }
+    // Nested paths and dotfiles are fine.
+    let mut rec = good.clone();
+    rec["files"]["lua/.hidden.lua"] = hash.clone();
+    assert!(schema_errors(&rec).is_empty());
+}
+
+/// OS junk files are not installed, not recorded, and one Finder adds
+/// to an installed extension does not block an update.
+#[test]
+fn os_junk_files_are_not_installed_recorded_or_counted_as_edits() {
+    let src = tree(&[
+        ("_extensions/demo/_extension.yml", &manifest("1.0.0")),
+        ("_extensions/demo/demo.lua", DEMO_LUA),
+        ("_extensions/demo/.DS_Store", "finder"),
+        ("_extensions/demo/lua/Thumbs.db", "explorer"),
+    ]);
+    let proj = project();
+    assert_succeeded(&run_q2_add(proj.path(), &[&path_arg(src.path())]));
+    let installed = proj.path().join("_extensions/demo");
+    assert!(!installed.join(".DS_Store").exists());
+    assert!(!installed.join("lua/Thumbs.db").exists());
+    let rec = record(&installed);
+    let files: Vec<&str> = rec["files"]
+        .as_mapping()
+        .unwrap()
+        .keys()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["_extension.yml", "demo.lua"]);
+
+    std::fs::write(installed.join(".DS_Store"), "finder").unwrap();
+    std::fs::write(installed.join("desktop.ini"), "explorer").unwrap();
+    let out = run_q2_add(proj.path(), &[&path_arg(demo_source("1.1.0").path())]);
+    assert_succeeded(&out);
+    assert!(
+        stdout_str(&out).contains("[Update]"),
+        "{}",
+        stdout_str(&out)
+    );
+}
+
+// ====================================================================
 // It works: an installed custom project type renders
 // ====================================================================
 

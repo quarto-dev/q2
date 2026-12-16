@@ -7,7 +7,7 @@ braid:
   strand: bd-2hy80x1j
 ---
 
-**Status:** implemented 2026-10-22 (phases 1–6), pending review, on `braid/bd-2hy80x1j-websites-draft-mode-gone`.
+**Status:** implemented 2026-10-22 (phases 1–6); merged to main in PR #898.
 
 ## Goal
 

@@ -1,5 +1,6 @@
 import { header } from '../strings';
-import type { useSidebarDrawer } from '../hooks/useSidebarDrawer';
+import type { SidebarDrawerController } from '../hooks/useSidebarDrawer';
+import './SidebarDrawer.css';
 
 /**
  * Responsive sidebar wrapper (Phase 5 narrow-viewport design, extended
@@ -17,7 +18,7 @@ export default function SidebarDrawer({
   drawer,
   children,
 }: {
-  drawer: ReturnType<typeof useSidebarDrawer>;
+  drawer: SidebarDrawerController;
   children: React.ReactNode;
 }) {
   const { isDrawer, drawerOpen, visible, close, drawerRef, drawerKeyDown, drawerId } = drawer;

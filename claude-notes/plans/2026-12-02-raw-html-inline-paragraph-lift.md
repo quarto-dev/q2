@@ -1,6 +1,7 @@
 ---
 title: 'pampa: lifted paragraph of explicit raw HTML inlines keeps its markdown spelling (bd-vgbx67th)'
 date: 2026-12-02
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1455 (d2b52effd): treesitter_utils/paragraph.rs, test_html_block_lift.rs
 description: 'A paragraph made only of block-level raw HTML inlines was lifted to a RawBlock that copied the source, backticks and raw attribute included.'
 braid:
   strand: bd-vgbx67th

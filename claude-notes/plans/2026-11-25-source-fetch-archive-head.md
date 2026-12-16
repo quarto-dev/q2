@@ -2,7 +2,7 @@
 title: 'source-fetch: install the default branch through archive/HEAD'
 date: 2026-11-25
 description: 'A bare owner/repo probed the main branch and then the master branch, so a repository with another default branch failed or installed the wrong branch. Fetch archive/HEAD instead, which GitHub resolves to the default branch.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1359 (crates/quarto-source-fetch/src/target.rs; tests tests/integration/network.rs)
 ---
 
 **Braid:** bd-qxtp5lrl

@@ -269,6 +269,7 @@ interface PreviewAppState {
    * polling HTTP-only and recovers automatically if it returns).
    */
   connection: 'connected' | 'reconnecting' | 'server-gone';
+  guest: boolean;
 }
 
 /**
@@ -440,6 +441,8 @@ function buildInitialState(): PreviewAppState {
     bootAttempt: 1,
     bootLastError: null,
     connection: 'connected',
+    guest: typeof window !== 'undefined'
+      && new URLSearchParams(window.location.search).get('role') === 'guest',
   };
 }
 
@@ -708,6 +711,7 @@ export default function PreviewApp() {
     // a popstate restore + a fresh-tab boot land on the same state.
     const params = new URLSearchParams();
     params.set('page', path);
+    if (state.guest) params.set('role', 'guest');
     const newSearch = `?${params.toString()}`;
     const newHash = anchor ? `#${anchor}` : '';
     if (window.location.search !== newSearch || window.location.hash !== newHash) {
@@ -715,7 +719,7 @@ export default function PreviewApp() {
       window.history.pushState(nextNavState(), '', newUrl);
       setNavIndex(readNavIndex());
     }
-  }, []);
+  }, [state.guest]);
 
   // Back for the PDF pane: one step back while the SPA has history, else the project's first page.
   const firstPage = pickInitialPage('', state.files);
@@ -908,6 +912,7 @@ export default function PreviewApp() {
         const initialFiles = await bootWithRetry({
           connect: connectWithPreviewOptions,
           checkHealth,
+          guest: state.guest,
           onStatus: (status) => {
             if (cancelled || status.phase !== 'connecting') return;
             setState((s) => ({
@@ -977,6 +982,7 @@ export default function PreviewApp() {
           const refreshedFiles = await superviseReconnect({
             connect: connectWithPreviewOptions,
             checkHealth,
+            guest: state.guest,
             onStatus: (status) => {
               if (cancelled) return;
               setState((s) => ({
@@ -1409,7 +1415,9 @@ export default function PreviewApp() {
     <div role="status" style={CONNECTION_BANNER_STYLE}>
       {state.connection === 'reconnecting'
         ? 'Reconnecting to the preview server…'
-        : 'Preview server stopped. Restart `q2 preview` — this page reconnects automatically.'}
+        : state.guest
+          ? 'The host preview session is not reachable. This page will reconnect if it becomes available.'
+          : 'Preview server stopped. Restart `q2 preview` — this page reconnects automatically.'}
     </div>
   );
 

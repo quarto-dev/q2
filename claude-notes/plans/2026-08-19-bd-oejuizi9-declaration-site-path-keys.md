@@ -2,6 +2,7 @@
 title: 'bd-oejuizi9 — declaration-site resolution for theme / include-\* config paths'
 date: 2026-08-19
 description: 'Resolves `include-in-header`, `include-before-body`, `include-after-body` and `theme` paths against the declaring config file rather than each document''s directory, so project-wide settings reach subdirectory pages.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in fe2040e98 (crates/quarto-core/src/project/format_paths.rs FORMAT_PATH_KEYS; tests in crates/quarto-core/tests/integration/format_path_keys.rs)
 braid:
   strand: bd-oejuizi9
   priority: P2

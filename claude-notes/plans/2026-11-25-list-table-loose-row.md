@@ -2,7 +2,7 @@
 title: 'pampa: write a loose list-table row with blank lines between its cells'
 date: 2026-11-25
 description: 'The qmd writer wrote every list-table row tight, so a cell holding a paragraph re-read as plain text. Loose rows now get a blank line between cells.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1358 (writers/qmd.rs; roundtrip fixture qmd-json-qmd/list_table_loose_row.qmd)
 ---
 
 **Braid:** bd-9rlinewv

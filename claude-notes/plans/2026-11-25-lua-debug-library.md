@@ -2,7 +2,7 @@
 title: 'lua: load the debug library in native filters and shortcodes'
 date: 2026-11-25
 description: 'The debug global was nil in Lua filters and shortcode handlers, and the script chunk name lacked the standard file prefix. Native Lua states now load debug, and the chunks follow the Lua file-chunk naming convention.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1381 (lua/mod.rs, filter.rs, shortcode.rs load debug; filter_tests.rs)
 ---
 
 **Braid:** bd-92k4o4ff

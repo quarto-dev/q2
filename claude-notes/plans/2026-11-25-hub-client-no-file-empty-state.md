@@ -2,7 +2,7 @@
 title: 'hub-client: empty state when no file is selected'
 date: 2026-11-25
 description: 'A project with no files mounted an editable buffer that no file backs, and the preview showed a broken placeholder message. Show an empty state with a New file action instead.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1404
 ---
 
 **Braid:** bd-xrrugsfv
