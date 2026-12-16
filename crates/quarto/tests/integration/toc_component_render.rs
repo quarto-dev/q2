@@ -82,7 +82,7 @@ fn default_page_ships_the_script_and_the_component_page_does_not() {
 
     let plain = r.read("plain.html");
     assert!(
-        plain.contains("<script src=\"site_libs/quarto-toc/quarto-toc.js\"></script>"),
+        plain.contains("<script src=\"site_libs/quarto-toc/quarto-toc.js?v="),
         "plain.html links the script:\n{plain}"
     );
     assert!(plain.contains("<ul data-toc-expanded=\"2\">"), "{plain}");

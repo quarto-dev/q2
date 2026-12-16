@@ -29,6 +29,16 @@ fn write(path: &Path, contents: &str) {
     std::fs::write(path, contents).unwrap();
 }
 
+/// The rendered HTML with each asset URL's `?v=` cache-busting version
+/// (GH #1608) removed, so a `<link>` can be matched with its attributes.
+fn read_unversioned(path: &Path) -> String {
+    let html = std::fs::read_to_string(path).unwrap();
+    regex::Regex::new(r#"\?v=[0-9a-f]{16}""#)
+        .unwrap()
+        .replace_all(&html, "\"")
+        .into_owned()
+}
+
 /// Collect `(path, contents)` for every CSS file under the resources
 /// dir, so assertions can distinguish which *file* carries a marker,
 /// not just whether it appears anywhere.
@@ -287,7 +297,7 @@ fn light_dark_map_emits_attributed_links_and_meta() {
         runtime,
     )
     .expect("must render");
-    let html = std::fs::read_to_string(&result.output_path).unwrap();
+    let html = read_unversioned(&result.output_path);
 
     // Light link: primary color-scheme sheet, mode from the compiled
     // CSS's darkness sentinel.
@@ -411,7 +421,7 @@ fn single_variant_links_stay_plain() {
         runtime,
     )
     .expect("must render");
-    let html = std::fs::read_to_string(&result.output_path).unwrap();
+    let html = read_unversioned(&result.output_path);
     assert!(
         html.contains(r#"<link rel="stylesheet" href="doc_files/styles.css">"#),
         "single-variant link must stay attribute-free"

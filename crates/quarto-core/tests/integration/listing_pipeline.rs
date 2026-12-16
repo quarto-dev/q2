@@ -566,14 +566,14 @@ fn vendored_js_artifacts_emit_script_tags_and_land_under_site_libs() {
     // depth-relative paths (the listing host is at posts/index.html
     // so the path walks up one directory).
     assert!(
-        host.contains(r#"src="../site_libs/listing/list.min.js""#)
-            || host.contains(r#"src="site_libs/listing/list.min.js""#),
+        host.contains(r#"src="../site_libs/listing/list.min.js?v="#)
+            || host.contains(r#"src="site_libs/listing/list.min.js?v="#),
         "expected list.min.js script tag in host HTML; got:\n{}",
         host
     );
     assert!(
-        host.contains(r#"src="../site_libs/listing/quarto-listing.js""#)
-            || host.contains(r#"src="site_libs/listing/quarto-listing.js""#),
+        host.contains(r#"src="../site_libs/listing/quarto-listing.js?v="#)
+            || host.contains(r#"src="site_libs/listing/quarto-listing.js?v="#),
         "expected quarto-listing.js script tag in host HTML; got:\n{}",
         host
     );

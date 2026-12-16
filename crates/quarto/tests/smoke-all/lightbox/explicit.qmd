@@ -15,8 +15,8 @@ _quarto:
           - 'a.lightbox[href="images/mv-1.png"]'
           - 'a.lightbox[href="images/ferry.png"]'
       ensureFileRegexMatches:
-        - - 'script src="[^"]*glightbox/glightbox\.min\.js"'
-          - 'link rel="stylesheet" href="[^"]*glightbox/glightbox\.min\.css"'
+        - - 'script src="[^"]*glightbox/glightbox\.min\.js(\?v=[0-9a-f]+)?"'
+          - 'link rel="stylesheet" href="[^"]*glightbox/glightbox\.min\.css(\?v=[0-9a-f]+)?"'
           - "GLightbox\\(\\{\"selector\":\".lightbox\",\"closeEffect\":\"zoom\",\"openEffect\":\"zoom\",\"descPosition\":\"bottom\",\"loop\":false\\}\\)"
         - []
 ---

@@ -51,6 +51,8 @@ fn linked_css(result: &RenderToFileResult, html: &str) -> String {
     html.split("href=\"")
         .skip(1)
         .filter_map(|rest| rest.split('"').next())
+        // The path without its `?v=` cache-busting version (GH #1608).
+        .map(|href| href.split('?').next().unwrap())
         .filter(|href| href.ends_with(".css"))
         .filter_map(|href| std::fs::read_to_string(page_dir.join(href)).ok())
         .collect()
