@@ -130,3 +130,24 @@ describe('CrossrefResolvedRef label_upper', () => {
         expect(screen.getByRole('link').textContent).toBe(expected);
     });
 });
+
+describe('CrossrefResolvedRef cite_mode', () => {
+    // bd-tlmq086u: `[-@fig-a]` drops the kind, as Q1 refs.lua does.
+    it.each([
+        ['suppress_author', '1'],
+        ['normal_citation', 'Figure\u{a0}1'],
+    ])('cite_mode=%s renders %s', (cite_mode, expected) => {
+        const node = makeNode({
+            identifier: 'fig-a',
+            ref_type: 'fig',
+            kind: 'Figure',
+            resolved: true,
+            cite_mode,
+            order: { section: [], order: 1 },
+        });
+
+        render(<CrossrefResolvedRef node={node} setLocalAst={() => {}} />);
+
+        expect(screen.getByRole('link').textContent).toBe(expected);
+    });
+});

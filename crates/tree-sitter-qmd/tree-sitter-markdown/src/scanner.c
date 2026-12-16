@@ -1949,12 +1949,19 @@ static bool parse_minus_metadata_interior(Scanner *s, TSLexer *lexer,
 }
 
 static bool parse_minus(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
-    if (s->indentation <= 3 &&
-        (valid_symbols[LIST_MARKER_MINUS] ||
-         valid_symbols[LIST_MARKER_MINUS_DONT_INTERRUPT] ||
-         valid_symbols[THEMATIC_BREAK] ||
-         valid_symbols[CITE_SUPPRESS_AUTHOR_WITH_OPEN_BRACKET] || 
-         valid_symbols[MINUS_METADATA_START])) {
+    // The indentation limit belongs to the block constructs (list marker,
+    // thematic break, metadata). It must not gate the inline `[-@key]`:
+    // scan() also adds the whitespace it skips before inline tokens to
+    // s->indentation, so after a few citations, emphasis spans or code spans
+    // on one line `[-@key]` was lexed as "-" plus an author-in-text
+    // citation (bd-tlmq086u).
+    bool block_ok = s->indentation <= 3;
+    if ((block_ok &&
+         (valid_symbols[LIST_MARKER_MINUS] ||
+          valid_symbols[LIST_MARKER_MINUS_DONT_INTERRUPT] ||
+          valid_symbols[THEMATIC_BREAK] ||
+          valid_symbols[MINUS_METADATA_START])) ||
+        valid_symbols[CITE_SUPPRESS_AUTHOR_WITH_OPEN_BRACKET]) {
         mark_end(s, lexer);
         bool whitespace_after_minus = false;
         bool minus_after_whitespace = false;
@@ -1990,11 +1997,12 @@ static bool parse_minus(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         bool thematic_break = minus_count >= 3 && line_end;
         bool list_marker_minus = minus_count >= 1 && extra_indentation >= 1;
         bool maybe_thematic_break = false;
-        if (valid_symbols[THEMATIC_BREAK] && thematic_break) {
+        if (block_ok && valid_symbols[THEMATIC_BREAK] && thematic_break) {
             maybe_thematic_break = true;
             mark_end(s, lexer);
             s->indentation = 0;
-        } else if ((dont_interrupt
+        } else if (block_ok &&
+                   (dont_interrupt
                         ? valid_symbols[LIST_MARKER_MINUS_DONT_INTERRUPT]
                         : valid_symbols[LIST_MARKER_MINUS]) &&
                    list_marker_minus) {
@@ -2021,8 +2029,8 @@ static bool parse_minus(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
                 EMIT_TOKEN(LIST_MARKER_MINUS);
             }
         }
-        if (minus_count == 3 && (!minus_after_whitespace) && line_end &&
-            valid_symbols[MINUS_METADATA_START]) {
+        if (block_ok && minus_count == 3 && (!minus_after_whitespace) &&
+            line_end && valid_symbols[MINUS_METADATA_START]) {
             // The token, if emitted, is the opening `---` plus trailing
             // blanks: the same span a thematic break would take, so one
             // mark serves both outcomes. Everything past it is speculative.

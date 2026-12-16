@@ -20,6 +20,8 @@ import { QUARTO_XREF } from '../quartoClasses';
  *     `crossref_render.rs:691`). `resolved_number` (book-projects P8's
  *     chapter-scoped composed string) wins over the raw `order.order`
  *     counter whenever present.
+ *   - `cite_mode === "suppress_author"` (`[-@fig-a]`) drops the kind:
+ *     the number alone (Q1 refs.lua; bd-tlmq086u).
  *   - `resolved && !resolved_number && !order` → `kind` alone (rare;
  *     numbered targets always have one or the other).
  *   - `!resolved` → `"?{identifier}?"` (broken-ref affordance; matches
@@ -43,8 +45,8 @@ import { QUARTO_XREF } from '../quartoClasses';
  * `plain_data` (writer: `transforms/crossref_resolve.rs:316`; keys
  * mirrored from `crates/quarto-pandoc-types/resources/custom-node-schema.json`):
  *  - `identifier`, `ref_type`, `kind`, `resolved` (bool),
- *    `kind_source` (unused in render), `cite_mode`, `label_upper` (bool)
- *    (both unused in render — see the P2 wire-schema plan),
+ *    `kind_source` (unused in render), `cite_mode` (`"suppress_author"`
+ *    drops the kind), `label_upper` (bool),
  *    optional `order: { section, order }`.
  *  - book-projects P8: optional `resolved_number` (a pre-composed display
  *    string, e.g. `"2.1"` — written by `crossref_resolve.rs` for every
@@ -113,6 +115,8 @@ export const CrossrefResolvedRef = ({
     let linkText: string;
     if (!resolved) {
         linkText = `?${identifier}?`;
+    } else if (displayNumber !== undefined && plain.cite_mode === 'suppress_author') {
+        linkText = `${displayNumber}`;
     } else if (displayNumber !== undefined) {
         linkText = `${kind} ${displayNumber}`;
     } else {
