@@ -107,22 +107,18 @@ pub fn navbar_to_html(
         html.push('\n');
     }
 
-    // Search box (Quarto 1 `nav-before-body.ejs:29-31,47-49,53-55`):
-    // with a collapsing navbar it sits *before* the toggler, outside
-    // the collapse, so it stays reachable on narrow viewports; without
-    // one it follows the menu. `quarto-search.js` mounts the widget
-    // into this element; `title` is the localized `search-label`.
+    // Search box (Quarto 1 `nav-before-body.ejs`, after quarto-cli#14754):
+    // emitted after the collapse (and the tools inside it), outside the
+    // collapse, so it stays reachable on narrow viewports and keyboard
+    // focus reaches the nav links before search (GH #1601).
+    // `quarto-search.js` mounts the widget into this element; `title` is
+    // the localized `search-label`.
     let search_box = (navbar.search == Some(true)).then(|| {
         format!(
             "    <div id=\"quarto-search\" class=\"\" title=\"{}\"></div>\n",
             escape_attr(navbar.search_label.as_deref().unwrap_or("Search"))
         )
     });
-    if navbar.collapse
-        && let Some(ref search_box) = search_box
-    {
-        html.push_str(search_box);
-    }
 
     // Collapse toggle, only if collapse is enabled.
     if navbar.collapse {
@@ -203,9 +199,7 @@ pub fn navbar_to_html(
         html.push_str("      </div>\n");
     }
     html.push_str("    </div>\n");
-    if !navbar.collapse
-        && let Some(ref search_box) = search_box
-    {
+    if let Some(ref search_box) = search_box {
         html.push_str(search_box);
     }
 
@@ -2399,13 +2393,16 @@ mod tests {
     }
 
     #[test]
-    fn navbar_search_emits_box_before_toggler_when_collapsing() {
+    fn navbar_search_follows_collapse_and_tools_when_collapsing() {
+        // Tab order matches visual order: the nav links and tools come
+        // before search (Q1 quarto-cli#14754, GH #1601).
         let navbar = Navbar {
             search: Some(true),
             left: vec![NavigationItem {
                 href: Some("a.qmd".to_string()),
                 ..NavigationItem::default()
             }],
+            tools: vec![tool("github", "GitHub", "https://example.com")],
             ..Navbar::with_defaults()
         };
         let html = navbar_to_html(&navbar, None, "./");
@@ -2413,9 +2410,16 @@ mod tests {
             .find("<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>")
             .expect("search box present");
         let toggler_pos = html.find("navbar-toggler").expect("toggler present");
+        let collapse_pos = html.find("id=\"navbarCollapse\"").expect("collapse present");
+        let tools_pos = html.find("quarto-navbar-tools").expect("tools present");
+        assert!(toggler_pos < collapse_pos, "got: {html}");
+        assert!(collapse_pos < tools_pos, "got: {html}");
+        assert!(tools_pos < box_pos, "box follows the tools; got: {html}");
+        // The box stays outside the collapse: the collapse div has closed
+        // and only the container/nav closers follow the box.
         assert!(
-            box_pos < toggler_pos,
-            "box precedes the toggler; got: {html}"
+            html[box_pos..].starts_with("<div id=\"quarto-search\" class=\"\" title=\"Search\"></div>\n  </div>\n</nav>"),
+            "box sits right after the collapse, outside it; got: {html}"
         );
         assert!(!html.contains("<div class=\"quarto-search\""));
     }
