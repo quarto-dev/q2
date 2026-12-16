@@ -56,12 +56,12 @@ enum SiblingPreview {
 /// `post_render` (per plan §"Risks and mitigations" #6: silently
 /// swallowing read errors would mask filesystem misconfiguration).
 /// A missing sibling output retains the L1 fallback. Warn with
-/// `Q-12-13` unless `is_unselected` identifies the href as a project
-/// page outside the current partial render.
+/// `Q-12-13` unless `is_unselected` identifies the marker's source path
+/// as a project page outside the current partial render.
 pub fn substitute_listing_placeholders(
     project: &ProjectContext,
     output_paths: &[PathBuf],
-    is_unselected: &dyn Fn(&str) -> bool,
+    is_unselected: &dyn Fn(&Path) -> bool,
     runtime: &dyn SystemRuntime,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) -> Result<()> {
@@ -150,7 +150,7 @@ pub fn substitute_listing_placeholders(
 
 fn substitute_descriptions(
     host_html: &str,
-    is_unselected: &dyn Fn(&str) -> bool,
+    is_unselected: &dyn Fn(&Path) -> bool,
     project: &ProjectContext,
     runtime: &dyn SystemRuntime,
     re: &regex::Regex,
@@ -161,18 +161,18 @@ fn substitute_descriptions(
     let mut last_end = 0usize;
 
     for caps in re.captures_iter(host_html) {
-        // Capture groups (DESC_REGEX): 1=max, 2=href, 3=inner.
+        // Capture groups (DESC_REGEX): 1=max, 2=optional source, 3=href, 4=inner.
         let m = caps.get(0).expect("whole match always present");
         let max_str = caps.get(1).map_or("0", |c| c.as_str());
-        let href = caps.get(2).map_or("", |c| c.as_str()).to_string();
-        let inner = caps.get(3).map_or("", |c| c.as_str());
+        let href = caps.get(3).map_or("", |c| c.as_str());
+        let inner = caps.get(4).map_or("", |c| c.as_str());
         let max_length: usize = max_str.parse().unwrap_or(0);
 
         // Append everything before this match.
         out.push_str(&host_html[last_end..m.start()]);
 
         // Resolve sibling path (project.output_dir + href).
-        let sibling_abs = project.output_dir.join(&href);
+        let sibling_abs = project.output_dir.join(href);
         let extraction = read_or_cached(&sibling_abs, runtime, cache).map_err(|e| {
             QuartoError::other(format!(
                 "L7 post_render: failed to read sibling {}: {}",
@@ -204,12 +204,22 @@ fn substitute_descriptions(
                         s.to_string()
                     }
                 }
-                _ => keep_description_fallback(inner, &href, diagnostics),
+                _ => keep_description_fallback(inner, href, diagnostics),
             },
-            SiblingPreview::Missing if is_unselected(&href) => inner.to_string(),
-            SiblingPreview::Missing | SiblingPreview::InvalidUtf8 => {
-                keep_description_fallback(inner, &href, diagnostics)
+            SiblingPreview::Missing => {
+                // Without a usable source identity (e.g. an older marker),
+                // we cannot tell whether missing output is expected.
+                let source = caps
+                    .get(2)
+                    .and_then(|c| URL_SAFE_NO_PAD.decode(c.as_str()).ok())
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+                if source.is_some_and(|source| is_unselected(Path::new(&source))) {
+                    inner.to_string()
+                } else {
+                    keep_description_fallback(inner, href, diagnostics)
+                }
             }
+            SiblingPreview::InvalidUtf8 => keep_description_fallback(inner, href, diagnostics),
         };
 
         out.push_str(&replacement);
@@ -563,7 +573,7 @@ mod tests {
     fn desc_envelope(href: &str, max_length: u32, inner: &str) -> String {
         format!(
             "{}\n{}\n{}",
-            placeholders::description_placeholder_begin("listing-1", max_length, href),
+            placeholders::description_placeholder_begin(max_length, href, None),
             inner,
             placeholders::description_placeholder_end()
         )

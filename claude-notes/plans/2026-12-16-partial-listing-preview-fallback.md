@@ -24,6 +24,9 @@ the diagnostic that remains; it is not a prerequisite.
 - [x] Update the diagnostic help and remove the obsolete notes workaround.
 - [x] Run focused tests and lint, then inspect the listing HTML from the
   fixed CLI on a clean partial render.
+- [x] Roborev 5577: reproduce a shared HTML href in a CLI test, then
+  use the listing item's source path to check selection. Cover invalid
+  UTF-8 as well as valid HTML without a preview paragraph.
 
 ## Reproduction and test contract
 
@@ -80,3 +83,26 @@ output in the fresh directory.
 passed on Windows. The updated error page rendered strictly as a standalone
 file; the docs project itself requires staged `docs/examples`, which this
 checkout did not have. The full workspace suite was not run.
+
+## Review follow-up
+
+Two sources, `posts/post.md` and `posts/post.qmd`, can share the indexed
+href `posts/post.html`. A listing for the Markdown post must not
+mistake the selected Quarto post for the listed source. The description
+marker now carries the exact project-relative source path separately from
+the HTML href. Older markers without that identity continue to warn for
+missing output.
+
+With the listing set to `posts/post.md` and `posts/post.qmd` set to
+CommonMark, the rebuilt binary ran
+`q2 render --strict index.qmd posts/post.qmd` and exited 0. Both generated
+files were inspected: the listing showed `Fallback prose from the
+Markdown post.` and the rendered CommonMark file contained `Different
+post in CommonMark.`. No `posts/post.html` was produced. Before the fix,
+the new CLI test failed on Q-12-13 after confirming the same output.
+
+The scoped run passed 468 tests, including the shared-href and damaged
+HTML cases. The two table-listing row-count failures also reproduced on
+the unchanged Windows 2.0.53 release: in both cases the second body row
+appeared as a pipe-delimited paragraph outside the table. Scoped Clippy
+passed.

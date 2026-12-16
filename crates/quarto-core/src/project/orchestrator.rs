@@ -592,11 +592,10 @@ impl ProjectType for WebsiteProjectType {
             super::listing::post_render_upgrade::substitute_listing_placeholders(
                 project,
                 outputs.paths,
-                &|href| {
+                &|source| {
                     outputs.selected_sources.is_some_and(|selected| {
-                        index.lookup_by_href(href).is_some_and(|profile| {
-                            !selected.contains(&project.dir.join(&profile.source_path))
-                        })
+                        index.lookup_by_source(source).is_some()
+                            && !selected.contains(&project.dir.join(source))
                     })
                 },
                 runtime,

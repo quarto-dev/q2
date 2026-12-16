@@ -218,9 +218,9 @@ fn sort_value(item: &ListingItem, field: &str, ty: ColumnType) -> Option<String>
 /// correctly — see the L1 safeguard contract.
 pub fn description_placeholder_begin(item: &ListingItem, listing: &Listing) -> String {
     placeholders::description_placeholder_begin(
-        &listing.id,
         listing.max_description_length,
         item.target.output_href().unwrap_or(""),
+        item.target.source_path(),
     )
 }
 
@@ -854,12 +854,12 @@ mod tests {
     }
 
     #[test]
-    fn description_placeholder_begin_carries_max_len_and_href() {
+    fn description_placeholder_begin_carries_max_len_source_and_href() {
         let item = make_item_with_image(None);
         let comment = description_placeholder_begin(&item, &make_listing());
         assert_eq!(
             comment,
-            "<!-- desc-begin(5A0113B34292)[max=175]:posts/foo.html -->"
+            "<!-- desc-begin(5A0113B34292)[max=175][source=cG9zdHMvZm9vLnFtZA]:posts/foo.html -->"
         );
     }
 
