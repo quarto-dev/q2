@@ -190,6 +190,14 @@ export async function disconnect(options?: DisconnectOptions): Promise<void> {
   if (options?.flush && generation === operationGeneration && isWasmReady()) vfsClear();
 }
 
+/**
+ * Stop syncing for good while the open project, and the VFS the
+ * preview renders from, stay in place. See `SyncClient.stopNetwork`.
+ */
+export function stopNetwork(): void {
+  client?.stopNetwork();
+}
+
 export async function flush(): Promise<void> {
   if (client) await client.flush();
 }

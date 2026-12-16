@@ -203,6 +203,54 @@ async fn language_file_resolves_relative_to_document() {
 }
 
 #[tokio::test]
+async fn language_file_loads_per_language_siblings() {
+    // GH #1567: `language: strings.yml` also loads `strings-<prefix>.yml`
+    // files beside it along the subtag walk of `lang` (Q1 behaviour).
+    let dir = scratch_dir("file-form-siblings");
+    std::fs::write(
+        dir.join("strings.yml"),
+        "toc-title-document: \"Custom TOC\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("strings-fr.yml"),
+        "toc-title-document: \"Sommaire perso\"\n",
+    )
+    .unwrap();
+    let doc = dir.join("test.qmd");
+
+    let mut ctx = make_context(dir.clone(), doc.clone(), true);
+    let meta = run_through_language_resolve(
+        b"---\nlang: fr-CA\nlanguage: strings.yml\n---\n\nBonjour.\n",
+        &mut ctx,
+        doc.clone(),
+    )
+    .await;
+    assert_eq!(
+        quarto_language_term(&meta, "toc-title-document").as_deref(),
+        Some("Sommaire perso")
+    );
+    assert!(
+        ctx.diagnostics.is_empty(),
+        "no diagnostics expected: {:?}",
+        ctx.diagnostics
+    );
+
+    // Without a matching sibling, the base file applies.
+    let mut ctx2 = make_context(dir, doc.clone(), true);
+    let meta2 = run_through_language_resolve(
+        b"---\nlang: de\nlanguage: strings.yml\n---\n\nHallo.\n",
+        &mut ctx2,
+        doc,
+    )
+    .await;
+    assert_eq!(
+        quarto_language_term(&meta2, "toc-title-document").as_deref(),
+        Some("Custom TOC")
+    );
+}
+
+#[tokio::test]
 async fn missing_language_file_is_an_error_diagnostic() {
     let dir = scratch_dir("missing-file");
     let doc = dir.join("test.qmd");

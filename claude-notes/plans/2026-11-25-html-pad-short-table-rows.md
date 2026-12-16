@@ -2,7 +2,7 @@
 title: 'HTML: pad short table rows with empty cells'
 date: 2026-11-25
 description: 'A table row with fewer cells than the table has columns ended early in HTML output. Pad it with empty cells, as Pandoc does, counting colspan and rowspan coverage.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1374 (short-row padding in crates/pampa/src/writers/html.rs, with writer test)
 ---
 
 **Braid:** bd-zh4zae0d

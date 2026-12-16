@@ -2,7 +2,7 @@
 title: 'Warning suppression, and the lone-bracket diagnostic that motivates it (bd-lone-bracket-diagnostic-mxu41qbt)'
 date: 2026-08-12
 description: 'Proposes a way to suppress diagnostics by code from configuration, paired with a warning for lone bracket groups such as `[Version TBD]` that currently disappear silently as bare spans.'
-status: draft  # Investigation — pending design alignment with user. **Do not start implementation until the user gives the go-ahead.**
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #516 (diagnostic_policy.rs suppression, Q-2-49 in reference_link_diagnostics.rs, docs pages); follow-ups bd-91rgxmav, bd-cljk1g5p
 braid:
   strand: bd-lone-bracket-diagnostic-mxu41qbt
   priority: P2

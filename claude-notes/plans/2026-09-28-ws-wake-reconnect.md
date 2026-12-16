@@ -1,6 +1,7 @@
 ---
 title: 'Force-reconnect the sync WebSocket on wake and network change'
 date: 2026-09-28
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #737 (9fff3e987); StoppableWebSocketClientAdapter wake/online triggers, client.force-reconnect.test.ts; physical sleep check was manual-only
 description: 'Force-reconnects the hub-client and preview sync WebSocket after laptop sleep, wake, or a network change, since a silently dropped connection otherwise leaves live updates stale until a page refresh.'
 ---
 

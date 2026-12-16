@@ -2,7 +2,7 @@
 title: 'citeproc: map BibTeX institution and school to publisher'
 date: 2026-11-25
 description: 'A BibTeX techreport lost its institution and a thesis lost its school, because the publisher was read only from the publisher field. Fall back to institution and school, as pandoc does.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1363 (publisher falls back to institution/school in crates/pampa/src/citeproc_filter.rs; unit test asserts report/thesis publishers)
 ---
 
 **Braid:** bd-4rfhpfhn

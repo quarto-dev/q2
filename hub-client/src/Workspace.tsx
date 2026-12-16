@@ -39,6 +39,7 @@ import {
   createNewProject,
   getProjectChoices,
   createProject as wasmCreateProject,
+  stopNetwork,
   type EditorContentChange,
 } from '@quarto/preview-runtime';
 import * as projectStorage from './services/projectStorage';
@@ -64,7 +65,7 @@ import { isEphemeralStorage } from './services/ephemeralStorage';
 import { repositoryConnectionPolicy } from './services/repositoryPolicy';
 import { resolveEditorRuntime } from './services/editorRuntime';
 import { probeHealth, startEphemeralServerWatchdog } from './services/ephemeralServerWatchdog';
-import { flush as flushProjectSets } from './services/projectSetService';
+import { disconnect as disconnectProjectSet, flush as flushProjectSets } from './services/projectSetService';
 import { fetchPreviewSessionConfig } from './services/previewConfig';
 import {
   disconnectProjectForRuntime,
@@ -170,7 +171,6 @@ function Workspace({
     lastOpenAttempt,
     operationGenerationRef,
     operationIsCurrent,
-    teardownWorkspace,
     openProject,
     disconnectForRoute,
     connectToSharedProject,
@@ -212,15 +212,19 @@ function Workspace({
   // Preview sessions: a dead per-run server never returns on this page's
   // port, and a stale tab retrying it starves the next server's
   // WebSocket handshakes in Firefox (bd-ug0doz5q). Stop retrying once
-  // /health says it is gone; reload if it comes back.
+  // /health says it is gone, but leave the open project on screen
+  // rather than dropping to the project selector; reload if it comes back.
   useEffect(() => {
     if (!active || !runtime.serverApis.health || !isEphemeralStorage()) return;
     return startEphemeralServerWatchdog({
       checkHealth: probeHealth,
-      teardown: teardownWorkspace,
+      teardown: async () => {
+        stopNetwork();
+        await disconnectProjectSet();
+      },
       onServerBack: () => window.location.reload(),
     });
-  }, [active, runtime.serverApis.health, teardownWorkspace]);
+  }, [active, runtime.serverApis.health]);
 
   // While sync is online, keep the sliding session alive: WS traffic
   // never slides the server-side idle window (validate-once at
@@ -410,6 +414,7 @@ function Workspace({
   // Track if we've done the initial URL-based navigation
   const initialLoadRef = useRef(false);
   const skipShareScrubDisconnectRef = useRef(false);
+  const selectorErrorRef = useRef<{ message: string; keepRetry: boolean } | null>(null);
 
   // Choose between the collections-based projects home and the classic modal
   // selector. Persisted so the choice survives reloads.
@@ -636,6 +641,16 @@ function Workspace({
   // circular dependencies (the callback would need navigateToProjectSelector
   // which isn't defined until after useRouting returns).
   const prevRouteRef = useRef<Route>(route);
+
+  // Report a project-route failure on the selector: the route change that
+  // follows hands the error to disconnectForRoute, so it survives the
+  // disconnect. keepRetry: the failure was an open that Retry can repeat.
+  const showErrorOnSelector = useCallback((message: string, { keepRetry }: { keepRetry: boolean }) => {
+    setConnectionError(message);
+    selectorErrorRef.current = { message, keepRetry };
+    navigateToProjectSelector({ replace: true });
+  }, [setConnectionError, navigateToProjectSelector]);
+
   useEffect(() => {
     const prevRoute = prevRouteRef.current;
     prevRouteRef.current = route;
@@ -665,7 +680,9 @@ function Workspace({
       const generation = operationGenerationRef.current;
       if (!operationIsCurrent(generation) || unsupportedLocalRoute) return;
       if (route.type === 'project-selector') {
-        await disconnectForRoute(generation);
+        const selectorError = selectorErrorRef.current ?? undefined;
+        selectorErrorRef.current = null;
+        await disconnectForRoute(generation, selectorError);
       } else if (route.type === 'project' || route.type === 'file') {
         // Navigating to a project (possibly different from current)
         const currentProjectId = project?.id;
@@ -676,16 +693,14 @@ function Workspace({
           if (targetProject) {
             setConnectionError(null);
             try {
-              await openProject(targetProject, generation);
+              await openProject(targetProject, generation, route.type === 'file' ? route.filePath : undefined);
             } catch (err) {
               if (!operationIsCurrent(generation)) return;
-              setConnectionError(err instanceof Error ? err.message : String(err));
-              navigateToProjectSelector({ replace: true });
+              showErrorOnSelector(err instanceof Error ? err.message : String(err), { keepRetry: true });
             }
           } else {
             // Project not found in IndexedDB
-            setConnectionError(`Project not found. It may have been deleted.`);
-            navigateToProjectSelector({ replace: true });
+            showErrorOnSelector(`Project not found. It may have been deleted.`, { keepRetry: false });
           }
         }
         // If same project, file navigation will be handled by Editor (Phase 2)
@@ -693,7 +708,7 @@ function Workspace({
     };
 
     handleRouteChange();
-  }, [route, project, navigateToProjectSelector, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError]);
+  }, [route, project, operationIsCurrent, unsupportedLocalRoute, disconnectForRoute, openProject, operationGenerationRef, setConnectionError, showErrorOnSelector]);
 
   // Handle initial URL-based navigation
   const { linkProjectSet, mergeIntoProjectSet } = projectSetActions;
@@ -778,11 +793,10 @@ function Workspace({
         if (targetProject) {
           setConnectionError(null);
           try {
-            await openProject(targetProject, generation);
+            await openProject(targetProject, generation, route.type === 'file' ? route.filePath : undefined);
           } catch (err) {
             if (!operationIsCurrent(generation)) return;
-            setConnectionError(err instanceof Error ? err.message : String(err));
-            navigateToProjectSelector({ replace: true });
+            showErrorOnSelector(err instanceof Error ? err.message : String(err), { keepRetry: true });
           }
         } else if (isEphemeralStorage()) {
           // Ephemeral storage mode (bd-sw4xy1vw) keeps no project
@@ -802,19 +816,17 @@ function Workspace({
             });
             return;
           }
-          setConnectionError(`Project not found. It may have been deleted.`);
-          navigateToProjectSelector({ replace: true });
+          showErrorOnSelector(`Project not found. It may have been deleted.`, { keepRetry: false });
         } else {
           // Project not found - show error and stay on project selector
-          setConnectionError(`Project not found. It may have been deleted.`);
-          navigateToProjectSelector({ replace: true });
+          showErrorOnSelector(`Project not found. It may have been deleted.`, { keepRetry: false });
         }
       }
       // If route is 'project-selector', do nothing - we're already there
     };
 
     loadFromUrl();
-  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError, linkProjectSet, mergeIntoProjectSet]);
+  }, [active, route, navigateToProjectSelector, navigateToProject, navigateToFile, connectToSharedProject, screenName, localAuthorId, signedIn, operationIsCurrent, unsupportedLocalRoute, openProject, operationGenerationRef, setConnectionError, linkProjectSet, mergeIntoProjectSet, showErrorOnSelector]);
 
   const handleSaveRequest = useCallback(async () => {
     if (!isLocalEditor()) {
@@ -952,15 +964,20 @@ function Workspace({
   // renders, with the failure in its error banner and Retry re-running
   // the collections initialization. A project-open failure
   // (`connectionError`) takes precedence, since it is the more recent,
-  // user-triggered one. Ephemeral preview boots show nothing: the
-  // preview works without a project set.
+  // user-triggered one, unless it has no Retry and the root failed too:
+  // then the root failure and its Retry show. The classic selector has no
+  // Retry, so it shows the project-open failure whenever there is one.
+  // Ephemeral preview boots show nothing: the preview works without a
+  // project set.
   const projectSetError =
     !ephemeralHub && projectSetState.status === 'error'
       ? (projectSetState.error ?? 'Could not load your project list.')
       : null;
-  const homeError = connectionError ?? projectSetError;
+  const showConnectionError =
+    connectionError !== null && (lastOpenAttempt !== null || projectSetError === null);
+  const homeError = showConnectionError ? connectionError : projectSetError;
   const homeRetry =
-    connectionError !== null
+    showConnectionError
       ? lastOpenAttempt !== null
         ? () => void handleSelectProject(lastOpenAttempt.project, lastOpenAttempt.filePathOverride)
         : undefined
@@ -1010,7 +1027,7 @@ function Workspace({
             <ProjectSelector
               onSelectProject={handleSelectProject}
               onProjectCreated={handleProjectCreated}
-              error={homeError}
+              error={connectionError ?? projectSetError}
               onSignOut={signedIn ? logout : undefined}
               authEmail={auth?.email}
               authPicture={auth?.picture}

@@ -2,7 +2,7 @@
 title: 'cargo xtask verify does not run CI''s strict claude-notes render (bd-zn87vwi8)'
 date: 2026-10-09
 description: 'Adds a `q2 render --strict claude-notes` step to `cargo xtask verify`, reusing the debug q2 that verify already builds, so a note that CI rejects fails the local gate too.'
-status: complete  # Implemented 2026-10-12; awaiting push approval.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #822 (xtask verify.rs runs q2 render --strict claude-notes)
 braid:
   strand: bd-zn87vwi8
 ---

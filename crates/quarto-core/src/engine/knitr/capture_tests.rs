@@ -1341,3 +1341,15 @@ fn kableextra_latex_carries_no_mime_signal() {
     let asis = asis_pieces(&c);
     assert_eq!(asis[0].1, "text/markdown");
 }
+
+/// bd-5qaw6rtk: R code sees `opts_knit$quarto.version` as 2, so packages
+/// such as gt can tell q2 from Quarto 1 (which sets 1).
+#[test]
+fn opts_knit_quarto_version_is_2() {
+    if !r_available("opts_knit_quarto_version_is_2") {
+        return;
+    }
+    let src = "```{r}\n#| echo: false\n#| results: asis\ncat('QV', knitr::opts_knit$get('quarto.version'), 'QV')\n```\n";
+    let (result, _dir) = execute(src, false);
+    assert!(result.markdown.contains("QV 2 QV"), "{}", result.markdown);
+}

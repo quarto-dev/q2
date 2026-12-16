@@ -179,7 +179,10 @@ step toward the server-manager direction in the epic plan (D-E).
 **Protocol** (advertised as `experimental.quarto.preview: N`):
 
 - **Request `quarto/previewStart {textDocument, format?}` →
-  `{url, previewId, projectRoot}`.**
+  `{url, previewId, root, exact}`.** (As built, the root field is `root`.
+  `exact`, added in protocol version 2 by bd-0eu69rf6, is false when `url`
+  is the session's start page standing in for a page the session has not
+  rendered.)
   - The server resolves the project root and reuses a running preview for
     that root, so there is one per project and no two processes render into
     the same output dir.
@@ -190,6 +193,11 @@ step toward the server-manager direction in the epic plan (D-E).
     runs before the port is bound, so this can take seconds. Report it with
     `window/workDoneProgress`, or let the request run long.
 - **Request `quarto/previewStop {previewId}`.**
+- **Request `quarto/resolvePreviewPage {textDocument, wait?}` →
+  `{status, root, previewId, url, sessionUrl}`** (protocol version 2,
+  bd-0eu69rf6; plan `2026-12-15-resolve-preview-page.md`). It maps a file
+  to its root and its page without starting a session; with `wait`, a
+  session that has not rendered the file renders it first.
 - **Notification `quarto/previewStatus {previewId, state, errors?, warnings?}`**
   (server → client), carrying the session's `render-start` and `render-stop`
   events. The extension shows these in a status bar item and puts render

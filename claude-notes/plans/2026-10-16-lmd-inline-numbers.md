@@ -2,7 +2,7 @@
 title: 'lmd: inline cells reject numbers; meta.version (YAML number) needs tostring() (bd-iqd6niat)'
 date: 2026-10-16
 description: 'Decide where a Lua number (and boolean) becomes text when an lmd inline cell or a pandoc constructor is handed one, now that q2 metadata exposes YAML numbers as real Lua numbers (divergence D-num).'
-status: in-progress  # Design settled with Carlos 2026-10-16 (option b); implementation on the topic branch
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #852 (scalar_text in crates/pampa/src/lua/lmd.rs; fixtures/snapshots under tests/integration/fixtures/lmd); generalized later by bd-q4gnd5os (c792029d0)
 braid:
   strand: bd-iqd6niat
 ---

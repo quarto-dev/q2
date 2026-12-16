@@ -2,7 +2,7 @@
 title: 'html: escape the description meta tag and keep curly quotes'
 date: 2026-11-25
 description: 'A quote in description or description-meta broke the head description meta tag, and the Open Graph and Twitter description dropped the quotes. Escape the attribute and write smart quotes as curly quotes, as Quarto 1 does.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1402 (fffca29cc); template.rs escaping, website_social_meta.rs
 ---
 
 **Braid:** bd-jg7wgmx1

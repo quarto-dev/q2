@@ -1,5 +1,6 @@
 ---
 title: "Replay: attribution at the replay step's heads"
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1195 (useAttribution.replay.test.ts)
 ---
 
 Strand: bd-bay844no

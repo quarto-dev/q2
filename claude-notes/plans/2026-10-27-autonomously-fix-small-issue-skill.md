@@ -2,6 +2,7 @@
 title: 'Skill: autonomously-fix-small-issue'
 date: 2026-10-27
 description: 'Codify the issue -> strand -> plan -> branch -> fix -> PR workflow used for GH #930 / PR #934 as a user-invoked-only skill, with a scope gate up front.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #935 (.claude/skills/autonomously-fix-small-issue/SKILL.md)
 ---
 
 Strand: **bd-t18wrsqo**. Reference run: GH #930 → PR #934.

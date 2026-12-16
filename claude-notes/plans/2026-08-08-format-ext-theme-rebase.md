@@ -2,7 +2,7 @@
 title: 'Format-extension theme/css paths not rebased: contributes.formats.html.theme silently drops bundled SCSS (bd-of20unsb)'
 date: 2026-08-08
 description: 'Rebases bundled SCSS theme files declared by format extensions so they resolve, and replaces the silent fallback to default CSS with a real diagnostic when a theme fails.'
-status: done  # Implemented 2026-08-08, all phases complete on local `main` (commits `e2cda047` → docs). Full `cargo xtask verify` green (incl. WASM leg). **Not pushed — awaiting user review + push approval.** Follow-up filed: bd-qmpygp02 (`InvalidScssFile` silent fallback).
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #476 (b3c1074e8, 8c42facf2 Q-14-4, docs dbdfb1a2d); follow-up bd-qmpygp02
 braid:
   strand: bd-of20unsb
   priority: P2

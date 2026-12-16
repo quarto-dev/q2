@@ -262,17 +262,20 @@ fn register_quarto_log(lua: &Lua, quarto: &Table) -> Result<()> {
         })?,
     )?;
 
-    // Helper macro-like approach: create level-gated log functions
-    // quarto.log.error(...) — writes if loglevel >= -1
-    log.set("error", create_log_fn(lua, "(E)", -1)?)?;
-    // quarto.log.warning(...) — writes if loglevel >= 0
-    log.set("warning", create_log_fn(lua, "(W)", 0)?)?;
+    // Level-gated log functions. `error` and `warning` become diagnostics
+    // (Q-11-1, located at the calling Lua line), like `quarto.error` /
+    // `quarto.warn`: they are problems the host reports — and `--strict`
+    // counts — not bare stderr noise (bd-28bvg9ab). The rest stay on stderr.
+    // quarto.log.error(...) — reports if loglevel >= -1
+    log.set("error", create_log_fn(lua, "(E)", -1, Some("error"))?)?;
+    // quarto.log.warning(...) — reports if loglevel >= 0
+    log.set("warning", create_log_fn(lua, "(W)", 0, Some("warning"))?)?;
     // quarto.log.info(...) — writes if loglevel >= 1
-    log.set("info", create_log_fn(lua, "(I)", 1)?)?;
+    log.set("info", create_log_fn(lua, "(I)", 1, None)?)?;
     // quarto.log.debug(...) — writes if loglevel >= 2
-    log.set("debug", create_log_fn(lua, "(D)", 2)?)?;
+    log.set("debug", create_log_fn(lua, "(D)", 2, None)?)?;
     // quarto.log.trace(...) — writes if loglevel >= 3
-    log.set("trace", create_log_fn(lua, "(T)", 3)?)?;
+    log.set("trace", create_log_fn(lua, "(T)", 3, None)?)?;
 
     // quarto.log.setloglevel(level) — set level, return old
     log.set(
@@ -290,13 +293,29 @@ fn register_quarto_log(lua: &Lua, quarto: &Table) -> Result<()> {
 }
 
 /// Create a level-gated log function with a prefix.
-fn create_log_fn(lua: &Lua, prefix: &'static str, min_level: i32) -> Result<mlua::Function> {
+///
+/// With a `diagnostic_kind` (`"warning"` / `"error"`), the message is
+/// recorded as a diagnostic of that kind instead of written to stderr; the
+/// `prefix` line is only the fallback for a Lua state that collects no
+/// diagnostics.
+fn create_log_fn(
+    lua: &Lua,
+    prefix: &'static str,
+    min_level: i32,
+    diagnostic_kind: Option<&'static str>,
+) -> Result<mlua::Function> {
     lua.create_function(move |lua, args: MultiValue| {
         let log_table: Table = lua.globals().get::<Table>("quarto")?.get::<Table>("log")?;
         let level: i32 = log_table.get("loglevel")?;
         if level >= min_level {
             let text = stringify_log_args(lua, &args)?;
-            eprintln!("{} {}", prefix, text);
+            let recorded = match diagnostic_kind {
+                Some(kind) => super::diagnostics::push_caller_diagnostic(lua, kind, text.clone())?,
+                None => false,
+            };
+            if !recorded {
+                eprintln!("{} {}", prefix, text);
+            }
         }
         Ok(())
     })
@@ -1560,19 +1579,67 @@ mod tests {
     // =========================================================================
 
     #[test]
-    fn test_quarto_log_error_runs() {
+    fn test_quarto_log_error_records_an_error_diagnostic() {
         let lua = create_test_lua();
         lua.load(r#"quarto.log.error("test error")"#)
             .exec()
             .unwrap();
+        let diags = super::super::diagnostics::extract_lua_diagnostics(&lua).unwrap();
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].kind, quarto_error_reporting::DiagnosticKind::Error);
+        assert_eq!(diags[0].title, "test error");
+        assert_eq!(diags[0].code.as_deref(), Some("Q-11-1"));
+    }
+
+    // bd-28bvg9ab: a script's log warning is a diagnostic (so `--strict`
+    // sees it), not a bare `(W)` line on stderr.
+    #[test]
+    fn test_quarto_log_warning_records_a_located_warning_diagnostic() {
+        let lua = create_test_lua();
+        lua.load("\nquarto.log.warning(\"unknown os name:\", \"x\")")
+            .set_name("@kbd.lua")
+            .exec()
+            .unwrap();
+        let diags = super::super::diagnostics::extract_lua_diagnostics(&lua).unwrap();
+        assert_eq!(diags.len(), 1);
+        assert_eq!(
+            diags[0].kind,
+            quarto_error_reporting::DiagnosticKind::Warning
+        );
+        // Multiple arguments are tab-joined, as on stderr.
+        assert_eq!(diags[0].title, "unknown os name:\tx");
+        let Some(quarto_source_map::SourceInfo::Generated(g)) = &diags[0].location else {
+            panic!("expected a Generated location, got {:?}", diags[0].location);
+        };
+        assert_eq!(g.by.kind, "filter");
+        assert_eq!(g.by.data["filter_path"], "kbd.lua");
+        assert_eq!(g.by.data["line"], 2);
     }
 
     #[test]
-    fn test_quarto_log_warning_runs() {
+    fn test_quarto_log_warning_respects_level() {
         let lua = create_test_lua();
-        lua.load(r#"quarto.log.warning("test warning")"#)
+        lua.load(r#"quarto.log.setloglevel(-1); quarto.log.warning("quiet")"#)
             .exec()
             .unwrap();
+        assert!(
+            super::super::diagnostics::extract_lua_diagnostics(&lua)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_quarto_log_info_records_no_diagnostic() {
+        let lua = create_test_lua();
+        lua.load(r#"quarto.log.setloglevel(1); quarto.log.info("fyi")"#)
+            .exec()
+            .unwrap();
+        assert!(
+            super::super::diagnostics::extract_lua_diagnostics(&lua)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

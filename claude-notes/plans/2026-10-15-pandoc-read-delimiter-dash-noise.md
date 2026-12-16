@@ -2,7 +2,7 @@
 title: 'pandoc.read from Lua leaks "[TOP-LEVEL MISSING NODE]" lines for pipe-table delimiter dashes (bd-okfxemnj)'
 date: 2026-10-15
 description: 'The Lua pandoc.read binding wires the qmd reader''s verbose trace buffer to stderr, so marker tokens that hit the tree-sitter dispatch catch-all print one line each; route the buffer to a sink and give the tokens explicit arms.'
-status: in-progress  # Go-ahead given 2026-10-16; see Progress checklist
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #849 (fc6fedf34, 9582ec924; tests 3e259cea0)
 braid:
   strand: bd-okfxemnj
 github:

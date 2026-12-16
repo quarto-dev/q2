@@ -2,6 +2,7 @@
 title: 'HTML: write table alignment as text-align on each cell'
 date: 2026-11-24
 description: 'The HTML writer put column alignment only on the obsolete col align attribute, which browsers ignore. Emit a text-align style on each th/td instead, as pandoc does.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1331 (text-align on th/td in crates/pampa/src/writers/html.rs, with writer tests)
 ---
 
 **Braid:** bd-ykosl1eh · **Issue:** https://github.com/quarto-dev/q2/issues/1327

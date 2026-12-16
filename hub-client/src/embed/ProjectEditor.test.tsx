@@ -219,6 +219,27 @@ describe('ProjectDocumentHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview view' }));
     expect(onSetSplit).toHaveBeenCalledWith(0.15);
   });
+
+  it('disables the view toggle while no file is open', () => {
+    const viewButtons = () => ['Markup view', 'Split view', 'Preview view']
+      .map((name) => screen.getByRole('button', { name }));
+    const session = (files: FileEntry[]) => (
+      <ThemeProvider>
+        <ProjectProvider connection={connection(files)}>
+          <ProjectDocumentHeader splitFraction={0.5} onSetSplit={vi.fn()} />
+        </ProjectProvider>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(session([]));
+    for (const button of viewButtons()) expect(button).toBeDisabled();
+
+    rerender(session([indexQmd]));
+    for (const button of viewButtons()) expect(button).toBeEnabled();
+
+    rerender(session([]));
+    for (const button of viewButtons()) expect(button).toBeDisabled();
+  });
 });
 
 describe('ProjectContent and panes', () => {

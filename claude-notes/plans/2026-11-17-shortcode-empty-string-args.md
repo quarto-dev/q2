@@ -8,7 +8,7 @@ Strand: bd-shortcode-empty-string-arg-4m36n6ur
 
 ## Overview
 
-The Posit Connect doc authors report that `{{< kbd x="" >}}` is a fatal
+The Posit Connect doc authors report that `{{{< kbd x="" >}}}` is a fatal
 parse error in q2 0.43.0 ("unexpected character or token here" at the
 closing quote), so the whole document is skipped. Quarto 1 passes an empty
 string. Connect does not depend on this, but empty strings should be valid
@@ -46,7 +46,7 @@ Downstream code is already ready for empty strings:
 
 - The new corpus cases failed with `(ERROR)` before the grammar change and
   pass after it; the full corpus (852 cases) stays green.
-- End-to-end check: `A {{< kbd x="" >}} B` now renders (the `kbd` handler
+- End-to-end check: `A {{{< kbd x="" >}}} B` now renders (the `kbd` handler
   reports `x` as an unknown OS name, which is `kbd`\'s own semantics rather
   than a parse problem).
 - Escaped shortcodes (`{{{< >}}}`) already accepted `x=""` through the

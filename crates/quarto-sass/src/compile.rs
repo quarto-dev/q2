@@ -1193,6 +1193,52 @@ mod tests {
         // parity fix is `text-align:center`, which must override bootstrap's
         // bare `caption{…text-align:left}` (equal specificity → source order,
         // so this rule must cascade after bootstrap core).
+        // The `:root` theme variables the gt rules read (_quarto-rules.scss:
+        // 589-598, bd-18410csp / bd-c8q0j75r).
+        for var in [
+            "--quarto-body-bg:",
+            "--quarto-body-color:",
+            "--quarto-text-muted:",
+            "--quarto-border-color:",
+            "--quarto-border-width:",
+            "--quarto-border-radius:",
+        ] {
+            assert!(css.contains(var), "missing `:root` variable `{var}`");
+        }
+        // gt tables, ported from TS Quarto's _quarto-rules.scss:600-647
+        // (bd-c8q0j75r). Selector + property checks; the colours come from
+        // the theme's SCSS variables, so their values are not pinned here.
+        for (selector, property) in [
+            ("table.gt_table{", "color:var(--quarto-body-color)"),
+            (
+                "table.gt_table th.gt_column_spanner_outer{",
+                "border-color:",
+            ),
+            ("table.gt_table th.gt_col_heading{", "font-weight:bold"),
+            (
+                "table.gt_table thead.gt_col_headings{",
+                "border-bottom:1px solid currentColor",
+            ),
+            (
+                "table.gt_table thead.gt_col_headings:not(:first-child){",
+                "border-top-width:1px",
+            ),
+            ("table.gt_table td.gt_row{", "border-bottom-width:1px"),
+            (
+                "table.gt_table tbody.gt_table_body{",
+                "border-top-color:currentColor",
+            ),
+        ] {
+            let at = css.find(selector).unwrap_or_else(|| {
+                panic!("missing gt rule `{selector}` ported from _quarto-rules.scss (bd-c8q0j75r)")
+            });
+            let body = &css[at + selector.len()..];
+            let body = &body[..body.find('}').unwrap()];
+            assert!(
+                body.contains(property),
+                "gt rule `{selector}` should contain `{property}`, got `{body}`"
+            );
+        }
         assert!(
             css.contains("caption{padding-top:.5rem;padding-bottom:.5rem;text-align:center}"),
             "Should contain the bare caption padding + text-align:center rule \

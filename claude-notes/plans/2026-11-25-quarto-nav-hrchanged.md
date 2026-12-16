@@ -2,7 +2,7 @@
 title: 'quarto-nav: fire quarto-hrChanged on header offset updates'
 date: 2026-11-25
 description: 'Port the Quarto 1 quarto-hrChanged window event to the q2 quarto-nav.js, so page scripts and extensions can follow the navbar offset.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1395 (b2f8f06d4); quarto-nav.js dispatches quarto-hrChanged, integration test added
 ---
 
 **Braid:** bd-cq5057e3 · **Issue:** <https://github.com/quarto-dev/q2/issues/1377>

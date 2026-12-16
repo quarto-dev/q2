@@ -2,6 +2,7 @@
 title: "crossref: honor crossref fig-title / fig-prefix in HTML"
 date: 2026-11-25
 description: "GH #1317: map the crossref type-title and type-prefix options into the resolved language table so the native HTML path uses them."
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #1385 (crossref type-title/prefix layer in language resolution; tests in crates/quarto-core/tests/integration/language_pipeline.rs)
 ---
 
 Strand: `bd-2qnjzifv` · Issue: <https://github.com/quarto-dev/q2/issues/1317>

@@ -2,7 +2,7 @@
 title: 'hub-client: presence heartbeat keeps idle collaborators visible'
 date: 2026-11-25
 description: 'Presence was broadcast only on cursor or selection changes, while receivers drop peers they have not heard from in 5 s. Re-broadcast presence on a timer while a file is open.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1383 (hub-client/src/services/presenceService.ts heartbeat; presenceService.test.ts)
 ---
 
 **Braid:** bd-861i4fmk

@@ -2,7 +2,7 @@
 title: 'Auto-file a GitHub issue for every test that fails on main'
 date: 2026-11-23
 description: 'A workflow_run-triggered filer that turns each red main run into one deduplicated GitHub issue per failing test (or per failed job when no test is identifiable), so repeated failures accumulate in one place instead of being re-run away as one-off flakes.'
-status: in-progress
+status: in-progress  # verified 2026-12-15 against main 8a1eeafc2: Phases 1-2 merged in PR #1294 (scripts/red-main/, .github/workflows/red-main.yml, DRY_RUN=1); go-live (flip DRY_RUN, red-main label) remains under bd-red-main-go-live-jofc1d7x
 ---
 
 **Braid:** bd-red-main-issues-fs4r6cp0 (discovered from bd-classifier-perf-s7ay426r)

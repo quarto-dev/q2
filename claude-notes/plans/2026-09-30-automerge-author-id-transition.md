@@ -2,10 +2,11 @@
 title: 'Plan: Transition quarto-hub from stable actor IDs to automerge author IDs'
 date: 2026-09-30
 description: 'Moves quarto-hub attribution from stable per-user actor IDs to automerge''s author metadata, so actor IDs go back to random per-document values, and history readers fall back to actor IDs for older changes.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: phases 0-5 landed via #758 (GET /auth/author in crates/quarto-hub/src/auth.rs, author-id.test.ts, hub-client/e2e-author suite); follow-ups filed as separate strands
 ---
 
 Date: 2026-09-30
-Status: Approved — in execution. Gordon's go-ahead given 2026-09-30,
+Status: Done — all phases landed via PR #758 (verified 2026-12-15). Gordon's go-ahead given 2026-09-30,
 lifting the gate bd-6f21d4c6 sets ("No production fix without Gordon's
 go-ahead"). Execution epic bd-o1yn1fqy; phase strands bd-c0y8i71s (P0),
 bd-kmycto1p (P1), bd-x3b1e0t9 (P2), bd-u3cbfv3g (P3), bd-7jdb6mnp (P4),

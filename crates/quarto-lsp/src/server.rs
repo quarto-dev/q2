@@ -33,8 +33,8 @@ use serde_json::Value;
 use crate::capabilities::server_capabilities;
 use crate::convert;
 use crate::preview::{
-    HostServices, PREVIEW_PROTOCOL_VERSION, PREVIEW_START, PREVIEW_STOP, PreviewEvent,
-    PreviewRegistry, PreviewRequest,
+    HostServices, PREVIEW_PROTOCOL_VERSION, PREVIEW_RESOLVE, PREVIEW_START, PREVIEW_STOP,
+    PreviewEvent, PreviewRegistry, PreviewRequest,
 };
 
 /// The one client a stdio server talks to.
@@ -254,7 +254,10 @@ impl Host {
     }
 
     fn request(&mut self, req: Request) {
-        if req.method == PREVIEW_START || req.method == PREVIEW_STOP {
+        if req.method == PREVIEW_START
+            || req.method == PREVIEW_STOP
+            || req.method == PREVIEW_RESOLVE
+        {
             self.preview_request(req);
             return;
         }
@@ -290,8 +293,10 @@ impl Host {
         self.send(response.into());
     }
 
-    /// `quarto/previewStart` / `quarto/previewStop` (bd-foum4ql3). A
-    /// start is answered once its session is ready, from the event arm.
+    /// `quarto/previewStart` / `quarto/previewStop` (bd-foum4ql3) and
+    /// `quarto/resolvePreviewPage` (bd-0eu69rf6). A start is answered once
+    /// its session is ready, and a resolve the session answers once it has
+    /// the page, both from the event arm.
     fn preview_request(&mut self, req: Request) {
         let Some(previews) = self.previews.as_mut() else {
             self.send(
@@ -321,6 +326,20 @@ impl Host {
                     })
                 }
                 None => vec![invalid_params(req.id, "missing or non-file textDocument.uri").into()],
+            }
+        } else if req.method == PREVIEW_RESOLVE {
+            let path = text_document_uri(&req.params).and_then(|uri| uri.to_file_path());
+            let wait = match req.params.get("wait") {
+                None | Some(Value::Null) => Some(false),
+                Some(Value::Bool(wait)) => Some(*wait),
+                Some(_) => None,
+            };
+            match (path, wait) {
+                (Some(path), Some(wait)) => previews.resolve(req.id, path, wait),
+                (None, _) => {
+                    vec![invalid_params(req.id, "missing or non-file textDocument.uri").into()]
+                }
+                (_, None) => vec![invalid_params(req.id, "`wait` must be a boolean").into()],
             }
         } else {
             match req.params.get("previewId").and_then(Value::as_str) {

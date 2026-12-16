@@ -298,7 +298,17 @@ fn add_diagnostic(lua: &Lua, quarto: &Table, kind: &str, args: MultiValue) -> Re
         Some(source_info_to_lua_table(lua, &get_caller_source_info(lua))?)
     };
 
-    // Create diagnostic entry
+    push_entry(lua, &diagnostics, kind, message, source_info_table)
+}
+
+/// Append one `{kind, message, source_info}` entry to `quarto._diagnostics`.
+fn push_entry(
+    lua: &Lua,
+    diagnostics: &Table,
+    kind: &str,
+    message: String,
+    source_info_table: Option<Table>,
+) -> Result<()> {
     let entry = lua.create_table()?;
     entry.set("kind", kind)?;
     entry.set("message", message)?;
@@ -311,6 +321,26 @@ fn add_diagnostic(lua: &Lua, quarto: &Table, kind: &str, args: MultiValue) -> Re
     diagnostics.set(len + 1, entry)?;
 
     Ok(())
+}
+
+/// Record a diagnostic located at the calling Lua line, as `quarto.warn` /
+/// `quarto.error` do without an element. Used by `quarto.log.warning` and
+/// `quarto.log.error` (bd-28bvg9ab), so script log warnings reach the
+/// diagnostic system — and `--strict` — instead of bare stderr.
+///
+/// Returns `false`, recording nothing, when this Lua state has no
+/// `quarto._diagnostics` table (no host collects diagnostics from it); the
+/// caller then falls back to stderr.
+pub(crate) fn push_caller_diagnostic(lua: &Lua, kind: &str, message: String) -> Result<bool> {
+    let Some(quarto) = lua.globals().get::<Option<Table>>("quarto")? else {
+        return Ok(false);
+    };
+    let Some(diagnostics) = quarto.get::<Option<Table>>("_diagnostics")? else {
+        return Ok(false);
+    };
+    let si = source_info_to_lua_table(lua, &get_caller_source_info(lua))?;
+    push_entry(lua, &diagnostics, kind, message, Some(si))?;
+    Ok(true)
 }
 
 /// Get source location from the Lua call stack
@@ -415,6 +445,17 @@ pub fn extract_lua_diagnostics(lua: &Lua) -> Result<Vec<DiagnosticMessage>> {
         result.append(&mut pending.0);
     }
 
+    Ok(result)
+}
+
+/// Like [`extract_lua_diagnostics`], but also empties `quarto._diagnostics`,
+/// so the next call returns only what was recorded since. Lets a host
+/// attribute diagnostics to the call that raised them (a shortcode
+/// handler's to its invocation site).
+pub fn take_lua_diagnostics(lua: &Lua) -> Result<Vec<DiagnosticMessage>> {
+    let result = extract_lua_diagnostics(lua)?;
+    let quarto: Table = lua.globals().get("quarto")?;
+    quarto.set("_diagnostics", lua.create_table()?)?;
     Ok(result)
 }
 

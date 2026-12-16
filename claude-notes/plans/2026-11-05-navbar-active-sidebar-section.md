@@ -2,6 +2,7 @@
 title: "Navbar: mark the item for the page's sidebar section active"
 date: 2026-11-05
 description: "GH #1064: a navbar item is active on every page of the sidebar that links to it, with aria-current, as in Quarto 1."
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1073 (sidebar-section active + aria-current)
 ---
 
 Strand: `bd-inew8yhl` · Issue: <https://github.com/quarto-dev/q2/issues/1064>

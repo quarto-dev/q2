@@ -1949,8 +1949,13 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             //
             // bd-12fpz: head rows get `class="header"`. Matches Quarto 1
             // / Pandoc's reference HTML writer.
+            //
+            // bd-v0ad7g2v: the head, each body and the foot carry their
+            // own attrs, as in Pandoc's writer.
             if !table.head.rows.is_empty() {
-                writeln!(ctx, "<thead>")?;
+                write!(ctx, "<thead")?;
+                write_attr(&table.head.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
                 for row in &table.head.rows {
                     write_table_row(
@@ -1971,9 +1976,26 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             // starting at "odd" for the first row. Matches Pandoc's reference
             // HTML writer. Striping is per-TableBody (a new tbody restarts
             // the cycle from "odd").
+            //
+            // bd-v0ad7g2v: a body's intermediate head rows come first in
+            // its `<tbody>`, all cells `<th>`, as Pandoc writes them. They
+            // get no stripe class (Quarto 1 adds stripes to body rows only)
+            // and don't count toward the body's odd/even cycle.
             for body in &table.bodies {
-                writeln!(ctx, "<tbody>")?;
+                write!(ctx, "<tbody")?;
+                write_attr(&body.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
+                for row in &body.head {
+                    write_table_row(
+                        row,
+                        &table.colspec,
+                        &mut pending,
+                        ctx,
+                        HeaderCells::All,
+                        None,
+                    )?;
+                }
                 for (i, row) in body.body.iter().enumerate() {
                     let cls = if i % 2 == 0 { "odd" } else { "even" };
                     write_table_row(
@@ -1995,7 +2017,9 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
             // (no odd/even, no header); the fixture set we mirror doesn't
             // exercise tfoot, so we deliberately keep this minimal.
             if !table.foot.rows.is_empty() {
-                writeln!(ctx, "<tfoot>")?;
+                write!(ctx, "<tfoot")?;
+                write_attr(&table.foot.attr, ctx)?;
+                writeln!(ctx, ">")?;
                 let mut pending = Vec::new();
                 for row in &table.foot.rows {
                     write_table_row(
@@ -4226,6 +4250,84 @@ mod tests {
             html.contains("<tr class=\"even\">"),
             "expected even class on second body row, got:\n{html}"
         );
+    }
+
+    /// `table_with_rows`, with one intermediate head row in the body, one
+    /// foot row, and an attr on the head, the body and the foot.
+    fn table_with_sections() -> Block {
+        let mut block = table_with_rows(1, 2);
+        let Block::Table(table) = &mut block else {
+            unreachable!()
+        };
+        let attr = |id: &str, class: &str| {
+            let mut kvs = hashlink::LinkedHashMap::new();
+            kvs.insert("data-k".to_string(), id.to_string());
+            (id.to_string(), vec![class.to_string()], kvs).into()
+        };
+        let mut inthead = table.head.rows[0].clone();
+        let Block::Plain(plain) = &mut inthead.cells[0].content[0] else {
+            unreachable!()
+        };
+        plain.content = vec![Inline::Str(Str {
+            text: "group".to_string(),
+            source_info: dummy_source_info(),
+        })];
+        let mut foot_row = inthead.clone();
+        let Block::Plain(plain) = &mut foot_row.cells[0].content[0] else {
+            unreachable!()
+        };
+        plain.content = vec![Inline::Str(Str {
+            text: "total".to_string(),
+            source_info: dummy_source_info(),
+        })];
+        table.bodies[0].head = vec![inthead];
+        table.foot.rows = vec![foot_row];
+        table.head.attr = attr("hd", "head-cls");
+        table.bodies[0].attr = attr("bd", "body-cls");
+        table.foot.attr = attr("ft", "foot-cls");
+        block
+    }
+
+    /// bd-v0ad7g2v: a body's intermediate head rows are written at the
+    /// top of its `<tbody>` with `<th>` cells and no stripe class, and
+    /// the body rows still start the odd/even cycle at "odd".
+    #[test]
+    fn body_intermediate_head_rows_are_written() {
+        let html = render_block_to_html(table_with_sections());
+        let tbody = &html[html.find("<tbody").expect("tbody")..html.find("</tbody>").unwrap()];
+        assert!(
+            tbody.contains("<tr>\n<th>group\n</th>"),
+            "intermediate head row missing or not <th>:\n{html}"
+        );
+        let head_at = tbody.find("group").unwrap();
+        let first_body = tbody.find("<tr class=\"odd\">").expect("odd row");
+        assert!(
+            head_at < first_body,
+            "head row must precede body rows:\n{html}"
+        );
+        assert!(tbody.contains("<tr class=\"even\">"), "{html}");
+    }
+
+    /// bd-v0ad7g2v: the head, body and foot attrs reach their elements.
+    #[test]
+    fn table_section_attrs_are_written() {
+        let html = render_block_to_html(table_with_sections());
+        for expected in [
+            "<thead id=\"hd\" class=\"head-cls\" data-k=\"hd\">",
+            "<tbody id=\"bd\" class=\"body-cls\" data-k=\"bd\">",
+            "<tfoot id=\"ft\" class=\"foot-cls\" data-k=\"ft\">",
+        ] {
+            assert!(html.contains(expected), "missing {expected}:\n{html}");
+        }
+        assert!(html.contains("<td>total"), "foot row:\n{html}");
+    }
+
+    /// Sections without attrs keep their bare tags.
+    #[test]
+    fn table_sections_without_attrs_stay_bare() {
+        let html = render_block_to_html(table_with_rows(1, 1));
+        assert!(html.contains("<thead>\n"), "{html}");
+        assert!(html.contains("<tbody>\n"), "{html}");
     }
 
     /// GH #1335: a list-table's `header-cols` makes the first N columns

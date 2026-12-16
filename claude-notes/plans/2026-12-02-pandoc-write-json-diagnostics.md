@@ -2,6 +2,7 @@
 title: "Surface JSON writer diagnostics in pandoc-write (GH #1322)"
 date: 2026-12-02
 description: "The pandoc-write stage keeps the pampa JSON writer's diagnostics instead of reducing them to a count."
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #1454; follow-up bd-0k06pvxf
 ---
 
 Strand: bd-wi0fzsku. Issue: <https://github.com/quarto-dev/q2/issues/1322>.

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use biblatex::{Bibliography, ChunksExt, DateValue, EntryType, PermissiveType};
-use quarto_citeproc::output::{Output, QuoteConfig, Tag};
+use quarto_citeproc::output::{Output, QuoteConfig, Tag, move_punctuation_inside_quotes};
 use quarto_citeproc::{Citation, CitationItem, Processor, Reference};
 use quarto_csl::StyleClass;
 use quarto_csl::parse_csl;
@@ -164,7 +164,8 @@ pub fn apply_citeproc_filter_with(
     processor.link_bibliography = config.link_bibliography;
 
     // Collect all citations from the document
-    let citations = collect_citations(&pandoc);
+    let mut citations = collect_citations(&pandoc);
+    split_locators(&mut citations, &processor);
 
     // Only references the document cites or names in `nocite` reach the
     // processor, and so the bibliography (issue #1109).
@@ -232,10 +233,11 @@ pub fn apply_citeproc_filter_with(
     // only, as in Pandoc.
     let link_citations = config.link_citations && processor.style.class != StyleClass::Note;
     let quotes = processor.get_quote_config();
+    let punctuation_in_quote = processor.punctuation_in_quote();
     let rendered = RenderedCitations {
         content: outputs
             .into_iter()
-            .map(|output| render_citation(output, link_citations, &quotes))
+            .map(|output| render_citation(output, link_citations, punctuation_in_quote, &quotes))
             .collect(),
         keep_cite_nodes: keep_cite_nodes || keeps_resolved_cite_nodes(target_format),
     };
@@ -1335,7 +1337,7 @@ fn collect_citations_from_inlines(
                     .iter()
                     .map(|c| CitationItem {
                         id: c.id.clone(),
-                        locator: None, // TODO: Extract locator from suffix
+                        locator: None, // `split_locators` moves it out of the suffix
                         label: None,
                         prefix: if c.prefix.is_empty() {
                             None
@@ -1416,6 +1418,227 @@ fn collect_citations_from_inlines(
     }
 }
 
+/// The CSL locator kinds a citation suffix can name.
+const LOCATOR_LABELS: &[&str] = &[
+    "book",
+    "chapter",
+    "column",
+    "figure",
+    "folio",
+    "issue",
+    "line",
+    "note",
+    "opus",
+    "page",
+    "paragraph",
+    "part",
+    "section",
+    "sub-verbo",
+    "verse",
+    "volume",
+];
+
+/// Move a locator out of each citation item's suffix, as Pandoc does, so
+/// the style formats it: `[@doe, p. 33]` has the locator `33` with the
+/// label `page`, and Chicago author-date prints `Doe 2020, 33`. Without
+/// this the suffix is copied as written (`Doe 2020, p. 33`).
+fn split_locators(citations: &mut [Citation], processor: &Processor) {
+    let terms = locator_terms(processor);
+    for item in citations.iter_mut().flat_map(|c| c.items.iter_mut()) {
+        if item.locator.is_some() {
+            continue;
+        }
+        let Some(suffix) = item.suffix.as_deref() else {
+            continue;
+        };
+        if let Some((label, locator, rest)) = parse_locator(suffix, &terms) {
+            // An empty braced locator (`{}`, `{pp.}`) leaves no locator.
+            if !locator.is_empty() {
+                item.label = Some(label.to_string());
+                item.locator = Some(locator);
+            }
+            item.suffix = if rest.trim().is_empty() {
+                None
+            } else {
+                Some(rest)
+            };
+        } else if item.author_only == Some(true)
+            && suffix.starts_with(|c: char| c.is_alphanumeric())
+        {
+            // `@doe [emphasis added]` reads "Doe (2020, emphasis added)":
+            // the bracket's text follows the year after a comma.
+            item.suffix = Some(format!(", {suffix}"));
+        }
+    }
+}
+
+/// The locale's locator terms (`p.`, `pp.`, `chap.`, `page`, `§`, ...),
+/// lowercased, each with its CSL label, longest first so `pp.` wins over
+/// `p.`.
+fn locator_terms(processor: &Processor) -> Vec<(String, &'static str)> {
+    use quarto_csl::TermForm;
+    let mut terms: Vec<(String, &'static str)> = Vec::new();
+    for &label in LOCATOR_LABELS {
+        for form in [TermForm::Long, TermForm::Short, TermForm::Symbol] {
+            for plural in [false, true] {
+                if let Some(term) = processor.get_term(label, form, plural) {
+                    let term = term.trim().to_lowercase();
+                    if !term.is_empty() && !terms.iter().any(|(t, _)| *t == term) {
+                        terms.push((term, label));
+                    }
+                }
+            }
+        }
+    }
+    terms.sort_by_key(|t| std::cmp::Reverse(t.0.chars().count()));
+    terms
+}
+
+/// Split a citation suffix into `(label, locator, remaining suffix)`.
+///
+/// The suffix may open with a comma. A locator is then one of:
+///
+/// - a brace-delimited locator, `{pp. iv, vi}`: an optional locale term,
+///   then everything up to the matching `}`, taken verbatim. With no term
+///   the label is `page`. The locator may be empty (`{}`), and then the
+///   item has none. In a `.qmd` file the braces are written escaped,
+///   `\{pp. iv, vi\}`, since bare braces are attribute syntax;
+/// - a locale term followed by words that hold a digit (`pp. 33, 35-37`);
+/// - with no term, words that start with a digit (`33-35`), which are
+///   pages.
+///
+/// Words stop counting at the first one without a digit; that word and
+/// everything after it stay in the suffix (`, and passim`). This follows
+/// `pLocatorWords` in Pandoc's `Citeproc/Pandoc.hs`.
+fn parse_locator(
+    suffix: &str,
+    terms: &[(String, &'static str)],
+) -> Option<(&'static str, String, String)> {
+    let body = suffix.trim_start();
+    let body = body.strip_prefix(',').unwrap_or(body).trim_start();
+
+    if let Some(braced) = parse_braced_locator(body, terms) {
+        return Some(braced);
+    }
+
+    // A word term needs a break after it: `p. 3` or `page 3`, never the
+    // `p` of `passim`. A symbol (`§`) may touch its number.
+    let labeled = match_term(body, terms, |c| c.is_whitespace())
+        .map(|(label, after)| (label, after.trim_start()));
+
+    let (label, words, needs_leading_digit) = match labeled {
+        Some((label, words)) => (label, words, false),
+        None => ("page", body, true),
+    };
+
+    let mut end = 0;
+    let mut pos = 0;
+    let mut first = true;
+    while pos < words.len() {
+        let rest = &words[pos..];
+        let skipped = rest.len() - rest.trim_start().len();
+        let word_len = rest[skipped..]
+            .find(char::is_whitespace)
+            .unwrap_or(rest.len() - skipped);
+        if word_len == 0 {
+            break;
+        }
+        let word = &rest[skipped..skipped + word_len];
+        let core = word.trim_end_matches([',', ';', '.', ':']);
+        let accepted = if first && needs_leading_digit {
+            core.starts_with(|c: char| c.is_ascii_digit())
+        } else {
+            // After a term, roman numerals count too: `pp. iv-vi`.
+            core.contains(|c: char| c.is_ascii_digit()) || (labeled.is_some() && is_roman(core))
+        };
+        if !accepted {
+            break;
+        }
+        end = pos + skipped + core.len();
+        pos += skipped + word_len;
+        first = false;
+        // Only a comma joins one locator word to the next.
+        if !word.ends_with(',') {
+            break;
+        }
+    }
+    if end == 0 {
+        return None;
+    }
+    Some((label, words[..end].to_string(), words[end..].to_string()))
+}
+
+/// The locale term `body` opens with, if any, as `(label, text after the
+/// term)`. Matching ignores case. A term that ends in a letter or digit
+/// matches only when the character after it passes `breaks_word`, or
+/// `body` ends there.
+fn match_term<'a>(
+    body: &'a str,
+    terms: &[(String, &'static str)],
+    breaks_word: impl Fn(char) -> bool,
+) -> Option<(&'static str, &'a str)> {
+    let lower = body.to_lowercase();
+    terms.iter().find_map(|(term, label)| {
+        // `to_lowercase` can change a string's byte length, so only trust
+        // the offset when the prefix lowercases to itself in length.
+        let head = body.get(..term.len())?;
+        if !lower.starts_with(term.as_str()) || head.to_lowercase() != *term {
+            return None;
+        }
+        let after = &body[term.len()..];
+        let term_is_word = term.chars().last().is_some_and(char::is_alphanumeric);
+        if term_is_word && after.chars().next().is_some_and(|c| !breaks_word(c)) {
+            return None;
+        }
+        Some((*label, after))
+    })
+}
+
+/// A brace-delimited locator at the start of `body`: `{pp. iv, vi}` is
+/// the page locator `iv, vi`, and `{a dubious locator}` the page locator
+/// `a dubious locator`. Inside the braces a term may touch the locator
+/// when it ends in punctuation (`{chap.xii}`). `{}` and `[]` nest, so the
+/// locator ends at the `}` that balances the opening one. `None` when
+/// `body` does not open with `{` or the braces never close.
+fn parse_braced_locator(
+    body: &str,
+    terms: &[(String, &'static str)],
+) -> Option<(&'static str, String, String)> {
+    let inner = body.strip_prefix('{')?;
+    let mut depth = 0usize;
+    let close = inner.char_indices().find_map(|(i, c)| {
+        match c {
+            '{' | '[' => depth += 1,
+            '}' if depth == 0 => return Some(i),
+            '}' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        None
+    })?;
+    let content = inner[..close].trim();
+    let rest = &inner[close + 1..];
+    let (label, locator) = match match_term(content, terms, |c| !c.is_alphanumeric()) {
+        Some((label, after)) => (label, after.trim()),
+        None => ("page", content),
+    };
+    Some((label, locator.to_string(), rest.to_string()))
+}
+
+/// A roman numeral or a range of them: `iv`, `iv-vi`.
+fn is_roman(word: &str) -> bool {
+    let mut parts = word.split(['-', '\u{2013}']).peekable();
+    parts.peek().is_some()
+        && parts.all(|part| {
+            !part.is_empty()
+                && part.chars().all(|c| {
+                    matches!(
+                        c.to_ascii_lowercase(),
+                        'i' | 'v' | 'x' | 'l' | 'c' | 'd' | 'm'
+                    )
+                })
+        })
+}
+
 /// Each citation's rendered content, in document order, and how the
 /// `transform_*` walkers install it.
 struct RenderedCitations {
@@ -1441,7 +1664,17 @@ fn keeps_resolved_cite_nodes(target_format: &str) -> bool {
 /// Render one citation's Output AST to inlines. With `link_citations`,
 /// each cited item links to its bibliography entry (`#ref-<id>`, the id
 /// [`generate_bibliography`] gives the entry's div).
-fn render_citation(output: Output, link_citations: bool, quotes: &QuoteConfig) -> Inlines {
+fn render_citation(
+    output: Output,
+    link_citations: bool,
+    punctuation_in_quote: bool,
+    quotes: &QuoteConfig,
+) -> Inlines {
+    let output = if punctuation_in_quote {
+        move_punctuation_inside_quotes(output)
+    } else {
+        output
+    };
     let mut inlines = if link_citations {
         let mut inlines = link_cited_items(output).to_inlines();
         mark_bibliography_links(&mut inlines);
@@ -1558,11 +1791,10 @@ fn link_cited_items(output: Output) -> Output {
             };
             let child = if contains_link(&child) {
                 *child
+            } else if contains_in_text_rest(&child) {
+                link_in_text_rest(*child, &bibliography_anchor(item_id))
             } else {
-                Output::Linked {
-                    url: bibliography_anchor(item_id),
-                    children: vec![*child],
-                }
+                link_item_body(*child, &bibliography_anchor(item_id))
             };
             Output::Tagged {
                 tag,
@@ -1581,6 +1813,91 @@ fn link_cited_items(output: Output) -> Output {
             children: children.into_iter().map(link_cited_items).collect(),
         },
         Output::InNote(child) => Output::InNote(Box::new(link_cited_items(*child))),
+        other => other,
+    }
+}
+
+/// Link a cited item's own text and leave its prefix and suffix outside
+/// the link: `(see <a>Knuth 1984, 97</a>, and elsewhere)`, as Pandoc
+/// does. A locator is part of the item, so it stays inside.
+fn link_item_body(body: Output, url: &str) -> Output {
+    let is_affix = |o: &Output| {
+        matches!(
+            o,
+            Output::Tagged {
+                tag: Tag::Prefix | Tag::Suffix,
+                ..
+            }
+        )
+    };
+    match body {
+        Output::Formatted {
+            formatting,
+            children,
+        } if children.iter().any(is_affix) => Output::Formatted {
+            formatting,
+            children: children
+                .into_iter()
+                .map(|c| {
+                    if is_affix(&c) {
+                        c
+                    } else {
+                        Output::Linked {
+                            url: url.to_string(),
+                            children: vec![c],
+                        }
+                    }
+                })
+                .collect(),
+        },
+        other => Output::Linked {
+            url: url.to_string(),
+            children: vec![other],
+        },
+    }
+}
+
+fn contains_in_text_rest(output: &Output) -> bool {
+    match output {
+        Output::Tagged {
+            tag: Tag::InTextRest,
+            ..
+        } => true,
+        Output::Tagged { child, .. } | Output::InNote(child) => contains_in_text_rest(child),
+        Output::Formatted { children, .. } | Output::Linked { children, .. } => {
+            children.iter().any(contains_in_text_rest)
+        }
+        Output::Literal(_) | Output::Null => false,
+    }
+}
+
+/// Link the parenthesized part of an author-in-text cite (`Tag::InTextRest`)
+/// and leave the author's name as text: `Knuth (<a>1984</a>)`, as Pandoc
+/// does.
+fn link_in_text_rest(output: Output, url: &str) -> Output {
+    match output {
+        Output::Tagged {
+            tag: Tag::InTextRest,
+            child,
+        } => Output::Tagged {
+            tag: Tag::InTextRest,
+            child: Box::new(link_item_body(*child, url)),
+        },
+        Output::Tagged { tag, child } => Output::Tagged {
+            tag,
+            child: Box::new(link_in_text_rest(*child, url)),
+        },
+        Output::Formatted {
+            formatting,
+            children,
+        } => Output::Formatted {
+            formatting,
+            children: children
+                .into_iter()
+                .map(|c| link_in_text_rest(c, url))
+                .collect(),
+        },
+        Output::InNote(child) => Output::InNote(Box::new(link_in_text_rest(*child, url))),
         other => other,
     }
 }
@@ -1863,8 +2180,16 @@ pub fn generate_bibliography(processor: &mut Processor) -> Result<Vec<Block>, Ci
 
     // Convert each entry to blocks
     let quotes = processor.get_quote_config();
+    // American English puts a period or comma inside a closing quote
+    // (the locale's `punctuation-in-quote`): “Literate Programming.”
+    let punctuation_in_quote = processor.punctuation_in_quote();
     let mut bib_blocks = Vec::new();
     for (id, output) in entries {
+        let output = if punctuation_in_quote {
+            move_punctuation_inside_quotes(output)
+        } else {
+            output
+        };
         let mut blocks = output.to_blocks();
         localize_quotes_in_blocks(&mut blocks, &quotes);
         if !blocks.is_empty() {
@@ -5936,5 +6261,115 @@ mod tests {
             vec![vec!["missing2020".to_string()]]
         );
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+    /// English locator terms, as `locator_terms` builds them.
+    fn english_terms() -> Vec<(String, &'static str)> {
+        let mut terms: Vec<(String, &'static str)> = [
+            ("page", "page"),
+            ("pages", "page"),
+            ("p.", "page"),
+            ("pp.", "page"),
+            ("chapter", "chapter"),
+            ("chap.", "chapter"),
+            ("chaps.", "chapter"),
+            ("sec.", "section"),
+            ("§", "section"),
+            ("vol.", "volume"),
+        ]
+        .into_iter()
+        .map(|(t, l)| (t.to_string(), l))
+        .collect();
+        terms.sort_by_key(|t| std::cmp::Reverse(t.0.chars().count()));
+        terms
+    }
+
+    fn locator(suffix: &str) -> Option<(&'static str, String, String)> {
+        parse_locator(suffix, &english_terms())
+    }
+
+    #[test]
+    fn parse_locator_reads_a_term_and_its_numbers() {
+        let got = |label: &'static str, loc: &str, rest: &str| {
+            Some((label, loc.to_string(), rest.to_string()))
+        };
+        assert_eq!(locator(", p. 33"), got("page", "33", ""));
+        assert_eq!(locator(", pp. 97-99"), got("page", "97-99", ""));
+        assert_eq!(locator(" p. 7"), got("page", "7", ""));
+        assert_eq!(locator(", P. 7"), got("page", "7", ""));
+        assert_eq!(locator(", chap. 2"), got("chapter", "2", ""));
+        assert_eq!(locator(", sec. 3.1"), got("section", "3.1", ""));
+        assert_eq!(locator(", §3"), got("section", "3", ""));
+        assert_eq!(locator(", pp. iv-vi"), got("page", "iv-vi", ""));
+        assert_eq!(
+            locator(", pp. 33, 35-37, and nowhere else"),
+            got("page", "33, 35-37", ", and nowhere else")
+        );
+        assert_eq!(locator(", vol. 2, p. 5"), got("volume", "2", ", p. 5"));
+    }
+
+    #[test]
+    fn parse_locator_reads_a_bare_number_as_a_page() {
+        let got = |loc: &str, rest: &str| Some(("page", loc.to_string(), rest.to_string()));
+        assert_eq!(locator(", 33"), got("33", ""));
+        assert_eq!(locator(", 33 more"), got("33", " more"));
+        assert_eq!(locator(", 3rd ed."), got("3rd", " ed."));
+        assert_eq!(locator(", 33ff."), got("33ff", "."));
+    }
+
+    #[test]
+    fn parse_locator_reads_a_braced_locator() {
+        // Cases and expected splits checked against Pandoc 3.13 citeproc.
+        let got = |label: &'static str, loc: &str, rest: &str| {
+            Some((label, loc.to_string(), rest.to_string()))
+        };
+        assert_eq!(locator(", {pp. iv, vi}"), got("page", "iv, vi", ""));
+        assert_eq!(
+            locator(", {a dubious locator}"),
+            got("page", "a dubious locator", "")
+        );
+        assert_eq!(locator(", {chap. xii}"), got("chapter", "xii", ""));
+        assert_eq!(locator(", {Chap. 3}"), got("chapter", "3", ""));
+        assert_eq!(locator(", {chap.xii}"), got("chapter", "xii", ""));
+        assert_eq!(locator(", {§ 3}"), got("section", "3", ""));
+        assert_eq!(locator(", {xii}"), got("page", "xii", ""));
+        assert_eq!(locator(",{iv}"), got("page", "iv", ""));
+        assert_eq!(locator(" {iv}"), got("page", "iv", ""));
+        assert_eq!(locator(", {  p. 3 }"), got("page", "3", ""));
+        // A word term needs a break after it, even in braces.
+        assert_eq!(locator(", {pagexii}"), got("page", "pagexii", ""));
+        assert_eq!(locator(", {p 3}"), got("page", "p 3", ""));
+        // Braces and brackets nest; the text after the closing brace is
+        // the suffix.
+        assert_eq!(locator(", {nested {x} y}"), got("page", "nested {x} y", ""));
+        assert_eq!(locator(", {[x]}"), got("page", "[x]", ""));
+        assert_eq!(
+            locator(", {pp. iv, vi} and more"),
+            got("page", "iv, vi", " and more")
+        );
+        assert_eq!(
+            locator(", {p. 3}, emphasis added"),
+            got("page", "3", ", emphasis added")
+        );
+        // Empty locators: `split_locators` drops them.
+        assert_eq!(locator(", {}"), got("page", "", ""));
+        assert_eq!(locator(", {pp.}"), got("page", "", ""));
+    }
+
+    #[test]
+    fn parse_locator_leaves_unopened_or_unclosed_braces_alone() {
+        // Braces count only right after the comma.
+        assert_eq!(locator(", p. {iv, vi}"), None);
+        assert_eq!(locator(", see {iv}"), None);
+        assert_eq!(locator(", {iv"), None);
+    }
+
+    #[test]
+    fn parse_locator_leaves_other_suffixes_alone() {
+        assert_eq!(locator(", emphasis added"), None);
+        assert_eq!(locator(", passim"), None);
+        // A roman numeral with no term is not a locator, as in Pandoc.
+        assert_eq!(locator(", xii"), None);
+        assert_eq!(locator(" see also"), None);
+        assert_eq!(locator(""), None);
     }
 }

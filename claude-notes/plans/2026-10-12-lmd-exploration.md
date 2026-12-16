@@ -2,7 +2,7 @@
 title: 'lmd ("lua+md"): a JSX-like Lua + Markdown mode for Quarto 2 (bd-lmd-exploration-jqv2nbl4)'
 date: 2026-10-12
 description: 'Exploration of a syntax that puts filter logic next to the markdown it acts on: executable lmd cells whose Lua can contain markdown fragment expressions, desugared into pandoc constructor calls. Spike 1 vendors a tree-sitter-lua fork with the fragment syntax and shows the desugaring in rendered output.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: spikes 1-7 merged in PR #823; follow-on lmd plans (docs, modules, desugar contract, inline numbers) merged; open follow-ups bd-o7ujtnk3, bd-f6tt2exg
 braid:
   strand: bd-lmd-exploration-jqv2nbl4
 ---
