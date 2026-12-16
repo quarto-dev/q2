@@ -21,7 +21,7 @@ _quarto:
           - 'a.lightbox > img.nolightbox'
           - 'a.lightbox > img[width="31"]'
       ensureFileRegexMatches:
-        - - 'script src="[^"]*glightbox/glightbox\.min\.js"'
+        - - 'script src="[^"]*glightbox/glightbox\.min\.js(\?v=[0-9a-f]+)?"'
         - []
 ---
 

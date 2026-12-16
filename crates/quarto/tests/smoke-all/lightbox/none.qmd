@@ -9,7 +9,7 @@ _quarto:
       ensureHtmlElements:
         - - 'img[alt="Beach in Chilmark"]'
         - - 'a.lightbox'
-          - 'script[src$="glightbox/glightbox.min.js"]'
+          - 'script[src*="glightbox/glightbox.min.js"]'
       ensureFileRegexMatches:
         - - '.figure>\s*.p>\s*.img src="images/mv-0\.png"'
         - ["GLightbox", "glightbox\\.min"]
