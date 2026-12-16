@@ -38,7 +38,7 @@ new regex (\r?\n):  0.2.114
 `hub-client/scripts/build-wasm.js:99` is the only reader; `checkWasmBindgenVersion()` (line 113) downgrades `null` to `console.warn` and returns. Other readers of the lock:
 
 - `crates/xtask/src/dev_setup.rs:40-47` does not read the lock: it hardcodes `required_version: Some("0.2.114")`. CRLF does not affect it, but it can drift from the lock (out of scope here).
-- Six CI workflows (`build-local-editor`, `hub-client-e2e`, `q2-preview-spa-e2e`, `release-pipeline`, `ts-test-suite`, `vscode-extension-e2e`) read the version with `awk '/^name = "wasm-bindgen"$/{getline; …}' Cargo.lock`. The `$` anchor would also fail on a CRLF lock. Whether a Windows runner checks the lock out as CRLF was not checked (unverified). `hub-client-e2e`, `q2-preview-spa-e2e` and `test-suite` have an opt-in `windows-latest` dispatch input, so this is reachable only on a manual Windows dispatch.
+- Six CI workflows (`build-local-editor`, `hub-client-e2e`, `q2-preview-spa-e2e`, `release-pipeline`, `ts-test-suite`, `vscode-extension-e2e`) read the version with `awk '/^name = "wasm-bindgen"$/{getline; …}' Cargo.lock`. Run in Git Bash on this machine against the CRLF lock, that exact awk line prints `0.2.114`, the same as on an LF copy, so it is not affected here (MSYS awk reads the file in text mode; the behavior of a Windows runner's awk was not checked). On Linux the checkout is LF.
 
 The script has no test today: `hub-client/vitest.config.ts` includes only `src/**/*.test.ts(x)`, and `hub-client/scripts/` holds no tests.
 
@@ -54,12 +54,12 @@ Settled with Chris after an advisor review of the options:
 
 1. **Unreadable version: hard error.** A null version means the lock is missing or its format changed. `cd2817e17` added the warning together with the check and gave no reason for it. The message tells the reader to check the lock or update the parser (there is no version to put in an install hint).
 2. **Test: extract a pure function and unit-test it.** Move the lock-text-to-version parse into a small module, test it on synthetic LF and CRLF strings (the CRLF case fails at HEAD, so it is a real RED test), and widen the `include` in `hub-client/vitest.config.ts`. The `ci-test-suite-unwired` lint only checks npm packages with a `test` script (read its doc comment; not run), and `npm run test` is already wired into CI.
-3. **LF pin and CI awk readers: out of this PR.** No workflow edits. The `.gitattributes` pin is filed as bd-4kjyeoun under the line-endings epic. No Windows CI breakage was verified; whether a Windows runner checks the lock out as CRLF is unverified.
+3. **LF pin and CI awk readers: out of this PR.** No workflow edits. The awk readers work on a CRLF lock locally (see above), so the `.gitattributes` pin filed as bd-4kjyeoun has no demonstrated need; it is recommended for closing.
 4. **Substring version check and hardcoded `0.2.114` in `dev_setup.rs`: filed separately** as bd-9zhyoueu and bd-ygxlwvh3 (both discovered-from this strand).
 
 ## Is a CRLF lock file the problem?
 
-No. Cargo accepts a CRLF `Cargo.lock`. `src/ops/lockfile.rs:221-225` in rust-lang/cargo compares the existing and the new lock with `orig.lines().eq(current.lines())`, which ignores the CR, so a CRLF lock that is logically unchanged is left alone. DeepWiki adds that a rewrite always emits LF (unverified against source) and that `Cargo.lock text eol=lf` is a conventional Git setting but not a Cargo requirement (no Cargo documentation found to cite). A CRLF lock is therefore a valid checkout state, and the defect is `build-wasm.js` assuming LF. The pin in bd-4kjyeoun is defense in depth, not the fix.
+No. Cargo accepts a CRLF `Cargo.lock`. `src/ops/lockfile.rs:221-225` in rust-lang/cargo compares the existing and the new lock with `orig.lines().eq(current.lines())`, which ignores the CR, so a CRLF lock that is logically unchanged is left alone. DeepWiki adds that a rewrite always emits LF (unverified against source) and that `Cargo.lock text eol=lf` is a conventional Git setting but not a Cargo requirement (no Cargo documentation found to cite). A CRLF lock is therefore a valid checkout state, and the defect is `build-wasm.js` assuming LF. An LF pin would not be the fix.
 
 ## Open points
 
