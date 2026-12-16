@@ -25,6 +25,7 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-16
 
+- [`69037aa32`](https://github.com/quarto-dev/q2/commits/69037aa32): `build:wasm` now checks the wasm-bindgen CLI version on checkouts with CRLF line endings, and stops before building when `Cargo.lock` cannot be read or has no wasm-bindgen entry
 - [`6703a4ec0`](https://github.com/quarto-dev/q2/commits/6703a4ec0): Keep "Project not found" on the classic project selector when the project list also failed to load
 - [`0cb71f019`](https://github.com/quarto-dev/q2/commits/0cb71f019): Make Retry reopen the project that just failed when its author lookup hits a server or network error, not an earlier one
 
