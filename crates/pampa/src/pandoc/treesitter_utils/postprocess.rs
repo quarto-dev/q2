@@ -81,48 +81,103 @@ pub enum ListTableValidation {
 /// Validate that a div has the structure required for a list-table.
 ///
 /// Valid structure:
-/// - Div must have "list-table" class
+/// - Div must have the "list-table" or "list-table-body" class
 /// - Div must contain at least one block, with the last block being a BulletList
 /// - Blocks before the BulletList (if any) form the caption
 /// - The outer BulletList represents rows
 /// - Each row item must contain exactly one block which is a BulletList (the cells),
 ///   optionally preceded by a block holding only an empty Span (the row's
 ///   attributes; see [`row_attr_span`])
+/// - Or the block is a table, which starts a new table body (GH #1334; see
+///   [`is_table_body_row`]): a nested list-table div, itself valid and
+///   without bodies of its own, or a Table. A body can't have a caption,
+///   bodies of its own or a foot.
 ///
 /// Returns:
 /// - `Valid` if the div can be transformed to a Table
 /// - `NotListTable` if the div doesn't have the list-table class
 /// - `Invalid` with reason and location if the structure is malformed
 pub(crate) fn validate_list_table_div(div: &Div) -> ListTableValidation {
-    // Check if div has "list-table" class
-    if !div.attr.1.contains(&"list-table".to_string()) {
+    if !is_list_table_div(div) {
         return ListTableValidation::NotListTable;
     }
+    match validate_list_table_structure(div, false) {
+        Ok(()) => ListTableValidation::Valid,
+        Err((reason, location)) => ListTableValidation::Invalid { reason, location },
+    }
+}
 
+/// The class that makes a div a list-table.
+const LIST_TABLE_CLASS: &str = "list-table";
+
+/// A list-table whose `header-rows` defaults to 0. As a row of a
+/// list-table it is one of the table's bodies; on its own it is a table
+/// (pandoc-ext/list-table, GH #1334).
+const LIST_TABLE_BODY_CLASS: &str = "list-table-body";
+
+fn is_list_table_div(div: &Div) -> bool {
+    div.attr
+        .1
+        .iter()
+        .any(|c| c == LIST_TABLE_CLASS || c == LIST_TABLE_BODY_CLASS)
+}
+
+/// A list-table row that is itself a table starts a new table body
+/// (pandoc-ext/list-table: "If a list row is a table […], its rows become
+/// a new table body", GH #1334). The table is a nested list-table div or a
+/// table the reader already built (a pipe or grid table).
+fn is_table_body_row(block: &Block) -> bool {
+    match block {
+        Block::Table(_) => true,
+        Block::Div(div) => is_list_table_div(div),
+        _ => false,
+    }
+}
+
+/// Split a list-table row into its row-attribute block (GH #1336), if it
+/// has one, and the rest: the cell list, or a table body.
+fn split_row_attr(row_blocks: &[Block]) -> (Option<&Block>, &[Block]) {
+    match row_blocks {
+        [first, rest @ ..] if !rest.is_empty() && row_attr_span(first).is_some() => {
+            (Some(first), rest)
+        }
+        _ => (None, row_blocks),
+    }
+}
+
+/// A non-negative count attribute of a list-table div (`header-rows`,
+/// `header-cols`, `footer-rows`), if it is set and parses.
+fn list_table_count(div: &Div, key: &str) -> Option<usize> {
+    div.attr.2.get(key).and_then(|v| v.parse().ok())
+}
+
+/// The structure check of [`validate_list_table_div`]. `nested` is set
+/// for a list-table that is a body of another one, which can't have
+/// bodies of its own.
+fn validate_list_table_structure(div: &Div, nested: bool) -> Result<(), (String, SourceInfo)> {
     // Must contain at least one block
     if div.content.is_empty() {
-        return ListTableValidation::Invalid {
-            reason: "list-table div must contain at least one bullet list".to_string(),
-            location: div.source_info.clone(),
-        };
+        return Err((
+            "list-table div must contain at least one bullet list".to_string(),
+            div.source_info.clone(),
+        ));
     }
 
     // Last block must be a BulletList (the rows)
     let last_block = div.content.last().unwrap();
     let Block::BulletList(rows_list) = last_block else {
-        return ListTableValidation::Invalid {
-            reason: "list-table div's last block must be a bullet list (the rows)".to_string(),
-            location: last_block.source_info().clone(),
-        };
+        return Err((
+            "list-table div's last block must be a bullet list (the rows)".to_string(),
+            last_block.source_info().clone(),
+        ));
     };
 
-    // Each row item must contain exactly one block which is a BulletList (the cells)
+    // Each row item must contain exactly one block: a BulletList (the
+    // cells) or a table (a new body).
     for (row_idx, row_blocks) in rows_list.content.iter().enumerate() {
+        let row = row_idx + 1;
         // A leading row-attribute span is not part of the cells (GH #1336).
-        let row_blocks = match row_blocks.as_slice() {
-            [first, rest @ ..] if !rest.is_empty() && row_attr_span(first).is_some() => rest,
-            _ => row_blocks.as_slice(),
-        };
+        let (_, row_blocks) = split_row_attr(row_blocks);
         // Each row should have exactly one block
         if row_blocks.len() != 1 {
             let location = if row_blocks.is_empty() {
@@ -130,29 +185,153 @@ pub(crate) fn validate_list_table_div(div: &Div) -> ListTableValidation {
             } else {
                 row_blocks[0].source_info().clone()
             };
-            return ListTableValidation::Invalid {
-                reason: format!(
-                    "row {} in list-table must contain exactly one bullet list (the cells), found {} blocks",
-                    row_idx + 1,
+            return Err((
+                format!(
+                    "row {} in list-table must contain exactly one bullet list (the cells) or one table (a table body), found {} blocks",
+                    row,
                     row_blocks.len()
                 ),
                 location,
-            };
+            ));
         }
 
-        // That one block must be a BulletList (the cells)
-        let Block::BulletList(_cells_list) = &row_blocks[0] else {
-            return ListTableValidation::Invalid {
-                reason: format!(
-                    "row {} in list-table must contain a bullet list of cells",
-                    row_idx + 1
+        let block = &row_blocks[0];
+        if is_table_body_row(block) {
+            if nested {
+                return Err((
+                    format!(
+                        "row {} is a table inside a table body; table bodies can't contain other table bodies",
+                        row
+                    ),
+                    block.source_info().clone(),
+                ));
+            }
+            validate_table_body_row(block, row)?;
+            continue;
+        }
+
+        // Otherwise the block must be a BulletList (the cells)
+        let Block::BulletList(_cells_list) = block else {
+            return Err((
+                format!(
+                    "row {} in list-table must contain a bullet list of cells, or a table",
+                    row
                 ),
-                location: row_blocks[0].source_info().clone(),
-            };
+                block.source_info().clone(),
+            ));
         };
     }
 
-    ListTableValidation::Valid
+    Ok(())
+}
+
+/// Check a list-table row that is a table body. As in
+/// pandoc-ext/list-table, a body can't have a caption or bodies of its
+/// own; it can't have a foot either, since only the table has one.
+fn validate_table_body_row(block: &Block, row: usize) -> Result<(), (String, SourceInfo)> {
+    let caption_error = |location: SourceInfo| {
+        Err((
+            format!(
+                "the table body in row {} has a caption; table bodies can't have captions",
+                row
+            ),
+            location,
+        ))
+    };
+    let foot_error = |location: SourceInfo| {
+        Err((
+            format!(
+                "the table body in row {} has foot rows; only the whole table can have a foot",
+                row
+            ),
+            location,
+        ))
+    };
+    match block {
+        Block::Div(div) => {
+            validate_list_table_structure(div, true)?;
+            if div.content.len() > 1 {
+                return caption_error(div.content[0].source_info().clone());
+            }
+            if list_table_count(div, "footer-rows").unwrap_or(0) > 0 {
+                return foot_error(div.source_info.clone());
+            }
+        }
+        Block::Table(table) => {
+            let has_caption = table.caption.long.as_ref().is_some_and(|b| !b.is_empty())
+                || table.caption.short.as_ref().is_some_and(|i| !i.is_empty());
+            if has_caption {
+                return caption_error(table.source_info.clone());
+            }
+            if table.bodies.len() > 1 {
+                return Err((
+                    format!(
+                        "the table in row {} has several bodies; table bodies can't contain other table bodies",
+                        row
+                    ),
+                    table.source_info.clone(),
+                ));
+            }
+            if !table.foot.rows.is_empty() {
+                return foot_error(table.source_info.clone());
+            }
+        }
+        _ => unreachable!("checked by is_table_body_row"),
+    }
+    Ok(())
+}
+
+/// An option on a list-table's table body that has no effect (GH
+/// #1334): a row-attribute span before the body, or `aligns`/`widths` on
+/// a nested list-table, since columns belong to the whole table.
+pub(crate) struct IgnoredTableBodyOption {
+    pub location: SourceInfo,
+    pub problem: String,
+    pub hint: String,
+}
+
+/// Find the [`IgnoredTableBodyOption`]s of a valid list-table div.
+pub(crate) fn find_ignored_table_body_options(div: &Div) -> Vec<IgnoredTableBodyOption> {
+    let mut found = Vec::new();
+    let Some(Block::BulletList(rows)) = div.content.last() else {
+        return found;
+    };
+    for row_blocks in &rows.content {
+        let (attr_block, rest) = split_row_attr(row_blocks);
+        let [body] = rest else { continue };
+        if !is_table_body_row(body) {
+            continue;
+        }
+        if let Some(attr_block) = attr_block {
+            found.push(IgnoredTableBodyOption {
+                location: attr_block.source_info().clone(),
+                problem: "This row is a table body, so the attributes before it are ignored."
+                    .to_string(),
+                hint: "Put the attributes on the table body: `::: {.list-table-body ...}`?"
+                    .to_string(),
+            });
+        }
+        let Block::Div(body_div) = body else { continue };
+        for (idx, (key, _)) in body_div.attr.2.iter().enumerate() {
+            if key != "aligns" && key != "widths" {
+                continue;
+            }
+            let location = body_div
+                .attr_source
+                .attributes
+                .get(idx)
+                .and_then(|(k, _)| k.clone())
+                .unwrap_or_else(|| body_div.source_info.clone());
+            found.push(IgnoredTableBodyOption {
+                location,
+                problem: format!(
+                    "`{key}` on a table body is ignored: columns belong to the whole table."
+                ),
+                hint: format!("Set `{key}` on the outer `.list-table` div?"),
+            });
+        }
+    }
+    found
 }
 
 /// The row-attribute span of a list-table row, if `block` is one.
@@ -311,17 +490,29 @@ pub(crate) struct MisplacedCellSpanAttrs {
 }
 
 /// Find the cells of a valid list-table div that hit
-/// [`MisplacedCellSpanAttrs`]. Nested list-tables are not searched; the
-/// desugaring traversal reaches them on its own.
+/// [`MisplacedCellSpanAttrs`], including in its table bodies (GH #1334),
+/// which the table's own transform consumes. List-tables inside cells are
+/// not searched; the desugaring traversal reaches them on its own.
 pub(crate) fn find_misplaced_cell_span_attrs(div: &Div) -> Vec<MisplacedCellSpanAttrs> {
     let mut found = Vec::new();
+    collect_misplaced_cell_span_attrs(div, &mut found);
+    found
+}
+
+fn collect_misplaced_cell_span_attrs(div: &Div, found: &mut Vec<MisplacedCellSpanAttrs>) {
     let Some(Block::BulletList(rows)) = div.content.last() else {
-        return found;
+        return;
     };
-    let cells = rows.content.iter().flat_map(|row| match row.as_slice() {
-        [Block::BulletList(cells)] => cells.content.as_slice(),
-        _ => &[],
-    });
+    let mut cells: Vec<&Blocks> = Vec::new();
+    for row in &rows.content {
+        match split_row_attr(row).1 {
+            [Block::BulletList(row_cells)] => cells.extend(row_cells.content.iter()),
+            [Block::Div(body)] if is_list_table_div(body) => {
+                collect_misplaced_cell_span_attrs(body, found)
+            }
+            _ => {}
+        }
+    }
     for cell in cells {
         let first_inline = match cell.first() {
             Some(Block::Plain(plain)) => plain.content.first(),
@@ -350,7 +541,6 @@ pub(crate) fn find_misplaced_cell_span_attrs(div: &Div) -> Vec<MisplacedCellSpan
             text: quarto_pandoc_types::config_value::inlines_to_plain_text(&span.content),
         });
     }
-    found
 }
 
 /// Create an empty Attr
@@ -451,38 +641,104 @@ fn with_synthesized_leading_class(mut attr_source: AttrSourceInfo) -> AttrSource
 ///
 /// PRECONDITION: div must pass validate_list_table_div() check with Valid result.
 pub(crate) fn transform_list_table_div(div: Div) -> Block {
+    Block::Table(Box::new(build_list_table(div)))
+}
+
+/// A table body as [`build_list_table`] collects it, before `header-rows`
+/// and `footer-rows` take their rows off the first and last body.
+struct PendingBody {
+    attr: Attr,
+    attr_source: AttrSourceInfo,
+    /// The body's own `header-cols`; `None` takes the table's.
+    rowhead_columns: Option<usize>,
+    /// Intermediate head rows (`TableBody.head`).
+    head: Vec<Row>,
+    rows: Vec<Row>,
+    /// The nested table this body came from; `None` for the rows before
+    /// the first nested table, which use the table's own source.
+    source_info: Option<SourceInfo>,
+}
+
+impl PendingBody {
+    fn rows_before_first_nested_table() -> Self {
+        PendingBody {
+            attr: empty_table_attr(),
+            attr_source: empty_attr_source(),
+            rowhead_columns: None,
+            head: Vec::new(),
+            rows: Vec::new(),
+            source_info: None,
+        }
+    }
+
+    /// The body that a list-table row holding a table starts (GH #1334).
+    /// Its attributes are the nested table's. Its intermediate head is
+    /// the nested table's head, which pandoc-ext/list-table drops instead;
+    /// for a nested `.list-table-body` that is its `header-rows` (default
+    /// 0), for a pipe table its header row.
+    fn from_nested_table(block: Block) -> Self {
+        match block {
+            Block::Div(div) => {
+                let rowhead_columns = list_table_count(&div, "header-cols");
+                let source_info = div.source_info.clone();
+                let table = build_list_table(*div);
+                PendingBody {
+                    attr: table.attr,
+                    attr_source: table.attr_source,
+                    rowhead_columns,
+                    head: table.head.rows,
+                    rows: table.bodies.into_iter().flat_map(|b| b.body).collect(),
+                    source_info: Some(source_info),
+                }
+            }
+            Block::Table(table) => {
+                let table = *table;
+                let mut head = table.head.rows;
+                let mut rows = Vec::new();
+                for body in table.bodies {
+                    head.extend(body.head);
+                    rows.extend(body.body);
+                }
+                PendingBody {
+                    attr: table.attr,
+                    attr_source: table.attr_source,
+                    rowhead_columns: None,
+                    head,
+                    rows,
+                    source_info: Some(table.source_info),
+                }
+            }
+            _ => unreachable!("checked by is_table_body_row"),
+        }
+    }
+}
+
+/// Build the Table of a valid list-table div.
+fn build_list_table(div: Div) -> Table {
     let source_info = div.source_info.clone();
 
-    // Extract attributes from div (LinkedHashMap iteration returns (&String, &String))
-    //
     // bd-fyb4z: default `header-rows` to 1 (not 0) so a bare list-table
     // promotes its first row to `<thead>`, matching Quarto 1. Explicit
-    // `header-rows="0"` opts back into the no-header behavior.
-    let header_rows: usize = div
-        .attr
-        .2
-        .get("header-rows")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1);
+    // `header-rows="0"` opts back into the no-header behavior. A
+    // `.list-table-body` defaults to 0, as in pandoc-ext/list-table
+    // (GH #1334).
+    let default_header_rows = if div.attr.1.iter().any(|c| c == LIST_TABLE_CLASS) {
+        1
+    } else {
+        0
+    };
+    let header_rows = list_table_count(&div, "header-rows").unwrap_or(default_header_rows);
 
     // GH #1335: `header-cols` (default 0) makes the first N columns of
-    // the body row heads, as in pandoc-ext/list-table.
-    let header_cols: usize = div
-        .attr
-        .2
-        .get("header-cols")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    // the body row heads, as in pandoc-ext/list-table. Unlike there, it
+    // applies to every body, not just the first (GH #1334); a nested
+    // body can set its own.
+    let header_cols = list_table_count(&div, "header-cols").unwrap_or(0);
 
     // bd-j3azqw1a: `footer-rows` (default 0, a q2 extension; the
     // pandoc-ext/list-table filter has none) makes the last N rows the
     // table foot.
-    let footer_rows: usize = div
-        .attr
-        .2
-        .get("footer-rows")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let footer_rows = list_table_count(&div, "footer-rows").unwrap_or(0);
 
     let aligns_str = div.attr.2.get("aligns").map(|v| v.as_str());
     let widths_str = div.attr.2.get("widths").map(|v| v.as_str());
@@ -504,7 +760,7 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         .iter()
         .cloned()
         .zip(class_sources)
-        .filter(|(c, _)| c != "list-table")
+        .filter(|(c, _)| c != LIST_TABLE_CLASS && c != LIST_TABLE_BODY_CLASS)
         .unzip();
     let kv_sources = div
         .attr_source
@@ -555,21 +811,49 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         panic!("Expected BulletList after validation");
     };
 
-    // Process each row
-    let mut all_rows: Vec<Row> = Vec::new();
-    let mut num_cols: usize = 0;
+    // Process each row. A row that is a table starts a new body (GH
+    // #1334); as in pandoc-ext/list-table, the rows after it join that
+    // body.
+    let mut bodies: Vec<PendingBody> = vec![PendingBody::rows_before_first_nested_table()];
 
     for row_blocks in outer_list.content {
-        // Each row is a BulletList of cells, optionally preceded by a
-        // row-attribute span (validated)
+        // Each row is a BulletList of cells or a table, optionally
+        // preceded by a row-attribute span (validated)
         let mut row_blocks = row_blocks.into_iter();
         let mut first = row_blocks.next().unwrap();
-        let (row_attr, row_attr_source, attr_block_source) = match row_attr_span(&first) {
-            Some(span) => {
-                let attr = (span.attr.clone(), span.attr_source.clone());
-                let source = first.source_info().clone();
-                first = row_blocks.next().unwrap();
-                (attr.0, attr.1, Some(source))
+        let mut row_attr_block = None;
+        if row_attr_span(&first).is_some()
+            && let Some(next) = row_blocks.next()
+        {
+            row_attr_block = Some(std::mem::replace(&mut first, next));
+        }
+
+        if is_table_body_row(&first) {
+            // A row-attribute span before a body is ignored (it warns,
+            // see `find_ignored_table_body_options`), as in
+            // pandoc-ext/list-table. The nested table replaces the
+            // current body only if that is the still-empty body before
+            // the first nested table.
+            let current = bodies.last().unwrap();
+            let nested = PendingBody::from_nested_table(first);
+            if current.source_info.is_none() && current.rows.is_empty() {
+                *bodies.last_mut().unwrap() = nested;
+            } else {
+                bodies.push(nested);
+            }
+            continue;
+        }
+
+        let (row_attr, row_attr_source, attr_block_source) = match row_attr_block {
+            Some(block) => {
+                let Some(span) = row_attr_span(&block) else {
+                    unreachable!("checked above");
+                };
+                (
+                    span.attr.clone(),
+                    span.attr_source.clone(),
+                    Some(block.source_info().clone()),
+                )
             }
             None => (empty_table_attr(), empty_attr_source(), None),
         };
@@ -611,17 +895,21 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
             });
         }
 
-        // Track max columns (accounting for colspan)
-        let row_cols: usize = cells.iter().map(|c| c.col_span).sum();
-        num_cols = num_cols.max(row_cols);
-
-        all_rows.push(Row {
+        bodies.last_mut().unwrap().rows.push(Row {
             attr: row_attr,
             cells,
             source_info: row_source_info,
             attr_source: row_attr_source,
         });
     }
+
+    // Track max columns (accounting for colspan)
+    let num_cols: usize = bodies
+        .iter()
+        .flat_map(|b| b.head.iter().chain(b.rows.iter()))
+        .map(|row| row.cells.iter().map(|c| c.col_span).sum())
+        .max()
+        .unwrap_or(0);
 
     // Build colspec from aligns and widths
     let alignments = aligns_str.map(parse_alignments).unwrap_or_default();
@@ -660,23 +948,24 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         })
         .collect();
 
-    // Split rows into head and body based on header-rows attribute
-    let (head_rows, body_rows) = if header_rows > 0 && header_rows <= all_rows.len() {
-        let (head, body) = all_rows.split_at(header_rows);
-        (head.to_vec(), body.to_vec())
+    // The head rows come off the front of the first body, as in
+    // pandoc-ext/list-table. A count larger than the rows there means no
+    // head.
+    let first_rows = &mut bodies.first_mut().unwrap().rows;
+    let head_rows = if header_rows > 0 && header_rows <= first_rows.len() {
+        first_rows.drain(..header_rows).collect()
     } else {
-        (Vec::new(), all_rows)
+        Vec::new()
     };
 
-    // Split the foot off the rows after the head. As with `header-rows`,
-    // a count larger than the rows left means no foot.
-    let (body_rows, foot_rows) = if footer_rows > 0 && footer_rows <= body_rows.len() {
-        let split = body_rows.len() - footer_rows;
-        let mut body_rows = body_rows;
-        let foot_rows = body_rows.split_off(split);
-        (body_rows, foot_rows)
+    // The foot rows come off the end of the last body. As with
+    // `header-rows`, a count larger than the rows left means no foot.
+    let last_rows = &mut bodies.last_mut().unwrap().rows;
+    let foot_rows = if footer_rows > 0 && footer_rows <= last_rows.len() {
+        let split = last_rows.len() - footer_rows;
+        last_rows.split_off(split)
     } else {
-        (body_rows, Vec::new())
+        Vec::new()
     };
 
     // Build TableHead
@@ -687,19 +976,19 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         attr_source: empty_attr_source(),
     };
 
-    // Build TableBody (single body with all non-header rows)
-    let bodies = if body_rows.is_empty() {
-        Vec::new()
-    } else {
-        vec![TableBody {
-            attr: empty_table_attr(),
-            rowhead_columns: header_cols,
-            head: Vec::new(),
-            body: body_rows,
-            source_info: source_info.clone(),
-            attr_source: empty_attr_source(),
-        }]
-    };
+    // A body left with no rows is dropped, as in pandoc-ext/list-table.
+    let bodies = bodies
+        .into_iter()
+        .filter(|b| !b.head.is_empty() || !b.rows.is_empty())
+        .map(|b| TableBody {
+            attr: b.attr,
+            rowhead_columns: b.rowhead_columns.unwrap_or(header_cols),
+            head: b.head,
+            body: b.rows,
+            source_info: b.source_info.unwrap_or_else(|| source_info.clone()),
+            attr_source: b.attr_source,
+        })
+        .collect();
 
     let foot = TableFoot {
         attr: empty_table_attr(),
@@ -708,7 +997,7 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         attr_source: empty_attr_source(),
     };
 
-    Block::Table(Box::new(Table {
+    Table {
         attr: table_attr.into(),
         caption,
         colspec,
@@ -717,7 +1006,7 @@ pub(crate) fn transform_list_table_div(div: Div) -> Block {
         foot,
         source_info,
         attr_source: table_attr_source,
-    }))
+    }
 }
 
 /// Pop a trailing `Inline::Attr` off a table caption's inlines and merge it

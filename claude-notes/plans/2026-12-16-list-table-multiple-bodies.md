@@ -2,7 +2,7 @@
 title: "List-tables: multiple table bodies"
 date: 2026-12-16
 description: "Read and write list-tables with several table bodies, each with its own attributes, row-head columns and intermediate head rows: pandoc-ext/list-table's syntax (and Quarto 1's), plus the parts it drops."
-status: draft
+status: in-progress
 ---
 
 Strand: `bd-qvn49405` (Q2-4 of the gt epic `bd-uwzmh53d`). Issue:
@@ -185,9 +185,10 @@ with its heading row, written with `<th>` cells by the HTML writer
   anywhere, not just first; a caption *after* the list). These are
   unrelated to bodies; they'd be a separate strand if wanted.
 
-## Decisions for review
+## Decisions
 
-Each has a recommendation. R1 to R8 and W1 to W4 assume it.
+Settled 2026-12-16: all six as recommended. For any further decision the
+guide is "match Quarto 1 and pandoc-ext whenever possible".
 
 - **Q1. Rows after a nested body.** Should they join that body (pandoc-ext,
   Quarto 1), or start a new anonymous body (arguably more intuitive)?
@@ -215,25 +216,29 @@ Each has a recommendation. R1 to R8 and W1 to W4 assume it.
 
 ## Work items
 
-- [ ] Settle Q1–Q6 (this review).
-- [ ] Reader: validation accepts table rows (`validate_list_table_div`,
-      recursive for nested divs); `transform_list_table_div` builds
-      bodies per R1–R6; diagnostics per R7; standalone
-      `.list-table-body` per R8 (`desugar_div`).
-- [ ] qmd writer: W1–W3 (`write_list_table`,
-      `table_can_use_pipe_format`); closes `bd-ao03uwvm`.
-- [ ] Tests:
-  - [ ] reader unit tests per rule;
-  - [ ] `crates/pampa/tests/integration/test_list_table_bodies.rs` (the
-        #1334 repro, pandoc-ext's README example, the gt example above,
-        error cases);
-  - [ ] qmd round trip;
-  - [ ] HTML output;
-  - [ ] a smoke-all document rendered to HTML and Typst.
-- [ ] Check the other `bodies` consumers on multi-body input:
-      `writers/incremental.rs`, `writers/qmd_prepass.rs`, the preview
-      renderer and the hub's incremental writer.
-- [ ] Docs: a "Multiple bodies" section in
+- [x] Settle Q1–Q6 (review, 2026-12-16).
+- [x] Reader: validation accepts table rows (`validate_list_table_div`,
+      recursive for nested divs); `build_list_table` builds bodies per
+      R1–R6; Q-2-35 per R7 (caption, body in a body, foot), new Q-2-65
+      (catalog entry and `docs/errors/markdown/Q-2-65.qmd`) for the
+      ignored options; standalone `.list-table-body` per R8. Q-2-61 now
+      also searches nested bodies and rows with a row-attribute span.
+- [x] qmd writer: W1–W3 (`write_list_table`, `write_list_table_body`,
+      `body_needs_nested_form`, `table_can_use_pipe_format`); fixes
+      `bd-ao03uwvm` (a body with head rows never takes the pipe form).
+- [x] Tests:
+  - [x] `crates/pampa/tests/integration/test_list_table_bodies.rs`, one
+        test per rule rather than separate reader unit tests (the
+        \#1334 repro, pandoc-ext's README example, the gt example
+        above, the error and warning cases, HTML output);
+  - [x] qmd round trip (structure compared without source locations);
+  - [x] `crates/quarto/tests/smoke-all/markdown/list-table-multiple-bodies.qmd`,
+        rendered to HTML and Typst.
+- [x] Check the other `bodies` consumers on multi-body input:
+      `writers/incremental.rs`, `writers/qmd_prepass.rs` and the preview
+      renderer (`Table.tsx`) already walk `TableBody.head` and body
+      attributes; no change needed.
+- [x] Docs: a "Multiple bodies" section in
       `docs/guides/authoring/tables.qmd`, with the Quarto 1 differences
       (Q3, Q4).
 - [ ] PR closing #1334; release in q2 v2.0.54; then gt Phase 2.

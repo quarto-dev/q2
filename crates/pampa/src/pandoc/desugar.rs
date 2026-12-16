@@ -58,8 +58,9 @@ use crate::filters::{
     topdown_traverse_inlines,
 };
 use crate::pandoc::treesitter_utils::postprocess::{
-    ListTableValidation, find_misplaced_cell_span_attrs, is_valid_definition_list_div,
-    transform_definition_list_div, transform_list_table_div, validate_list_table_div,
+    ListTableValidation, find_ignored_table_body_options, find_misplaced_cell_span_attrs,
+    is_valid_definition_list_div, transform_definition_list_div, transform_list_table_div,
+    validate_list_table_div,
 };
 use crate::pandoc::{
     Attr, Block, Blocks, Caption, Div, Figure, Inline, Inlines, Pandoc, Paragraph, Plain,
@@ -73,7 +74,8 @@ use quarto_pandoc_types::AttrSourceInfo;
 /// `Table`, a valid definition-list a `DefinitionList`, an invalid
 /// list-table warns Q-2-35 into `collector` and stays a div, and any other
 /// div is unchanged. A valid list-table cell that starts with a non-empty
-/// span carrying `colspan`/`rowspan` warns Q-2-61 (GH #1338).
+/// span carrying `colspan`/`rowspan` warns Q-2-61 (GH #1338), and an
+/// option on a table body that has no effect warns Q-2-65 (GH #1334).
 ///
 /// The rewrite runs top-down, before the div's content is visited. The
 /// caller returns the result as `Unchanged` from a `with_block` handler,
@@ -98,6 +100,18 @@ pub(crate) fn desugar_div(div: Div, collector: &mut DiagnosticCollector) -> Bloc
                             "Put the attributes on an empty span at the start of the cell: `[]{{{}}} {}`?",
                             found.attrs, found.text
                         ))
+                        .build(),
+                );
+            }
+            // A table body's row-attribute span and its `aligns`/`widths`
+            // have no effect (GH #1334).
+            for found in find_ignored_table_body_options(&div) {
+                collector.add(
+                    DiagnosticMessageBuilder::warning("List-table body option is ignored")
+                        .with_code("Q-2-65")
+                        .with_location(found.location)
+                        .problem(found.problem)
+                        .add_hint(found.hint)
                         .build(),
                 );
             }
