@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { platform } from 'os';
+import { parseLockedWasmBindgenVersion } from './wasm-bindgen-lock.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '../..');
@@ -96,8 +97,7 @@ function lockedWasmBindgenVersion() {
   try {
     const lockPath = join(wasmCrate, 'Cargo.lock');
     const text = readFileSync(lockPath, 'utf-8');
-    const match = text.match(/name = "wasm-bindgen"\nversion = "([^"]+)"/);
-    return match ? match[1] : null;
+    return parseLockedWasmBindgenVersion(text);
   } catch {
     return null;
   }
