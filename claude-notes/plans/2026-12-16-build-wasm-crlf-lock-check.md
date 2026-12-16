@@ -44,17 +44,26 @@ The script has no test today: `hub-client/vitest.config.ts` includes only `src/*
 
 ## Proposed phases (draft)
 
-- Phase 0 — Test plan: a regression test for the version parse against an LF and a CRLF lock fixture (needs the function exported or the parse moved to a testable module; see question 2).
-- Phase 1 — Change the regex to `\r?\n` and, per question 1, make `null` a hard error.
+- Phase 0 — Test plan: extract the parse into a small module and write a unit test on synthetic LF and CRLF lock text; widen `hub-client/vitest.config.ts` `include`. Confirm the CRLF case fails first.
+- Phase 1 — Change the regex to `\r?\n` and make a null version a hard error.
 - Phase 2 — Verify by the strand's proof command: with a mismatched `wasm-bindgen-cli`, `npm run build:wasm` from `hub-client` exits before `Step 1/3`.
 
-## Open design questions for the user
+## Decisions (2026-12-16)
 
-1. **Unreadable version.** Should `lockedWasmBindgenVersion() === null` become a hard error (exit 1 with the install hint unavailable), or stay a warning once the CRLF case is fixed? The strand suggests a hard error; the cost is that a future lock format change blocks the build until the script is updated.
-2. **Test shape.** `build-wasm.js` has no test seam and vitest only collects `src/**`. Do we extract the parse into a small module with a unit test (this needs a vitest include change, and then the `ci-test-suite-unwired` lint may apply), or accept the manual proof command as the only check?
-3. **LF pin for `Cargo.lock`.** bd-mv2ggmr5 is closed and covered only pampa, so no open strand pins this file. Should this strand add `crates/wasm-quarto-hub-client/Cargo.lock text eol=lf` (and the root `Cargo.lock`, which the CI awk reads) to `.gitattributes`? Existing CRLF checkouts would need a delete-and-recheckout to pick it up (a plain `git checkout` skips them, per the bd-mv2ggmr5 notes), so the regex fix is needed either way.
-4. **Same-function defect.** `installed.includes(expected)` (line ~128) is a substring test: a lock at `0.2.11` would accept an installed `0.2.114`. Fix it here (compare the parsed version token exactly) or file it separately?
-5. **CI awk readers.** Make the six workflow awk lines CRLF-tolerant here, or leave them since CI runs Linux by default?
+Settled with Chris after an advisor review of the options:
+
+1. **Unreadable version: hard error.** A null version means the lock is missing or its format changed. `cd2817e17` added the warning together with the check and gave no reason for it. The message tells the reader to check the lock or update the parser (there is no version to put in an install hint).
+2. **Test: extract a pure function and unit-test it.** Move the lock-text-to-version parse into a small module, test it on synthetic LF and CRLF strings (the CRLF case fails at HEAD, so it is a real RED test), and widen the `include` in `hub-client/vitest.config.ts`. The `ci-test-suite-unwired` lint only checks npm packages with a `test` script (read its doc comment; not run), and `npm run test` is already wired into CI.
+3. **LF pin and CI awk readers: out of this PR.** No workflow edits. The `.gitattributes` pin is filed as bd-4kjyeoun under the line-endings epic. No Windows CI breakage was verified; whether a Windows runner checks the lock out as CRLF is unverified.
+4. **Substring version check and hardcoded `0.2.114` in `dev_setup.rs`: filed separately** as bd-9zhyoueu and bd-ygxlwvh3 (both discovered-from this strand).
+
+## Is a CRLF lock file the problem?
+
+No. Cargo accepts a CRLF `Cargo.lock`. `src/ops/lockfile.rs:221-225` in rust-lang/cargo compares the existing and the new lock with `orig.lines().eq(current.lines())`, which ignores the CR, so a CRLF lock that is logically unchanged is left alone. DeepWiki adds that a rewrite always emits LF (unverified against source) and that `Cargo.lock text eol=lf` is a conventional Git setting but not a Cargo requirement (no Cargo documentation found to cite). A CRLF lock is therefore a valid checkout state, and the defect is `build-wasm.js` assuming LF. The pin in bd-4kjyeoun is defense in depth, not the fix.
+
+## Open points
+
+- Whether the parse should accept `\r?\n` in the regex (smallest change, decided above) or split the text into lines first. Same behavior; the regex is the smaller diff.
 
 ## Risks / tradeoffs (draft)
 
