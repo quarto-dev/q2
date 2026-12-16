@@ -119,7 +119,13 @@ fn linked_theme_css(output: &Path, html: &str) -> String {
     let mut all = String::new();
     for link in doc.select(&sel) {
         // The path without its `?v=` cache-busting version (GH #1608).
-        let href = link.value().attr("href").unwrap().split('?').next().unwrap();
+        let href = link
+            .value()
+            .attr("href")
+            .unwrap()
+            .split('?')
+            .next()
+            .unwrap();
         if href.starts_with("http") {
             continue;
         }
@@ -321,7 +327,15 @@ fn dashboard_ships_runtime_scripts_in_order() {
     let srcs: Vec<String> = select(&doc, "script[src]")
         .iter()
         // The path without its `?v=` cache-busting version (GH #1608).
-        .map(|s| s.value().attr("src").unwrap().split('?').next().unwrap().to_string())
+        .map(|s| {
+            s.value()
+                .attr("src")
+                .unwrap()
+                .split('?')
+                .next()
+                .unwrap()
+                .to_string()
+        })
         .collect();
     let pos = |name: &str| {
         srcs.iter()
