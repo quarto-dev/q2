@@ -2,13 +2,16 @@
 title: 'build-wasm.js skips the wasm-bindgen version check on a CRLF Cargo.lock (bd-zjjlbcnv)'
 date: 2026-12-16
 description: 'The lock-version regex in build-wasm.js only matches LF, so on a Windows CRLF checkout the wasm-bindgen CLI check is silently skipped and a mismatched CLI only fails about 13 minutes later; accept CRLF and make an unreadable version fatal.'
-status: draft  # Investigation — pending design alignment with user; do not implement before the go-ahead
+status: done
 braid:
   strand: bd-zjjlbcnv
 ---
 
 **Worktree:** `.worktrees/bd-zjjlbcnv-build-wasmjs-skips-wasm` (branch `braid/bd-zjjlbcnv-build-wasmjs-skips-wasm`, based on `main` @ `22ef9e49a`)
-**Do not start implementation until the user gives the go-ahead.**
+
+## Outcome
+
+Implemented as specified below: extraction in `f52ecc7c1`, CRLF-aware parse and hard errors in `69037aa32`, changelog in `0792da259`. Verified 2026-12-16: `npx vitest run src/services/wasmBindgenLock.test.ts` (4 passed), `npx tsc -b` and `npm run lint` clean, and the step 5 scratch run with a CRLF lock (0 bare LF) set to `0.2.999` exits 1 with the version-mismatch error before `Step 1/3`. Remaining gate: the PR's TS Test Suite (`npm run build:all`).
 
 ## Triage verdict
 
