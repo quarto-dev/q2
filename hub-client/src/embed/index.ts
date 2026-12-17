@@ -131,6 +131,13 @@ export { default as SidebarDrawer } from '../components/SidebarDrawer';
 export { useSidebarDrawer } from '../hooks/useSidebarDrawer';
 export type { SidebarDrawerController } from '../hooks/useSidebarDrawer';
 export { default as ViewToggleControl } from '../components/ViewToggleControl';
+/**
+ * Preferred editor layout API. Pass `viewMode` and `onViewModeChange` through
+ * the header and `viewMode` with `splitFrameRef` to `SplitFrame`. Semantic
+ * props take precedence over the deprecated numeric preset props.
+ */
+export { useViewMode } from '../hooks/useViewMode';
+export type { ViewMode, ViewModeController } from '../hooks/useViewMode';
 
 // Chrome a host can reuse for its own dialogs and theming.
 export { usePreference } from '../hooks/usePreference';

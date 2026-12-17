@@ -2,9 +2,11 @@
  * embed3.html — the embedded editor laid out as a Posit Connect page: the
  * host's top bar and sidebar sections around a card that holds the
  * document and preview. Same parts as EmbedDemo; only the layout differs.
+ * View controls use the preferred semantic `useViewMode` API rather than
+ * deriving the selected mode from divider geometry.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FileActionsProvider,
   ProjectDocument,
@@ -24,8 +26,8 @@ import {
   useProject,
   useProjectEditorRegistration,
   useProjectReplay,
+  useViewMode,
   type RenderComment,
-  type SplitFrameHandle,
 } from 'hub-client/src/embed';
 import { CommentsShowIcon, GearIcon, PanelLeftIcon, PeopleIcon, PrintIcon } from 'hub-client/src/components/icons';
 import Toast from 'hub-client/src/components/Toast';
@@ -274,8 +276,7 @@ function ConnectPage() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
-  const splitFrame = useRef<SplitFrameHandle>(null);
-  const [split, setSplit] = useState(0.5);
+  const view = useViewMode();
   const [sidebar, setSidebar] = useState(true);
   const { attributionOn: authors } = useProjectReplay();
   const { setAttributionOn: setAuthors } = useProjectEditorRegistration();
@@ -342,7 +343,7 @@ function ConnectPage() {
                 {error ?? currentFile?.path ?? ''}
               </div>
             </div>
-            <ViewToggleControl fraction={split} onSelect={(fraction) => splitFrame.current?.setFraction(fraction)} />
+            <ViewToggleControl viewMode={view.viewMode} onViewModeChange={view.setViewMode} />
             <div className="cn-actions">
               <select
                 aria-label="Preview mode"
@@ -366,7 +367,8 @@ function ConnectPage() {
           </div>}
           <div className="cn-split">
             <SplitFrame
-              ref={splitFrame}
+              ref={view.splitFrameRef}
+              viewMode={view.viewMode}
               className="cn-panes"
               left={fullscreen === true ? null : <ProjectDocument />}
               right={
@@ -376,7 +378,6 @@ function ConnectPage() {
                   onFormatChange={setFormat}
                 />
               }
-              onFractionChange={setSplit}
               dividerLabel="Resize editor and preview panes"
             />
             {gutter === true && fullscreen === false && (

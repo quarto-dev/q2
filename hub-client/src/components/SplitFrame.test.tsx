@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { createRef } from 'react';
+import { createRef, useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SplitFrame, { type SplitFrameHandle, type SplitFrameProps } from './SplitFrame';
@@ -28,6 +28,11 @@ function stubPointerCapture(element: HTMLElement) {
   element.hasPointerCapture = hasPointerCapture;
   element.releasePointerCapture = releasePointerCapture;
   return { setPointerCapture, hasPointerCapture, releasePointerCapture };
+}
+
+function MountProbe({ label, onUnmount }: { label: string; onUnmount: () => void }) {
+  useEffect(() => onUnmount, [onUnmount]);
+  return <button type="button">{label}</button>;
 }
 
 afterEach(() => {
@@ -301,20 +306,58 @@ describe('SplitFrame', () => {
     expect(onFractionChange).toHaveBeenCalledTimes(3);
   });
 
-  it('renders either slot alone without a divider or split sizing', () => {
-    const view = render(<SplitFrame left={<div>Document only</div>} right={null} />);
+  it('keeps both subtrees mounted and the numeric fraction unchanged across semantic modes', () => {
+    const leftUnmount = vi.fn();
+    const rightUnmount = vi.fn();
+    const frame = (viewMode: 'markup' | 'split' | 'preview') => (
+      <SplitFrame
+        left={<MountProbe label="Mounted document" onUnmount={leftUnmount} />}
+        right={<MountProbe label="Mounted preview" onUnmount={rightUnmount} />}
+        defaultFraction={0.3}
+        viewMode={viewMode}
+      />
+    );
+    const view = render(frame('markup'));
+    const root = view.container.querySelector<HTMLElement>('.split-frame')!;
+    const left = screen.getByRole('button', { name: 'Mounted document' });
+    const right = screen.getByRole('button', { name: 'Mounted preview' });
+
+    expect(root.classList.contains('split-frame--markup')).toBe(true);
+    expect(panes(view.container).map((pane) => pane.style.flexGrow)).toEqual(['0.3', '0.7']);
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('30');
+
+    view.rerender(frame('preview'));
+    expect(root.classList.contains('split-frame--markup')).toBe(false);
+    expect(root.classList.contains('split-frame--preview')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Mounted document' })).toBe(left);
+    expect(screen.getByRole('button', { name: 'Mounted preview' })).toBe(right);
+    expect(panes(view.container).map((pane) => pane.style.flexGrow)).toEqual(['0.3', '0.7']);
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('30');
+
+    view.rerender(frame('split'));
+    expect(root.classList.contains('split-frame--markup')).toBe(false);
+    expect(root.classList.contains('split-frame--preview')).toBe(false);
+    expect(panes(view.container).map((pane) => pane.style.flexGrow)).toEqual(['0.3', '0.7']);
+    expect(leftUnmount).not.toHaveBeenCalled();
+    expect(rightUnmount).not.toHaveBeenCalled();
+  });
+
+  it('renders either slot alone without semantic mode classes, a divider, or split sizing', () => {
+    const view = render(<SplitFrame left={<div>Document only</div>} right={null} viewMode="preview" />);
 
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getByText('Document only')).toBeTruthy();
     expect(panes(view.container)).toHaveLength(1);
     expect(panes(view.container)[0].style.flexGrow).toBe('');
+    expect(view.container.querySelector('.split-frame--preview')).toBeNull();
 
-    view.rerender(<SplitFrame left={null} right={<div>Preview only</div>} />);
+    view.rerender(<SplitFrame left={null} right={<div>Preview only</div>} viewMode="markup" />);
 
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getByText('Preview only')).toBeTruthy();
     expect(panes(view.container)).toHaveLength(1);
     expect(panes(view.container)[0].style.flexGrow).toBe('');
+    expect(view.container.querySelector('.split-frame--markup')).toBeNull();
   });
 
   it('applies the dragging class that shields slot iframes only during a drag', () => {

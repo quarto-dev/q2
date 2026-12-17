@@ -13,6 +13,11 @@ async function openHost(page: Page, mode: 'full' | 'document' | 'custom') {
       content: '# Other File\n\nOther body.\n',
       contentType: 'text',
     },
+    {
+      path: 'notes.txt',
+      content: 'Plain text notes.\n',
+      contentType: 'text',
+    },
   ]);
   const query = new URLSearchParams({
     indexDocId,
@@ -100,6 +105,103 @@ test('self-connecting embed host supports the complete project composition', asy
   await page.getByRole('button', { name: 'Switch project' }).click();
   await expect(page).toHaveURL(/\/embed-host\.html$/);
   await expect(page.locator('#host-link')).toBeVisible();
+});
+
+test('semantic view modes preserve geometry, mounting, focus exclusion, and selection', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openIsolatedHost(page);
+  const markup = page.getByRole('button', { name: 'Markup view' });
+  const split = page.getByRole('button', { name: 'Split view' });
+  const preview = page.getByRole('button', { name: 'Preview view' });
+  const separator = page.getByRole('separator', { name: 'Resize editor and preview panes', includeHidden: true });
+  const frame = page.locator('.split-frame');
+  const editor = page.locator('.editor-pane');
+  const previewPane = page.locator('.preview-pane');
+  const previewFrame = page.locator('iframe[src*="q2-preview.html"]');
+
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(markup).toHaveAttribute('aria-pressed', 'false');
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await expect(separator).toHaveAttribute('aria-valuenow', '50');
+
+  await separator.focus();
+  await page.keyboard.press('End');
+  await expect(separator).toHaveAttribute('aria-valuenow', '85');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await markup.click();
+  await expect(markup).toHaveAttribute('aria-pressed', 'true');
+  await expect(split).toHaveAttribute('aria-pressed', 'false');
+  await expect(separator).toBeHidden();
+  await expect(separator).toHaveAttribute('aria-valuenow', '85');
+  await expect(editor).toBeVisible();
+  await expect(previewPane).toBeHidden();
+  await expect(previewFrame).toHaveCount(1);
+  const markupWidths = await Promise.all([frame.boundingBox(), editor.boundingBox()]);
+  expect(markupWidths[1]!.width).toBeCloseTo(markupWidths[0]!.width, 0);
+  await previewFrame.evaluate((element) => element.focus());
+  await expect(previewFrame).not.toBeFocused();
+
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(markup).toHaveAttribute('aria-pressed', 'false');
+  await expect(separator).toBeHidden();
+  await expect(separator).toHaveAttribute('aria-valuenow', '85');
+  await expect(editor).toBeHidden();
+  await expect(previewPane).toBeVisible();
+  const previewWidths = await Promise.all([frame.boundingBox(), previewPane.boundingBox()]);
+  expect(previewWidths[1]!.width).toBeCloseTo(previewWidths[0]!.width, 0);
+  const hiddenEditorInput = page.locator('.monaco-editor textarea');
+  await hiddenEditorInput.evaluate((element) => element.focus());
+  await expect(hiddenEditorInput).not.toBeFocused();
+  await page.keyboard.type('HiddenEditorToken');
+  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText('HiddenEditorToken');
+
+  await split.click();
+  await expect(separator).toBeVisible();
+  await expect(separator).toHaveAttribute('aria-valuenow', '50');
+  await separator.focus();
+  await page.keyboard.press('Home');
+  await expect(separator).toHaveAttribute('aria-valuenow', '15');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+
+  async function dragDivider(clientX: number) {
+    const dividerBox = await separator.boundingBox();
+    const frameBox = await frame.boundingBox();
+    await page.mouse.move(dividerBox!.x + dividerBox!.width / 2, frameBox!.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(clientX, frameBox!.y + 100, { steps: 6 });
+    await page.mouse.up();
+  }
+
+  let frameBox = await frame.boundingBox();
+  await dragDivider(frameBox!.x - 100);
+  await expect(separator).toHaveAttribute('aria-valuenow', '15');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await split.click();
+  await expect(separator).toHaveAttribute('aria-valuenow', '50');
+  await expect(frame).not.toHaveClass(/split-frame--animating/);
+  frameBox = await frame.boundingBox();
+  await dragDivider(frameBox!.x + frameBox!.width + 100);
+  await expect(separator).toHaveAttribute('aria-valuenow', '85');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await split.click();
+  await split.click();
+  await expect(separator).toHaveAttribute('aria-valuenow', '50');
+
+  await preview.click();
+  await page.getByRole('treeitem', { name: /notes.txt/ }).click();
+  await expect(page.locator('.file-path')).toHaveText('notes.txt');
+  await expect(page.locator('.monaco-editor')).toBeVisible();
+  await expect(page.locator('.preview-pane')).toHaveCount(0);
+  await expect(separator).toHaveCount(0);
+  await expect(preview).toBeDisabled();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('treeitem', { name: /index.qmd/ }).click();
+  await expect(page.locator('.file-path')).toHaveText('index.qmd');
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor).toBeHidden();
+  await expect(previewPane).toBeVisible();
+  await expect(separator).toBeHidden();
 });
 
 test('closing an earlier replay revision restores the current editor and preview', async ({ page }) => {

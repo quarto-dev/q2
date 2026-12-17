@@ -9,13 +9,14 @@ import EphemeralSessionBanner from '../components/EphemeralSessionBanner';
 import ProjectTopBar from '../components/ProjectTopBar';
 import ShareDialog from '../components/ShareDialog';
 import SidebarDrawer from '../components/SidebarDrawer';
-import type { SplitFrameHandle } from '../components/SplitFrame';
 import AboutTab from '../components/tabs/AboutTab';
 import ProjectTab from '../components/tabs/ProjectTab';
 import StatusTab from '../components/tabs/StatusTab';
 import '../components/Editor.css';
 import { editorDocumentTitle, useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useSidebarDrawer } from '../hooks/useSidebarDrawer';
+import { useViewMode } from '../hooks/useViewMode';
+import type { ViewMode } from '../hooks/useViewMode';
 import { useDownloadAs } from '../pandoc/useDownloadAs';
 import { download as downloadStrings, sections } from '../strings';
 import { diagnosticsToMarkers } from '../utils/diagnosticToMonaco';
@@ -101,7 +102,11 @@ export interface ProjectDocumentHeaderProps {
   onToggleSidebar?: () => void;
   sidebarToggleRef?: RefObject<HTMLButtonElement | null>;
   sidebarDrawerId?: string;
+  viewMode?: ViewMode;
+  onViewModeChange?: (mode: ViewMode) => void;
+  /** @deprecated Use `viewMode` instead. */
   splitFraction?: number;
+  /** @deprecated Use `onViewModeChange` instead. */
   onSetSplit?: (fraction: number) => void;
   isFullscreenPreview?: boolean;
   onToggleFullscreenPreview?: () => void;
@@ -118,6 +123,8 @@ function ProjectDocumentHeaderContent({
   onToggleSidebar,
   sidebarToggleRef,
   sidebarDrawerId,
+  viewMode,
+  onViewModeChange,
   splitFraction,
   onSetSplit,
   isFullscreenPreview = false,
@@ -143,6 +150,8 @@ function ProjectDocumentHeaderContent({
         onToggleSidebar={onToggleSidebar}
         sidebarToggleRef={sidebarToggleRef}
         sidebarDrawerId={sidebarDrawerId}
+        viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
         splitFraction={splitFraction}
         onSetSplit={onSetSplit}
         splitDisabled={currentFile === null || currentFileIsImage || currentFileIsPlainText}
@@ -260,7 +269,7 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
   const { currentFile } = useProjectSelection();
   const { previewFocusRef } = useProjectEditorRegistration();
   const [editorPaneFraction, setEditorPaneFraction] = useState(0.5);
-  const splitFrameRef = useRef<SplitFrameHandle>(null);
+  const view = useViewMode();
   const [isEditorDragOver, setIsEditorDragOver] = useState(false);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
@@ -280,9 +289,6 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
 
   const handleEditorPaneFractionChange = useCallback((fraction: number) => {
     setEditorPaneFraction(fraction);
-  }, []);
-  const handleSetSplitPreset = useCallback((fraction: number) => {
-    splitFrameRef.current?.setFraction(fraction);
   }, []);
   const handleToggleFullscreenPreview = useCallback(() => {
     setIsFullscreenPreview((value) => !value);
@@ -339,8 +345,8 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
                   onToggleSidebar={sidebarDrawer.toggle}
                   sidebarToggleRef={sidebarDrawer.toggleRef}
                   sidebarDrawerId={sidebarDrawer.drawerId}
-                  splitFraction={editorPaneFraction}
-                  onSetSplit={handleSetSplitPreset}
+                  viewMode={view.viewMode}
+                  onViewModeChange={view.setViewMode}
                   isFullscreenPreview={isFullscreenPreview}
                   onToggleFullscreenPreview={handleToggleFullscreenPreview}
                   fullscreenToggleRef={fullscreenToggleRef}
@@ -356,7 +362,8 @@ export default memo(function ProjectEditor({ adapters, sessionEphemeral = false,
               <ProjectContent
                 isFullscreenPreview={isFullscreenPreview}
                 isEditorDragOver={isEditorDragOver}
-                splitFrameRef={splitFrameRef}
+                splitFrameRef={view.splitFrameRef}
+                viewMode={view.viewMode}
                 defaultFraction={editorPaneFraction}
                 onFractionChange={handleEditorPaneFractionChange}
                 onToggleFullscreenPreview={handleToggleFullscreenPreview}

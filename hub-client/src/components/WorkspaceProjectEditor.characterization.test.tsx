@@ -1177,21 +1177,71 @@ describe('Editor non-preview document layouts', () => {
     expect(screen.queryByRole('button', { name: /Authors overlay/ })).toBeNull();
   });
 
-  it('preserves the split fraction through empty, image, plain-text, and source/preview layouts', async () => {
+  it('keeps Split selected at both keyboard limits and recenters on repeated Split clicks', () => {
+    renderEditor();
+    const separator = screen.getByRole('separator', { name: 'Resize editor and preview panes' });
+    const split = screen.getByRole('button', { name: 'Split view' });
+
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(separator).toHaveAttribute('aria-valuenow', '85');
+    expect(split).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(split);
+    expect(separator).toHaveAttribute('aria-valuenow', '50');
+
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(separator).toHaveAttribute('aria-valuenow', '15');
+    expect(split).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(split);
+    fireEvent.click(split);
+    expect(separator).toHaveAttribute('aria-valuenow', '50');
+    expect(split).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('hides panes semantically without moving the divider or remounting either subtree', () => {
+    renderEditor();
+    const separator = screen.getByRole('separator', { name: 'Resize editor and preview panes' });
+    const editor = screen.getByTestId('monaco-editor');
+    const preview = screen.getByTestId('preview-router');
+    fireEvent.keyDown(separator, { key: 'End' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
+    expect(document.querySelector('.split-frame')).toHaveClass('split-frame--markup');
+    expect(screen.getByRole('button', { name: 'Markup view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(separator).toHaveAttribute('aria-valuenow', '85');
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview view' }));
+    expect(document.querySelector('.split-frame')).toHaveClass('split-frame--preview');
+    expect(screen.getByRole('button', { name: 'Preview view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(separator).toHaveAttribute('aria-valuenow', '85');
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+    expect(screen.getByTestId('monaco-editor')).toBe(editor);
+    expect(screen.getByTestId('preview-router')).toBe(preview);
+    expect(h.monacoMounts).toBe(1);
+    expect(h.previewMounts).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Split view' }));
+    expect(document.querySelector('.split-frame')).not.toHaveClass('split-frame--markup', 'split-frame--preview');
+    expect(separator).toHaveAttribute('aria-valuenow', '50');
+  });
+
+  it('preserves the semantic mode and split fraction through empty, image, plain-text, and source layouts', async () => {
     h.getBinaryFileContent.mockReturnValue({
       content: new Uint8Array([1, 2, 3]),
       mimeType: 'image/png',
     });
     const { rerenderWith } = renderEditor({ files: [indexQmd] });
-    const previewPreset = () => screen.getByRole('button', { name: 'Preview view' });
-    const expectPreviewFraction = () => {
-      expect(previewPreset().getAttribute('aria-pressed')).toBe('true');
+    const previewMode = () => screen.getByRole('button', { name: 'Preview view' });
+    const expectPreviewMode = () => {
+      expect(previewMode()).toHaveAttribute('aria-pressed', 'true');
     };
 
-    fireEvent.click(previewPreset());
-    expectPreviewFraction();
-    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.15 1 0%');
-    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize editor and preview panes' }), { key: 'End' });
+    fireEvent.click(previewMode());
+    expectPreviewMode();
+    expect(document.querySelector('.split-frame')).toHaveClass('split-frame--preview');
+    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.15000000000000002 1 0%');
 
     const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: /index.qmd/ }));
@@ -1201,26 +1251,30 @@ describe('Editor non-preview document layouts', () => {
 
     expect(screen.getByTestId('no-file-empty-state')).toBeTruthy();
     expect(screen.queryByRole('separator')).toBeNull();
-    expectPreviewFraction();
+    expectPreviewMode();
+    expect(previewMode()).toBeDisabled();
 
     rerenderWith({ files: [imageFile, plainText] });
     expect(screen.getByTestId('image-viewer')).toBeTruthy();
     expect(screen.queryByRole('separator')).toBeNull();
-    expectPreviewFraction();
+    expectPreviewMode();
+    expect(previewMode()).toBeDisabled();
 
     fireEvent.click(screen.getByRole('treeitem', { name: /notes.txt/ }));
     expect(screen.getByTestId('monaco-editor').textContent).toBe('content-for-notes.txt');
     expect(screen.queryByTestId('preview-router')).toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
-    expectPreviewFraction();
+    expect(document.querySelector('.split-frame')).not.toHaveClass('split-frame--preview');
+    expectPreviewMode();
+    expect(previewMode()).toBeDisabled();
 
     rerenderWith({ files: [imageFile, plainText, indexQmd] });
     fireEvent.click(screen.getByRole('treeitem', { name: /index.qmd/ }));
     expect(screen.getByTestId('preview-router')).toBeTruthy();
     expect(screen.getByRole('separator')).toBeTruthy();
-    expectPreviewFraction();
-    expect((document.querySelector('.editor-pane') as HTMLElement).style.flex).toBe('0.15 1 0%');
-    expect((document.querySelector('.preview-pane') as HTMLElement).style.flex).toBe('0.85 1 0%');
+    expectPreviewMode();
+    expect(document.querySelector('.split-frame')).toHaveClass('split-frame--preview');
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '85');
   });
 });
 
@@ -1341,8 +1395,13 @@ describe('Editor file sidebar "Copy share link"', () => {
 // ---- 2. diagnostics ----------------------------------------------------------
 
 describe('Editor diagnostics', () => {
-  it('writes located diagnostics as Monaco markers and shows unlocated in the banner', async () => {
+  it('keeps hidden-preview diagnostics flowing to Monaco markers and the banner in Markup mode', async () => {
     renderEditor();
+    const preview = screen.getByTestId('preview-router');
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
+    expect(document.querySelector('.split-frame')).toHaveClass('split-frame--markup');
+    expect(screen.getByTestId('preview-router')).toBe(preview);
+    expect(h.previewMounts).toBe(1);
     await waitFor(() => expect(h.previewPropsRef.current).toBeTruthy());
 
     const unlocated = makeDiagnostic({ title: 'Render failed globally', problem: 'boom' });
@@ -1458,6 +1517,7 @@ describe('Editor comments and attribution', () => {
   it('enables attribution for a React preview and wires toggle, identities, and generating state', () => {
     const identities = { actor1: { name: 'Ada Lovelace', color: '#123456' } };
     renderEditor({ identities });
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
 
     expect(screen.queryByRole('button', { name: /Authors overlay/ })).toBeNull();
     act(() => {
@@ -1502,6 +1562,7 @@ describe('Editor slides and thumbnails', () => {
     }];
     h.thumbnails = new Map([[5, 'data:image/png;base64,slide']]);
     renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
 
     expect(screen.queryByRole('img', { name: 'Thumbnail for Results' })).toBeNull();
     act(() => {
@@ -1803,6 +1864,7 @@ describe('Editor local capabilities', () => {
     expect(screen.getByText('Collaborators')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /PROJECT/ }));
     expect(screen.getByText('Sync Server')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
 
     await waitFor(() => expect(h.previewPropsRef.current).toBeTruthy());
     act(() => {

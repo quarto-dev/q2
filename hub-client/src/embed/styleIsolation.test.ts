@@ -70,7 +70,7 @@ function declarationsFor(file: string, selector: string, containerQuery?: string
     }
     if (container?.params !== containerQuery) return;
     rule.walkDecls((declaration) => {
-      declarations[declaration.prop] = declaration.value;
+      declarations[declaration.prop] = `${declaration.value}${declaration.important ? ' !important' : ''}`;
     });
   });
   return declarations;
@@ -95,6 +95,31 @@ it('keeps generic drawer styles reachable from SidebarDrawer itself', () => {
     position: 'absolute',
     inset: '0',
   });
+});
+
+it('keeps semantic SplitFrame layout scoped and mounted', () => {
+  const selected = { flex: '1 1 0% !important' };
+  const hidden = { flex: '0 0 0% !important', visibility: 'hidden' };
+  expect(declarationsFor(
+    'components/SplitFrame.css',
+    ':where(.qh-scope) .split-frame--markup > .split-frame-pane:first-child',
+  )).toMatchObject(selected);
+  expect(declarationsFor(
+    'components/SplitFrame.css',
+    ':where(.qh-scope) .split-frame--markup > .split-frame-pane:last-child',
+  )).toMatchObject(hidden);
+  expect(declarationsFor(
+    'components/SplitFrame.css',
+    ':where(.qh-scope) .split-frame--preview > .split-frame-pane:first-child',
+  )).toMatchObject(hidden);
+  expect(declarationsFor(
+    'components/SplitFrame.css',
+    ':where(.qh-scope) .split-frame--preview > .split-frame-pane:last-child',
+  )).toMatchObject(selected);
+  expect(declarationsFor(
+    'components/SplitFrame.css',
+    ':where(.qh-scope) :is(.split-frame--markup, .split-frame--preview) > .split-frame-divider',
+  )).toEqual({ display: 'none' });
 });
 
 it('sizes dialogs against their containing backdrop', () => {

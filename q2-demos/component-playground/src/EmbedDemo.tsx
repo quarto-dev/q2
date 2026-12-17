@@ -5,13 +5,13 @@
  * `ProjectProvider` opens the project; everything inside is this page's
  * own layout. Two things to notice:
  *
- *   - the header and the panel layout are the host's, built with
- *     hub-client's `SplitFrame` and layout buttons;
+ *   - the header and panel layout are the host's, built with hub-client's
+ *     `SplitFrame` and the preferred `useViewMode` semantic controller;
  *   - the parts find each other through the provider: the outline moves
  *     the editor, the preview follows it, the header lists who is here.
  */
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   FileActionsProvider,
   ProjectDocument,
@@ -26,8 +26,9 @@ import {
   ViewToggleControl,
   usePreference,
   useProject,
+  useViewMode,
   type CommentsMode,
-  type SplitFrameHandle,
+  type ViewMode,
 } from 'hub-client/src/embed';
 import { FILE_PATH, INDEX_DOC_ID, SYNC_SERVER_URL } from './hubProject';
 import './EmbedDemo.css';
@@ -39,9 +40,9 @@ function hostFileUrl(path: string): string {
 }
 
 /** The host's header: its own actions next to state read from the project. */
-function Header({ split, onSplit, commentsMode, onCommentsMode, authors, onAuthors }: {
-  split: number;
-  onSplit: (fraction: number) => void;
+function Header({ viewMode, onViewModeChange, commentsMode, onCommentsMode, authors, onAuthors }: {
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
   commentsMode: CommentsMode;
   onCommentsMode: (mode: CommentsMode) => void;
   authors: boolean;
@@ -86,7 +87,7 @@ function Header({ split, onSplit, commentsMode, onCommentsMode, authors, onAutho
         <option value="on">Authors: on</option>
       </select>
       {/* hub-client's layout buttons, driving the SplitFrame below. */}
-      <ViewToggleControl fraction={split} onSelect={onSplit} />
+      <ViewToggleControl viewMode={viewMode} onViewModeChange={onViewModeChange} />
     </header>
   );
 }
@@ -102,9 +103,7 @@ export default function EmbedDemo() {
 }
 
 function EmbedEditor() {
-  // The split lives in SplitFrame; this mirrors it for the layout buttons.
-  const splitFrame = useRef<SplitFrameHandle>(null);
-  const [split, setSplit] = useState(0.5);
+  const view = useViewMode();
   // Session-only, as in the editor; handed to the preview below.
   const [commentsMode, setCommentsMode] = useState<CommentsMode>('show');
   const [authors, setAuthors] = useState(false);
@@ -122,8 +121,8 @@ function EmbedEditor() {
       <FileActionsProvider>
       <div className="ed-page">
         <Header
-          split={split}
-          onSplit={(fraction) => splitFrame.current?.setFraction(fraction)}
+          viewMode={view.viewMode}
+          onViewModeChange={view.setViewMode}
           commentsMode={commentsMode}
           onCommentsMode={setCommentsMode}
           authors={authors}
@@ -144,10 +143,10 @@ function EmbedEditor() {
             </div>
           </aside>
           <SplitFrame
-            ref={splitFrame}
+            ref={view.splitFrameRef}
+            viewMode={view.viewMode}
             left={<ProjectDocument />}
             right={<ProjectPreview commentsMode={commentsMode} authors={authors} />}
-            onFractionChange={setSplit}
             dividerLabel="Resize editor and preview panes"
           />
         </div>
