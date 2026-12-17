@@ -1,0 +1,5 @@
+title: Foo
+version: 1.0.0
+contributes:
+  formats:
+    typst: {}
