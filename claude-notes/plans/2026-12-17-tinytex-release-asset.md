@@ -2,10 +2,10 @@
 title: 'TinyTeX release asset for CI (bd-5ao4abw6 part B)'
 date: 2026-12-17
 description: 'Plan for publishing the per-OS TinyTeX tree as a checksummed release asset that setup-tex downloads when the Actions cache misses, so that once the matching asset is published a cache eviction or a pin bump does not send a PR to CTAN.'
-status: draft  # plan only; nothing built. Needs Chris's answers to the open questions at the end.
+status: draft  # plan only; nothing built. The open questions were answered on 2026-12-17 (see the end); Phase 1 has not started.
 braid:
   strand: bd-5ao4abw6
-  priority: P1
+  priority: P2
   labels: [ci, tex]
 ---
 
@@ -46,7 +46,7 @@ The priority of this work depends on that, so it was measured on 2026-12-17.
 
 Consequence: the asset is insurance for pin and list changes and for an
 eviction, not a fix for something that fails weekly. A defensible case for
-lowering the strand from P1 to P2; the choice is Chris's.
+lowering the strand from P1 to P2; Chris lowered it on 2026-12-17.
 
 ## Design
 
@@ -245,12 +245,14 @@ decide whether dropping the two entries (342 MiB) is worth the extra download.
   asset exists: the dispatch right after merge closes that window; it cannot be
   closed before merge because the asset's name depends on the merged list.
 
-## Open questions for Chris
+## Open questions for Chris (answered 2026-12-17)
 
-1. Host the asset in this repository's releases as above, or in a separate repo?
-   The same repository needs no cross-repository token; a separate one keeps
-   the release list of `quarto-dev/q2` clean.
-2. Keep the Actions cache in front of the asset (D5 default), or go asset-only?
-3. Is Windows worth an asset? Its legs are dispatch-only today.
-4. Lower the strand to P2 given the evidence above?
-5. Is the checksum-only integrity level (D4) enough?
+Chris accepted the plan's defaults for all five and lowered the priority:
+
+1. Hosting: this repository's releases (pre-release tag `tinytex-ci-<version>`),
+   not a separate repository.
+2. The Actions cache stays in front of the asset (D5 default).
+3. No Windows asset; its legs keep the CTAN install.
+4. bd-5ao4abw6 goes from P1 to P2 (bd-w27rt4g0 is P2).
+5. Checksum-only integrity (D4) is enough for the first cut; attestation is not
+   in scope.
