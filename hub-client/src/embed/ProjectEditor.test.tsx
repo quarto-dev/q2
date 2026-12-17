@@ -220,6 +220,24 @@ describe('ProjectDocumentHeader', () => {
     expect(onSetSplit).toHaveBeenCalledWith(0.15);
   });
 
+  it('binds semantic view callbacks independently of legacy presets', () => {
+    const onViewModeChange = vi.fn();
+    const onSetSplit = vi.fn();
+    renderSession(
+      <ProjectDocumentHeader
+        viewMode="markup"
+        onViewModeChange={onViewModeChange}
+        splitFraction={0.15}
+        onSetSplit={onSetSplit}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Markup view' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview view' }));
+    expect(onViewModeChange).toHaveBeenCalledExactlyOnceWith('preview');
+    expect(onSetSplit).not.toHaveBeenCalled();
+  });
+
   it('disables the view toggle while no file is open', () => {
     const viewButtons = () => ['Markup view', 'Split view', 'Preview view']
       .map((name) => screen.getByRole('button', { name }));
@@ -267,6 +285,38 @@ describe('ProjectContent and panes', () => {
     expect(screen.getByRole('separator')).toBeInTheDocument();
   });
 
+  it('forwards semantic modes to SplitFrame without unmounting either source pane', () => {
+    const session = (viewMode: 'markup' | 'split' | 'preview') => (
+      <ThemeProvider>
+        <ProjectProvider connection={connection()}>
+          <FileActionsProvider>
+            <ProjectContent viewMode={viewMode} />
+          </FileActionsProvider>
+        </ProjectProvider>
+      </ThemeProvider>
+    );
+    const { container, rerender } = render(session('markup'));
+    const editor = screen.getByTestId('document-editor');
+    const preview = screen.getByTestId('preview-router');
+
+    expect(container.querySelector('.split-frame')).toHaveClass('split-frame--markup');
+    rerender(session('preview'));
+    expect(container.querySelector('.split-frame')).toHaveClass('split-frame--preview');
+    expect(screen.getByTestId('document-editor')).toBe(editor);
+    expect(screen.getByTestId('preview-router')).toBe(preview);
+    rerender(session('split'));
+    expect(container.querySelector('.split-frame')).not.toHaveClass('split-frame--markup', 'split-frame--preview');
+  });
+
+  it('ignores Preview mode for a single plain-text editor pane', () => {
+    const { container } = renderSession(<ProjectContent viewMode="preview" />, {
+      files: [{ path: 'notes.txt', docId: 'doc-notes' }],
+    });
+
+    expect(screen.getByTestId('document-editor')).toBeInTheDocument();
+    expect(container.querySelector('.split-frame')).not.toHaveClass('split-frame--preview');
+  });
+
   it('exposes the bound document and preview panes independently', () => {
     renderSession(
       <>
@@ -281,6 +331,24 @@ describe('ProjectContent and panes', () => {
 });
 
 describe('ProjectEditor', () => {
+  it('wires semantic header modes to the frame without changing geometry', () => {
+    const { container } = renderSession(<ProjectEditor adapters={adapters()} />, { fileActions: false });
+    const separator = screen.getByRole('separator', { name: 'Resize editor and preview panes' });
+
+    expect(screen.getByRole('button', { name: 'Split view' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(screen.getByRole('button', { name: 'Split view' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markup view' }));
+    expect(container.querySelector('.split-frame')).toHaveClass('split-frame--markup');
+    expect(separator).toHaveAttribute('aria-valuenow', '85');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview view' }));
+    expect(container.querySelector('.split-frame')).toHaveClass('split-frame--preview');
+    expect(separator).toHaveAttribute('aria-valuenow', '85');
+    fireEvent.click(screen.getByRole('button', { name: 'Split view' }));
+    expect(separator).toHaveAttribute('aria-valuenow', '50');
+  });
+
   it('composes the complete project screen with one file-action owner', () => {
     renderSession(<ProjectEditor adapters={adapters()} />, { fileActions: false });
 

@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { ViewMode } from '../hooks/useViewMode';
 import './SplitFrame.css';
 
 export const SPLIT_MIN = 0.15;
@@ -23,6 +24,7 @@ export interface SplitFrameHandle {
 export interface SplitFrameProps {
   left: ReactNode | null;
   right: ReactNode | null;
+  viewMode?: ViewMode;
   defaultFraction?: number;
   onFractionChange?: (fraction: number) => void;
   dividerLabel?: string;
@@ -40,6 +42,7 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
   {
     left,
     right,
+    viewMode = 'split',
     defaultFraction = 0.5,
     onFractionChange,
     dividerLabel = 'Resize panes',
@@ -108,6 +111,7 @@ const SplitFrame = forwardRef<SplitFrameHandle, SplitFrameProps>(function SplitF
     'qh-scope',
     dragging ? 'split-frame--dragging' : '',
     animating ? 'split-frame--animating' : '',
+    split && viewMode !== 'split' ? `split-frame--${viewMode}` : '',
     className ?? '',
   ].filter((name) => name !== '').join(' ');
 

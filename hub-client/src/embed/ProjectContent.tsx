@@ -14,6 +14,7 @@ import { PreviewIcon } from '../components/icons';
 import { useTheme } from '../components/themeContext';
 import { useDocBranches } from '../hooks/useDocBranches';
 import { usePreference } from '../hooks/usePreference';
+import type { ViewMode } from '../hooks/useViewMode';
 import { createBranch, deleteBranch, mergeBranchToMain, setActiveBranch } from '../services/branchService';
 import type { BranchMeta } from '../services/branchService';
 import { hasExecutableCells } from '../services/executableCells';
@@ -154,6 +155,7 @@ export interface ProjectContentProps {
   isFullscreenPreview?: boolean;
   isEditorDragOver?: boolean;
   splitFrameRef?: RefObject<SplitFrameHandle | null>;
+  viewMode?: ViewMode;
   defaultFraction?: number;
   onFractionChange?: (fraction: number) => void;
   onToggleFullscreenPreview?: () => void;
@@ -171,6 +173,7 @@ function ProjectContentBody({
   isFullscreenPreview = false,
   isEditorDragOver = false,
   splitFrameRef,
+  viewMode,
   defaultFraction = 0.5,
   onFractionChange,
   onToggleFullscreenPreview,
@@ -222,6 +225,7 @@ function ProjectContentBody({
   return (
     <SplitFrame
       ref={splitFrameRef}
+      viewMode={viewMode}
       defaultFraction={defaultFraction}
       onFractionChange={onFractionChange}
       dividerLabel="Resize editor and preview panes"
