@@ -211,16 +211,22 @@ impl EarlyMetadata {
         format_key: Option<&str>,
         include_runtime: bool,
     ) -> Option<Resolved<T>> {
-        // The merge stage flattens on the base format; so does this lookup.
-        let scoped_key = format_key.map(|k| crate::format::flatten_base_format(k, k));
+        // The merge stage flattens each layer on the full key when the layer declares it
+        // (`foo-typst`, `latex+without`) and on the base format otherwise; so does this lookup.
+        let base_key =
+            format_key.map(|k| crate::extension::discover::parse_format_descriptor(k).base_format);
+        let keys = format_key
+            .zip(base_key.as_deref())
+            .map(|(target, base)| (target, crate::format::flatten_base_format(target, base)));
         for layer in self.layers.iter().rev() {
             if !include_runtime && layer.kind == LayerKind::Runtime {
                 continue;
             }
             let mut candidates: Vec<&ConfigValue> = Vec::with_capacity(2);
             if field.scope == FieldScope::FormatScoped
-                && let Some(key) = scoped_key
+                && let Some((target, base)) = keys
             {
+                let key = crate::format::format_key_for_layer(&layer.config, base, target);
                 let mut path = vec!["format", key];
                 path.extend_from_slice(field.path);
                 candidates.extend(layer.config.get_path(&path));
@@ -349,6 +355,43 @@ mod tests {
             "doc",
         );
         assert_eq!(get_ext(vec![l], None, true).as_deref(), Some("top"));
+    }
+
+    // GH #1630: the merge stage's key rule (`format::format_key_for_layer`), shared here.
+    #[test]
+    fn an_extension_format_reads_its_own_key() {
+        let l = layer(
+            LayerKind::Document,
+            "format:\n  foo-typst:\n    output-ext: own",
+            "doc",
+        );
+        assert_eq!(
+            get_ext(vec![l], Some("foo-typst"), true).as_deref(),
+            Some("own")
+        );
+    }
+
+    #[test]
+    fn a_declared_extension_format_ignores_the_base_key() {
+        let l = layer(
+            LayerKind::Document,
+            "format:\n  foo-typst: default\n  typst:\n    output-ext: base",
+            "doc",
+        );
+        assert_eq!(get_ext(vec![l], Some("foo-typst"), true), None);
+    }
+
+    #[test]
+    fn an_undeclared_extension_format_reads_the_base_key() {
+        let l = layer(
+            LayerKind::Project,
+            "format:\n  typst:\n    output-ext: base",
+            "proj",
+        );
+        assert_eq!(
+            get_ext(vec![l], Some("foo-typst"), true).as_deref(),
+            Some("base")
+        );
     }
 
     #[test]

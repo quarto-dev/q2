@@ -537,6 +537,28 @@ pub fn flatten_base_format<'a>(target_format: &str, fallback: &'a str) -> &'a st
     }
 }
 
+/// The `format:` key a metadata layer flattens on: the full `target_format` when it is a
+/// derived name (variants or modifiers, `latex+without`; or an extension format,
+/// `foo-typst`) and the layer declares that exact key, otherwise `base_format`.
+///
+/// As in Quarto 1, a declared derived key is its own entry: the base entry's settings do
+/// not apply to it (GH #1630). `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`]
+/// both call this, so the two cannot drift.
+pub fn format_key_for_layer<'a>(
+    config: &ConfigValue,
+    base_format: &'a str,
+    target_format: &'a str,
+) -> &'a str {
+    let desc = parse_format_descriptor(target_format);
+    if (desc.extension_name.is_some() || !desc.suffix.is_empty())
+        && config.get_path(&["format", target_format]).is_some()
+    {
+        target_format
+    } else {
+        base_format
+    }
+}
+
 /// The pipeline-composition axis: which family of transforms
 /// (HTML-scaffolding, revealjs-scaffolding, or none) a render runs, and
 /// whether it's the full render or the render/preview kind.
