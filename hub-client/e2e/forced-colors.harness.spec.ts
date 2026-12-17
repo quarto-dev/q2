@@ -11,7 +11,7 @@
  * Phase 2 deliverable of the UI/UX modernization plan.
  */
 
-import { test, expect, type Page, type Locator } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { bootHarness } from './helpers/harness';
 
 test.setTimeout(60_000);

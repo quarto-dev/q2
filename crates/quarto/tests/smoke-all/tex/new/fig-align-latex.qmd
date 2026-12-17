@@ -1,0 +1,22 @@
+---
+title: Figure alignment
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\}\s*\\pandocbounded\{\\includegraphics\[[^\]]*\]\{img/elephant\.jpg\}\}\s*\\caption\{\\label\{fig-left\}'
+          - '\\centering\{\s*\\pandocbounded\{[^\n]*\}\s*\}\s*\\caption\{\\label\{fig-center\}'
+          - '\\hfill\\pandocbounded\{[^\n]*\}\s*\\caption\{\\label\{fig-right\}'
+        -
+          - '\\hfill\\pandocbounded\{[^\n]*\}\s*\\caption\{\\label\{fig-(left|center)\}'
+          - '\\centering\{\s*\\pandocbounded\{[^\n]*\}\s*\}\s*\\caption\{\\label\{fig-(left|right)\}'
+          - 'fig-align'
+---
+
+![Left](img/elephant.jpg){#fig-left fig-align="left"}
+
+![Center](img/elephant.jpg){#fig-center fig-align="center"}
+
+![Right](img/elephant.jpg){#fig-right fig-align="right"}

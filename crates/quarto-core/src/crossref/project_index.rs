@@ -152,11 +152,14 @@ fn aggregate_impl(
                     &entry.order.section,
                     inv.index.max_heading,
                     entry.in_appendix,
+                    // Standalone chapters are seeded: `section[0]` is
+                    // already appendix-local, so there is no offset.
+                    None,
                 )
             } else {
                 // `None` seed (unnumbered chapter) composes flat, matching
                 // the chapter's own display path.
-                format_crossref_number(entry.order.order, inv.chapter_seed.as_ref())
+                format_crossref_number(&entry.order, false, inv.chapter_seed.as_ref())
             };
             index.entries.insert(
                 identifier.clone(),
@@ -231,6 +234,7 @@ mod tests {
             order: Order { section, order },
             caption,
             in_appendix: false,
+            chapter: None,
             source_info: SourceInfo::original(FileId(0), 0, 0),
         }
     }

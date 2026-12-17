@@ -14,8 +14,12 @@ import { renderHook, cleanup } from '@testing-library/react';
 import { useAutoEstablishRoot } from './useAutoEstablishRoot';
 import type { CollectionsStatus } from './useCollectionSets';
 import { DEFAULT_SYNC_SERVER } from '../utils/routing';
+import { LOCAL_EDITOR_SYNC_SERVER } from '../services/repositoryPolicy';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
 function harness(initial: CollectionsStatus, enabled = true) {
   const createProjectSet = vi.fn(async () => {});
@@ -85,6 +89,15 @@ describe('useAutoEstablishRoot', () => {
     const h = harness('needs-setup', false);
     h.rerender({ status: 'needs-migration', enabled: false });
     expect(h.createProjectSet).not.toHaveBeenCalled();
+    expect(h.migrateProjects).not.toHaveBeenCalled();
+  });
+
+  it('creates a fresh local root on the sentinel instead of migrating legacy projects', () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    const h = harness('needs-migration');
+
+    expect(h.createProjectSet).toHaveBeenCalledWith(LOCAL_EDITOR_SYNC_SERVER);
     expect(h.migrateProjects).not.toHaveBeenCalled();
   });
 });
@@ -171,5 +184,16 @@ describe('useAutoEstablishRoot onFreshRoot', () => {
     );
     hook.rerender({ status: 'connected' });
     expect(createProjectSet).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not seed examples after creating a local root', () => {
+    vi.stubEnv('VITE_LOCAL_EDITOR', '1');
+    vi.stubEnv('VITE_PREVIEW_EMBED', '0');
+    const h = harness('loading');
+    h.rerender({ status: 'needs-setup', enabled: true });
+    h.rerender({ status: 'connecting', enabled: true });
+    h.rerender({ status: 'connected', enabled: true });
+
+    expect(h.onFreshRoot).not.toHaveBeenCalled();
   });
 });

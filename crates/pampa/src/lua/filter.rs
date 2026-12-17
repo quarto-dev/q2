@@ -55,6 +55,14 @@ pub enum LuaFilterError {
     ///
     /// [`InvalidReturn`]: LuaFilterError::InvalidReturn
     InvalidScriptReturn(String),
+    /// The filter called `os.exit(code)` (GH #941). Quarto 1 filters do
+    /// this to fail a render; here it fails this document only, like
+    /// `error()`, and the render goes on to the next one. The code is
+    /// reported, not propagated as the process status.
+    Exit {
+        filter: std::path::PathBuf,
+        code: i64,
+    },
 }
 
 impl std::fmt::Display for LuaFilterError {
@@ -66,6 +74,12 @@ impl std::fmt::Display for LuaFilterError {
             LuaFilterError::LuaError(err) => write!(f, "Lua filter error: {}", err),
             LuaFilterError::InvalidReturn(msg) => write!(f, "Invalid filter return: {}", msg),
             LuaFilterError::InvalidScriptReturn(msg) => write!(f, "{}", msg),
+            LuaFilterError::Exit { filter, code } => write!(
+                f,
+                "Lua filter {} called os.exit({}); the document was not rendered",
+                filter.display(),
+                code
+            ),
         }
     }
 }
@@ -116,6 +130,11 @@ pub struct FilterOutput {
     /// (`bd-o8pr` Phase 3). The orchestrator resolves each path
     /// against the project root and the document's parent dir.
     pub resources: Vec<std::path::PathBuf>,
+    /// The virtual files `pandoc.read` minted while the filter ran (GH #884),
+    /// already registered in `context.source_context`. A host that keeps
+    /// another `SourceContext` for the same document registers them there
+    /// too ([`super::register_read_sources`]).
+    pub read_sources: Vec<super::ReadSource>,
 }
 
 /// Create the Lua environment exactly as user filters see it.
@@ -136,9 +155,29 @@ pub fn create_filter_environment(
     script_path: &Path,
     attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
 ) -> FilterResult<Lua> {
+    create_filter_environment_with(
+        runtime,
+        target_format,
+        script_path,
+        attribution,
+        &crate::lua_options::LuaOptions::default(),
+    )
+}
+
+/// [`create_filter_environment`] with source dialects registered on the
+/// state, so `require` loads their files and `quarto.<name>.compile` exists
+/// (bd-76ogq4ew). The host passes the dialects it knows; q2 passes lmd.
+pub fn create_filter_environment_with(
+    runtime: Arc<dyn SystemRuntime>,
+    target_format: &str,
+    script_path: &Path,
+    attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
+    options: &crate::lua_options::LuaOptions,
+) -> FilterResult<Lua> {
     // Create Lua state
     // On WASM, we can't load all libraries (no package/io/os/debug support),
-    // so use a restricted set. On native, load everything for full compatibility.
+    // so use a restricted set. On native, load everything for full compatibility,
+    // including `debug`, which pandoc exposes and `Lua::new()` skips (GH #1012).
     #[cfg(target_arch = "wasm32")]
     let lua = {
         use mlua::StdLib;
@@ -151,7 +190,13 @@ pub fn create_filter_environment(
         lua
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let lua = Lua::new();
+    let lua = super::native_lua_state();
+
+    // os.exit fails the document, not the process (GH #941). On native this
+    // replaces the stdlib's libc exit; on WASM it extends the synthetic os.
+    super::os_exit::install_os_exit(&lua)?;
+    // os.setlocale never changes the process-global locale (bd-1fuxtxkd).
+    super::os_setlocale::install_os_setlocale(&lua)?;
 
     // Create mediabag for storing media items
     // In the future, this could be pre-populated from the document or passed in
@@ -168,6 +213,12 @@ pub fn create_filter_environment(
     // On native the stock `require` remains the fallback for anything not
     // found relative to the script dirs.
     super::quarto_api::register_scoped_require(&lua, runtime.clone())?;
+    super::quarto_api::set_module_roots(&lua, options.module_roots.clone());
+    super::quarto_api::register_quarto_paths(&lua, options.typst.as_deref())?;
+    super::quarto_api::register_quarto_include(&lua, runtime.clone())?;
+    for dialect in &options.dialects {
+        super::dialect::register_source_dialect(&lua, dialect.clone())?;
+    }
 
     // Register quarto.attribution.{lookup, lookup_range, identities}.
     // When `attribution` is `None`, registers no-op stubs:
@@ -177,6 +228,9 @@ pub fn create_filter_environment(
 
     // Register quarto.doc namespace (is_format, add_html_dependency, etc.)
     super::quarto_doc::register_quarto_doc(&lua)?;
+
+    // quarto.project and the host's environment for os.getenv (GH #939).
+    super::host_context::register_host_context(&lua, &options.host)?;
 
     // Push script dir for quarto.utils.resolve_path
     let script_dir = script_path
@@ -190,20 +244,19 @@ pub fn create_filter_environment(
     // FORMAT - the target output format (html, latex, etc.)
     lua.globals().set("FORMAT", target_format)?;
 
-    // PANDOC_VERSION - version of Pandoc (we emulate 3.x behavior)
-    // Set as a table with numeric indices for version components
-    let version_table = lua.create_table()?;
-    version_table.set(1, 3)?;
-    version_table.set(2, 0)?;
-    version_table.set(3, 0)?;
-    lua.globals().set("PANDOC_VERSION", version_table)?;
+    // PANDOC_VERSION - version of Pandoc (we emulate 3.x behavior), as a
+    // pandoc.types.Version so `PANDOC_VERSION < pandoc.types.Version(...)`
+    // and `PANDOC_VERSION:must_be_at_least(...)` work (GH #942).
+    lua.globals().set(
+        "PANDOC_VERSION",
+        super::version::create_version(&lua, &[3, 0, 0])?,
+    )?;
 
     // PANDOC_API_VERSION - version of the pandoc-types API
-    let api_version_table = lua.create_table()?;
-    api_version_table.set(1, 1)?;
-    api_version_table.set(2, 23)?;
-    api_version_table.set(3, 1)?;
-    lua.globals().set("PANDOC_API_VERSION", api_version_table)?;
+    lua.globals().set(
+        "PANDOC_API_VERSION",
+        super::version::create_version(&lua, &[1, 23, 1])?,
+    )?;
 
     // PANDOC_SCRIPT_FILE - path to the current filter script
     lua.globals().set(
@@ -242,6 +295,63 @@ pub async fn apply_lua_filter(
     runtime: Arc<dyn SystemRuntime>,
     attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
 ) -> FilterResult<FilterOutput> {
+    apply_lua_filter_with(
+        pandoc,
+        context,
+        filter_path,
+        target_format,
+        runtime,
+        attribution,
+        &crate::lua_options::LuaOptions::default(),
+    )
+    .await
+}
+
+/// [`apply_lua_filter`] with source dialects available to the filter's
+/// `require` (bd-76ogq4ew).
+pub async fn apply_lua_filter_with(
+    pandoc: &Pandoc,
+    context: &ASTContext,
+    filter_path: &Path,
+    target_format: &str,
+    runtime: Arc<dyn SystemRuntime>,
+    attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
+    options: &crate::lua_options::LuaOptions,
+) -> FilterResult<FilterOutput> {
+    let result = apply_lua_filter_inner(
+        pandoc,
+        context,
+        filter_path,
+        target_format,
+        runtime,
+        attribution,
+        options,
+    )
+    .await;
+    // `os.exit` surfaces as a Lua error wrapping `LuaExit`, whether it was
+    // raised while the script loaded or inside a handler (GH #941). Name
+    // it as what it is rather than printing the wrapped error chain.
+    match result {
+        Err(LuaFilterError::LuaError(err)) => match super::os_exit::requested_exit(&err) {
+            Some(code) => Err(LuaFilterError::Exit {
+                filter: filter_path.to_path_buf(),
+                code,
+            }),
+            None => Err(LuaFilterError::LuaError(err)),
+        },
+        other => other,
+    }
+}
+
+async fn apply_lua_filter_inner(
+    pandoc: &Pandoc,
+    context: &ASTContext,
+    filter_path: &Path,
+    target_format: &str,
+    runtime: Arc<dyn SystemRuntime>,
+    attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
+    options: &crate::lua_options::LuaOptions,
+) -> FilterResult<FilterOutput> {
     // Read filter file via runtime (supports VFS on WASM)
     let filter_bytes = runtime.file_read(filter_path).map_err(|e| {
         LuaFilterError::FileReadError(filter_path.to_owned(), std::io::Error::other(e.to_string()))
@@ -253,7 +363,8 @@ pub async fn apply_lua_filter(
         )
     })?;
 
-    let lua = create_filter_environment(runtime, target_format, filter_path, attribution)?;
+    let lua =
+        create_filter_environment_with(runtime, target_format, filter_path, attribution, options)?;
     // quarto.metadata.get / `meta`: a snapshot of the document's metadata
     // as this filter starts (Q1 parity, quarto-cli PR 13246).
     super::metadata::register_quarto_metadata(&lua, &pandoc.meta)?;
@@ -272,7 +383,9 @@ pub async fn apply_lua_filter(
     // must behave differently (globals vs. error).
     let returned: mlua::MultiValue = lua
         .load(&filter_source)
-        .set_name(filter_path.to_string_lossy())
+        // `@path` is Lua's file-chunk convention: `debug.getinfo().source`
+        // and error messages carry the path rather than `[string "..."]`.
+        .set_name(format!("@{}", filter_path.to_string_lossy()))
         .call_async(())
         .await?;
 
@@ -309,14 +422,18 @@ pub async fn apply_lua_filter(
     let html_dependencies = super::quarto_doc::extract_html_dependencies(&lua)?;
     let text_includes = super::quarto_doc::extract_text_includes(&lua)?;
     let resources = super::quarto_doc::extract_resources(&lua)?;
+    let read_sources = super::take_read_sources(&lua);
+    let mut context = context.clone();
+    super::register_read_sources(&mut context.source_context, &read_sources);
 
     Ok(FilterOutput {
         pandoc: filtered_pandoc,
-        context: context.clone(),
+        context,
         diagnostics,
         html_dependencies,
         text_includes,
         resources,
+        read_sources,
     })
 }
 
@@ -334,21 +451,46 @@ pub async fn apply_lua_filters(
     runtime: Arc<dyn SystemRuntime>,
     attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
 ) -> FilterResult<FilterOutput> {
+    apply_lua_filters_with(
+        pandoc,
+        context,
+        filter_paths,
+        target_format,
+        runtime,
+        attribution,
+        &crate::lua_options::LuaOptions::default(),
+    )
+    .await
+}
+
+/// [`apply_lua_filters`] with source dialects available to every filter's
+/// `require` (bd-76ogq4ew).
+pub async fn apply_lua_filters_with(
+    pandoc: Pandoc,
+    context: ASTContext,
+    filter_paths: &[std::path::PathBuf],
+    target_format: &str,
+    runtime: Arc<dyn SystemRuntime>,
+    attribution: Option<Arc<dyn crate::attribution::AttributionLookup>>,
+    options: &crate::lua_options::LuaOptions,
+) -> FilterResult<FilterOutput> {
     let mut current_pandoc = pandoc;
     let mut current_context = context;
     let mut all_diagnostics = Vec::new();
     let mut all_html_dependencies = Vec::new();
     let mut all_text_includes = Vec::new();
     let mut all_resources = Vec::new();
+    let mut all_read_sources = Vec::new();
 
     for filter_path in filter_paths {
-        let output = apply_lua_filter(
+        let output = apply_lua_filter_with(
             &current_pandoc,
             &current_context,
             filter_path,
             target_format,
             runtime.clone(),
             attribution.clone(),
+            options,
         )
         .await?;
         current_pandoc = output.pandoc;
@@ -357,6 +499,7 @@ pub async fn apply_lua_filters(
         all_html_dependencies.extend(output.html_dependencies);
         all_text_includes.extend(output.text_includes);
         all_resources.extend(output.resources);
+        all_read_sources.extend(output.read_sources);
     }
 
     Ok(FilterOutput {
@@ -366,6 +509,7 @@ pub async fn apply_lua_filters(
         html_dependencies: all_html_dependencies,
         text_includes: all_text_includes,
         resources: all_resources,
+        read_sources: all_read_sources,
     })
 }
 
@@ -1203,20 +1347,20 @@ mod unit_tests {
             "LineBlock"
         );
         assert_eq!(
-            block_tag(&Block::CodeBlock(CodeBlock {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            block_tag(&Block::CodeBlock(Box::new(CodeBlock {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 text: String::new(),
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "CodeBlock"
         );
         assert_eq!(
-            block_tag(&Block::RawBlock(RawBlock {
+            block_tag(&Block::RawBlock(Box::new(RawBlock {
                 format: String::new(),
                 text: String::new(),
                 source_info: source_info.clone()
-            })),
+            }))),
             "RawBlock"
         );
         assert_eq!(
@@ -1227,7 +1371,7 @@ mod unit_tests {
             "BlockQuote"
         );
         assert_eq!(
-            block_tag(&Block::OrderedList(OrderedList {
+            block_tag(&Block::OrderedList(Box::new(OrderedList {
                 attr: (
                     1,
                     crate::pandoc::list::ListNumberStyle::Default,
@@ -1235,7 +1379,7 @@ mod unit_tests {
                 ),
                 content: vec![],
                 source_info: source_info.clone()
-            })),
+            }))),
             "OrderedList"
         );
         assert_eq!(
@@ -1253,13 +1397,13 @@ mod unit_tests {
             "DefinitionList"
         );
         assert_eq!(
-            block_tag(&Block::Header(Header {
+            block_tag(&Block::Header(Box::new(Header {
                 level: 1,
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Header"
         );
         assert_eq!(
@@ -1269,8 +1413,8 @@ mod unit_tests {
             "HorizontalRule"
         );
         assert_eq!(
-            block_tag(&Block::Table(Table {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            block_tag(&Block::Table(Box::new(Table {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 caption: Caption {
                     short: None,
                     long: None,
@@ -1278,26 +1422,26 @@ mod unit_tests {
                 },
                 colspec: vec![],
                 head: TableHead {
-                    attr: (String::new(), vec![], LinkedHashMap::new()),
+                    attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                     rows: vec![],
                     source_info: source_info.clone(),
                     attr_source: AttrSourceInfo::empty()
                 },
                 bodies: vec![],
                 foot: TableFoot {
-                    attr: (String::new(), vec![], LinkedHashMap::new()),
+                    attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                     rows: vec![],
                     source_info: source_info.clone(),
                     attr_source: AttrSourceInfo::empty()
                 },
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Table"
         );
         assert_eq!(
-            block_tag(&Block::Figure(Figure {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            block_tag(&Block::Figure(Box::new(Figure {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 caption: Caption {
                     short: None,
                     long: None,
@@ -1306,41 +1450,41 @@ mod unit_tests {
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Figure"
         );
         assert_eq!(
-            block_tag(&Block::Div(Div {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            block_tag(&Block::Div(Box::new(Div {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Div"
         );
         assert_eq!(
-            block_tag(&Block::BlockMetadata(MetaBlock {
+            block_tag(&Block::BlockMetadata(Box::new(MetaBlock {
                 meta: crate::pandoc::config_value::ConfigValue::null(source_info.clone()),
                 source_info: source_info.clone()
-            })),
+            }))),
             "BlockMetadata"
         );
         assert_eq!(
-            block_tag(&Block::NoteDefinitionPara(NoteDefinitionPara {
+            block_tag(&Block::NoteDefinitionPara(Box::new(NoteDefinitionPara {
                 id: String::new(),
                 content: vec![],
                 source_info: source_info.clone()
-            })),
+            }))),
             "NoteDefinitionPara"
         );
         assert_eq!(
-            block_tag(&Block::NoteDefinitionFencedBlock(
+            block_tag(&Block::NoteDefinitionFencedBlock(Box::new(
                 NoteDefinitionFencedBlock {
                     id: String::new(),
                     content: vec![],
                     source_info: source_info.clone()
                 }
-            )),
+            ))),
             "NoteDefinitionFencedBlock"
         );
         assert_eq!(
@@ -1351,13 +1495,13 @@ mod unit_tests {
             "CaptionBlock"
         );
         assert_eq!(
-            block_tag(&Block::Custom(CustomNode {
+            block_tag(&Block::Custom(Box::new(CustomNode {
                 type_name: String::new(),
                 slots: LinkedHashMap::new(),
                 plain_data: serde_json::Value::Null,
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 source_info: source_info.clone()
-            })),
+            }))),
             "Custom"
         );
     }
@@ -1433,28 +1577,28 @@ mod unit_tests {
             "SmallCaps"
         );
         assert_eq!(
-            inline_tag(&Inline::Quoted(Quoted {
+            inline_tag(&Inline::Quoted(Box::new(Quoted {
                 quote_type: QuoteType::DoubleQuote,
                 content: vec![],
                 source_info: source_info.clone()
-            })),
+            }))),
             "Quoted"
         );
         assert_eq!(
-            inline_tag(&Inline::Cite(Cite {
+            inline_tag(&Inline::Cite(Box::new(Cite {
                 citations: vec![],
                 content: vec![],
                 source_info: source_info.clone()
-            })),
+            }))),
             "Cite"
         );
         assert_eq!(
-            inline_tag(&Inline::Code(Code {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Code(Box::new(Code {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 text: String::new(),
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Code"
         );
         assert_eq!(
@@ -1476,42 +1620,42 @@ mod unit_tests {
             "LineBreak"
         );
         assert_eq!(
-            inline_tag(&Inline::Math(Math {
+            inline_tag(&Inline::Math(Box::new(Math {
                 math_type: MathType::InlineMath,
                 text: String::new(),
                 source_info: source_info.clone(),
                 text_source: None,
-            })),
+            }))),
             "Math"
         );
         assert_eq!(
-            inline_tag(&Inline::RawInline(RawInline {
+            inline_tag(&Inline::RawInline(Box::new(RawInline {
                 format: String::new(),
                 text: String::new(),
                 source_info: source_info.clone()
-            })),
+            }))),
             "RawInline"
         );
         assert_eq!(
-            inline_tag(&Inline::Link(Link {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Link(Box::new(Link {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 target: (String::new(), String::new()),
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty(),
                 target_source: TargetSourceInfo::empty()
-            })),
+            }))),
             "Link"
         );
         assert_eq!(
-            inline_tag(&Inline::Image(Image {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Image(Box::new(Image {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 target: (String::new(), String::new()),
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty(),
                 target_source: TargetSourceInfo::empty()
-            })),
+            }))),
             "Image"
         );
         assert_eq!(
@@ -1522,16 +1666,16 @@ mod unit_tests {
             "Note"
         );
         assert_eq!(
-            inline_tag(&Inline::Span(Span {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Span(Box::new(Span {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Span"
         );
         assert_eq!(
-            inline_tag(&Inline::Shortcode(
+            inline_tag(&Inline::Shortcode(Box::new(
                 quarto_pandoc_types::shortcode::Shortcode {
                     is_escaped: false,
                     name: String::new(),
@@ -1539,7 +1683,7 @@ mod unit_tests {
                     keyword_args: LinkedHashMap::new(),
                     source_info: source_info.clone()
                 }
-            )),
+            ))),
             "Shortcode"
         );
         assert_eq!(
@@ -1550,57 +1694,57 @@ mod unit_tests {
             "NoteReference"
         );
         assert_eq!(
-            inline_tag(&Inline::Attr(InlineAttr::new(
-                (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Attr(Box::new(InlineAttr::new(
+                (String::new(), vec![], LinkedHashMap::new()).into(),
                 AttrSourceInfo::empty(),
                 quarto_source_map::SourceInfo::for_test(),
-            ))),
+            )))),
             "Attr"
         );
         assert_eq!(
-            inline_tag(&Inline::Insert(Insert {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Insert(Box::new(Insert {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Insert"
         );
         assert_eq!(
-            inline_tag(&Inline::Delete(Delete {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Delete(Box::new(Delete {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Delete"
         );
         assert_eq!(
-            inline_tag(&Inline::Highlight(Highlight {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::Highlight(Box::new(Highlight {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "Highlight"
         );
         assert_eq!(
-            inline_tag(&Inline::EditComment(EditComment {
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+            inline_tag(&Inline::EditComment(Box::new(EditComment {
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 content: vec![],
                 source_info: source_info.clone(),
                 attr_source: AttrSourceInfo::empty()
-            })),
+            }))),
             "EditComment"
         );
         assert_eq!(
-            inline_tag(&Inline::Custom(CustomNode {
+            inline_tag(&Inline::Custom(Box::new(CustomNode {
                 type_name: String::new(),
                 slots: LinkedHashMap::new(),
                 plain_data: serde_json::Value::Null,
-                attr: (String::new(), vec![], LinkedHashMap::new()),
+                attr: (String::new(), vec![], LinkedHashMap::new()).into(),
                 source_info: source_info.clone()
-            })),
+            }))),
             "Custom"
         );
     }
@@ -1646,7 +1790,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn test_handle_inline_return_number_errors() {
+    fn test_handle_inline_return_number_is_text() {
         let lua = Lua::new();
         use crate::pandoc::Inline;
         use crate::pandoc::inline::Str;
@@ -1656,10 +1800,16 @@ mod unit_tests {
             text: "original".to_string(),
             source_info: SourceInfo::for_test(),
         });
-        // Pandoc errors on non-coercible returns; so do we, loudly.
-        let err = handle_inline_return(&lua, Value::Integer(42), &original, "Str").unwrap_err();
+        // D-numtext (bd-q4gnd5os): a number reads as its `tostring` text,
+        // where pandoc would error. A function is still an error, loudly.
+        let result = handle_inline_return(&lua, Value::Integer(42), &original, "Str").unwrap();
+        assert_eq!(result.len(), 1);
+        assert!(matches!(&result[0], Inline::Str(s) if s.text == "42"));
+
+        let f = lua.create_function(|_, ()| Ok(())).unwrap();
+        let err = handle_inline_return(&lua, Value::Function(f), &original, "Str").unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("number"), "should name the got-type: {msg}");
+        assert!(msg.contains("function"), "should name the got-type: {msg}");
         assert!(
             msg.contains("'Str'"),
             "should name the filter function: {msg}"
@@ -1667,7 +1817,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn test_handle_inline_return_boolean_errors() {
+    fn test_handle_inline_return_boolean_is_text() {
         let lua = Lua::new();
         use crate::pandoc::Inline;
         use crate::pandoc::inline::Str;
@@ -1677,13 +1827,10 @@ mod unit_tests {
             text: "original".to_string(),
             source_info: SourceInfo::for_test(),
         });
-        let err = handle_inline_return(&lua, Value::Boolean(true), &original, "Str").unwrap_err();
-        let msg = err.to_string();
-        assert!(msg.contains("boolean"), "should name the got-type: {msg}");
-        assert!(
-            msg.contains("'Str'"),
-            "should name the filter function: {msg}"
-        );
+        // D-numtext: a boolean reads as `true` / `false`.
+        let result = handle_inline_return(&lua, Value::Boolean(true), &original, "Str").unwrap();
+        assert_eq!(result.len(), 1);
+        assert!(matches!(&result[0], Inline::Str(s) if s.text == "true"));
     }
 
     #[test]
@@ -2115,7 +2262,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn test_handle_inlines_return_with_control_number_errors() {
+    fn test_handle_inlines_return_with_control_number_is_text() {
         let lua = Lua::new();
         use crate::pandoc::Inline;
         use crate::pandoc::inline::Str;
@@ -2125,12 +2272,22 @@ mod unit_tests {
             text: "original".to_string(),
             source_info: SourceInfo::for_test(),
         })];
+        // D-numtext: a number is text; a function is not coercible.
         let mut values = MultiValue::new();
-        values.push_front(Value::Integer(42)); // Not coercible to Inlines
+        values.push_front(Value::Integer(42));
+        let (elements, _) =
+            handle_inlines_return_with_control(&lua, values, &original, "Inlines").unwrap();
+        assert_eq!(elements.len(), 1);
+        assert!(matches!(&elements[0], Inline::Str(s) if s.text == "42"));
+
+        let mut values = MultiValue::new();
+        values.push_front(Value::Function(
+            lua.create_function(|_, ()| Ok(())).unwrap(),
+        ));
         let err =
             handle_inlines_return_with_control(&lua, values, &original, "Inlines").unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("number"), "should name the got-type: {msg}");
+        assert!(msg.contains("function"), "should name the got-type: {msg}");
     }
 
     #[test]

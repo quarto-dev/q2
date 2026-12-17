@@ -1,0 +1,23 @@
+---
+title: Theorem cross-references
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Theorem~\\ref\{thm-line\}'
+          - 'Lemma~\\ref\{lem-line\}'
+---
+
+::: {#thm-line}
+## Line
+
+THEOREM_BODY: two points determine a line.
+:::
+
+::: {#lem-line}
+LEMMA_BODY: a lemma.
+:::
+
+See @thm-line and @lem-line.

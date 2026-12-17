@@ -1,0 +1,66 @@
+---
+title: "List-tables with several bodies"
+# GH #1334 (bd-qvn49405): a list-table row that is a table (a nested
+# `.list-table-body` div or a pipe table) starts a new table body, as in
+# pandoc-ext/list-table. The body keeps the nested div's attributes, its
+# `header-rows` become the body's intermediate head (a group heading),
+# and `header-cols` applies to every body.
+format:
+  html: default
+  typst: default
+keep-typ: true
+_quarto:
+  tests:
+    html:
+      noErrors: true
+      ensureFileRegexMatches:
+        - [
+            '<thead>\s*<tr[^>]*>\s*<th[^>]*>\s*Model',
+            '<tbody class="gt_table_body">\s*<tr[^>]*>\s*<th class="gt_group_heading" colspan="3"[^>]*>\s*United States',
+            '<tbody>\s*<tr[^>]*>\s*<th class="gt_group_heading" colspan="3"[^>]*>\s*Italy',
+            '<th[^>]*>\s*458 Speciale',
+            '<tbody style="background: lightgreen">\s*<tr[^>]*>\s*<td[^>]*>\s*Arctic char',
+            '<tbody>\s*<tr[^>]*>\s*<td[^>]*>\s*Cod',
+          ]
+        - ['list-table-body']
+    typst:
+      noErrors: true
+      ensureTypstFileRegexMatches:
+        - [
+            'table\.header\(\[Model\]',
+            'table\.cell\(colspan: 3\)\[Italy\],\s*table\.hline\(\),\s*\[458 Speciale\]',
+            '\[Arctic char\], \[Arctic\],\s*\[Cod\]',
+          ]
+        - ['list-table-body']
+---
+
+::: {.list-table header-cols="1" aligns="l,r,r"}
+- - Model
+  - Year
+  - hp
+- ::: {.list-table-body .gt_table_body header-rows="1"}
+  - - []{.gt_group_heading colspan="3"} United States
+  - - Viper
+    - 2017
+    - 645
+  :::
+- ::: {.list-table-body header-rows="1"}
+  - - []{.gt_group_heading colspan="3"} Italy
+  - - 458 Speciale
+    - 2015
+    - 597
+  :::
+:::
+
+::: {.list-table}
+- - Fish
+  - Ocean
+- ::: {.list-table-body style="background: lightgreen"}
+  - - Arctic char
+    - Arctic
+  :::
+- |               |           |
+  |---------------|-----------|
+  | Cod           | Atlantic  |
+  | Notothenioids | Antarctic |
+:::

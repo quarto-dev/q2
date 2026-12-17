@@ -1,0 +1,14 @@
+# Fixtures of the `fixup-floats` topic (plan 4.2). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "guid-table-citation.qmd"
+gates = []
+plan = "4.2"
+[[fixture]]
+path = "bottom-caption.qmd"
+gates = []
+plan = "4.2"
+[[fixture]]
+path = "callout-listing.qmd"
+gates = []
+plan = "4.2"

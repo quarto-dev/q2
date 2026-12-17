@@ -93,7 +93,7 @@ pub struct LuaMetaProxy {
 }
 
 impl LuaMetaProxy {
-    fn node(&self) -> Option<&ConfigValue> {
+    pub(crate) fn node(&self) -> Option<&ConfigValue> {
         lookup(&self.root, &self.path)
     }
 
@@ -194,11 +194,13 @@ impl UserData for LuaMetaProxy {
     }
 }
 
-/// Register `quarto.metadata.get` and the `meta` global for `meta`.
+/// Register `quarto.metadata.get` and the `meta` global for `meta`, and
+/// set `quarto.doc.language` from it (GH #1569).
 ///
-/// Both read a snapshot of `meta` taken now; a filter that rewrites
+/// All three read a snapshot of `meta` taken now; a filter that rewrites
 /// metadata sees its own changes through its `Meta` handler, not here.
 pub fn register_quarto_metadata(lua: &Lua, meta: &ConfigValue) -> Result<()> {
+    super::quarto_doc::set_doc_language(lua, meta)?;
     let root = Rc::new(meta.clone());
 
     let quarto: Table = lua.globals().get("quarto")?;
@@ -252,6 +254,30 @@ mod tests {
         lua.load(format!("return {src}")).eval().unwrap()
     }
 
+    /// `pandoc.json.encode` of a `meta` proxy is the plain JSON of the
+    /// metadata under it: prose as text, arrays as arrays, scalars as
+    /// themselves (bd-react-components-a8flgldm, so listing items can be
+    /// handed to a component as props).
+    #[test]
+    fn meta_proxy_encodes_as_plain_json() {
+        let lua = env();
+        let s: String = eval(&lua, "pandoc.json.encode(meta.author)");
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"name": "Ada", "affil": {"org": "Analytical"}})
+        );
+        let s: String = eval(
+            &lua,
+            "pandoc.json.encode({ t = meta.title, n = meta.n, list = meta.authors })",
+        );
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(v["t"], "A fancy title");
+        assert_eq!(v["n"], 3);
+        assert_eq!(v["list"][1]["name"], "Bob");
+        assert_eq!(v["list"][0]["tags"], serde_json::json!(["x", "y"]));
+    }
+
     /// `pandoc.utils.stringify(<src>)`: strings in document metadata are
     /// markdown, so they come back as Inlines.
     fn text(lua: &Lua, src: &str) -> String {
@@ -263,6 +289,16 @@ mod tests {
             .eval::<Value>()
             .unwrap_err()
             .to_string()
+    }
+
+    /// `pandoc.utils.stringify` of a map proxy is the text of its values
+    /// in key order, as pandoc renders a MetaMap (bd-lt7rgi90; it was `""`).
+    #[test]
+    fn meta_proxy_stringifies_like_a_metamap() {
+        let lua = env();
+        assert_eq!(text(&lua, "meta.author"), "AnalyticalAda");
+        assert_eq!(text(&lua, "meta.authors[1]"), "Adaxy");
+        assert_eq!(text(&lua, "meta.author.affil"), "Analytical");
     }
 
     // ----- quarto.metadata.get -----

@@ -14,7 +14,22 @@ export const STORES = {
   PROJECTS: 'projects',
   USER_SETTINGS: 'userSettings',
   PROJECT_SET: 'projectSet',
+  BRANCH_METADATA: 'branchMetadata',
+  BRANCH_DOCUMENTS: 'branchDocuments',
 } as const;
+
+export interface BranchMetadataEntry {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface BranchMetadataRecord {
+  docId: string;
+  branches: BranchMetadataEntry[];
+}
+
+export type BranchDocumentKey = [docId: string, branchId: string];
 
 /**
  * Schema metadata stored in the _meta store.

@@ -26,7 +26,7 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
         .prefix("q2-r7-projects-")
         .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
         .unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let root = quarto_system_runtime::canonicalize(dir.path()).unwrap();
     // Extension bundles (orange-book) extract into the process temp dir, `/tmp` on Linux, which
     // wasm-mode requests reject; keep it under the target dir too.
     // SAFETY: one test per process under nextest.
@@ -46,7 +46,6 @@ fn render(path: &Path, format: &str) -> PandocRequestOutcome {
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Chapter,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -55,7 +54,7 @@ fn render(path: &Path, format: &str) -> PandocRequestOutcome {
             format,
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             // As the hub prelude installs it.
             resolver: Some(ResourceResolverContext::vfs_root(
@@ -112,7 +111,8 @@ fn ref_paths(request: &PandocRequest) -> Vec<String> {
 fn native_request(doc_path: &Path, format_key: &str) -> PandocRequest {
     let runtime = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(doc_path, runtime.as_ref()).unwrap();
-    let format = Format::from_format_string(format_key).unwrap();
+    let format =
+        Format::resolve(format_key, &quarto_core::early::EarlySettings::default()).unwrap();
     let rel = doc_path.strip_prefix(&project.dir).unwrap();
     let output_path = project
         .output_dir
@@ -156,14 +156,14 @@ fn native_request(doc_path: &Path, format_key: &str) -> PandocRequest {
     ctx.pandoc_request.take().expect("request")
 }
 
-const DEFAULT_PROJECT: &str = "project:\n  type: default\n";
+const DEFAULT_PROJECT: &str = "quarto-required: \"^2\"\nproject:\n  type: default\n";
 
 #[test]
 fn a_project_with_format_html_still_yields_a_docx_request() {
     let (_guard, root) = scratch();
     write(
         &root.join("_quarto.yml"),
-        b"project:\n  type: default\nformat:\n  html:\n    toc: true\n",
+        b"quarto-required: \"^2\"\nproject:\n  type: default\nformat:\n  html:\n    toc: true\n",
     );
     let doc = root.join("doc.qmd");
     write(&doc, b"---\ntitle: T\n---\n\n# Hi\n");
@@ -192,7 +192,7 @@ fn project_level_reference_doc_resolves_against_the_declaring_file() {
     let (_guard, root) = scratch();
     write(
         &root.join("_quarto.yml"),
-        b"project:\n  type: default\nformat:\n  docx:\n    reference-doc: ref.docx\n",
+        b"quarto-required: \"^2\"\nproject:\n  type: default\nformat:\n  docx:\n    reference-doc: ref.docx\n",
     );
     write(&root.join("ref.docx"), b"REFDOCX");
     // A same-named decoy next to the document: resolving against the
@@ -233,7 +233,7 @@ fn a_document_level_reference_doc_resolves_against_the_document() {
     let (_guard, root) = scratch();
     write(
         &root.join("_quarto.yml"),
-        b"project:\n  type: default\nformat:\n  docx:\n    reference-doc: ref.docx\n",
+        b"quarto-required: \"^2\"\nproject:\n  type: default\nformat:\n  docx:\n    reference-doc: ref.docx\n",
     );
     write(&root.join("ref.docx"), b"REFDOCX");
     write(&root.join("sub/own.docx"), b"OWNDOCX");
@@ -293,7 +293,10 @@ fn image_targets_equal_native_when_output_dir_is_the_project_dir() {
 #[test]
 fn image_targets_equal_native_when_output_dir_differs() {
     let (_guard, root) = scratch();
-    assert_images_match_native(&root, "project:\n  type: default\n  output-dir: _out\n");
+    assert_images_match_native(
+        &root,
+        "quarto-required: \"^2\"\nproject:\n  type: default\n  output-dir: _out\n",
+    );
 }
 
 #[test]
@@ -301,7 +304,7 @@ fn a_website_project_document_yields_a_request() {
     let (_guard, root) = scratch();
     write(
         &root.join("_quarto.yml"),
-        b"project:\n  type: website\nwebsite:\n  title: W\n  navbar:\n    left:\n      - index.qmd\n",
+        b"quarto-required: \"^2\"\nproject:\n  type: website\nwebsite:\n  title: W\n  navbar:\n    left:\n      - index.qmd\n",
     );
     write(&root.join("index.qmd"), b"---\ntitle: Home\n---\n\nHome\n");
     let doc = root.join("about.qmd");
@@ -341,7 +344,7 @@ fn project_sibling_with_errors_does_not_block_the_active_page() {
 fn book_project(root: &Path) {
     write(
         &root.join("_quarto.yml"),
-        b"project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n",
+        b"quarto-required: \"^2\"\nproject:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n    - two.qmd\n",
     );
     write(&root.join("index.qmd"), b"# Preface\n\nHello\n");
     // Single-token markers: pandoc JSON splits prose into `Str` /
@@ -376,11 +379,11 @@ fn a_book_chapter_renders_alone_as_the_active_page() {
 
 #[test]
 fn a_book_chapter_downloads_as_docx_and_pptx_without_native_rejection_or_warning() {
-    // Native refuses docx/pptx for a book (Q-5-33: no single-file book
-    // merge). For these formats, which have no single-file book, a chapter
-    // download is the active page alone, like the html preview: allowed,
-    // silently (decided with Gordon). This is the settled behavior, unlike
-    // the typst case above, which is interim.
+    // A chapter download of docx or pptx is the active page alone, like the
+    // html preview: allowed, silently (decided with Gordon). pptx has no
+    // single-file book (native refuses it with Q-5-33); docx consolidates a
+    // book, but a chapter-level download still renders the page alone. This
+    // is the settled behavior, unlike the typst case above, which is interim.
     let (_guard, root) = scratch();
     book_project(&root);
     let doc = root.join("one.qmd");

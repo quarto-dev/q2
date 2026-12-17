@@ -1,6 +1,7 @@
 ---
 title: 'Listing item images break the hub preview (bd-yqlbfrln)'
 date: 2026-09-24
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #724 (VFS-root skip in listing_generate.rs; hub-client listingItemImage.wasm.test.ts)
 description: 'Stops listing item thumbnails from scheduling resource copies into the output tree when the hub renders in VFS-root mode, where the `/.quarto/project-artifacts` write root rejects them and fails the whole page render.'
 braid:
   strand: bd-yqlbfrln

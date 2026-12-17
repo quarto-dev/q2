@@ -46,8 +46,8 @@ const control = vi.hoisted(() => ({
   hooks: {
     forceReadyMs: 10,
     openAfterMs: null as number | null,
-    server: null as unknown,
-  },
+    server: null as ServerHarness | null,
+  } satisfies FakeAdapterHooks,
 }));
 
 vi.mock('@automerge/automerge-repo-network-websocket', async () => {
@@ -384,8 +384,7 @@ describe('connectCollection failure classification', () => {
     );
     expect(first.name).toBe('Cached');
 
-    // Let the client repo's debounced storage write flush (default 100 ms).
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await projectSetService.flush();
     await projectSetService.disconnect();
 
     // Phase 2: same storage, no network at all — must still resolve.

@@ -28,9 +28,17 @@
 //! An *inline* cell (`` `{lmd} expr` `` in a paragraph) is an expression
 //! evaluated in the same state, with the mirror-image contract
 //! ([`LmdRuntime::run_inline_cell`]): `nil` (vanishes), an `Inline`,
-//! `Inlines` or a plain table of `Inline`s and strings, or a string, which
-//! pandoc's own coercion splits into `Str` / `Space` runs. Blocks are an
-//! error.
+//! `Inlines` or a plain table of `Inline`s, strings, numbers and booleans,
+//! or a string, which pandoc's own coercion splits into `Str` / `Space`
+//! runs. A number or a boolean is formatted the way Lua's `tostring` does
+//! it (`3`, `12.1`, `1e+15`, `true`) and then read as a string: q2
+//! metadata hands cells real numbers (divergence D-num, see
+//! `tests/lua-conformance/divergences.md`), and `` `{lmd} meta.version` ``
+//! should read as `tostring(meta.version)` would without the author
+//! spelling it (bd-iqd6niat). The same rule holds in every inline position
+//! of the `pandoc` API, `pandoc.Strong(meta.version)` included (divergence
+//! D-numtext, bd-q4gnd5os), so the cell boundary simply reuses the fuzzy
+//! inline peeker. Blocks are an error.
 //!
 //! One [`LmdRuntime`] serves a whole document, so globals set by one cell
 //! are visible to the cells after it, like a notebook.
@@ -43,7 +51,7 @@ use std::sync::Arc;
 use mlua::{Lua, MultiValue, Value};
 use quarto_error_reporting::DiagnosticMessage;
 
-use super::filter::{FilterResult, create_filter_environment};
+use super::filter::{FilterResult, create_filter_environment_with};
 use super::list::get_or_create_blocks_metatable;
 use super::list::get_or_create_inlines_metatable;
 use super::nodes::LuaNodes;
@@ -96,7 +104,7 @@ impl std::fmt::Display for LmdCellError {
             ),
             LmdCellError::NotInlines { got } => write!(
                 f,
-                "an inline lmd cell must evaluate to an Inline, a list of Inlines, a string, or nil; this one evaluated to {got}"
+                "an inline lmd cell must evaluate to an Inline, a list of Inlines, a string, a number, a boolean, or nil; this one evaluated to {got}"
             ),
         }
     }
@@ -114,15 +122,24 @@ impl LmdRuntime {
     /// (`pandoc.*`, `quarto.*`, `FORMAT`, scoped `require`), with
     /// `document_path` standing in for the filter script's path so
     /// `quarto.utils.resolve_path` and `require` resolve relative to the
-    /// document.
+    /// document. `options` carries the source dialects `require` may load
+    /// (q2 passes lmd itself, so a cell can `require` an `.lmd` module) and
+    /// the module roots it searches beyond the document's directory.
     pub fn new(
         runtime: Arc<dyn SystemRuntime>,
         target_format: &str,
         document_path: &Path,
         attribution: Option<Arc<dyn AttributionLookup>>,
         meta: &quarto_pandoc_types::config_value::ConfigValue,
+        options: &crate::lua_options::LuaOptions,
     ) -> FilterResult<Self> {
-        let lua = create_filter_environment(runtime, target_format, document_path, attribution)?;
+        let lua = create_filter_environment_with(
+            runtime,
+            target_format,
+            document_path,
+            attribution,
+            options,
+        )?;
         // quarto.metadata.get / global `meta`: the document's merged
         // metadata, the same snapshot every cell sees.
         super::metadata::register_quarto_metadata(&lua, meta)?;
@@ -179,6 +196,32 @@ impl LmdRuntime {
         classify_inline_value(&self.lua, value)
     }
 
+    /// Bind modules as globals before the document's first cell (`lmd:
+    /// modules:` in the metadata; bd-76ogq4ew, phase 3). Each `(global,
+    /// module)` pair runs `require(module)` through the scoped loader and
+    /// stores the result in `_G[global]`, in order. Stops at the first
+    /// failure and returns its index with the error (always
+    /// [`LmdCellError::Lua`]), so the caller can name the entry.
+    pub fn autoload(&self, modules: &[(String, String)]) -> Result<(), (usize, LmdCellError)> {
+        let globals = self.lua.globals();
+        for (i, (global, module)) in modules.iter().enumerate() {
+            let step = || -> mlua::Result<()> {
+                let require: mlua::Function = globals.get("require")?;
+                let value: Value = require.call(module.as_str())?;
+                globals.set(global.as_str(), value)
+            };
+            step().map_err(|e| (i, LmdCellError::Lua(e)))?;
+        }
+        Ok(())
+    }
+
+    /// The virtual files `pandoc.read` minted in the cells (GH #884), drained
+    /// so the next call starts empty. The host registers them in the
+    /// document's source contexts ([`super::register_read_sources`]).
+    pub fn take_read_sources(&self) -> Vec<super::ReadSource> {
+        super::take_read_sources(&self.lua)
+    }
+
     /// Diagnostics the cells recorded through `quarto.warn` / `quarto.error`, drained so the
     /// next call starts empty.
     pub fn take_diagnostics(&self) -> Vec<DiagnosticMessage> {
@@ -193,7 +236,7 @@ impl LmdRuntime {
 }
 
 /// Apply the cell return contract to a value.
-fn classify_cell_value(lua: &Lua, value: Value) -> Result<LmdCellValue, LmdCellError> {
+pub(crate) fn classify_cell_value(lua: &Lua, value: Value) -> Result<LmdCellValue, LmdCellError> {
     match &value {
         Value::Nil => Ok(LmdCellValue::Nothing),
         Value::UserData(ud) => {
@@ -271,7 +314,9 @@ fn classify_inline_value(lua: &Lua, value: Value) -> Result<LmdInlineValue, LmdC
     let not_inlines = |got: String| Err(LmdCellError::NotInlines { got });
     match &value {
         Value::Nil => Ok(LmdInlineValue::Nothing),
-        Value::String(_) => {
+        // A string is word-split; a number or boolean is its `tostring`
+        // (D-numtext, in the peeker).
+        Value::String(_) | Value::Integer(_) | Value::Number(_) | Value::Boolean(_) => {
             let inlines = peek_inlines_fuzzy(lua, value).map_err(LmdCellError::Lua)?;
             Ok(LmdInlineValue::Inlines(inlines))
         }
@@ -309,7 +354,7 @@ fn classify_inline_value(lua: &Lua, value: Value) -> Result<LmdInlineValue, LmdC
                             .map_err(LmdCellError::Lua)?;
                         inlines.push(inline);
                     }
-                    Value::String(_) => {
+                    Value::String(_) | Value::Integer(_) | Value::Number(_) | Value::Boolean(_) => {
                         inlines.extend(peek_inlines_fuzzy(lua, item).map_err(LmdCellError::Lua)?);
                     }
                     Value::UserData(ud) if ud.borrow::<LuaNodes>().is_ok() => {
@@ -366,6 +411,7 @@ mod tests {
             Path::new("doc.qmd"),
             None,
             &quarto_pandoc_types::config_value::ConfigValue::default(),
+            &crate::lua_options::LuaOptions::default(),
         )
         .expect("lmd runtime")
     }
@@ -485,14 +531,50 @@ mod tests {
         assert_eq!(mixed.len(), 3, "{mixed:?}");
     }
 
+    /// bd-iqd6niat: numbers and booleans read as `tostring` would print
+    /// them, alone and inside a list, so `` `{lmd} meta.version` `` works
+    /// without the author writing `tostring(meta.version)`.
+    #[tokio::test]
+    async fn inline_cells_format_numbers_and_booleans_like_tostring() {
+        for (expr, expect) in [
+            ("42", vec!["Str(42)"]),
+            ("12.1", vec!["Str(12.1)"]),
+            ("3.0", vec!["Str(3.0)"]),
+            ("1e15", vec!["Str(1e+15)"]),
+            ("-7", vec!["Str(-7)"]),
+            ("true", vec!["Str(true)"]),
+            ("false", vec!["Str(false)"]),
+            ("6 * 7", vec!["Str(42)"]),
+            (
+                "{ 'v', 12.1, true }",
+                vec!["Str(v)", "Str(12.1)", "Str(true)"],
+            ),
+        ] {
+            let got = inlines(run_inline(expr).await.unwrap());
+            let tags: Vec<String> = got
+                .iter()
+                .map(|i| match i {
+                    Inline::Str(s) => format!("Str({})", s.text),
+                    Inline::Space(_) => "Space".to_string(),
+                    other => format!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(tags, expect, "{expr}");
+        }
+        // The hand-written spelling and the bare one agree.
+        let bare = inlines(run_inline("1e15").await.unwrap());
+        let spelled = inlines(run_inline("tostring(1e15)").await.unwrap());
+        assert_eq!(format!("{bare:?}"), format!("{spelled:?}"));
+    }
+
     #[tokio::test]
     async fn inline_cells_reject_blocks_and_other_values() {
         for (expr, expect) in [
             ("pandoc.Para({pandoc.Str('a')})", "a Block"),
             ("pandoc.Blocks({pandoc.Para({pandoc.Str('a')})})", "Blocks"),
             ("{ pandoc.Para({pandoc.Str('a')}) }", "element 1 is a Block"),
-            ("42", "a number"),
             ("function() end", "a function"),
+            ("{ 'a', function() end }", "element 2 is a function"),
         ] {
             let err = run_inline(expr).await.unwrap_err();
             let msg = err.to_string();
@@ -603,6 +685,39 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(out.len(), 1);
+    }
+
+    /// bd-76ogq4ew phase 3: `lmd: modules:` binds a module to a global
+    /// before the first cell; a failure names the entry.
+    #[tokio::test]
+    async fn autoload_binds_modules_as_globals_and_names_a_failing_entry() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("greet.lua"), "return { word = 'hello' }").unwrap();
+        let rt = LmdRuntime::new(
+            Arc::new(NativeRuntime::new()),
+            "html",
+            &tmp.path().join("doc.qmd"),
+            None,
+            &quarto_pandoc_types::config_value::ConfigValue::default(),
+            &crate::lua_options::LuaOptions::default(),
+        )
+        .unwrap();
+        rt.autoload(&[("g".to_string(), "greet".to_string())])
+            .unwrap();
+        let out = blocks(
+            rt.run_cell("return pandoc.Para({pandoc.Str(g.word)})", "cell", 0)
+                .await
+                .unwrap(),
+        );
+        assert_eq!(out.len(), 1);
+        let (index, err) = rt
+            .autoload(&[
+                ("g".to_string(), "greet".to_string()),
+                ("missing".to_string(), "nowhere".to_string()),
+            ])
+            .unwrap_err();
+        assert_eq!(index, 1);
+        assert!(err.to_string().contains("nowhere"), "{err}");
     }
 
     #[tokio::test]

@@ -1,0 +1,16 @@
+---
+format: html
+bibliography: refs-csl.yaml
+_quarto:
+  tests:
+    html:
+      noErrors: true
+      ensureHtmlElements:
+        - ["#refs #ref-lamport94.csl-entry", 'span.citation[data-cites="lamport94"] > a[href="#ref-lamport94"]']
+        - []
+      ensureFileRegexMatches:
+        - ["Lamport 1994"]
+        - [">@lamport94<"]
+---
+
+bd-lr7ehdp9 / issue #1407: a CSL YAML bibliography resolves citations, as in Quarto 1. See [@lamport94].

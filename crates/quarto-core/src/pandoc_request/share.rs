@@ -33,9 +33,9 @@ pub fn share_tree_entries() -> &'static [ShareEntry] {
     static ENTRIES: OnceLock<Vec<ShareEntry>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
         let mut entries = Vec::new();
-        collect(&FILTERS_DIR, "filters", &mut entries);
-        collect(&DATADIR_DIR, "pandoc/datadir", &mut entries);
-        collect(&FORMATS_DOCX_DIR, "formats/docx", &mut entries);
+        collect(FILTERS_DIR, "filters", &mut entries);
+        collect(DATADIR_DIR, "pandoc/datadir", &mut entries);
+        collect(FORMATS_DOCX_DIR, "formats/docx", &mut entries);
         entries.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         entries.dedup_by(|a, b| a.rel_path == b.rel_path);
         entries

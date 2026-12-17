@@ -1,0 +1,7 @@
+---
+title: Body image
+---
+
+![](img.svg)
+
+![](/img.svg)

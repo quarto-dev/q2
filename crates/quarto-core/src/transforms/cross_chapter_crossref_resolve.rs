@@ -105,6 +105,11 @@ impl AstTransform for CrossChapterCrossrefResolveTransform {
                 None => href.to_string(),
             }
         };
+        // Ids no chapter defines. The chapter's own pass warned for every
+        // id it could not resolve locally, and the book orchestrator
+        // dropped those warnings; this pass is the first that can tell a
+        // cross-chapter reference from a missing target.
+        let mut still_unresolved: Vec<String> = Vec::new();
         for_each_inline_mut(&mut ast.blocks, &mut |inline| {
             let Inline::Custom(node) = inline else {
                 return;
@@ -122,18 +127,26 @@ impl AstTransform for CrossChapterCrossrefResolveTransform {
             {
                 return;
             }
-            let Some(entry) = node
+            let identifier = node
                 .plain_data
                 .get("identifier")
                 .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let Some(entry) = identifier
+                .as_deref()
                 .and_then(|id| registry.entries.get(id))
             else {
                 // Unknown id: left untouched — the P4 `?id?` placeholder
                 // contract still applies.
+                still_unresolved.extend(identifier);
                 return;
             };
             resolve_node(node, entry, &target_base);
         });
+        for id in still_unresolved {
+            ctx.diagnostics
+                .push(crate::transforms::crossref_resolve::unresolved_crossref_warning(&id));
+        }
         Ok(())
     }
 }
@@ -232,6 +245,7 @@ mod tests {
                 },
                 caption: None,
                 in_appendix,
+                chapter: None,
                 source_info: si(),
             });
         }
@@ -260,7 +274,7 @@ mod tests {
             "resolved": false,
             "label_upper": false,
         });
-        Inline::Custom(node)
+        Inline::Custom(Box::new(node))
     }
 
     fn para(content: Vec<Inline>) -> Block {
@@ -294,7 +308,7 @@ mod tests {
             ..Default::default()
         };
         let doc = DocumentInfo::from_path("/project/ch1.qmd");
-        let format = Format::from_format_string("html").unwrap();
+        let format = Format::resolve("html", &crate::early::EarlySettings::default()).unwrap();
         let binaries = BinaryDependencies::new();
         let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
         ctx.resource_resolver = Some(ResourceResolverContext::website(

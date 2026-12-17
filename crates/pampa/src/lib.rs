@@ -11,6 +11,7 @@ pub mod attribution;
 #[cfg(feature = "filters")]
 pub mod citeproc_filter;
 pub mod config_json;
+pub mod dialect;
 pub mod errors;
 pub mod filter_context;
 pub mod filters;
@@ -18,6 +19,7 @@ pub mod filters;
 pub mod json_filter;
 #[cfg(feature = "lua-filter")]
 pub mod lua;
+pub mod lua_options;
 pub mod node_lookup;
 pub mod options;
 pub mod pandoc;

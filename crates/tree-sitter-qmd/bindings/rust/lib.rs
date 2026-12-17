@@ -78,4 +78,20 @@ mod tests {
             crlf_tree.block_tree().root_node().to_sexp(),
         );
     }
+
+    // A blank `>` line after a list inside a quote must not end the quote.
+    #[test]
+    fn block_quote_list_blank_line_crlf_matches_lf() {
+        let lf = "> - a\n> - b\n> \n> q\n";
+        let crlf = lf.replace('\n', "\r\n");
+
+        let mut parser = MarkdownParser::default();
+        let lf_tree = parser.parse(lf.as_bytes(), None).unwrap();
+        let crlf_tree = parser.parse(crlf.as_bytes(), None).unwrap();
+
+        assert_eq!(
+            lf_tree.block_tree().root_node().to_sexp(),
+            crlf_tree.block_tree().root_node().to_sexp(),
+        );
+    }
 }

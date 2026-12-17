@@ -1,14 +1,25 @@
-import { useMemo, useRef, useCallback, Component } from 'react';
+import { useMemo, useRef, useCallback, useContext, useLayoutEffect, Component } from 'react';
 import type { ReactNode, Ref } from 'react';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { Q2DebugIframe } from './q2-debug/Q2DebugIframe';
 import { Q2PreviewIframe, type Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import { ProjectLinkPolicyContext } from '@quarto/preview-renderer/q2-preview';
 import { Q2SandboxedPreviewIframe } from './q2-sandboxed-preview/Q2SandboxedPreviewIframe';
 import { SlideAst } from './ReactAstSlideRenderer';
 import { transpileTSX } from '@quarto/preview-renderer/utils/tsxTranspiler';
 import { resolveComponentPath } from '@quarto/preview-renderer/utils/componentPath';
 import { extractRenderComponentPaths } from '@quarto/preview-renderer/utils/renderComponents';
-import type { PandocAST } from '@quarto/preview-renderer/framework';
+import { resolveEditorRuntime } from '../../services/editorRuntime';
+import { UnsupportedFormatView } from './DownloadOnlyViews';
+
+const LOCAL_SANDBOXED_PREVIEW_FORMATS = new Set([
+  'html',
+  'q2-preview',
+  'q2-sandboxed-preview',
+  'revealjs',
+  'q2-dashboard',
+  'q2-slides',
+]);
 
 // Simple error boundary to catch errors in custom components
 class ErrorBoundary extends Component<
@@ -69,7 +80,7 @@ interface ReactRendererProps {
   // Callback when user navigates to a different document (with optional anchor)
   onNavigateToDocument: (targetPath: string, anchor: string | null) => void;
   // Callback when AST is modified
-  setAst: (newAst: PandocAST) => void;
+  setAst: (newAst: unknown) => void;
   // Optional controlled current slide index
   currentSlideIndex?: number;
   // Callback when slide changes (for manual navigation via arrows/buttons)
@@ -113,6 +124,13 @@ interface ReactRendererProps {
    * `Q2PreviewIframe` only.
    */
   commentsMode?: 'expand' | 'show' | 'hide';
+  /**
+   * Host render components: name → TSX source of a module whose exports
+   * replace preview registry entries (same contract as a document's
+   * `render-components:` files, which layer on top). Keep the object's
+   * identity stable; a new one reloads the components.
+   */
+  renderComponents?: Record<string, string>;
   /**
    * P3.2: nesting-cursor mode for nested blocks. Forwarded to
    * `Q2PreviewIframe` only (q2-debug/slides don't support it).
@@ -175,6 +193,7 @@ function ReactRenderer({
   untransformedAstJson,
   currentActor,
   commentsMode,
+  renderComponents,
   unlockNestingCursor,
   richText,
   editingDisabled,
@@ -195,11 +214,14 @@ function ReactRenderer({
   // Using refs keeps the listener registered exactly once from mount to unmount,
   // while still dispatching to the latest callback on each invocation.
   const setAstRef = useRef(setAst);
-  setAstRef.current = setAst;
-  const stableSetAst = useCallback((ast: unknown) => setAstRef.current(ast as any), []);
-
   const onNavigateRef = useRef(onNavigateToDocument);
-  onNavigateRef.current = onNavigateToDocument;
+  // Layout synchronization closes the post-commit window before passive effects run.
+  useLayoutEffect(() => {
+    setAstRef.current = setAst;
+    onNavigateRef.current = onNavigateToDocument;
+  }, [setAst, onNavigateToDocument]);
+  const stableSetAst = useCallback((ast: unknown) => setAstRef.current(ast), []);
+
   const stableNavigate = useCallback(
     (targetPath: string, anchor: string | null) => onNavigateRef.current(targetPath, anchor),
     [],
@@ -218,7 +240,8 @@ function ReactRenderer({
       format !== 'q2-debug' &&
       format !== 'q2-preview' &&
       format !== 'revealjs' &&
-      format !== 'q2-sandboxed-preview'
+      format !== 'q2-sandboxed-preview' &&
+      format !== 'q2-dashboard'
     ) {
       return '';
     }
@@ -232,22 +255,30 @@ function ReactRenderer({
     return JSON.stringify(componentPaths);
   }, [format, astJson]);
 
-  // Transpile components - only when component paths list changes (not when their contents change)
-  const customComponentsCode = useMemo(() => {
+  const componentSourcesKey = useMemo(() => {
     if (!componentPathsKey) {
-      return {};
+      return '';
+    }
+    const componentPaths = JSON.parse(componentPathsKey) as string[];
+    return JSON.stringify(componentPaths.map((path) => [
+      path,
+      fileContents.get(resolveComponentPath(path, currentFilePath)) ?? null,
+    ]));
+  }, [componentPathsKey, currentFilePath, fileContents]);
+
+  // Transpile host and referenced components when their paths or source change.
+  const customComponentsCode = useMemo(() => {
+    const componentsCode: Record<string, string> = {};
+    for (const [name, tsxCode] of Object.entries(renderComponents ?? {})) {
+      componentsCode[name] = transpileTSX(tsxCode);
+    }
+    if (!componentSourcesKey) {
+      return componentsCode;
     }
 
-    const componentPaths = JSON.parse(componentPathsKey) as string[];
+    const componentSources = JSON.parse(componentSourcesKey) as [string, string | null][];
 
-    const componentsCode: Record<string, string> = {};
-    for (const path of componentPaths) {
-      // render-components entries can be either project-root-absolute
-      // (leading slash) or relative to the current document's directory.
-      // fileContents is keyed by project-root-relative paths without the
-      // leading slash, so resolve before lookup.
-      const lookupPath = resolveComponentPath(path, currentFilePath);
-      const tsxCode = fileContents.get(lookupPath);
+    for (const [path, tsxCode] of componentSources) {
       if (!tsxCode) {
         console.warn(`[ReactRenderer] Component file not found: ${path}`);
         continue;
@@ -262,7 +293,15 @@ function ReactRenderer({
     }
 
     return componentsCode;
-  }, [componentPathsKey, currentFilePath]);
+  }, [componentSourcesKey, renderComponents]);
+
+  const projectLinkPolicy = useContext(ProjectLinkPolicyContext);
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const sandboxedPreview = format === 'q2-sandboxed-preview' ||
+    (localEditor && LOCAL_SANDBOXED_PREVIEW_FORMATS.has(format));
+  if (localEditor && !sandboxedPreview) {
+    return <UnsupportedFormatView formatKey={format} />;
+  }
 
   // Plan 2A item 12: format-dispatch split. q2-debug (raw AST view)
   // and q2-preview (post-pipeline AST for the live preview) now run
@@ -270,7 +309,7 @@ function ReactRenderer({
   // theme-CSS effect that q2-debug doesn't need, so the two surfaces
   // diverge at the wrapper level. They still share the shared
   // `framework/` plumbing (registry, dispatchers, Ast).
-  if (format === 'q2-sandboxed-preview') {
+  if (sandboxedPreview) {
     return (
       <ErrorBoundary>
         <div style={{
@@ -289,6 +328,8 @@ function ReactRenderer({
             setAst={stableSetAst}
             customComponentsCode={customComponentsCode}
             themeFingerprint={themeFingerprint}
+            projectFilePaths={projectLinkPolicy.projectFilePaths}
+            allowCreateDocument={projectLinkPolicy.allowCreateDocument}
             renderedContent={renderedContent}
             untransformedAstJson={untransformedAstJson}
             currentActor={currentActor}
@@ -338,7 +379,9 @@ function ReactRenderer({
   // legacy hand-rolled `RevealjsSlideAst` deck that hardcoded reveal's
   // stock `white.css`. `ReactPreview.doRender` feeds this branch the
   // themed preview AST (from `renderPageForPreview`) + `themeFingerprint`.
-  if (format === 'q2-preview' || format === 'revealjs') {
+  // `q2-dashboard` (format: dashboard) renders in the same tree; PreviewRoot
+  // swaps in the dashboard shell.
+  if (format === 'q2-preview' || format === 'revealjs' || format === 'q2-dashboard') {
     return (
       <ErrorBoundary>
         <div style={{

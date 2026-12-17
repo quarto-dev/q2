@@ -1,0 +1,19 @@
+---
+title: Math
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Equation~\\ref\{eq-int\}'
+        - []
+---
+
+Inline $a^2 + b^2 = c^2$ and display:
+
+$$
+\int_0^1 x\,dx = \frac{1}{2}
+$$ {#eq-int}
+
+See @eq-int.

@@ -301,7 +301,14 @@ module.exports = grammar({
         )),
         pandoc_horizontal_rule: $ => seq($._thematic_break, choice($._newline, $._eof)),
 
+        // `_paragraph_start` is a zero-width external token the scanner
+        // emits only when it has to commit the parser to a paragraph before
+        // it can emit the paragraph's first real token (GH #943: a first
+        // word with a trailing apostrophe, `Dogs' toys`; see
+        // parse_pipe_table_or_word_apostrophe in scanner.c). It is absent
+        // from every other paragraph.
         pandoc_paragraph: $ => seq(
+            optional($._paragraph_start),
             optional($._inline_whitespace),
             $._inlines, 
             choice($._newline, $._eof)
@@ -438,10 +445,32 @@ module.exports = grammar({
         target: $ => seq(
             /[ \t]*[\]][(]/, 
             optional($._inline_whitespace),
-            alias(repeat(choice(/[^ {\t)]|(\\.)+/, $.shortcode)), $.url),
+            choice(
+                field('angle_bracket_url', alias($._angle_bracket_url, $.url)),
+                alias(repeat(choice(/[^ {\t)]|(\\.)+/, $.shortcode)), $.url),
+            ),
             optional(seq($._inline_whitespace, alias($._commonmark_double_quote_string, $.title))),
             ')'
         ),
+
+        // bd-angle-link-dest-qkqkegqo: CommonMark's pointy-bracket link
+        // destination, `[x](<a path with spaces.png>)`. Following CommonMark
+        // (stricter than Pandoc): no line ending and no unescaped `<` or `>`
+        // inside the brackets; backslash escapes are allowed.
+        //
+        // This is deliberately ONE lexical token, not seq('<', ..., '>'). The
+        // lexer prefers the longest match, so `<a b.png>` lexes as this token,
+        // while an unclosed `[x](<foo)` cannot match it and falls back to the
+        // char-by-char bare URL above (unchanged behaviour). A grammar-level
+        // '<' literal would win ties against the bare-URL regex and turn such
+        // inputs into errors. Shortcodes are not recognized inside the
+        // brackets. The node keeps the `url` name (so highlight queries and
+        // other `(target (url))` consumers are unaffected); the
+        // `angle_bracket_url` field is how pampa tells the two forms apart
+        // (tree-sitter renames an always-aliased token, so its grammar_name()
+        // is just "url"). pampa strips the brackets, decodes escapes and
+        // percent-encodes (Pandoc's escapeURI).
+        _angle_bracket_url: $ => token(prec(1, seq('<', /([^<>\\\n\r]|\\.)*/, '>'))),
 
         pandoc_math: $ => seq(
             '$',
@@ -624,8 +653,49 @@ module.exports = grammar({
         _line: $ => prec.right(seq($._inline_element, repeat(seq(optional(alias($._whitespace, $.pandoc_space)), $._inline_element)))),
         _line_with_maybe_spaces: $ => prec.right(repeat1(choice(alias($._whitespace, $.pandoc_space), $._inline_element))),
 
+        // An inline is either one that can be directly followed by an
+        // apostrophe (see `_closable_inline`) or one that cannot.
         _inline_element: $ => choice(
-            $.pandoc_str, 
+            $.pandoc_str,
+
+            alias($._html_comment, $.comment),
+
+            $.shortcode_escaped,
+
+            $.entity_reference,
+            $.numeric_character_reference,
+
+            alias($._pandoc_line_break, $.pandoc_line_break),
+            alias($._pandoc_attr_specifier, $.attribute_specifier),
+
+            // bd-apostrophe-after-span-6l9c8c26: a `'` directly after the
+            // end of an inline construct is an apostrophe, not a quote
+            // opener: `_book_'s`, `[book](url)'s`, `` `a.rs`'s ``,
+            // `_books_' premises`. Pandoc reads all of these that way.
+            //
+            // The scanner cannot look behind, and several closers are not
+            // external tokens at all (the `)` of a link target, the `}` of
+            // an attribute, the closing `$` of math), so the context comes
+            // from the parse state instead: `_span_apostrophe` is a valid
+            // symbol only in the states right after a `_closable_inline`
+            // has ended. The scanner emits it there, for the `'` alone,
+            // unless a single-quoted span is open (then the `'` is that
+            // span's closer) or whitespace precedes it; see
+            // parse_single_quote in scanner.c. The choice is the scanner's
+            // and is deterministic, so this adds no grammar conflict.
+            //
+            // The apostrophe is a sibling `pandoc_str` after the construct,
+            // which is the shape Pandoc produces (Emph [Str "book"],
+            // Str "’s"); pampa merges it with the Str that follows.
+            seq($._closable_inline, optional(alias($._span_apostrophe, $.pandoc_str))),
+        ),
+
+        // Every inline that ends in a closing delimiter. Left out on
+        // purpose: `pandoc_str` (GH #943 handles a `'` after a word from the
+        // word's start), the HTML comment (so `_a_<!---->'b'` remains a way
+        // to write a quote that abuts a closer), the escaped shortcode,
+        // entities, the line break and a bare attribute.
+        _closable_inline: $ => choice(
             $.pandoc_span,
             $.pandoc_math,
             $.pandoc_display_math,
@@ -634,15 +704,12 @@ module.exports = grammar({
             $.pandoc_single_quote,
             $.pandoc_double_quote,
 
-            alias($._html_comment, $.comment),
-
             $.highlight,
             $.insert,
             $.delete,
             $.edit_comment,
 
             $.shortcode,
-            $.shortcode_escaped,
 
             $.citation,
             $.inline_note,
@@ -654,15 +721,11 @@ module.exports = grammar({
             $.pandoc_emph,
             $.pandoc_strong,
 
-            $.entity_reference,
-            $.numeric_character_reference,
             $.inline_note_reference,
 
             alias($._autolink, $.autolink),
 
             $.html_element,
-            alias($._pandoc_line_break, $.pandoc_line_break),
-            alias($._pandoc_attr_specifier, $.attribute_specifier),
         ),
 
         _shortcode_sep: $ => choice($._whitespace, $._soft_line_break, seq($._soft_line_break, $._whitespace), seq($._whitespace, $._soft_line_break)),
@@ -717,9 +780,16 @@ module.exports = grammar({
             choice(token(prec(1, new RustRegex("(?:[^ \\t\\n\\r'\"<>{}=\\\\]|\\\\.)(?:[^ \\t\\n\\r<>{}=\\\\]|\\\\.)*"))),
                    token(prec(1, /(?:[A-Za-z0-9_.~:/?#\]@!$%&()+,;-]|\[)+[?](?:[A-Za-z0-9_.~:/?#\]@!%$&()+,;?=-]|\[)+/))),
 
+        // The `_commonmark_*_quote_string` rules need at least one character
+        // between the quotes, so the empty strings are listed separately
+        // (as the attribute key/value rule does). Quarto 1 accepts
+        // `x=""` / `''` as empty-string arguments
+        // (bd-shortcode-empty-string-arg-4m36n6ur).
         shortcode_string: $ => choice(
             $._commonmark_single_quote_string,
             $._commonmark_double_quote_string,
+            "''",
+            '""',
         ),
         // // shortcode numbers are numbers as JSON sees them
         // // https://stackoverflow.com/a/13340826
@@ -731,6 +801,10 @@ module.exports = grammar({
             Unless a citation key starts with a letter, digit, or _, and contains only 
             alphanumerics and single internal punctuation characters (:.#$%&-+?<>~/), 
             it must be surrounded by curly braces, which are not considered part of the key.
+
+            Pandoc also lets a key start with `*` (its simpleCiteIdentifier:
+            "@* for wildcard in nocite"), so `@*` is the cite-everything key
+            and `@*foo` is the key `*foo` (bd-ae2i9ei1).
 
             citations are impossible to parse in a context-free manner, so we parse
             them as terminal nodes and then use a post-processing step taking advantage
@@ -747,10 +821,10 @@ module.exports = grammar({
                 alias("}", $.citation_delimiter),
             ),
             seq(alias($._cite_author_in_text, $.citation_delimiter),
-                alias(new RegExp('[0-9A-Za-z_]+([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_author_in_text)
+                alias(new RegExp('(\\*[0-9A-Za-z_]*|[0-9A-Za-z_]+)([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_author_in_text)
             ),
             seq(alias($._cite_suppress_author, $.citation_delimiter),
-                alias(new RegExp('[0-9A-Za-z_]+([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_suppress_author)
+                alias(new RegExp('(\\*[0-9A-Za-z_]*|[0-9A-Za-z_]+)([:.#$%&+?<>~/-][0-9A-Za-z_]+)*'), $.citation_id_suppress_author)
             ),
         ),
 
@@ -958,10 +1032,20 @@ module.exports = grammar({
             // would lex as a marker and could never backtrack to the inline
             // `[` interpretation; with it, `[x](`/`[xx]` fail the token and
             // parse as inline spans/links.
+            //
+            // Everything after the marker is optional so an empty task item (`- [ ] ` with
+            // nothing after the marker's whitespace) parses as a task item
+            // instead of an ERROR: that is exactly what a user has typed in
+            // the collaborative editor just before the item text
+            // (bd-2ydvebkc). Like an empty plain item (see `_list_item_minus`),
+            // the empty task item consumes the rest of its line as a
+            // `_blank_line`.
             prec(1, seq(
                 choice($.task_list_marker_checked, $.task_list_marker_unchecked),
-                $.pandoc_paragraph,
-                repeat($._block),
+                optional(choice(
+                    seq($.pandoc_paragraph, repeat($._block)),
+                    $._blank_line,
+                )),
             )),
         )),
 
@@ -1292,8 +1376,8 @@ module.exports = grammar({
         // code blocks. The scanner emits this token when leftover indentation
         // (after block-quote / list-item matchers consume their share) is >= 4
         // at a block-start position, so the parser can raise the user-facing
-        // error Q-2-35 ("Indented code blocks are not supported",
-        // see crates/pampa/resources/error-corpus/Q-2-35.json) suggesting a
+        // error Q-2-59 ("Indented code blocks are not supported",
+        // see crates/pampa/resources/error-corpus/Q-2-59.json) suggesting a
         // fenced code block. Emission site: scanner.c,
         // EMIT_TOKEN(INDENTED_CODE_BLOCK_DISALLOWED).
         // See CONTRIBUTING.md "Known limitations" for the full list.
@@ -1308,6 +1392,25 @@ module.exports = grammar({
         // so `:::` no longer matches caption-start. Emission site: scanner.c,
         // EMIT_TOKEN(CAPTION_START) inside parse_fenced_div_marker.
         $._caption_start,
+
+        // Zero-width "this block is a paragraph, not a pipe table". At a
+        // block start the scanner must decide whether the line is a
+        // pipe-table header (a zero-width PIPE_TABLE_START at the line's
+        // first character) before it can hand the first word to the
+        // internal lexer, and tree-sitter cannot move a token's end back
+        // once the scanner has read past it. So when the first word ends
+        // in an apostrophe (GH #943, `Dogs' toys`), the scanner checks for
+        // a table, and if there is none emits this token so that the next
+        // scan call, now inside `pandoc_paragraph`, can emit the word as
+        // `_pandoc_literal_str`. Emission site: scanner.c,
+        // parse_pipe_table_or_word_apostrophe.
+        $._paragraph_start,
+
+        // bd-apostrophe-after-span-6l9c8c26: a `'` directly after the end of
+        // an inline construct, read as an apostrophe. Valid only right
+        // after a `_closable_inline` (see `_inline_element`); aliased to
+        // `pandoc_str`. Emission site: scanner.c, parse_single_quote.
+        $._span_apostrophe,
     ],
     precedences: $ => [],
     extras: $ => [],

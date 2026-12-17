@@ -1,0 +1,14 @@
+---
+title: "Captionless margin image"
+# Ported from tests/smoke/render/render-latex-output.test.ts
+format:
+  latex: default
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        - ['\{\\marginnote\{\\begin\{footnotesize\}\\pandocbounded\{\\includegraphics\[keepaspectratio\]\{']
+        - []
+---
+
+![](images/image.jpeg){.column-margin}

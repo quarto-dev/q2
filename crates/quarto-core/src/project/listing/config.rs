@@ -65,7 +65,10 @@ pub struct Listing {
     pub sort_ui: Option<bool>,
     pub image_placeholder: Option<String>,
     pub sort: Option<Vec<ListingSort>>,
-    pub template: Option<PathBuf>,
+    /// Author-supplied `template:`, unresolved: it resolves against the
+    /// file that declared it where the render context is known
+    /// (`crate::config_paths::ConfigPath`).
+    pub template: Option<crate::config_paths::ConfigPath>,
     pub template_params: BTreeMap<String, ConfigValue>,
     pub grid_columns: Option<u32>,
     pub grid_item_border: Option<bool>,
@@ -103,7 +106,7 @@ impl Listing {
         self.page_size.unwrap_or(match self.kind {
             ListingType::Table => 30,
             ListingType::Grid => 18,
-            ListingType::Default | ListingType::Custom => 25,
+            ListingType::Default | ListingType::Custom | ListingType::Metadata => 25,
         })
     }
 
@@ -178,6 +181,13 @@ pub enum ListingType {
     Grid,
     Table,
     Custom,
+    /// Resolve the items and publish them at `meta.listings.<id>`,
+    /// render nothing (bd-2oqen84t, M3). For listings whose markup
+    /// is built by Lua code — an lmd cell or a user filter — from the
+    /// metadata. Everything that reads the resolved set and not the
+    /// rendered markup (categories sidebar, feed, `llms.txt`, the
+    /// dependency graph) works as for any other type.
+    Metadata,
 }
 
 impl ListingType {
@@ -188,6 +198,7 @@ impl ListingType {
             ListingType::Grid => "grid",
             ListingType::Table => "table",
             ListingType::Custom => "custom",
+            ListingType::Metadata => "metadata",
         }
     }
 }
@@ -351,7 +362,7 @@ pub fn parse_listings(
                     diagnostics,
                     "Q-12-1",
                     format!(
-                        "Unknown listing type `{}`; expected one of: default, grid, table, custom.",
+                        "Unknown listing type `{}`; expected one of: default, grid, table, custom, metadata.",
                         name
                     ),
                     value,
@@ -524,7 +535,7 @@ fn parse_one_listing(
                             diagnostics,
                             "Q-12-1",
                             format!(
-                                "Unknown listing type `{}`; expected one of: default, grid, table, custom.",
+                                "Unknown listing type `{}`; expected one of: default, grid, table, custom, metadata.",
                                 name
                             ),
                             &entry.value,
@@ -593,7 +604,7 @@ fn parse_one_listing(
                             &entry.value,
                         );
                     }
-                    l.template = Some(PathBuf::from(path));
+                    l.template = crate::config_paths::ConfigPath::from_value(&entry.value);
                 }
             }
             "template-params" => {
@@ -634,7 +645,7 @@ fn parse_one_listing(
             "include" => l.include = parse_filter_list(&entry.value),
             "exclude" => l.exclude = parse_filter_list(&entry.value),
             "categories" => {
-                l.categories = parse_categories_mode(&entry.value);
+                l.categories = parse_categories_mode(&entry.value, diagnostics);
                 // Capture the YAML span on the `categories:` key for L5's
                 // Q-12-12 diagnostic.
                 l.categories_source = entry.key_source.clone();
@@ -676,6 +687,7 @@ fn parse_type_name(name: &str) -> Option<ListingType> {
         "grid" => Some(ListingType::Grid),
         "table" => Some(ListingType::Table),
         "custom" => Some(ListingType::Custom),
+        "metadata" => Some(ListingType::Metadata),
         _ => None,
     }
 }
@@ -909,7 +921,26 @@ fn parse_filter_list(value: &ConfigValue) -> Vec<ListingFilter> {
     out
 }
 
-fn parse_categories_mode(value: &ConfigValue) -> ListingCategoriesMode {
+/// The `categories:` string values Quarto 1's schema documents
+/// (`boolean | enum: [numbered, unnumbered, cloud]`), in the order a
+/// Q-12-27 message lists them.
+const CATEGORIES_MODE_NAMES: &[&str] = &["numbered", "unnumbered", "cloud"];
+
+/// Parse a listing's `categories:` value.
+///
+/// `numbered` is Quarto 1's name for the counted list, whose style
+/// class is `category-default`. Q2 also keeps accepting `default`
+/// (the L5 spelling) and the strings `true`/`false`.
+///
+/// An unrecognized value gets a Q-12-27 warning and the counted list,
+/// as in Quarto 1, where any other truthy value turns the sidebar on
+/// with `category-default` (`website-listing-read.ts`,
+/// `parseCategoryStyle`). An empty `categories:` is falsy in Quarto 1
+/// too, so it stays off without a warning (GH #1610).
+fn parse_categories_mode(
+    value: &ConfigValue,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> ListingCategoriesMode {
     if let Some(b) = value.as_bool() {
         return if b {
             ListingCategoriesMode::Default
@@ -917,12 +948,61 @@ fn parse_categories_mode(value: &ConfigValue) -> ListingCategoriesMode {
             ListingCategoriesMode::Disabled
         };
     }
-    match value.as_plain_text().as_deref() {
-        Some("true" | "default") => ListingCategoriesMode::Default,
+    if value.is_null() {
+        return ListingCategoriesMode::Disabled;
+    }
+    let text = value.as_plain_text();
+    match text.as_deref().map(str::trim) {
+        Some("numbered" | "default" | "true") => ListingCategoriesMode::Default,
+        Some("false") => ListingCategoriesMode::Disabled,
         Some("unnumbered") => ListingCategoriesMode::Unnumbered,
         Some("cloud") => ListingCategoriesMode::Cloud,
-        _ => ListingCategoriesMode::Disabled,
+        other => {
+            diagnostics.push(unknown_categories_mode_diag(other, value));
+            ListingCategoriesMode::Default
+        }
     }
+}
+
+/// Q-12-27: `categories:` is not a boolean or one of
+/// [`CATEGORIES_MODE_NAMES`]. `text` is `None` when the value is not a
+/// string at all (a number, list or map).
+fn unknown_categories_mode_diag(text: Option<&str>, value: &ConfigValue) -> DiagnosticMessage {
+    let allowed = "`true`, `false`, `numbered`, `unnumbered` or `cloud`";
+    let (title, problem) = match text {
+        Some(t) => (
+            format!("Unknown listing `categories:` value `{t}`"),
+            format!("`categories:` must be {allowed}; `{t}` is not one of them."),
+        ),
+        None => (
+            "Listing `categories:` is not a boolean or a string".to_string(),
+            format!("`categories:` must be {allowed}."),
+        ),
+    };
+    let mut builder = DiagnosticMessageBuilder::warning(title)
+        .with_code("Q-12-27")
+        .with_location(value.source_info.clone())
+        .problem(problem);
+    let near = text.and_then(|t| {
+        let lower = t.to_ascii_lowercase();
+        // Closest wins: `unnumbered` is within 2 of `numbered` too.
+        CATEGORIES_MODE_NAMES
+            .iter()
+            .copied()
+            .map(|name| (super::record::osa_distance(&lower, name), name))
+            .filter(|(d, _)| *d <= 2)
+            .min_by_key(|(d, _)| *d)
+            .map(|(_, name)| name)
+    });
+    if let Some(name) = near {
+        builder = builder.add_hint(format!("Did you mean `{name}`?"));
+    }
+    builder
+        .add_hint(
+            "The sidebar is shown as the numbered list (`numbered`), as Quarto 1 does; \
+             set `categories: false` to turn it off.",
+        )
+        .build()
 }
 
 fn parse_feed(value: &ConfigValue) -> Option<ListingFeedOptions> {
@@ -982,41 +1062,34 @@ fn parse_feed(value: &ConfigValue) -> Option<ListingFeedOptions> {
 /// `None` / falsy slots that the parser left at the [`Default`]
 /// neutral baseline).
 pub fn apply_type_defaults(l: &mut Listing) {
-    // Default `fields` set if author didn't override.
+    // Default `fields` set if author didn't override: Q1's
+    // `kDefaultFields` / `kDefaultGridFields` / `kDefaultTableFields`
+    // (`website-listing-read.ts`). Q1 then appends `categories` to a
+    // default or grid listing that sets `categories:`; an
+    // author-explicit `fields:` replaces the whole set, so the append
+    // only applies to the defaulted one (GH #1031).
     if l.fields.is_empty() {
-        l.fields = match l.kind {
-            ListingType::Default => vec![
-                "date",
-                "title",
-                "author",
-                "subtitle",
-                "description",
-                "image",
-                "image-alt",
-                "categories",
-                "filename",
-                "file-modified",
-                "reading-time",
-            ],
-            ListingType::Grid => vec![
-                "title",
-                "subtitle",
-                "author",
-                "date",
-                "image",
-                "image-alt",
-                "description",
-                "categories",
-                "filename",
-                "file-modified",
-                "reading-time",
-            ],
+        let mut fields: Vec<&str> = match l.kind {
+            ListingType::Default => {
+                vec![
+                    "date",
+                    "title",
+                    "author",
+                    "subtitle",
+                    "image",
+                    "description",
+                ]
+            }
+            ListingType::Grid => vec!["title", "author", "date", "image", "description"],
             ListingType::Table => vec!["date", "title", "author"],
-            ListingType::Custom => vec![],
+            ListingType::Custom | ListingType::Metadata => vec![],
+        };
+        if matches!(l.kind, ListingType::Default | ListingType::Grid)
+            && l.categories != ListingCategoriesMode::Disabled
+        {
+            fields.push("categories");
         }
-        .into_iter()
-        .map(String::from)
-        .collect();
+        l.fields = fields.into_iter().map(String::from).collect();
     }
     // Q1's `kDefaultFieldLinks`: table listings link title +
     // filename cells; other types link nothing by default. An
@@ -1052,26 +1125,30 @@ pub fn apply_type_defaults(l: &mut Listing) {
                     .map(String::from)
                     .collect()
             }
-            ListingType::Table | ListingType::Custom => l.fields.clone(),
+            ListingType::Table | ListingType::Custom | ListingType::Metadata => l.fields.clone(),
         };
     }
     // Type-specific knobs (only fill None).
     match l.kind {
         ListingType::Default => {
+            // No image-height default: Q1 sets none for the default
+            // type, and the height is emitted inline (GH #1155).
             l.image_align.get_or_insert(ImageAlign::Right);
-            l.image_height.get_or_insert("120px".to_string());
             l.image_lazy_loading.get_or_insert(true);
         }
         ListingType::Grid => {
+            // Q1 `website-listing-read.ts` grid/table image-height defaults.
+            l.image_height.get_or_insert("150px".to_string());
             l.grid_columns.get_or_insert(3);
             l.grid_item_border.get_or_insert(true);
             l.grid_item_align.get_or_insert(GridItemAlign::Left);
             l.image_lazy_loading.get_or_insert(true);
         }
         ListingType::Table => {
+            l.image_height.get_or_insert("40px".to_string());
             l.image_lazy_loading.get_or_insert(true);
         }
-        ListingType::Custom => {}
+        ListingType::Custom | ListingType::Metadata => {}
     }
     // Default contents glob if absent: every `*.qmd` next to the
     // host page (Q1 default; the host file itself gets excluded
@@ -1114,9 +1191,9 @@ pub fn flatten_content_globs(meta: &ConfigValue) -> Vec<ListingContents> {
 fn record_path_as_glob(value: &ConfigValue) -> Option<ListingContents> {
     let path_value = value.get("path")?;
     let raw = path_value.as_plain_text()?;
-    // `is_remote_src`, not `is_external_src`: a leading `/` is the
-    // project root and *is* a dependency (plan §D4). The resolver
-    // re-anchors it, exactly as it does for a `/`-anchored glob.
+    // A leading `/` is the project root and *is* a dependency (plan
+    // §D4). The resolver re-anchors it, exactly as it does for a
+    // `/`-anchored glob.
     if super::helpers::is_remote_src(&raw)
         || crate::glob::has_metacharacters(&raw)
         || !is_markdown_document_path(&raw)
@@ -1168,6 +1245,27 @@ fn push_diag(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // bd-2oqen84t (M3): `type: metadata` is a listing that resolves and
+    // publishes to `meta.listings.<id>` but renders nothing. It parses
+    // like the other names and takes the `custom` defaults: no field
+    // set of its own (the binding then uses every field some item
+    // carries), the generic page size, no layout knobs.
+    #[test]
+    fn metadata_type_parses_with_custom_like_defaults() {
+        assert_eq!(parse_type_name("metadata"), Some(ListingType::Metadata));
+        assert_eq!(ListingType::Metadata.name(), "metadata");
+        let mut l = Listing {
+            kind: ListingType::Metadata,
+            ..Listing::default()
+        };
+        apply_type_defaults(&mut l);
+        assert!(l.fields.is_empty());
+        assert_eq!(l.page_size(), 25);
+        assert!(l.grid_columns.is_none() && l.image_align.is_none());
+        assert_eq!(l.field_links, Some(Vec::new()));
+        assert!(!l.filter_ui() && !l.sort_ui());
+    }
     use quarto_pandoc_types::ConfigMapEntry;
     use quarto_source_map::SourceInfo;
 
@@ -1749,6 +1847,22 @@ listing:
     }
 
     #[test]
+    fn image_height_defaults_follow_q1_per_type() {
+        // Q1 `website-listing-read.ts`: grid 150px, table 40px, and no
+        // default for the default type (GH #1155).
+        for (kind, expected) in [
+            ("default", None),
+            ("grid", Some("150px")),
+            ("table", Some("40px")),
+        ] {
+            let (listings, _) = parse(s(kind));
+            assert_eq!(listings[0].image_height.as_deref(), expected, "type {kind}");
+        }
+        let (listings, _) = parse(map(vec![("type", s("grid")), ("image-height", s("100px"))]));
+        assert_eq!(listings[0].image_height.as_deref(), Some("100px"));
+    }
+
+    #[test]
     fn sort_and_filter_ui_default_off_except_table() {
         for kind in ["default", "grid"] {
             let (listings, _) = parse(s(kind));
@@ -1885,6 +1999,58 @@ listing:
         assert_eq!(listings[0].fields, vec!["date", "title", "author"]);
     }
 
+    // GH #1031: the default and grid field sets are Q1's
+    // `kDefaultFields` / `kDefaultGridFields` — no categories,
+    // reading time, filename or file-modified unless asked for.
+    #[test]
+    fn default_and_grid_fields_match_quarto_1() {
+        let (listings, _) = parse(s("default"));
+        assert_eq!(
+            listings[0].fields,
+            vec![
+                "date",
+                "title",
+                "author",
+                "subtitle",
+                "image",
+                "description"
+            ]
+        );
+        let (listings, _) = parse(s("grid"));
+        assert_eq!(
+            listings[0].fields,
+            vec!["title", "author", "date", "image", "description"]
+        );
+    }
+
+    // GH #1031: Q1 appends `categories` to the defaulted field set
+    // of a default or grid listing that sets `categories:`.
+    #[test]
+    fn categories_option_adds_categories_to_defaulted_fields() {
+        for kind in ["default", "grid"] {
+            let (listings, _) = parse(map(vec![("type", s(kind)), ("categories", b(true))]));
+            assert_eq!(
+                listings[0].fields.last().map(String::as_str),
+                Some("categories"),
+                "{kind}: {:?}",
+                listings[0].fields
+            );
+        }
+        // Table listings don't get it (Q1 limits it to default/grid).
+        let (listings, _) = parse(map(vec![("type", s("table")), ("categories", b(true))]));
+        assert_eq!(listings[0].fields, vec!["date", "title", "author"]);
+    }
+
+    // An author-explicit `fields:` wins over the `categories:` append.
+    #[test]
+    fn categories_option_leaves_explicit_fields_alone() {
+        let (listings, _) = parse(map(vec![
+            ("categories", b(true)),
+            ("fields", arr(vec![s("title")])),
+        ]));
+        assert_eq!(listings[0].fields, vec!["title"]);
+    }
+
     // template + non-custom type → Q-12-7
     #[test]
     fn template_with_non_custom_type_emits_q_12_7() {
@@ -1967,6 +2133,122 @@ listing:
     fn categories_cloud_parses() {
         let (listings, _) = parse(map(vec![("categories", s("cloud"))]));
         assert_eq!(listings[0].categories, ListingCategoriesMode::Cloud);
+    }
+
+    // GH #1610: `numbered` is Quarto 1's documented name for the
+    // counted list (`category-default`); Q2 used to drop it to Disabled.
+    #[test]
+    fn categories_numbered_parses_to_default_mode() {
+        let (listings, diags) = parse(map(vec![("categories", s("numbered"))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        assert!(diags.is_empty(), "got: {diags:?}");
+    }
+
+    // Every recognized spelling parses without a diagnostic.
+    #[test]
+    fn categories_known_values_emit_no_diagnostic() {
+        for (value, mode) in [
+            (b(true), ListingCategoriesMode::Default),
+            (b(false), ListingCategoriesMode::Disabled),
+            (s("numbered"), ListingCategoriesMode::Default),
+            (s("default"), ListingCategoriesMode::Default),
+            (s("true"), ListingCategoriesMode::Default),
+            (s("false"), ListingCategoriesMode::Disabled),
+            (s("unnumbered"), ListingCategoriesMode::Unnumbered),
+            (s("cloud"), ListingCategoriesMode::Cloud),
+        ] {
+            let shown = format!("{value:?}");
+            let (listings, diags) = parse(map(vec![("categories", value)]));
+            assert_eq!(listings[0].categories, mode, "for {shown}");
+            assert!(diags.is_empty(), "for {shown}, got: {diags:?}");
+        }
+    }
+
+    // GH #1610: an unknown value used to disable the sidebar silently.
+    // It now warns (Q-12-27) and shows the counted list, as Quarto 1
+    // does for any truthy value.
+    #[test]
+    fn categories_unknown_value_emits_q_12_27_and_falls_back_to_default() {
+        let (listings, diags) = parse(map(vec![("categories", s("bogus"))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        assert!(d.title.contains("`bogus`"), "got: {d:?}");
+        assert!(
+            !format!("{d:?}").contains("Did you mean"),
+            "`bogus` is not close to any mode; got: {d:?}"
+        );
+    }
+
+    #[test]
+    fn categories_near_miss_suggests_the_intended_mode() {
+        for (typo, intended) in [
+            ("numberd", "numbered"),
+            ("Unnumbered", "unnumbered"),
+            ("clould", "cloud"),
+        ] {
+            let (_, diags) = parse(map(vec![("categories", s(typo))]));
+            let d = diag_with_code(&diags, "Q-12-27");
+            assert!(
+                format!("{d:?}").contains(&format!("Did you mean `{intended}`?")),
+                "for {typo}, got: {d:?}"
+            );
+        }
+    }
+
+    // A non-string, non-boolean value warns too.
+    #[test]
+    fn categories_non_string_value_emits_q_12_27() {
+        let (listings, diags) = parse(map(vec![("categories", arr(vec![s("x")]))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        assert!(d.title.contains("not a boolean or a string"), "got: {d:?}");
+    }
+
+    // An empty `categories:` is falsy in Quarto 1: off, no warning.
+    #[test]
+    fn categories_empty_value_is_disabled_without_diagnostic() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories:
+";
+        let (listings, diags, _ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Disabled);
+        assert!(
+            diags.iter().all(|d| d.code.as_deref() != Some("Q-12-27")),
+            "got: {diags:?}"
+        );
+    }
+
+    // Q-12-27 underlines the offending value, not the `listing:` map,
+    // and real front matter (not just test strings) reaches the parser.
+    #[test]
+    fn q_12_27_underlines_the_categories_value() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories: numberd
+";
+        let (listings, diags, ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        let span = quarto_config::span_assert::resolve_diagnostic_span(d, &ctx)
+            .expect("Q-12-27 should resolve to a real span");
+        assert_eq!(span.text.trim(), "numberd");
+    }
+
+    // YAML front matter spelling `numbered` reaches the parser as the
+    // same mode the string helper gives.
+    #[test]
+    fn categories_numbered_from_front_matter_parses_to_default_mode() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories: numbered
+";
+        let (listings, diags, _ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        assert!(diags.is_empty(), "got: {diags:?}");
     }
 
     // collision: explicit duplicate id → Q-12-4 + first wins

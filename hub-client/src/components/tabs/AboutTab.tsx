@@ -12,7 +12,7 @@ import Tooltip from '../Tooltip';
 import { SHORTCUT_GROUPS } from '../../utils/keyboardShortcuts';
 import { common, tabs } from '../../strings';
 import { renderContentToHtml, isWasmReady } from '@quarto/preview-runtime';
-import { useTheme } from '../ThemeContext';
+import { useTheme } from '../themeContext';
 import { injectChangelogStyles } from '../../utils/changelogDoc';
 import changelogMd from '../../../changelog.md?raw';
 import moreInfoMd from '../../../resources/more-info.md?raw';

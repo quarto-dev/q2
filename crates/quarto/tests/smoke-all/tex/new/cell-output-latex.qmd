@@ -1,0 +1,27 @@
+---
+title: Cell output
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{Shaded\}\s*\\begin\{Highlighting\}\[\]\s*\\NormalTok\{x \}\\OperatorTok\{=\} \\DecValTok\{1\}\s*\\end\{Highlighting\}\s*\\end\{Shaded\}'
+          - '\\begin\{verbatim\}\s*CELL_OUT_TEXT\s*\\end\{verbatim\}'
+        -
+          - 'cell-output'
+          - 'cell-code'
+          - 'class='
+---
+
+::: {.cell}
+``` {.python .cell-code}
+x = 1
+```
+
+::: {.cell-output .cell-output-stdout}
+```
+CELL_OUT_TEXT
+```
+:::
+:::

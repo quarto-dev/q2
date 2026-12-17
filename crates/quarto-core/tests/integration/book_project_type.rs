@@ -140,7 +140,186 @@ fn book_output_dir_is_book_not_site() {
     assert!(project_dir.join("_book").is_dir());
 }
 
-/// Book to an unsupported format (docx) errors with Q-5-33 via the
+/// A whole-book render to `format_str` through `ProjectPipeline`, returning the result
+/// instead of panicking (the caller decides what an error means).
+fn try_render_book_to(
+    project_dir: &Path,
+    format_str: &str,
+    mode: Option<quarto_core::project::orchestrator::RenderMode>,
+    active: &Path,
+) -> Result<ProjectRenderSummary<RenderToFileResult>, quarto_core::QuartoError> {
+    let runtime = runtime_arc();
+    let mut project = ProjectContext::discover(active, runtime.as_ref()).unwrap();
+    let _ = project_dir;
+    let options = RenderToFileOptions::default();
+    let project_type = project_type_for(&project);
+    let format =
+        Format::resolve(format_str, &quarto_core::early::EarlySettings::default()).unwrap();
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        format,
+        format_str,
+        &options,
+        runtime,
+    );
+    if let Some(mode) = mode {
+        pipeline = pipeline.with_mode(mode);
+    }
+    pollster::block_on(pipeline.run_with_book_support())
+}
+
+/// Plan 4.1: a whole-book render to `latex` is admitted and consolidates into one `.tex`
+/// under `_book/book-latex/` (Quarto 1's `book-latex` output directory), with chapters as
+/// `\chapter`. Before plan 4.1 it was `Q-5-33`.
+#[test]
+fn latex_whole_book_renders_one_tex_in_book_latex_dir() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_fixture(&project_dir);
+    try_render_book_to(&project_dir, "latex", None, &project_dir)
+        .unwrap_or_else(|e| panic!("book to latex must render: {e}"));
+    let tex = project_dir.join("_book/book-latex/My-Book.tex");
+    assert!(tex.is_file(), "missing {}", tex.display());
+    let body = read(&tex);
+    assert!(body.contains("\\chapter{First}"), "no \\chapter: {body}");
+    assert!(
+        !body.contains("\\section{First}"),
+        "chapter became a section"
+    );
+    assert!(
+        !project_dir.join("_book/ch1.tex").exists(),
+        "chapters must not render per page"
+    );
+}
+
+/// Plan 4.1 control: the standalone-chapter rule survives `format_consolidates_book`
+/// admitting `latex`. A named chapter renders as its own document (`_book/ch1.tex`).
+#[test]
+fn latex_single_chapter_stays_standalone() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_fixture(&project_dir);
+    let ch1 = canonical(&project_dir.join("ch1.qmd"));
+    let summary = try_render_book_to(
+        &project_dir,
+        "latex",
+        Some(quarto_core::project::orchestrator::RenderMode::Subset(
+            std::collections::HashSet::from([ch1.clone()]),
+        )),
+        &ch1,
+    )
+    .unwrap_or_else(|e| panic!("single chapter to latex must render: {e}"));
+    assert_eq!(summary.outputs.len(), 1, "{summary:?}");
+    assert!(project_dir.join("_book/ch1.tex").is_file());
+    assert!(!project_dir.join("_book/book-latex").exists());
+}
+
+/// Plan 4.1 control: beamer has no book extension in Quarto 1, so a whole-book beamer render
+/// is still `Q-5-33`.
+#[test]
+fn beamer_whole_book_errors_q_5_33() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_fixture(&project_dir);
+    match try_render_book_to(&project_dir, "beamer", None, &project_dir) {
+        Ok(_) => panic!("book to beamer must be rejected"),
+        Err(e) => {
+            let msg = format!("{e}");
+            assert!(msg.contains("Q-5-33"), "got: {msg}");
+            assert!(msg.contains("beamer"), "got: {msg}");
+        }
+    }
+}
+
+/// A 1x1 PNG, for the placement tests.
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x00, 0x03, 0x01, 0x01, 0x00, 0xc9, 0xfe, 0x92, 0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+fn write_book_with_images(project_dir: &Path) {
+    write(&project_dir.join("_quarto.yml"), BOOK_QUARTO_YML);
+    write(
+        &project_dir.join("index.qmd"),
+        "---\ntitle: Home\n---\n\nWelcome.\n\n![Root](rootimg.png)\n",
+    );
+    write(
+        &project_dir.join("ch1.qmd"),
+        "---\ntitle: First\n---\n\nChapter one.\n",
+    );
+    std::fs::write(project_dir.join("rootimg.png"), PNG_1X1).unwrap();
+    std::fs::create_dir_all(project_dir.join("sub")).unwrap();
+    std::fs::write(project_dir.join("sub/subimg.png"), PNG_1X1).unwrap();
+    // The chapter in a subdirectory uses its own relative image.
+    write(
+        &project_dir.join("sub/ch2.qmd"),
+        "---\ntitle: Second\n---\n\nChapter two.\n\n![Sub](subimg.png)\n",
+    );
+    write(
+        &project_dir.join("_quarto.yml"),
+        &BOOK_QUARTO_YML.replace("    - ch1.qmd\n", "    - ch1.qmd\n    - sub/ch2.qmd\n"),
+    );
+}
+
+/// Plan 4.1 (placement decision): the `.tex` and the images it names sit together in
+/// `_book/book-latex/`, at the relative paths the `.tex` uses.
+#[test]
+fn latex_book_places_tex_and_images_together() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_with_images(&project_dir);
+    try_render_book_to(&project_dir, "latex", None, &project_dir)
+        .unwrap_or_else(|e| panic!("book to latex must render: {e}"));
+    let dir = project_dir.join("_book/book-latex");
+    let tex = read(&dir.join("My-Book.tex"));
+    assert!(tex.contains("{rootimg.png}"), "root image path: {tex}");
+    assert!(tex.contains("{sub/subimg.png}"), "sub image path: {tex}");
+    assert!(
+        dir.join("rootimg.png").is_file(),
+        "root image not beside .tex"
+    );
+    assert!(
+        dir.join("sub/subimg.png").is_file(),
+        "sub image not beside .tex"
+    );
+}
+
+/// Plan 4.1: a `pdf` book compiles in place and the PDF lands at `_book/<title>.pdf`.
+/// Needs a TeX engine; skipped (loudly) without one.
+#[test]
+fn pdf_book_renders_to_book_dir() {
+    if !quarto_core::stage::stages::tex_engine_available() {
+        eprintln!("SKIP pdf_book_renders_to_book_dir: no TeX engine");
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write_book_with_images(&project_dir);
+    write(
+        &project_dir.join("refs.bib"),
+        "@book{k2020,\n  author = {Knuth, Donald},\n  title = {Art},\n  year = {2020},\n  publisher = {AW}\n}\n",
+    );
+    let yml = read(&project_dir.join("_quarto.yml")) + "bibliography: refs.bib\n";
+    write(&project_dir.join("_quarto.yml"), &yml);
+    write(
+        &project_dir.join("ch1.qmd"),
+        "---\ntitle: First\n---\n\nChapter one cites [@k2020].\n",
+    );
+    try_render_book_to(&project_dir, "pdf", None, &project_dir)
+        .unwrap_or_else(|e| panic!("book to pdf must render: {e}"));
+    let pdf = project_dir.join("_book/My-Book.pdf");
+    assert!(pdf.is_file(), "missing {}", pdf.display());
+    assert!(
+        !project_dir.join("My-Book.tex").exists(),
+        "the in-place .tex is cleaned up"
+    );
+}
+
+/// Book to an unsupported format (pptx) errors with Q-5-33 via the
 /// general `is_supported_format` mechanism — P3's docx/pptx
 /// diagnostic is one instance of this rule, not a special case.
 /// Also asserts teardown parity: `shutdown_all()` ran exactly once
@@ -157,18 +336,18 @@ fn unsupported_format_errors_q_5_33_and_still_shuts_down_once() {
 
     let options = RenderToFileOptions::default();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("docx").unwrap();
+    let format = Format::from_format_string("pptx").unwrap();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
         project_type,
         format,
-        "docx",
+        "pptx",
         &options,
         runtime,
     );
     let result = pollster::block_on(pipeline.run_with_book_support());
     match result {
-        Ok(_) => panic!("book to docx must be rejected"),
+        Ok(_) => panic!("book to pptx must be rejected"),
         Err(e) => {
             let msg = format!("{e}");
             assert!(
@@ -402,8 +581,8 @@ book:
     assert!(project_dir.join("_book/404.html").is_file());
 }
 
-/// `is_supported_format` is the general rule: html/typst/epub
-/// supported; docx/pptx/revealjs/pdf/gfm rejected.
+/// `is_supported_format` is the general rule: html/typst/epub/docx/latex/pdf
+/// supported; pptx/revealjs/beamer/gfm rejected.
 #[test]
 fn supported_format_matrix() {
     use quarto_core::project::book::is_supported_format;
@@ -411,9 +590,11 @@ fn supported_format_matrix() {
         ("html", true),
         ("typst", true),
         ("epub", true),
-        ("docx", false),
+        ("docx", true),
+        ("latex", true),
+        ("pdf", true),
+        ("beamer", false),
         ("pptx", false),
-        ("pdf", false),
         ("revealjs", false),
         ("gfm", false),
     ] {

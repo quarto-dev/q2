@@ -1,0 +1,391 @@
+/* The host's desktop. Nothing here targets a hub-client class. */
+.dt-screen {
+  --dt-face: #c3c7cb;
+  --dt-light: #ffffff;
+  --dt-shadow: #868a8e;
+  --dt-dark: #1d1f21;
+  --dt-title: #0b2a7a;
+  --dt-title-idle: #7d8288;
+
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: Tahoma, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  color: #111111;
+  user-select: none;
+}
+
+.dt-desktop {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #2f7f80;
+}
+
+/* ---- Icons (desktop and folder windows) ---- */
+
+.dt-desktop-icons {
+  position: absolute;
+  top: 16px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dt-icons {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  padding: 10px;
+}
+
+.dt-icon {
+  width: 88px;
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px dotted transparent;
+  cursor: pointer;
+}
+
+.dt-icon span {
+  max-width: 100%;
+  padding: 1px 3px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.dt-icon:hover span,
+.dt-icon:focus-visible span,
+.dt-icon--current span {
+  background: var(--dt-title);
+  color: #ffffff;
+}
+
+.dt-icon:focus-visible {
+  outline: none;
+  border-color: var(--dt-dark);
+}
+
+.dt-icon--desktop {
+  color: #ffffff;
+}
+
+.dt-icon--desktop:focus-visible {
+  border-color: #ffffff;
+}
+
+.dt-empty,
+.dt-error {
+  margin: 0;
+  padding: 16px;
+  color: #4b5563;
+}
+
+.dt-error {
+  position: absolute;
+  left: 120px;
+  top: 16px;
+  background: #fff4c2;
+  color: #111111;
+  border: 1px solid var(--dt-dark);
+}
+
+/* ---- Windows ---- */
+
+.dt-window {
+  position: absolute;
+  min-width: 220px;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+  background: var(--dt-face);
+  border: 1px solid;
+  border-color: var(--dt-light) var(--dt-dark) var(--dt-dark) var(--dt-light);
+  box-shadow: inset -1px -1px 0 var(--dt-shadow), 2px 2px 0 rgba(0, 0, 0, 0.25);
+  /* The corner grip. */
+  resize: both;
+  overflow: hidden;
+}
+
+.dt-titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 3px 3px 6px;
+  background: var(--dt-title-idle);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dt-window--active .dt-titlebar {
+  background: linear-gradient(to right, var(--dt-title), #2f6fd0);
+}
+
+.dt-window--dragging .dt-titlebar {
+  cursor: grabbing;
+}
+
+/* While a window is dragged, an iframe under the pointer must not take the events. */
+.dt-desktop:has(.dt-window--dragging) iframe {
+  pointer-events: none;
+}
+
+.dt-titlebar-icon {
+  flex: none;
+  display: flex;
+  padding: 1px;
+  background: #ffffff;
+  color: #111111;
+}
+
+.dt-titlebar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The bar under an editor: a sunken field holding hub-client's sync
+   badge, recolored through its tokens. The right side is left clear for
+   the window's resize grip. */
+.dt-statusbar {
+  flex: none;
+  display: flex;
+  margin-top: 3px;
+  padding-right: 16px;
+}
+
+.dt-statusbar-sync {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid;
+  border-color: var(--dt-shadow) var(--dt-light) var(--dt-light) var(--dt-shadow);
+  --editor-text-dim: #111111;
+  --editor-text: #111111;
+}
+
+.dt-close {
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1;
+  color: #111111;
+  background: var(--dt-face);
+  border: 1px solid;
+  border-color: var(--dt-light) var(--dt-dark) var(--dt-dark) var(--dt-light);
+  cursor: pointer;
+}
+
+.dt-close:active {
+  border-color: var(--dt-dark) var(--dt-light) var(--dt-light) var(--dt-dark);
+}
+
+.dt-window-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 3px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: #ffffff;
+  border: 1px solid;
+  border-color: var(--dt-shadow) var(--dt-light) var(--dt-light) var(--dt-shadow);
+  user-select: text;
+}
+
+/* hub-client's settings, restyled through its theme tokens alone: a grey
+   dialog face, flat rows, and square boxes checked in the title-bar navy. */
+.dt-settings {
+  flex: 1;
+  background: var(--dt-face);
+  user-select: none;
+
+  --bg-subtle: var(--dt-face);
+  --input-bg-alpha: #dfe2e5;
+  --bg-input: #ffffff;
+  --border-color: var(--dt-shadow);
+  --posit-teal: var(--dt-title);
+  --editor-text: #111111;
+  --editor-text-muted: #3f4347;
+  --radius-sm: 0;
+  --radius-xs: 0;
+  --focus-ring: 1px dotted var(--dt-dark);
+  --focus-ring-offset: 2px;
+}
+
+.dt-sync {
+  flex: 1;
+  background: var(--dt-face);
+}
+
+/* ---- Taskbar ---- */
+
+.dt-taskbar {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  background: var(--dt-face);
+  border-top: 1px solid var(--dt-light);
+}
+
+.dt-start,
+.dt-task {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--dt-face);
+  border: 1px solid;
+  border-color: var(--dt-light) var(--dt-dark) var(--dt-dark) var(--dt-light);
+  cursor: pointer;
+}
+
+.dt-start {
+  flex: none;
+  font-weight: 700;
+}
+
+.dt-start--open,
+.dt-task--active {
+  background: #dfe2e5;
+  border-color: var(--dt-dark) var(--dt-light) var(--dt-light) var(--dt-dark);
+}
+
+.dt-task--active {
+  font-weight: 700;
+}
+
+.dt-tasks {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.dt-task {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+
+.dt-task span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dt-tray {
+  flex: none;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 1px solid;
+  border-color: var(--dt-shadow) var(--dt-light) var(--dt-light) var(--dt-shadow);
+}
+
+/* ---- Start menu ---- */
+
+.dt-start-menu {
+  position: absolute;
+  left: 4px;
+  bottom: 38px;
+  z-index: 100000;
+  width: 260px;
+  display: flex;
+  background: var(--dt-face);
+  border: 1px solid;
+  border-color: var(--dt-light) var(--dt-dark) var(--dt-dark) var(--dt-light);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.dt-start-banner {
+  flex: none;
+  padding: 8px 4px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #ffffff;
+  background: var(--dt-title);
+}
+
+.dt-start-items {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+
+.dt-start-items > button,
+.dt-start-items > a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.dt-start-items > button:hover,
+.dt-start-items > a:hover {
+  background: var(--dt-title);
+  color: #ffffff;
+}
+
+.dt-start-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.dt-start-status:hover {
+  background: #dfe2e5;
+}
+
+.dt-start-items hr {
+  width: 100%;
+  margin: 4px 0;
+  border: none;
+  border-top: 1px solid var(--dt-shadow);
+  border-bottom: 1px solid var(--dt-light);
+}

@@ -46,12 +46,51 @@ pub struct PublishInput {
     /// Configured `website.site-url`, if any. Providers that
     /// publish to GitHub Pages prefer this over a derived URL.
     pub site_url: Option<String>,
+
+    /// The path whose `_publish.yml` entry this publish reads and
+    /// writes: `project_dir` for a site, the document file for a
+    /// single document (Q1's `source` argument to
+    /// `writePublishDeployment`).
+    pub source: PathBuf,
+
+    /// Provider-specific options, as a JSON object. The CLI layer
+    /// builds it from the provider's own subcommand flags merged over
+    /// `_quarto.yml`'s `publish.<provider>.*` keys (CLI wins; see
+    /// [`crate::config::merge_provider_options`]). Each provider
+    /// deserializes it into its own typed struct; unknown keys are
+    /// the provider's call. `Null` when there are none.
+    ///
+    /// Untyped on purpose: a typed associated type would break the
+    /// trait's dyn-compatibility, and JSON crosses the future WASM/JS
+    /// provider bridge unchanged.
+    #[serde(default)]
+    pub provider_options: serde_json::Value,
+}
+
+impl PublishInput {
+    /// Deserialize [`Self::provider_options`] into a provider's own
+    /// options struct. `Null` deserializes as an empty object, so a
+    /// struct whose fields all have defaults always succeeds when no
+    /// options were given.
+    pub fn provider_options_as<T: serde::de::DeserializeOwned>(
+        &self,
+        provider: &'static str,
+    ) -> Result<T, PublishError> {
+        let value = match &self.provider_options {
+            serde_json::Value::Null => serde_json::Value::Object(Default::default()),
+            v => v.clone(),
+        };
+        serde_json::from_value(value).map_err(|e| PublishError::UnableToPublish {
+            provider,
+            message: format!("invalid {provider} options: {e}"),
+        })
+    }
 }
 
 /// Document kind being published.
 ///
-/// In Phase 1 only `Site` is exercised end-to-end; `Document` is
-/// reserved for follow-up work.
+/// `Site` for real projects (a `_quarto.yml` was found); `Document`
+/// for a single-file render with no enclosing project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PublishKind {
@@ -300,6 +339,34 @@ pub enum PublishEvent {
     /// Free-form provider message, useful for things like the gh-
     /// pages "switch source branch" nudge.
     Note { message: String },
+    /// A diagnostic with a severity and (usually) a code. Unlike a
+    /// [`PublishEvent::Note`], a coded diagnostic can be silenced with
+    /// the project's `diagnostics:` policy, and `--quiet` hides only
+    /// the `info` / `note` ones. Codes in the `Q-29` (publish)
+    /// subsystem live in [`crate::diagnostics`].
+    Diagnostic {
+        diagnostic: quarto_error_reporting::DiagnosticMessage,
+    },
+}
+
+impl PublishEvent {
+    /// Wrap a diagnostic as an event.
+    pub fn diagnostic(diagnostic: quarto_error_reporting::DiagnosticMessage) -> Self {
+        Self::Diagnostic { diagnostic }
+    }
+
+    /// Whether `--quiet` hides this event. Progress events and free-form
+    /// notes are hidden, and so are `info` / `note` diagnostics. Warnings
+    /// and errors are always shown.
+    pub fn hidden_by_quiet(&self) -> bool {
+        use quarto_error_reporting::DiagnosticKind;
+        match self {
+            PublishEvent::Diagnostic { diagnostic } => {
+                matches!(diagnostic.kind, DiagnosticKind::Info | DiagnosticKind::Note)
+            }
+            _ => true,
+        }
+    }
 }
 
 /// Errors a provider can surface.

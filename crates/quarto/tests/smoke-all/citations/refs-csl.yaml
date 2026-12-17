@@ -1,0 +1,11 @@
+---
+references:
+- id: lamport94
+  type: book
+  title: A Document Preparation System
+  author:
+  - family: Lamport
+    given: Leslie
+  issued:
+    date-parts: [[1994]]
+...

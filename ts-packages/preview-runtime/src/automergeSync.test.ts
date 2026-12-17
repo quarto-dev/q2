@@ -8,14 +8,19 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
+import { RECORD_MIME_TYPE } from '@quarto/quarto-automerge-schema';
 import type { FileEntry, Patch, SyncClient } from '@quarto/quarto-sync-client';
 import {
   setSyncHandlers,
   isConnected,
+  getBinaryDocById,
   getFileContent,
   getRepo,
+  getSyncClient,
   getDocInventory,
   applyEditorOperations,
+  disconnect,
+  stopNetwork,
   isFileBinary,
   setImmediateFileChangeCallback,
   importProjectFromZip,
@@ -24,6 +29,7 @@ import {
   _getCallbacksForTesting,
 } from './automergeSync';
 import { createMockSyncClient, type MockSyncClient } from './test-utils/mockSyncClient';
+import { isWasmReady, vfsClear } from './wasmRenderer';
 
 // Mock the wasmRenderer module to avoid WASM initialization
 vi.mock('./wasmRenderer', () => ({
@@ -32,6 +38,7 @@ vi.mock('./wasmRenderer', () => ({
   vfsRemoveFile: vi.fn(),
   vfsClear: vi.fn(),
   initWasm: vi.fn().mockResolvedValue(undefined),
+  isWasmReady: vi.fn(() => true),
 }));
 
 describe('automergeSync', () => {
@@ -75,6 +82,19 @@ describe('automergeSync', () => {
     it('getRepo is null and getDocInventory is empty', () => {
       expect(getRepo()).toBeNull();
       expect(getDocInventory()).toEqual([]);
+    });
+
+    it('getSyncClient is null', () => {
+      expect(getSyncClient()).toBeNull();
+    });
+
+    it('disconnects without touching the VFS before WASM initializes', async () => {
+      vi.mocked(isWasmReady).mockReturnValue(false);
+
+      await disconnect();
+      await disconnect({ flush: true });
+
+      expect(vfsClear).not.toHaveBeenCalled();
     });
   });
 
@@ -143,6 +163,21 @@ describe('automergeSync', () => {
       expect(getRepo()).toBe(mockClient.getRepo());
     });
 
+    it('getSyncClient returns the active client without reconstructing it', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      expect(getSyncClient()).toBe(mockClient);
+    });
+
+    it('stopNetwork keeps the open project and the VFS', async () => {
+      await mockClient.connect('ws://test', 'automerge:test');
+      vi.mocked(vfsClear).mockClear();
+
+      stopNetwork();
+
+      expect(getFileContent('index.qmd')).toBe('# Hello World');
+      expect(vfsClear).not.toHaveBeenCalled();
+    });
+
     it('getDocInventory delegates to the live client', async () => {
       await mockClient.connect('ws://test', 'automerge:test');
       const inventory = getDocInventory();
@@ -195,6 +230,22 @@ describe('automergeSync', () => {
 
       expect(getFileContent('old-name.qmd')).toBeNull();
       expect(getFileContent('new-name.qmd')).toBe('# Content');
+    });
+  });
+
+  describe('getBinaryDocById with an engine-record payload (EXR-13)', () => {
+    it('returns a record doc\'s bytes and MIME type unchanged', async () => {
+      const content = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3]);
+      const stub = {
+        getBinaryDocById: vi.fn(async () => ({ content, mimeType: RECORD_MIME_TYPE })),
+      };
+      _setClientForTesting(stub as unknown as SyncClient);
+
+      const doc = await getBinaryDocById('rec-1');
+
+      expect(stub.getBinaryDocById).toHaveBeenCalledWith('rec-1');
+      expect(doc?.mimeType).toBe(RECORD_MIME_TYPE);
+      expect(doc?.content).toBe(content);
     });
   });
 

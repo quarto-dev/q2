@@ -13,7 +13,9 @@ import {
   generateAnonymousName,
   isValidHexColor,
   isValidUserName,
+  MAX_USER_NAME_LENGTH,
 } from './storage';
+import { putRecord } from './storage/db';
 
 /**
  * Derive a stable Automerge author id from the local user id.
@@ -68,7 +70,7 @@ export async function getUserIdentity(): Promise<UserSettings> {
     updatedAt: now,
   };
 
-  await db.put(STORES.USER_SETTINGS, defaultSettings);
+  await putRecord(db, STORES.USER_SETTINGS, defaultSettings);
   return defaultSettings;
 }
 
@@ -82,7 +84,7 @@ export async function updateUserName(name: string): Promise<UserSettings> {
   const trimmedName = name.trim();
 
   if (!isValidUserName(trimmedName)) {
-    throw new Error('Invalid user name: must be 1-50 characters');
+    throw new Error(`Invalid user name: must be 1-${MAX_USER_NAME_LENGTH} characters`);
   }
 
   const db = await getDb();
@@ -94,7 +96,7 @@ export async function updateUserName(name: string): Promise<UserSettings> {
     updatedAt: new Date().toISOString(),
   };
 
-  await db.put(STORES.USER_SETTINGS, updated);
+  await putRecord(db, STORES.USER_SETTINGS, updated);
   return updated;
 }
 
@@ -118,7 +120,7 @@ export async function updateUserColor(color: string): Promise<UserSettings> {
     updatedAt: new Date().toISOString(),
   };
 
-  await db.put(STORES.USER_SETTINGS, updated);
+  await putRecord(db, STORES.USER_SETTINGS, updated);
   return updated;
 }
 
@@ -142,7 +144,7 @@ export async function resetUserIdentity(): Promise<UserSettings> {
     updatedAt: now,
   };
 
-  await db.put(STORES.USER_SETTINGS, newSettings);
+  await putRecord(db, STORES.USER_SETTINGS, newSettings);
   return newSettings;
 }
 

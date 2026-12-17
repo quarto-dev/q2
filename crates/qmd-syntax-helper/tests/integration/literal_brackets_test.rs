@@ -251,3 +251,55 @@ fn escaped_output_renders_the_brackets_literally() {
         "the escaped form must not produce a span, got:\n{html}"
     );
 }
+
+// ---------------------------------------------------------------------
+// Q-2-49: the renderer's warning this rule fixes
+// ---------------------------------------------------------------------
+
+fn check_codes(source: &str) -> Vec<Option<String>> {
+    let rm = ResourceManager::new().unwrap();
+    let test_file = rm.temp_dir().join("test.qmd");
+    fs::write(&test_file, source).unwrap();
+
+    let registry = RuleRegistry::new().unwrap();
+    let rule = registry.get("literal-brackets").unwrap();
+    rule.check(&test_file, false)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.error_code)
+        .collect()
+}
+
+#[test]
+fn lone_brackets_are_tagged_q_2_49() {
+    assert_eq!(
+        check_codes("Requires [Version TBD] or later.\n"),
+        vec![Some("Q-2-49".to_string())]
+    );
+}
+
+#[test]
+fn findings_the_renderer_reports_as_q_2_45_are_not_tagged_q_2_49() {
+    // An empty image and both halves of an undefined `[a][b]` are reference
+    // uses (Q-2-45) to the renderer, not lone brackets.
+    assert_eq!(check_codes("See ![alt] here.\n"), vec![None]);
+    assert_eq!(check_codes("See [a][b] here.\n"), vec![None, None]);
+}
+
+#[test]
+fn leaves_an_explicit_empty_attribute_block_alone() {
+    // GH #1188: `[text]{}` parses like a bare span, but the author asked for
+    // a span; the renderer does not warn, so escaping would be wrong.
+    let src = "Keep [this]{} as a span.\n";
+    assert_eq!(convert(src), src);
+    assert_eq!(check_count(src), 0);
+}
+
+#[test]
+fn leaves_editorial_commented_ranges_alone() {
+    // `[range [>> note]]` is editorial-marks syntax the marks transforms
+    // consume; escaping it would turn the comment into visible text.
+    let src = "A [range of text [>> a reviewer note]] here.\n";
+    assert_eq!(convert(src), src);
+    assert_eq!(check_count(src), 0);
+}

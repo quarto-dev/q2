@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/callouts.pptx",
-    "size": 31993,
-    "sha256": "21f9e225a3f1c7378ba8e85f9a02e36083862085be2f0db3a89016aead7e9bee"
+    "size": 31985,
+    "sha256": "5eac63e68b4836fef0ef2bbb72f316dc173bc37c920bb968b8cb20600be5130f"
   },
   {
     "path": "env.json",
-    "size": 8612,
-    "sha256": "b1bd1b2fec4096ee7c5dd45c0d84b28df27a33031dbe66a151dad38115f6f2d7"
+    "size": 9817,
+    "sha256": "95b94a26b8d208d01b3822da22f638d81375a487754c819864cb2700c2c701dc"
   },
   {
     "path": "fs/__q2_doc__/callouts.qmd",
@@ -26,17 +26,17 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 46541,
-    "sha256": "bfecde3326f759af7cb22126f25b85f63e36a4d8595204e854c9214fe48cb6bb"
+    "size": 47874,
+    "sha256": "c2dd1e2b8b211c4683b414dd166e746d8d966c9693776101a782de6827a86160"
   },
   {
     "path": "meta.json",
     "size": 182,
-    "sha256": "5f585966ad35b8c6dbee31f3ec2cf68dec781c515c92d78c86987c2a2ff91be3"
+    "sha256": "c71e080a24857adcdf0fba9ea0038e54bd20ed274b94bc9c950f66bbc8de52bf"
   },
   {
     "path": "reference/callouts.pptx",
-    "size": 31993,
-    "sha256": "21f9e225a3f1c7378ba8e85f9a02e36083862085be2f0db3a89016aead7e9bee"
+    "size": 31985,
+    "sha256": "5eac63e68b4836fef0ef2bbb72f316dc173bc37c920bb968b8cb20600be5130f"
   }
 ]

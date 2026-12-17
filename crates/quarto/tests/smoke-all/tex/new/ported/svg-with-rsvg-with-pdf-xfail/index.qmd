@@ -1,0 +1,19 @@
+---
+title: "SVG to PDF, pre-converted PDF exists"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 2)
+format: pdf
+keep-tex: true
+_quarto:
+  tests:
+    run:
+      requires: [rsvg-convert]
+    pdf:
+      # Quarto 1 reports this message at INFO; q2 reports the warning that the
+      # filter emits (warn() in pdf-images.lua), so the level here is WARN.
+      noErrors: default
+      printsMessage:
+        level: WARN
+        regex: 'Skipping SVG conversion .* because output file already exists'
+---
+
+![Test SVG image with pre-converted PDF](simple-svg.svg)

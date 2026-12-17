@@ -151,9 +151,9 @@ pub fn process_uri_autolink(
     // Add leading space if present
     if let Some(space_range) = leading_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }
@@ -182,30 +182,32 @@ pub fn process_uri_autolink(
     let mut attr = (String::new(), vec![], LinkedHashMap::new());
     attr.1.push(class.to_string());
 
-    result.push(Inline::Link(Link {
+    result.push(Inline::Link(Box::new(Link {
         content: vec![Inline::Str(Str {
             text: display_text.to_string(),
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                autolink_range.clone(),
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &autolink_range,
+                context,
             ),
         })],
-        attr,
+        attr: attr.into(),
         target: (target, String::new()),
-        source_info: quarto_source_map::SourceInfo::from_range(
-            context.current_file_id(),
-            autolink_range,
+        source_info: crate::pandoc::location::range_to_source_info_with_context(
+            &autolink_range,
+            context,
         ),
-        attr_source: crate::pandoc::attr::AttrSourceInfo::empty(),
+        // The `uri`/`email` class is synthesized; a `None` placeholder keeps
+        // the sidecar aligned with attr.1 (bd-nq3ed2im).
+        attr_source: crate::pandoc::attr::AttrSourceInfo::new(None, vec![None], Vec::new()),
         target_source: crate::pandoc::attr::TargetSourceInfo::empty(),
-    }));
+    })));
 
     // Add trailing space if present
     if let Some(space_range) = trailing_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }
@@ -227,7 +229,7 @@ fn raw_html_fallback(
     error_collector: &mut DiagnosticCollector,
 ) -> PandocNativeIntermediate {
     let trimmed_source_info =
-        quarto_source_map::SourceInfo::from_range(context.current_file_id(), autolink_range);
+        crate::pandoc::location::range_to_source_info_with_context(&autolink_range, context);
 
     let msg = DiagnosticMessageBuilder::warning("HTML element converted to raw HTML")
         .with_code("Q-2-9")
@@ -241,24 +243,24 @@ fn raw_html_fallback(
 
     if let Some(space_range) = leading_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }
 
-    result.push(Inline::RawInline(RawInline {
+    result.push(Inline::RawInline(Box::new(RawInline {
         format: "html".to_string(),
         text: autolink_text.to_string(),
         source_info: trimmed_source_info,
-    }));
+    })));
 
     if let Some(space_range) = trailing_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }

@@ -1,0 +1,23 @@
+---
+title: Section numbering depth
+format: latex
+number-sections: true
+number-depth: 2
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\setcounter\{secnumdepth\}\{2\}'
+          - '\\section\{One\}'
+          - '\\subsection\{Two\}'
+          - '\\subsubsection\{Three\}'
+        -
+          - 'secnumdepth\}\{-\\maxdimen'
+---
+
+# One
+
+## Two
+
+### Three

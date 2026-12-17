@@ -16,7 +16,9 @@
 //!    `_language*.yml` catalog (subtag walk), the project-root
 //!    `_language.yml` (+ `_language-<tag>.yml` siblings, projects only),
 //!    and the user `language:` value (inline map, or a path to a YAML file
-//!    resolved against the document directory, then the project root);
+//!    resolved against the file that declared it, + its `<stem>-<tag>.yml`
+//!    siblings);
+//!    then, on top, the `crossref.<type>-title` / `-prefix` options;
 //! 3. injects the resolved table into `doc.ast.meta` at **`quarto.language`**
 //!    as literal string scalars.
 //!
@@ -33,9 +35,10 @@ use pampa::utils::diagnostic_collector::DiagnosticCollector;
 use quarto_error_reporting::DiagnosticMessageBuilder;
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
+use yaml_rust2::Yaml;
 
 use crate::language::{
-    LanguageTerms, StructuredTermLayer, language_subtag_prefixes, parse_language_file,
+    LanguageTerms, StructuredTermLayer, TermEntry, language_subtag_prefixes, parse_language_file,
     parse_term_file, resolve_language, structured_layer_from_config,
 };
 use crate::stage::{PipelineData, PipelineDataKind, PipelineError, PipelineStage, StageContext};
@@ -110,9 +113,11 @@ impl PipelineStage for LanguageResolveStage {
                     if let Some(path_str) = value.as_plain_text()
                         && let Some(layer) = load_language_file(
                             ctx,
+                            &doc.source_context,
                             &doc.path,
                             &path_str,
                             &value.source_info,
+                            &lang,
                             &mut collector,
                         )
                     {
@@ -122,12 +127,62 @@ impl PipelineStage for LanguageResolveStage {
             }
         }
 
+        // `crossref.<type>-title` / `crossref.<type>-prefix` options: top
+        // precedence, as in Quarto 1 where the crossref option overrides the
+        // language default (GH #1317).
+        if let Some(layer) = doc
+            .ast
+            .meta
+            .get("crossref")
+            .and_then(crossref_options_layer)
+        {
+            layers.push(layer);
+        }
+
         let terms = resolve_language(&lang, &layers);
         inject_quarto_language(&mut doc.ast.meta, &terms);
 
         ctx.diagnostics.extend(collector.into_diagnostics());
         Ok(PipelineData::DocumentAst(doc))
     }
+}
+
+/// Maps the `crossref:` options `<type>-title` and `<type>-prefix` to the
+/// `crossref-<type>-title` / `crossref-<type>-prefix` terms. Non-string
+/// values are skipped (schema validation reports them); a YAML empty string
+/// (parsed as Null) is an empty term, so `fig-prefix: ""` suppresses the
+/// prefix.
+fn crossref_options_layer(crossref: &ConfigValue) -> Option<StructuredTermLayer> {
+    let ConfigValueKind::Map(entries) = &crossref.value else {
+        return None;
+    };
+    let mut layer = StructuredTermLayer::default();
+    for entry in entries {
+        if !(entry.key.ends_with("-title") || entry.key.ends_with("-prefix")) {
+            continue;
+        }
+        let text = if matches!(
+            entry.value.value,
+            ConfigValueKind::Scalar {
+                yaml: Yaml::Null,
+                ..
+            }
+        ) {
+            Some(String::new())
+        } else {
+            entry.value.as_plain_text()
+        };
+        if let Some(value) = text {
+            layer.terms.insert(
+                format!("crossref-{}", entry.key),
+                TermEntry {
+                    value,
+                    source: entry.value.source_info.clone(),
+                },
+            );
+        }
+    }
+    (!layer.terms.is_empty()).then_some(layer)
 }
 
 /// Loads the project-root `_language.yml` (plus `_language-<prefix>.yml`
@@ -159,9 +214,31 @@ fn project_root_layer(
             return None;
         }
     };
-    // Sibling `_language-<prefix>.yml` files act as per-language sublayers.
+    add_sibling_sublayers(ctx, &base_path, lang, &mut layer, collector);
+    Some(layer)
+}
+
+/// Adds the per-language siblings of a language file as sublayers: for
+/// `<dir>/<stem>.<ext>`, each `<dir>/<stem>-<prefix>.<ext>` along the subtag
+/// walk of `lang` (Q1: `_language-fr.yml` next to `_language.yml`). A sibling
+/// that cannot be read or parsed is a warning and is skipped.
+fn add_sibling_sublayers(
+    ctx: &StageContext,
+    base_path: &std::path::Path,
+    lang: &str,
+    layer: &mut StructuredTermLayer,
+    collector: &mut DiagnosticCollector,
+) {
+    let (Some(dir), Some(stem)) = (base_path.parent(), base_path.file_stem()) else {
+        return;
+    };
+    let stem = stem.to_string_lossy();
+    let ext = base_path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     for prefix in language_subtag_prefixes(lang) {
-        let sibling = ctx.project.dir.join(format!("_language-{prefix}.yml"));
+        let sibling = dir.join(format!("{stem}-{prefix}{ext}"));
         if !ctx.runtime.is_file(&sibling).unwrap_or(false) {
             continue;
         }
@@ -183,40 +260,43 @@ fn project_root_layer(
             }
         }
     }
-    Some(layer)
 }
 
 /// Loads a user-specified `language: <file>.yml`, resolving the path against
-/// the document directory first, then the project root. A missing or
-/// malformed file is an **error** diagnostic (the config asked for a file
-/// that cannot be honored); resolution continues with the shipped terms.
+/// the file that declared it (`crate::config_paths`; the document directory
+/// when the value has no usable span), plus its `<stem>-<prefix>.yml`
+/// siblings (see [`add_sibling_sublayers`]). A missing or malformed file is an
+/// **error** diagnostic (the config asked for a file that cannot be
+/// honored); resolution continues with the shipped terms.
 fn load_language_file(
     ctx: &StageContext,
+    source_context: &quarto_source_map::SourceContext,
     doc_path: &std::path::Path,
     path_str: &str,
     declared_at: &SourceInfo,
+    lang: &str,
     collector: &mut DiagnosticCollector,
 ) -> Option<StructuredTermLayer> {
-    let doc_dir = doc_path
-        .parent()
-        .map_or_else(|| ctx.project.dir.clone(), |p| p.to_path_buf());
-    let candidates = [doc_dir.join(path_str), ctx.project.dir.join(path_str)];
-    let Some(path) = candidates
-        .iter()
-        .find(|p| ctx.runtime.is_file(p).unwrap_or(false))
-    else {
+    let path_ctx = crate::config_paths::PathCtx::for_document(
+        Some(source_context),
+        &ctx.project.dir,
+        doc_path,
+    );
+    let path =
+        crate::config_paths::resolve_config_path_str(path_str, declared_at, &path_ctx).file();
+    let Some(path) = path.filter(|p| ctx.runtime.is_file(p).unwrap_or(false)) else {
         collector.add(
             DiagnosticMessageBuilder::error(format!(
                 "specified `language` file does not exist: {path_str}"
             ))
-            .add_hint("Is the path relative to the document (or the project root)?")
+            .add_hint("The path is relative to the file that declares it; a leading `/` means the project root.")
             .with_location(declared_at.clone())
             .build(),
         );
         return None;
     };
     let filename = path.to_string_lossy().to_string();
-    let content = match ctx.runtime.file_read_string(path) {
+    let content = match ctx.runtime.file_read_string(&path) {
         Ok(content) => content,
         Err(e) => {
             collector.add(
@@ -228,7 +308,10 @@ fn load_language_file(
         }
     };
     match parse_language_file(&content, &filename, collector) {
-        Ok(layer) => Some(layer),
+        Ok(mut layer) => {
+            add_sibling_sublayers(ctx, &path, lang, &mut layer, collector);
+            Some(layer)
+        }
         Err(e) => {
             collector.add(
                 DiagnosticMessageBuilder::error(e.to_string())

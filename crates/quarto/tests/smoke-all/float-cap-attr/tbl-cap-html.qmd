@@ -1,0 +1,26 @@
+---
+title: "tbl-cap on a lone-table div is the caption"
+# Plan 2.2 (LaTeX fix plans epic), bd-ac7yd9vu. `tbl-cap` on a float div is the
+# caption in Q1 for every format; q2 rendered `quarto-uncaptioned` and leaked
+# `data-tbl-cap`.
+_quarto:
+  tests:
+    html:
+      ensureHtmlElements:
+        - - 'div#tbl-x.quarto-float figcaption#tbl-x-caption'
+          - 'a.quarto-xref[href="#tbl-x"]'
+        - - 'div#tbl-x.quarto-uncaptioned'
+          - 'figcaption.quarto-uncaptioned'
+          - '[data-tbl-cap]'
+      ensureFileRegexMatches:
+        - - 'My <em>caption</em>'
+        - []
+---
+
+::: {#tbl-x tbl-cap="My *caption*"}
+| a | b |
+|---|---|
+| 1 | 2 |
+:::
+
+See @tbl-x.

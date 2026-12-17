@@ -51,6 +51,43 @@ pub enum DiskWritePolicy {
     ReadOnly,
 }
 
+/// Which index entries a sync may read from or write to disk.
+///
+/// The index maps paths to documents, and whoever may sync the project
+/// may add entries. Containment in the project root is always enforced;
+/// this decides what else an entry must satisfy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IndexPaths {
+    /// Any path inside the project root. For an index that only local
+    /// clients of this hub write.
+    #[default]
+    Any,
+    /// Only paths that discovery classifies as project files
+    /// ([`crate::discovery::classify`]): no hidden or ignored directories,
+    /// and known extensions only. For an index that remote collaborators
+    /// write (an upstream project). Without it an entry named `.env`
+    /// would upload that file, and one named `.Rprofile` would create it.
+    ProjectFiles,
+}
+
+impl IndexPaths {
+    /// Whether a sync may touch the file at index key `key`.
+    pub fn allows(self, key: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::ProjectFiles => crate::discovery::classify(Path::new(key)).is_some(),
+        }
+    }
+}
+
+/// Whether `path` exists and resolves, symlinks followed, to a location
+/// inside `real_root` (the canonicalized project root). The one rule for
+/// what a sync may read: a symlink to another project file is synced, and
+/// one that leaves the project, at any level of the path, is not.
+pub(crate) fn resolves_inside(real_root: &Path, path: &Path) -> bool {
+    std::fs::canonicalize(path).is_ok_and(|real| real.starts_with(real_root))
+}
+
 /// Synchronize a single document with its corresponding filesystem file.
 ///
 /// This implements the unified sync algorithm:
@@ -141,7 +178,7 @@ pub fn sync_document(
             // 3. Fork at sync checkpoint (with fallback if fork_at fails)
             let mut forked = doc.fork_at(&last_sync_heads).unwrap_or_else(|e| {
                 warn!(
-                    doc_id = %doc_id,
+                    path = %file_path.display(),
                     error = %e,
                     "fork_at failed, falling back to current state"
                 );
@@ -154,8 +191,8 @@ pub fn sync_document(
                 .map_err(|e| Error::Sync(format!("failed to get text object: {:?}", e)))?
                 .ok_or_else(|| {
                     Error::Sync(format!(
-                        "document {} has no text field - was it initialized correctly?",
-                        doc_id
+                        "the document for {} has no text field - was it initialized correctly?",
+                        file_path.display()
                     ))
                 })?
                 .1;
@@ -271,7 +308,6 @@ pub fn sync_document(
         }
         Err(e) => {
             warn!(
-                doc_id = %doc_id,
                 path = %file_path.display(),
                 error = %e,
                 "Sync failed"
@@ -341,8 +377,8 @@ pub fn sync_binary_document(
             // Document changed, filesystem unchanged -> write doc to filesystem
             let content = read_binary_content(doc).ok_or_else(|| {
                 Error::Sync(format!(
-                    "failed to read binary content from document {}",
-                    doc_id
+                    "failed to read binary content from the document for {}",
+                    file_path.display()
                 ))
             })?;
             let hash = doc_hash.unwrap_or_else(|| compute_hash(&content));
@@ -440,7 +476,6 @@ pub fn sync_binary_document(
         }
         Err(e) => {
             warn!(
-                doc_id = %doc_id,
                 path = %file_path.display(),
                 error = %e,
                 "Binary sync failed"
@@ -504,10 +539,12 @@ pub async fn sync_file_by_path(
     project_root: &Path,
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
+    paths: IndexPaths,
 ) -> Result<Option<SyncResult>> {
     // Convert absolute path to relative path for index lookup
     let relative_path = match file_path.strip_prefix(project_root) {
-        Ok(rel) => rel.to_string_lossy().to_string(),
+        // Index keys are `/`-separated on every platform (GH #1349); a native key never matches.
+        Ok(rel) => quarto_util::to_forward_slashes(rel),
         Err(_) => {
             debug!(
                 path = %file_path.display(),
@@ -517,6 +554,11 @@ pub async fn sync_file_by_path(
             return Ok(None);
         }
     };
+
+    if !paths.allows(&relative_path) {
+        debug!(path = %relative_path, "Not a project file, skipping sync");
+        return Ok(None);
+    }
 
     // Look up document ID in index
     let doc_id_str = match index.get_file(&relative_path) {
@@ -542,15 +584,29 @@ pub async fn sync_file_by_path(
     let doc_handle = match repo.find(doc_id).await {
         Ok(Some(handle)) => handle,
         Ok(None) => {
+            // Not the id: to an authenticated upstream it is a bearer
+            // token, so it stays out of errors and logs.
             return Err(Error::Sync(format!(
-                "document {} not found in repo for file {}",
-                doc_id_str, relative_path
+                "the document for {relative_path} was not found in the repo"
             )));
         }
         Err(_stopped) => {
             return Err(Error::Sync("repo is stopped".to_string()));
         }
     };
+
+    // Symlink-escape check, mirroring sync_all_documents: a tracked file
+    // replaced by a symlink whose target leaves the root must not be read
+    // into the document.
+    let contained = std::fs::canonicalize(project_root)
+        .is_ok_and(|real_root| resolves_inside(&real_root, file_path));
+    if !contained {
+        warn!(
+            path = %file_path.display(),
+            "File path resolves outside project root, skipping"
+        );
+        return Ok(None);
+    }
 
     // Sync the document (auto-detects text vs binary)
     let result = sync_document_auto(&doc_handle, file_path, sync_state, policy)?;
@@ -617,6 +673,7 @@ pub async fn sync_all_documents(
     project_root: &Path,
     sync_state: &mut SyncState,
     policy: DiskWritePolicy,
+    paths: IndexPaths,
 ) -> SyncAllResult {
     let mut result = SyncAllResult::default();
 
@@ -644,6 +701,15 @@ pub async fn sync_all_documents(
             result.rejected += 1;
             continue;
         };
+
+        // Before any disk access: an entry that does not name a project
+        // file is neither read (its local file would be uploaded) nor
+        // written.
+        if !paths.allows(file_path_str) {
+            debug!(path = %file_path_str, "Index path is not a project file, leaving it alone");
+            result.unsupported.push(file_path_str.clone());
+            continue;
+        }
 
         // Check if file exists. A missing disk file under an index entry is
         // one of two things, distinguished by the sync checkpoint:
@@ -676,7 +742,6 @@ pub async fn sync_all_documents(
                     Ok(id) => id,
                     Err(e) => {
                         warn!(
-                            doc_id = %doc_id_str,
                             error = %e,
                             "Invalid document ID in index, skipping"
                         );
@@ -693,7 +758,6 @@ pub async fn sync_all_documents(
                     Ok(None) => {
                         warn!(
                             path = %file_path_str,
-                            doc_id = %doc_id_str,
                             "Document not found in repo, skipping sync"
                         );
                         result.errors.push(SyncError {
@@ -717,7 +781,6 @@ pub async fn sync_all_documents(
                     Ok(CreateFileOutcome::Created) => {
                         info!(
                             path = %file_path_str,
-                            doc_id = %doc_id_str,
                             "Created new file on disk from VFS document"
                         );
                         result.automerge_changed += 1;
@@ -729,7 +792,6 @@ pub async fn sync_all_documents(
                     Err(e) => {
                         warn!(
                             path = %file_path_str,
-                            doc_id = %doc_id_str,
                             error = %e,
                             "Failed to create file from VFS document"
                         );
@@ -748,7 +810,6 @@ pub async fn sync_all_documents(
                 if sync_state.has_checkpoint(doc_id_str) {
                     warn!(
                         path = %file_path_str,
-                        doc_id = %doc_id_str,
                         "File not found on disk, skipping sync"
                     );
                 } else {
@@ -768,7 +829,6 @@ pub async fn sync_all_documents(
             Ok(id) => id,
             Err(e) => {
                 warn!(
-                    doc_id = %doc_id_str,
                     error = %e,
                     "Invalid document ID in index, skipping"
                 );
@@ -787,7 +847,6 @@ pub async fn sync_all_documents(
             Ok(None) => {
                 warn!(
                     path = %file_path_str,
-                    doc_id = %doc_id_str,
                     "Document not found in repo, skipping sync"
                 );
                 result.errors.push(SyncError {
@@ -813,13 +872,10 @@ pub async fn sync_all_documents(
         // window. `.exists()` above guarantees the target exists, so plain
         // canonicalize suffices. Rejects keys traversing a symlink that
         // points outside the root.
-        match std::fs::canonicalize(&file_path) {
-            Ok(real) if real.starts_with(&real_root) => {}
-            _ => {
-                warn!(path = %file_path_str, "Index path resolves outside project root, rejecting");
-                result.rejected += 1;
-                continue;
-            }
+        if !resolves_inside(&real_root, &file_path) {
+            warn!(path = %file_path_str, "Index path resolves outside project root, rejecting");
+            result.rejected += 1;
+            continue;
         }
 
         // Sync the document (auto-detects text vs binary)
@@ -853,6 +909,7 @@ pub async fn sync_all_documents(
         errors = result.errors.len(),
         skipped = result.skipped,
         rejected = result.rejected,
+        unsupported = result.unsupported.len(),
         "Sync complete"
     );
 
@@ -931,8 +988,8 @@ fn create_file_from_document(
         if is_binary {
             let content = read_binary_content(doc).ok_or_else(|| {
                 Error::Sync(format!(
-                    "failed to read binary content from document {}",
-                    doc_handle.document_id()
+                    "failed to read binary content from the document for {}",
+                    file_path.display()
                 ))
             })?;
             let hash = read_content_hash(doc).unwrap_or_else(|| compute_hash(&content));
@@ -943,8 +1000,8 @@ fn create_file_from_document(
                 .map_err(|e| Error::Sync(format!("failed to get text object: {:?}", e)))?
                 .ok_or_else(|| {
                     Error::Sync(format!(
-                        "document {} has no text field - was it initialized correctly?",
-                        doc_handle.document_id()
+                        "the document for {} has no text field - was it initialized correctly?",
+                        file_path.display()
                     ))
                 })?;
             let text = doc
@@ -1000,6 +1057,10 @@ pub struct SyncAllResult {
     /// Number of index entries rejected for path containment (traversal /
     /// absolute / symlink-escape). Neither synced nor counted as changes.
     pub rejected: usize,
+
+    /// Index keys left alone because they do not name a project file
+    /// ([`IndexPaths::ProjectFiles`]). Neither read nor written.
+    pub unsupported: Vec<String>,
 
     /// Errors encountered during sync
     pub errors: Vec<SyncError>,
@@ -1111,6 +1172,37 @@ mod tests {
     // ===== contained_join lexical containment =====
 
     #[test]
+    fn project_files_only_allows_what_discovery_classifies() {
+        let paths = IndexPaths::ProjectFiles;
+        for ok in [
+            "index.qmd",
+            "chapters/intro.md",
+            "_quarto.yml",
+            "images/plot.png",
+            "refs.bib",
+            "_extensions/acme/filter.lua",
+        ] {
+            assert!(paths.allows(ok), "{ok} is a project file");
+        }
+        for bad in [
+            ".env",
+            ".Rprofile",
+            ".git/config",
+            ".git/hooks/pre-commit",
+            ".quarto/hub/hub.json",
+            ".vscode/settings.json",
+            "node_modules/pkg/readme.md",
+            "_site/index.qmd",
+            "notes.txt",
+            "Makefile",
+            "sub/.hidden/a.qmd",
+        ] {
+            assert!(!paths.allows(bad), "{bad} is not a project file");
+            assert!(IndexPaths::Any.allows(bad));
+        }
+    }
+
+    #[test]
     fn contained_join_accepts_ordinary_nested_paths() {
         let root = Path::new("/project");
         assert_eq!(
@@ -1210,6 +1302,122 @@ mod tests {
             })
             .unwrap();
         });
+    }
+
+    /// GH #1349: the watcher hands `sync_file_by_path` a native path; the index key is
+    /// `/`-separated. On POSIX a backslash in the file name stands in for the Windows separator.
+    #[tokio::test]
+    async fn sync_file_by_path_finds_a_nested_file_by_its_forward_slash_key() {
+        let temp = TempDir::new().unwrap();
+        let project_root = temp.path();
+        let file = project_root.join("d00\\f.qmd");
+        // `\` is a file-name character on Unix and a separator on Windows.
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "nested").unwrap();
+
+        let repo = create_test_repo().await;
+        let (index, _) = IndexDocument::create(&repo).await.unwrap();
+        let handle = repo.create(create_doc_with_text("nested")).await.unwrap();
+        index
+            .add_file("d00/f.qmd", &handle.document_id().to_string())
+            .unwrap();
+        let mut sync_state = SyncState::load(project_root).unwrap();
+
+        let result = sync_file_by_path(
+            &repo,
+            &index,
+            &file,
+            project_root,
+            &mut sync_state,
+            DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
+        )
+        .await
+        .unwrap();
+        assert!(
+            result.is_some(),
+            "the nested file must be found in the index"
+        );
+    }
+
+    /// Document ids are bearer tokens to an authenticated upstream, so an
+    /// error about a document does not name it.
+    #[tokio::test]
+    async fn a_missing_document_error_does_not_name_its_id() {
+        let temp = TempDir::new().unwrap();
+        let project_root = temp.path();
+        std::fs::write(project_root.join("a.qmd"), "text").unwrap();
+
+        // A real document id, from a repo this one never talks to.
+        let elsewhere = create_test_repo().await;
+        let id = elsewhere
+            .create(create_doc_with_text("x"))
+            .await
+            .unwrap()
+            .document_id()
+            .to_string();
+
+        let repo = create_test_repo().await;
+        let (index, _) = IndexDocument::create(&repo).await.unwrap();
+        index.add_file("a.qmd", &id).unwrap();
+        let mut sync_state = SyncState::load(project_root).unwrap();
+
+        let err = sync_file_by_path(
+            &repo,
+            &index,
+            &project_root.join("a.qmd"),
+            project_root,
+            &mut sync_state,
+            DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
+        )
+        .await
+        .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("a.qmd"), "{msg}");
+        assert!(!msg.contains(&id), "error names the id: {msg}");
+    }
+
+    /// A tracked file replaced by a symlink must not be read into its
+    /// document: the target may live outside the project.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sync_file_by_path_ignores_a_tracked_file_replaced_by_a_symlink() {
+        let temp = TempDir::new().unwrap();
+        let project_root = temp.path();
+        let outside = TempDir::new().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "SECRET").unwrap();
+
+        let repo = create_test_repo().await;
+        let (index, _) = IndexDocument::create(&repo).await.unwrap();
+        let handle = repo
+            .create(create_doc_with_text("Original content"))
+            .await
+            .unwrap();
+        index
+            .add_file("a.qmd", &handle.document_id().to_string())
+            .unwrap();
+
+        let file = project_root.join("a.qmd");
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), &file).unwrap();
+        let mut sync_state = SyncState::load(project_root).unwrap();
+
+        let result = sync_file_by_path(
+            &repo,
+            &index,
+            &file,
+            project_root,
+            &mut sync_state,
+            DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
+        )
+        .await
+        .unwrap();
+        assert!(
+            result.is_none(),
+            "a symlinked file must be skipped, got {result:?}"
+        );
+        assert_eq!(read_text_from_handle(&handle), "Original content");
     }
 
     #[tokio::test]
@@ -1455,6 +1663,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
 
@@ -1469,6 +1678,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
         assert_eq!(result2.no_changes, 3);
@@ -1500,6 +1710,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
         assert_eq!(result.total_synced(), 1);
@@ -1516,6 +1727,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
         assert_eq!(result.skipped, 1);
@@ -1553,6 +1765,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
 
@@ -1575,6 +1788,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
         assert_eq!(result.no_changes, 1);
@@ -1605,6 +1819,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
 
@@ -1638,6 +1853,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
 
@@ -1673,6 +1889,7 @@ mod tests {
             project_root,
             &mut sync_state,
             DiskWritePolicy::ReadOnly,
+            IndexPaths::Any,
         )
         .await;
 
@@ -1715,6 +1932,7 @@ mod tests {
             &project_root,
             &mut sync_state,
             DiskWritePolicy::WriteBack,
+            IndexPaths::Any,
         )
         .await;
 

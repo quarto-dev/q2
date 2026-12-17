@@ -7,12 +7,17 @@
  *
  * The first compile fetches about 33 MB, so until a PDF exists the pane shows a spinner with the
  * fetch progress. A failed compile keeps the last PDF that compiled on screen under an error banner.
+ *
+ * In the `q2 preview --ui editor` embed there is no pandoc.wasm or typst worker: the same pane asks the
+ * server's `POST /api/preview/pdf` (native pandoc and typst) with the editor's current text, and the
+ * server drops a superseded request, so there is no warm pool to acquire.
  */
 import { useEffect, useRef, useState } from 'react';
-import { createPdfPreviewController, formatByKey } from '../../pandoc/downloadService';
-import { pandocWarmEnabled } from '../../pandoc/featureFlag';
+import { createNativePdfPreviewController, createPdfPreviewController, formatByKey } from '../../pandoc/downloadService';
+import { isPreviewEmbed, pandocWarmEnabled } from '../../pandoc/featureFlag';
 import type { DownloadController, DownloadStatus } from '../../pandoc/downloadController';
 import { workingText } from '../../pandoc/downloadText';
+import { texStatusText } from '@quarto/preview-runtime/texProgress';
 import { mountPdfViewer } from '../../pandoc/pdfViewer';
 import { DiagnosticList } from '../DownloadAsControl';
 import { pdfPreview } from '../../strings';
@@ -20,6 +25,7 @@ import LoadingIndicator from '../Loading';
 import '../DownloadAsControl.css';
 import './PdfPreviewPane.css';
 import { TYPST_PDF_KEY } from '../../pandoc/formatKeys';
+import { bookScopeMetadata } from '../../pandoc/bookScope';
 
 /** Edits closer together than this share one compile (the pandoc step alone is 0.2-0.3 s). */
 export const PDF_PREVIEW_DEBOUNCE_MS = 500;
@@ -38,6 +44,7 @@ export default function PdfPreviewPane({
   captureDocId,
   debounceMs,
   warm: warmOverride,
+  formatKey = TYPST_PDF_KEY,
 }: {
   path: string | null;
   content: string;
@@ -48,6 +55,8 @@ export default function PdfPreviewPane({
   debounceMs?: number;
   /** A test seam: overrides the build-time flag (the harness compares both paths in one bundle). */
   warm?: boolean;
+  /** The PDF artifact this pane previews: `typst-pdf` (default) or `latex-pdf`; it names the row the controller starts. */
+  formatKey?: string;
 }) {
   // The flag is a build-time constant: one reading per mount, so the pane never changes path while it lives.
   const [warm] = useState(() => warmOverride ?? pandocWarmEnabled());
@@ -60,24 +69,28 @@ export default function PdfPreviewPane({
   const hostRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<DownloadController | null>(null);
   const [retry, setRetry] = useState(0);
+  /** The `done` status whose warnings the reader dismissed; the next build's status is a new object, so its warnings show. */
+  const [dismissed, setDismissed] = useState<DownloadStatus | null>(null);
 
   useEffect(() => {
     if (!hostRef.current) return;
     const viewer = mountPdfViewer(hostRef.current);
-    const controller = createPdfPreviewController(
-      (pdf, info) => {
-        viewer.show(pdf, { key: info.path, fileName: info.fileName }).then(
-          () => {
-            setHasPdf(true);
-            setViewerError(null);
-          },
-          (e: unknown) => setViewerError(e instanceof Error ? e.message : String(e)),
-        );
-      },
-      { warm },
-    );
+    const onPdf = (pdf: Uint8Array, info: { path: string; fileName: string }) => {
+      viewer.show(pdf, { key: info.path, fileName: info.fileName }).then(
+        (result) => {
+          // A superseded load was never on screen: the newer PDF's own show() reports for the pane.
+          if (result === 'superseded') return;
+          setHasPdf(true);
+          setViewerError(null);
+        },
+        (e: unknown) => setViewerError(e instanceof Error ? e.message : String(e)),
+      );
+    };
+    const embed = isPreviewEmbed();
+    const controller = embed ? createNativePdfPreviewController(onPdf) : createPdfPreviewController(onPdf, { warm });
     controllerRef.current = controller;
     // The pool refcount covers StrictMode's mount, cleanup, mount: the workers outlive the gap.
+    // (The embed's controller has no pool, so these are no-ops there.)
     controller.acquire();
     const unsubscribe = controller.subscribe(() => {
       const snapshot = controller.getSnapshot();
@@ -102,14 +115,22 @@ export default function PdfPreviewPane({
 
   useEffect(() => {
     const controller = controllerRef.current;
-    const format = formatByKey(TYPST_PDF_KEY);
+    const format = formatByKey(formatKey);
     if (!controller || !format || !path) return;
     // The first compile after mount (or a retry) starts at once; later edits are debounced.
     const delay = firstRef.current ? 0 : wait;
     firstRef.current = false;
-    const timer = setTimeout(() => void controller.start({ path, format, projectKey, captureDocId }), delay);
+    const timer = setTimeout(() => void controller.start({
+        path,
+        format,
+        projectKey,
+        captureDocId,
+        // Only the native executor reads the text and the metadata (the browser chain is chapter-alone already and
+        // reads the document from the hub); omitting `content` there gives a blank PDF. The pane shows one page.
+        ...(isPreviewEmbed() ? { content, metadata: bookScopeMetadata('chapter') } : {}),
+      }), delay);
     return () => clearTimeout(timer);
-  }, [path, projectKey, captureDocId, content, retry, wait]);
+  }, [path, projectKey, captureDocId, content, retry, wait, formatKey]);
 
   // A failed compile, or a compiled PDF the viewer could not open: the same banner, over whatever was shown last.
   const failure =
@@ -119,8 +140,11 @@ export default function PdfPreviewPane({
         ? { message: viewerError, diagnostics: [] }
         : null;
 
+  // The warnings of a successful build (typst's and TeX's alike), under the PDF.
+  const warnings = status.phase === 'done' && status !== dismissed ? status.warnings : [];
+
   return (
-    <div className="pdf-preview-pane" data-testid="pdf-preview-pane">
+    <div className="qh-scope pdf-preview-pane" data-testid="pdf-preview-pane">
       <div ref={hostRef} className="pdf-preview-host" />
       {status.phase === 'working' && !hasPdf && (
         <div className="pdf-preview-loading" data-testid="pdf-preview-loading">
@@ -129,7 +153,7 @@ export default function PdfPreviewPane({
       )}
       {status.phase === 'working' && hasPdf && (
         <div className="pdf-preview-status" role="status" data-testid="pdf-preview-status">
-          {pdfPreview.updating}
+          {(status.stage === 'native' && status.progress && texStatusText(status.progress)) || pdfPreview.updating}
         </div>
       )}
       {failure && (
@@ -140,6 +164,17 @@ export default function PdfPreviewPane({
           <button type="button" className="qh-btn small outline" onClick={() => setRetry((n) => n + 1)}>
             {pdfPreview.retry}
           </button>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div className="pdf-preview-warnings" role="region" aria-label={pdfPreview.warningsTitle(warnings.length)} data-testid="pdf-preview-warnings">
+          <div className="pdf-preview-warnings-head">
+            <strong>{pdfPreview.warningsTitle(warnings.length)}</strong>
+            <button type="button" className="qh-btn small outline" aria-label={pdfPreview.dismissWarnings} onClick={() => setDismissed(status)}>
+              {pdfPreview.dismiss}
+            </button>
+          </div>
+          <DiagnosticList diagnostics={warnings} />
         </div>
       )}
     </div>

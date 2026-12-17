@@ -1,0 +1,13 @@
+[package]
+name = "quarto-resources"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The files of resources/ that are compiled into Quarto binaries. Its package root is resources/ itself, so the embeds stay relative to the package."
+
+[dependencies]
+include_dir.workspace = true
+
+[lints]
+workspace = true

@@ -4,9 +4,7 @@
  */
 
 use crate::pandoc::shortcode::shortcode_to_span;
-use crate::pandoc::{
-    Attr, Block, Citation, CitationMode, Inline, ListNumberDelim, MathType, Pandoc, QuoteType,
-};
+use crate::pandoc::{Attr, Block, Citation, CitationMode, Inline, MathType, Pandoc, QuoteType};
 
 fn write_safe_string<T: std::io::Write>(text: &str, buf: &mut T) -> std::io::Result<()> {
     write!(buf, "\"")?;
@@ -23,7 +21,7 @@ fn write_safe_string<T: std::io::Write>(text: &str, buf: &mut T) -> std::io::Res
 }
 
 fn write_native_attr<T: std::io::Write>(attr: &Attr, buf: &mut T) -> std::io::Result<()> {
-    let (id, classes, attrs) = attr;
+    let (id, classes, attrs) = &**attr;
     write!(buf, "( ")?;
     write_safe_string(id, buf)?;
     write!(buf, " , [")?;
@@ -354,7 +352,7 @@ fn write_inline<T: std::io::Write>(
         }
         Inline::Shortcode(shortcode) => {
             // Convert shortcode to span representation for native format output
-            let span = shortcode_to_span(shortcode.clone());
+            let span = shortcode_to_span(*shortcode.clone());
             write!(buf, "Span ")?;
             write_native_attr(&span.attr, buf)?;
             write!(buf, " ")?;
@@ -503,27 +501,17 @@ fn write_list_number_delim<T: std::io::Write>(
     delim: &crate::pandoc::ListNumberDelim,
     buf: &mut T,
 ) -> std::io::Result<()> {
-    match delim {
-        ListNumberDelim::Period => write!(buf, "Period"),
-        ListNumberDelim::OneParen => write!(buf, "OneParen"),
-        ListNumberDelim::TwoParens => write!(buf, "TwoParens"),
-        ListNumberDelim::Default => write!(buf, "Period"), // Is this supposed to be the default?
-    }
+    // Pandoc's constructor names; `Default` is `DefaultDelim`, as pandoc
+    // itself prints a list built with default attributes.
+    write!(buf, "{}", delim.pandoc_name())
 }
 
 fn write_list_number_style<T: std::io::Write>(
     style: &crate::pandoc::ListNumberStyle,
     buf: &mut T,
 ) -> std::io::Result<()> {
-    match style {
-        crate::pandoc::ListNumberStyle::Decimal => write!(buf, "Decimal"),
-        crate::pandoc::ListNumberStyle::LowerAlpha => write!(buf, "LowerAlpha"),
-        crate::pandoc::ListNumberStyle::UpperAlpha => write!(buf, "UpperAlpha"),
-        crate::pandoc::ListNumberStyle::LowerRoman => write!(buf, "LowerRoman"),
-        crate::pandoc::ListNumberStyle::UpperRoman => write!(buf, "UpperRoman"),
-        crate::pandoc::ListNumberStyle::Example => write!(buf, "Example"),
-        crate::pandoc::ListNumberStyle::Default => write!(buf, "Decimal"), // Is this supposed to be the default?
-    }
+    // Pandoc's constructor names; `Default` is `DefaultStyle`.
+    write!(buf, "{}", style.pandoc_name())
 }
 
 fn write_short_caption<T: std::io::Write>(
@@ -589,18 +577,20 @@ fn write_block<T: std::io::Write>(
             write!(buf, "Para ")?;
             write_inlines(content, context, buf, errors)?;
         }
-        Block::CodeBlock(crate::pandoc::CodeBlock {
-            attr,
-            text,
-            source_info: _,
-            attr_source: _,
-        }) => {
+        Block::CodeBlock(code_block) => {
+            let crate::pandoc::CodeBlock {
+                attr,
+                text,
+                source_info: _,
+                attr_source: _,
+            } = &**code_block;
             write!(buf, "CodeBlock ")?;
             write_native_attr(attr, buf)?;
             write!(buf, " ")?;
             write_safe_string(text, buf)?;
         }
-        Block::RawBlock(crate::pandoc::RawBlock { format, text, .. }) => {
+        Block::RawBlock(raw) => {
+            let crate::pandoc::RawBlock { format, text, .. } = &**raw;
             write!(buf, "RawBlock (Format ")?;
             write_safe_string(format, buf)?;
             write!(buf, ") ")?;
@@ -623,7 +613,8 @@ fn write_block<T: std::io::Write>(
             }
             write!(buf, "]")?;
         }
-        Block::OrderedList(crate::pandoc::OrderedList { content, attr, .. }) => {
+        Block::OrderedList(ordered_list) => {
+            let crate::pandoc::OrderedList { content, attr, .. } = &**ordered_list;
             let (number, style, delim) = attr;
             write!(buf, "OrderedList ({}, ", number)?;
             write_list_number_style(style, buf)?;
@@ -655,7 +646,8 @@ fn write_block<T: std::io::Write>(
             }
             write!(buf, "]")?;
         }
-        Block::Div(crate::pandoc::Div { attr, content, .. }) => {
+        Block::Div(div) => {
+            let crate::pandoc::Div { attr, content, .. } = &**div;
             write!(buf, "Div ")?;
             write_native_attr(attr, buf)?;
             write!(buf, " [")?;
@@ -667,12 +659,13 @@ fn write_block<T: std::io::Write>(
             }
             write!(buf, "]")?;
         }
-        Block::Figure(crate::pandoc::Figure {
-            attr,
-            caption,
-            content,
-            ..
-        }) => {
+        Block::Figure(figure) => {
+            let crate::pandoc::Figure {
+                attr,
+                caption,
+                content,
+                ..
+            } = &**figure;
             write!(buf, "Figure ")?;
             write_native_attr(attr, buf)?;
             write!(buf, " ")?;
@@ -686,12 +679,13 @@ fn write_block<T: std::io::Write>(
             }
             write!(buf, "]")?;
         }
-        Block::Header(crate::pandoc::Header {
-            level,
-            attr,
-            content,
-            ..
-        }) => {
+        Block::Header(header) => {
+            let crate::pandoc::Header {
+                level,
+                attr,
+                content,
+                ..
+            } = &**header;
             write!(buf, "Header {} ", level)?;
             write_native_attr(attr, buf)?;
             write!(buf, " ")?;
@@ -700,15 +694,16 @@ fn write_block<T: std::io::Write>(
         Block::HorizontalRule(crate::pandoc::HorizontalRule { .. }) => {
             write!(buf, "HorizontalRule")?
         }
-        Block::Table(crate::pandoc::Table {
-            attr,
-            caption,
-            colspec,
-            head,
-            bodies,
-            foot,
-            ..
-        }) => {
+        Block::Table(table) => {
+            let crate::pandoc::Table {
+                attr,
+                caption,
+                colspec,
+                head,
+                bodies,
+                foot,
+                ..
+            } = &**table;
             write!(buf, "Table ")?;
             write_native_attr(attr, buf)?;
             write!(buf, " ")?;

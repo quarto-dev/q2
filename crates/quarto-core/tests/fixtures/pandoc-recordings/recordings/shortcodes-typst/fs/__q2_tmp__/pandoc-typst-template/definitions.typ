@@ -88,6 +88,7 @@
           subfloat-numbering(n-super, subfloat-idx)
         })
         show figure.where(kind: kind): set figure.caption(position: position)
+        show figure.where(kind: kind): set figure(outlined: false)
 
         show figure: it => {
           let num = numbering(subcapnumbering, n-super, quartosubfloatcounter.get().first() + 1)
@@ -254,3 +255,6 @@ $if(highlighting-definitions)$
 $highlighting-definitions$
 
 $endif$
+
+$-- QUARTO2-PATCH (GH #1102): q2's editorial-mark functions, in a partial of their own.
+$editorial-marks.typ()$

@@ -311,6 +311,84 @@ pub fn load_highlight_layer(palette: Option<&str>) -> Result<SassLayer, SassErro
     })
 }
 
+/// Load the syntax-highlight SCSS layer for a reveal.js deck.
+///
+/// The deck analogue of [`load_highlight_layer`]. It differs in three ways,
+/// each of them what Quarto 1 does for a deck:
+///
+/// - It carries two palettes, and the compiled bundle keeps the one that
+///   suits the slide background: the same blackness test the deck layer's
+///   `shift_to_dark` mixin applies. The choice has to be made in SCSS
+///   because a user theme file can set any background.
+/// - Each palette also defines the `--quarto-hl-*` custom properties and the
+///   color of unclaimed code text (see
+///   [`crate::highlight_theme::translate_dot_theme_for_reveal`]).
+/// - The palette's canvas color becomes `$code-block-bg` only when
+///   [`RevealHighlightStyle::canvas`](crate::config::RevealHighlightStyle::canvas)
+///   says so. It is a `!default`, so a deck theme that sets the variable
+///   still wins. `$code-block-color` is never taken from the palette.
+///
+/// `default` and unknown names give q2's own hand-written palette, without
+/// the additions (the caller warns for unknown names).
+pub fn load_reveal_highlight_layer(
+    style: &crate::config::RevealHighlightStyle,
+) -> Result<SassLayer, SassError> {
+    use crate::highlight_theme::{RevealPalette, translate_dot_theme_for_reveal};
+    use crate::resources::{HIGHLIGHT_STYLES_RESOURCES, TEMPLATES_RESOURCES};
+
+    let read_template = |file: &str| -> Result<SassLayer, SassError> {
+        let content = TEMPLATES_RESOURCES
+            .read_str(Path::new(file))
+            .ok_or_else(|| SassError::CompilationFailed {
+                message: format!("{file} not found in templates resources"),
+            })?;
+        parse_layer(content, Some(file))
+    };
+    let palette = |name: &str| -> Result<RevealPalette, SassError> {
+        if name == "default" || !is_known_highlight_palette(name) {
+            return Ok(RevealPalette {
+                rules: read_template("highlight-default.scss")?.rules,
+                canvas_bg: None,
+            });
+        }
+        let theme_file = format!("{name}.theme");
+        let json = HIGHLIGHT_STYLES_RESOURCES
+            .read_str(Path::new(&theme_file))
+            .ok_or_else(|| SassError::CompilationFailed {
+                message: format!("{theme_file} not found in highlight-styles resources"),
+            })?;
+        translate_dot_theme_for_reveal(json, name)
+    };
+
+    let light = palette(&style.light.name)?;
+    let dark = palette(&style.dark.name)?;
+
+    let mut defaults = String::new();
+    if style.canvas
+        && let Some(bg) = &light.canvas_bg
+    {
+        defaults.push_str(&format!("$code-block-bg: {bg} !default;\n"));
+    }
+
+    let palette_rules = if light.rules == dark.rules {
+        light.rules
+    } else {
+        format!(
+            "@if (quarto-color.blackness($background-color) > $code-block-theme-dark-threshhold) {{\n{}}} @else {{\n{}}}\n",
+            dark.rules, light.rules
+        )
+    };
+
+    let structural = read_template("highlight.scss")?;
+    Ok(SassLayer {
+        uses: structural.uses,
+        defaults: join_band(&structural.defaults, &defaults),
+        functions: structural.functions,
+        mixins: structural.mixins,
+        rules: join_band(&structural.rules, &palette_rules),
+    })
+}
+
 /// Concatenate two optional layer bands, preserving `structural`
 /// first.
 fn join_band(a: &str, b: &str) -> String {
@@ -395,6 +473,25 @@ pub fn load_equation_number_layer() -> Result<SassLayer, SassError> {
     parse_layer(content, Some("equation-number.scss"))
 }
 
+/// Load the external-link SCSS layer (`link-external.scss`).
+///
+/// Styles the `a.external` class and the `.quarto-ext-icon` span that
+/// `LinkExternalTransform` emits for `link-external-icon` (bd-t3n1nghb).
+/// Unconditional, unlike Quarto 1, so a hand-written `.external` link
+/// always gets its icon. Shared by the HTML and revealjs paths, like
+/// [`load_copy_code_layer`].
+pub fn load_link_external_layer() -> Result<SassLayer, SassError> {
+    use crate::resources::TEMPLATES_RESOURCES;
+
+    let content = TEMPLATES_RESOURCES
+        .read_str(Path::new("link-external.scss"))
+        .ok_or_else(|| SassError::CompilationFailed {
+            message: "link-external.scss not found in templates resources".to_string(),
+        })?;
+
+    parse_layer(content, Some("link-external.scss"))
+}
+
 /// Load the listing (cards / table / category chips / pagination) SCSS
 /// layer (bd-57y4).
 ///
@@ -424,6 +521,112 @@ pub fn load_listing_layer() -> Result<SassLayer, SassError> {
         })?;
 
     parse_layer(content, Some("quarto-listing.scss"))
+}
+
+/// Load the website search layer (`quarto-search.scss`, bd-eip0naf4):
+/// the Autocomplete widget, results panel, cards, and the navbar /
+/// sidebar placement of the search box.
+pub fn load_search_layer() -> Result<SassLayer, SassError> {
+    use crate::resources::TEMPLATES_RESOURCES;
+
+    let content = TEMPLATES_RESOURCES
+        .read_str(Path::new("quarto-search.scss"))
+        .ok_or_else(|| SassError::CompilationFailed {
+            message: "quarto-search.scss not found in templates resources".to_string(),
+        })?;
+
+    parse_layer(content, Some("quarto-search.scss"))
+}
+
+/// Load the dashboard Sass layer (`resources/scss/dashboard/quarto-dashboard.scss`,
+/// Q1's `dashboardScssLayer`). Q1 puts it first among the user layers
+/// (`format-dashboard.ts:186`, `unshift`).
+pub fn load_dashboard_layer() -> Result<SassLayer, SassError> {
+    let content = crate::resources::dashboard_file("quarto-dashboard.scss").ok_or_else(|| {
+        SassError::CompilationFailed {
+            message: "quarto-dashboard.scss not found in dashboard resources".to_string(),
+        }
+    })?;
+    parse_layer(content, Some("quarto-dashboard.scss"))
+}
+
+/// bslib's files in the order the flattened rules use. `bslib.scss` is
+/// absent: it only `@import`s `spacer`, `tab-fill` and `color-utilities`,
+/// which are listed directly. Q1 concatenates the two directories in
+/// `readDirSync` order (`format-html-shared.ts:149`), which is unspecified
+/// and includes those three twice; a fixed order including each once is
+/// equivalent.
+const BSLIB_RULE_FILES: &[&str] = &[
+    "bslib-scss/functions.scss",
+    "bslib-scss/color-utilities.scss",
+    "bslib-scss/spacer.scss",
+    "bslib-scss/tab-fill.scss",
+    "components/scss/accordion.scss",
+    "components/scss/card.scss",
+    "components/scss/grid.scss",
+    "components/scss/nav_spacer.scss",
+    "components/scss/page_fillable.scss",
+    "components/scss/page_navbar.scss",
+    "components/scss/page_sidebar.scss",
+    "components/scss/sidebar.scss",
+    "components/scss/value_box.scss",
+    "htmltools/fill.css",
+];
+
+/// `@import` lines the flattening makes redundant: bslib's own siblings
+/// (listed in [`BSLIB_RULE_FILES`]) and Bootstrap's `color-contrast`
+/// (already in the framework functions, [`load_bootstrap_framework`]).
+const BSLIB_RESOLVED_IMPORTS: &[&str] = &[
+    "@import \"spacer\";",
+    "@import \"tab-fill\";",
+    "@import \"color-utilities\";",
+    "@import \"../sass-utils/color-contrast.scss\";",
+];
+
+fn bslib_text(path: &str) -> Result<String, SassError> {
+    let content =
+        crate::resources::bslib_file(path).ok_or_else(|| SassError::CompilationFailed {
+            message: format!("bslib resource {path} not found"),
+        })?;
+    let mut out = String::with_capacity(content.len());
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if BSLIB_RESOLVED_IMPORTS.contains(&trimmed) {
+            continue;
+        }
+        if trimmed.starts_with("@import") {
+            // A new upstream import would silently break in WASM (no
+            // load path for this tree) — fail loudly instead.
+            return Err(SassError::CompilationFailed {
+                message: format!("unexpected `{trimmed}` in bslib resource {path}"),
+            });
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// bslib's component SCSS as a framework extension: its mixins
+/// (`components/scss/mixins/_mixins.scss`) and its rules plus htmltools'
+/// `fill.css`, which Q1 appends to Bootstrap's own mixins and rules
+/// (`format-html-scss.ts:120-127`). Q2 adds it for dashboards only
+/// (dashboard plan D4).
+pub fn load_bslib_extension() -> Result<SassLayer, SassError> {
+    let mixins = bslib_text("components/scss/mixins/_mixins.scss")?;
+    let mut rules = String::new();
+    for path in BSLIB_RULE_FILES {
+        rules.push_str(&format!("// bslib: {path}\n"));
+        rules.push_str(&bslib_text(path)?);
+        rules.push('\n');
+    }
+    Ok(SassLayer {
+        uses: String::new(),
+        functions: String::new(),
+        defaults: String::new(),
+        mixins,
+        rules,
+    })
 }
 
 /// Load the reveal.js framework layer.
@@ -554,6 +757,19 @@ pub fn load_reveal_theme_layer(name: &str) -> Result<SassLayer, SassError> {
 /// as the single high-priority theme layer. An empty slice yields the
 /// white-equivalent default (Quarto defaults only).
 pub fn assemble_reveal_scss(theme_layers: &[SassLayer]) -> Result<String, SassError> {
+    assemble_reveal_scss_with_highlight(theme_layers, None)
+}
+
+/// [`assemble_reveal_scss`] with the deck's syntax-highlight request.
+///
+/// `None` bundles q2's own default palette. `Some` bundles the requested
+/// palettes through [`load_reveal_highlight_layer`]; the render pipeline
+/// always passes one, so a deck with no `highlight-style` is colored like a
+/// Quarto 1 deck.
+pub fn assemble_reveal_scss_with_highlight(
+    theme_layers: &[SassLayer],
+    highlight: Option<&crate::config::RevealHighlightStyle>,
+) -> Result<String, SassError> {
     use crate::layer::merge_layers;
 
     let framework = load_reveal_framework()?;
@@ -568,7 +784,10 @@ pub fn assemble_reveal_scss(theme_layers: &[SassLayer]) -> Result<String, SassEr
     // matching the HTML layer order. It rides in the `theme` slot of
     // `assemble_scss` (rules emitted after framework + quarto), so its
     // colours win over reveal's generic code rules at equal specificity.
-    let highlight = load_highlight_layer(None)?;
+    let highlight = match highlight {
+        Some(style) => load_reveal_highlight_layer(style)?,
+        None => load_highlight_layer(None)?,
+    };
     // Bundle the copy-button rules (`copy-code.scss`, the same layer the
     // HTML path includes via `load_copy_code_layer`) so revealjs honors
     // `code-copy:` — the deck's copy buttons get styled + hover-hidden
@@ -580,10 +799,15 @@ pub fn assemble_reveal_scss(theme_layers: &[SassLayer]) -> Result<String, SassEr
     // HTML path includes: revealjs is HTML-based, so `EquationNumberStage`
     // applies the `Sibling` encoding to decks too (bd-vlhi2zkj).
     let equation_number = load_equation_number_layer()?;
-    let mut combined: Vec<SassLayer> = Vec::with_capacity(3 + theme_layers.len());
+    // External-link adornments (`link-external.scss`), the same layer the
+    // HTML path includes: `LinkExternalTransform` runs for decks too
+    // (bd-t3n1nghb).
+    let link_external = load_link_external_layer()?;
+    let mut combined: Vec<SassLayer> = Vec::with_capacity(4 + theme_layers.len());
     combined.push(highlight);
     combined.push(copy_code);
     combined.push(equation_number);
+    combined.push(link_external);
     combined.extend_from_slice(theme_layers);
     let merged = merge_layers(&combined);
 
@@ -752,9 +976,24 @@ pub fn assemble_bootstrap() -> Result<String, SassError> {
 /// let scss = assemble_with_user_layers(&result.layers).unwrap();
 /// ```
 pub fn assemble_with_user_layers(user_layers: &[SassLayer]) -> Result<String, SassError> {
+    assemble_with_user_layers_opts(user_layers, false)
+}
+
+/// [`assemble_with_user_layers`], with bslib's component SCSS appended to
+/// the framework's mixins and rules when `bslib` is set
+/// ([`load_bslib_extension`]).
+pub fn assemble_with_user_layers_opts(
+    user_layers: &[SassLayer],
+    bslib: bool,
+) -> Result<String, SassError> {
     use crate::layer::merge_layers;
 
-    let framework = load_bootstrap_framework()?;
+    let mut framework = load_bootstrap_framework()?;
+    if bslib {
+        let ext = load_bslib_extension()?;
+        framework.mixins = format!("{}\n\n{}", framework.mixins, ext.mixins);
+        framework.rules = format!("{}\n\n{}", framework.rules, ext.rules);
+    }
     let quarto = load_quarto_layer()?;
 
     if user_layers.is_empty() {
@@ -1194,6 +1433,53 @@ mod tests {
     }
 
     // Title block layer tests
+
+    /// The dashboard layer (`quarto-dashboard.scss`, Q1's dashboard Sass
+    /// layer) parses into its three sections.
+    #[test]
+    fn test_load_dashboard_layer() {
+        let layer = load_dashboard_layer().unwrap();
+        assert!(
+            layer
+                .defaults
+                .contains("$dashboard-card-toolbar-top-margin")
+        );
+        assert!(layer.mixins.contains("@mixin"));
+        assert!(layer.rules.contains(".quarto-dashboard"));
+    }
+
+    /// bslib's component SCSS joins the Bootstrap framework sections as Q1
+    /// composes them (`format-html-scss.ts:120`): mixins into mixins, the
+    /// component rules plus htmltools' `fill.css` into rules. The `@import`s
+    /// between bslib files are resolved by flattening, so none survive.
+    #[test]
+    fn test_bslib_framework_extension_is_flattened() {
+        let ext = load_bslib_extension().unwrap();
+        assert!(ext.mixins.contains("@mixin bslib-breakpoints-css-vars"));
+        assert!(ext.rules.contains(".bslib-card"), "card.scss");
+        assert!(ext.rules.contains(".bslib-value-box"), "value_box.scss");
+        assert!(ext.rules.contains(".bslib-sidebar-layout"), "sidebar.scss");
+        assert!(ext.rules.contains(".html-fill-container"), "fill.css");
+        assert!(
+            ext.rules.contains("@function is-css-variable"),
+            "bslib functions.scss"
+        );
+        assert!(
+            !ext.rules.contains("@import"),
+            "no @import survives flattening"
+        );
+        assert!(!ext.mixins.contains("@import"));
+    }
+
+    /// With the bslib flag, the assembled bundle carries the bslib rules
+    /// after Bootstrap's own rules; without it, none of them.
+    #[test]
+    fn test_assembly_with_and_without_bslib() {
+        let with = assemble_with_user_layers_opts(&[], true).unwrap();
+        let without = assemble_with_user_layers(&[]).unwrap();
+        assert!(with.contains(".bslib-value-box"));
+        assert!(!without.contains(".bslib-value-box"));
+    }
 
     #[test]
     fn test_load_title_block_layer() {

@@ -240,13 +240,29 @@ impl TestKey {
         fs::create_dir_all(dir).unwrap();
         let pub_file = dir.join("test-minisign.pub");
         let key_file = dir.join("test-minisign.key");
-        let out = Command::new(minisign_bin())
-            .args(["-G", "-W", "-f", "-p"])
-            .arg(&pub_file)
-            .arg("-s")
-            .arg(&key_file)
-            .output()
-            .unwrap();
+        // minisign 2.0 defaults to a post-quantum (SLH-DSA) key and a
+        // `.minisig2` signature that neither the installer's pinned
+        // Ed25519 contract nor minisign 0.12 can use; it takes `-E`
+        // (Ed25519 key) and `-l` (legacy signature) to produce the format
+        // release.yml signs with. 0.12 rejects both flags, so try the 2.0
+        // spelling first and fall back to the plain one.
+        let generate = |ed25519_flag: bool| {
+            let mut cmd = Command::new(minisign_bin());
+            cmd.arg("-G");
+            if ed25519_flag {
+                cmd.arg("-E");
+            }
+            cmd.args(["-W", "-f", "-p"])
+                .arg(&pub_file)
+                .arg("-s")
+                .arg(&key_file)
+                .output()
+                .unwrap()
+        };
+        let mut out = generate(true);
+        if !out.status.success() {
+            out = generate(false);
+        }
         assert!(
             out.status.success(),
             "minisign -G failed: {}",
@@ -265,14 +281,35 @@ impl TestKey {
 
     /// Sign `file` with the given trusted comment, producing `file.minisig`.
     fn sign_with_comment(&self, file: &Path, comment: &str) {
-        let out = Command::new(minisign_bin())
-            .arg("-Sm")
-            .arg(file)
-            .arg("-s")
-            .arg(&self.key_file)
-            .args(["-t", comment])
-            .output()
-            .unwrap();
+        // `-l` = legacy `.minisig` format on minisign 2.0 (see `generate`);
+        // 0.12 rejects it, so fall back to the plain invocation.
+        let sign = |legacy_flag: bool| {
+            let mut cmd = Command::new(minisign_bin());
+            cmd.arg("-S");
+            if legacy_flag {
+                cmd.arg("-l");
+            }
+            cmd.arg("-m")
+                .arg(file)
+                .arg("-s")
+                .arg(&self.key_file)
+                .args(["-t", comment])
+                .output()
+                .unwrap()
+        };
+        let mut out = sign(true);
+        if !out.status.success() {
+            out = sign(false);
+        }
+        assert!(
+            file.with_file_name(format!(
+                "{}.minisig",
+                file.file_name().unwrap().to_string_lossy()
+            ))
+            .exists(),
+            "minisign produced no .minisig next to {}",
+            file.display()
+        );
         assert!(
             out.status.success(),
             "minisign -Sm failed: {}",

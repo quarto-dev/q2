@@ -34,11 +34,15 @@ pub struct SubtreeConfig {
 /// just means "re-running `pull-extension-subtree orange-book` later picks
 /// up whatever main has moved to," same as every other row.
 ///
-/// `julia-engine` subtrees from the `q2-static-declarations` branch of the
+/// `julia-engine` subtrees from the `q2/node-port` branch of the
 /// `gordonwoodhull/quarto-julia-engine` fork — q2's upstream of record until
 /// the Q1 `external-engine` schema change (quarto-dev/quarto-cli#14936) ships
 /// in a stable release and the declarations can go upstream to PumasAI
-/// (julia epic, Step 2c pivot, 2026-09-24).
+/// (julia epic, Step 2c pivot, 2026-09-24). `q2/node-port` descends from the
+/// earlier `q2-static-declarations` tip and adds the Deno-to-Node port
+/// (`claude-notes/plans/2026-10-13-ts-engines-deno-to-node.md`, P5); point
+/// the row back at `q2-static-declarations` (or upstream) if that branch
+/// merges there.
 pub fn subtrees() -> Vec<SubtreeConfig> {
     vec![
         SubtreeConfig {
@@ -51,7 +55,7 @@ pub fn subtrees() -> Vec<SubtreeConfig> {
             name: "julia-engine".to_string(),
             prefix: "resources/extension-subtrees/julia-engine".to_string(),
             remote_url: "https://github.com/gordonwoodhull/quarto-julia-engine.git".to_string(),
-            remote_branch: "q2-static-declarations".to_string(),
+            remote_branch: "q2/node-port".to_string(),
         },
     ]
 }
@@ -114,7 +118,7 @@ fn describe(outcome: PullOutcome) -> &'static str {
 /// The default is the **current worktree's** root (`git rev-parse
 /// --show-toplevel`): subtree add/pull must operate on the checkout the
 /// command was invoked from. This deliberately differs from
-/// [`crate::create_worktree::repo_root`], which resolves the *main*
+/// [`crate::create_worktree::main_checkout_root`], which resolves the *main*
 /// worktree via `--git-common-dir` (right for placing new worktrees under
 /// `<main-repo>/.worktrees/`, wrong here — from a linked worktree it would
 /// subtree into the main checkout's dirty tree and fail with "working tree
@@ -189,7 +193,7 @@ fn run_git(root: &Path, args: &[&str]) -> Result<String> {
 /// Find the most recent `git-subtree-split:` commit for `prefix`, by
 /// grepping commit bodies for the `git-subtree-dir:` trailer `git subtree`
 /// writes into its squash commit. Mirrors Q1's `findLastSplit`.
-fn find_last_split(root: &Path, prefix: &str) -> Result<Option<String>> {
+pub(crate) fn find_last_split(root: &Path, prefix: &str) -> Result<Option<String>> {
     let grep = format!("--grep=git-subtree-dir: {prefix}$");
     let log = run_git(root, &["log", &grep, "-1", "--pretty=%b"])?;
     Ok(log.lines().find_map(|line| {
@@ -345,7 +349,7 @@ mod tests {
             .find(|r| r.name == "julia-engine")
             .expect("subtrees() must contain the julia-engine row");
         assert_eq!(
-            julia.remote_branch, "q2-static-declarations",
+            julia.remote_branch, "q2/node-port",
             "the julia row subtrees from the fork's q2 branch, not main (epic Step 2c pivot)"
         );
     }
@@ -355,7 +359,7 @@ mod tests {
         // Regression test: the default root must be the checkout the command
         // was invoked from (`git rev-parse --show-toplevel`), not the main
         // worktree of the repository (`--git-common-dir`'s parent, which is
-        // what create_worktree::repo_root() returns and is correct for *its*
+        // what create_worktree::main_checkout_root() returns and is correct for *its*
         // use). In a linked worktree those differ, and subtree add/pull must
         // operate on the branch the caller is standing on.
         let main_repo = build_fixture_consumer();

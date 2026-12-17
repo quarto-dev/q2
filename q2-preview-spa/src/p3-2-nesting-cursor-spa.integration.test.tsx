@@ -88,6 +88,7 @@ vi.mock('@quarto/preview-runtime', () => {
   return {
     initWasm: vi.fn().mockResolvedValue(undefined),
     isWasmReady: vi.fn(() => true),
+    resolvePandocFormats: vi.fn(() => ({ success: true, source: 'default', formats: [{ key: 'html', class: 'preview' }] })),
     connect: vi.fn(async (..._args: unknown[]) => runtimeMockState.files),
     disconnect: vi.fn(async () => undefined),
     setSyncHandlers: vi.fn(),
@@ -142,7 +143,7 @@ beforeEach(() => {
       }
       if (url.includes('/api/preview/config')) {
         return new Response(
-          JSON.stringify({ allow_edit: false }),
+          JSON.stringify({ allowEdit: true }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }

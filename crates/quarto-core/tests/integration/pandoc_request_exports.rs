@@ -43,7 +43,6 @@ fn render(
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -52,7 +51,7 @@ fn render(
             format,
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             resolver,
         },
@@ -137,7 +136,10 @@ fn unsupported_formats_say_why() {
     let doc = root.join("doc.qmd");
     write(&doc, b"# Hi\n");
     for (format, needle) in [
-        ("latex", "cannot be rendered by pandoc"),
+        // A native-only row (plan 8.9): in the table, so the browser path says it is unavailable
+        // there rather than unknown.
+        ("latex", "not available in the browser"),
+        ("latex-pdf", "not available in the browser"),
         ("html", "cannot be rendered by pandoc"),
         ("nonsense", "cannot be rendered by pandoc"),
     ] {
@@ -161,7 +163,6 @@ fn typst_available_fonts_are_echoed() {
     let out = pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -170,7 +171,7 @@ fn typst_available_fonts_are_echoed() {
             format: "docx",
             project: &project,
             source_date_epoch: None,
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: Some(vec!["Inter".into()]),
             resolver: None,
         },
@@ -247,6 +248,17 @@ fn the_table_agrees_with_what_render_pandoc_request_accepts() {
     for info in PANDOC_FORMATS {
         let out = render(&doc, info.key, None);
         assert_eq!(out.request.is_some(), info.available, "{}", info.key);
+        // A native-only row is refused with the browser's "not available" message.
+        if info.native_only {
+            assert!(
+                out.error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("not available in the browser")),
+                "{}: {:?}",
+                info.key,
+                out.error
+            );
+        }
     }
 }
 
@@ -265,7 +277,6 @@ fn render_with_attribution(path: &Path, qmd: &str) -> PandocRequestOutcome {
             attribution: Some(Arc::new(
                 quarto_core::attribution::PreBuiltAttributionProvider::new(json),
             )),
-            scope: quarto_core::pandoc_request::render::BookScope::Chapter,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -274,7 +285,7 @@ fn render_with_attribution(path: &Path, qmd: &str) -> PandocRequestOutcome {
             format: "docx",
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts: None,
             resolver: None,
         },

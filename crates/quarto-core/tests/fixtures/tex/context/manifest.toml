@@ -1,0 +1,10 @@
+# Fixtures of the `context` topic (plan 7.3). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "context-source.qmd"
+gates = []
+plan = "7.3"
+[[fixture]]
+path = "context-pdf.qmd"
+gates = ["context"]
+plan = "7.3"

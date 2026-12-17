@@ -1,0 +1,2522 @@
+[
+ {
+  "path": "tex/book/chapter-prefix/appendix.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/chapter1.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/chapter2.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapter-prefix/index.qmd",
+  "feature": "book projects (latex)",
+  "plan": "4.2",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/book/chapters-parts/appendix.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapters-parts/chapter1.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapters-parts/chapter2.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/chapters-parts/index.qmd",
+  "feature": "book projects (latex)",
+  "plan": "3.6",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/book/crossref-bib/appendix.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/crossref-bib/chapter1.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/crossref-bib/chapter2.qmd",
+  "feature": "book projects (latex)",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/crossref-bib/index.qmd",
+  "feature": "book projects (latex)",
+  "plan": "3.6",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/book/pdf-book/appendix.qmd",
+  "feature": "book projects (pdf)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/pdf-book/chapter1.qmd",
+  "feature": "book projects (pdf)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/pdf-book/chapter2.qmd",
+  "feature": "book projects (pdf)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "no test specifications found"
+ },
+ {
+  "path": "tex/book/pdf-book/index.qmd",
+  "feature": "book projects (pdf)",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/layout/placeholder.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ansi-colors-latex.qmd",
+  "feature": "ANSI colors",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-maps-beamer.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-single-beamer.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-single-latex.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/author-strings-latex.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/beamer-frames-latex.qmd",
+  "feature": "beamer frames",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/brand/brand-latex-xfail.qmd",
+  "feature": "brand",
+  "plan": "3.6",
+  "gates": null,
+  "difference": null,
+  "status": "expected-fail",
+  "expected_failures": [
+   {
+    "spec": "latex",
+    "reason": "plan 3.6: the brand shortcode is unknown to q2 (Q-16-3); Quarto 1 resolves {{< brand color ... >}} in every format"
+   }
+  ],
+  "skip": null
+ },
+ {
+  "path": "tex/new/callout-crossref-latex-xfail.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/callout-crossref-latex.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/callout-variants-latex.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/callouts-latex.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/caption-footnote-latex.qmd",
+  "feature": "figure caption footnote",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/caption-location-bottom-latex.qmd",
+  "feature": "caption location",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/caption-location-latex.qmd",
+  "feature": "caption location",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/cell-options-latex.qmd",
+  "feature": "executable cell output",
+  "plan": null,
+  "gates": [
+   "jupyter"
+  ],
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
+ },
+ {
+  "path": "tex/new/cell-output-latex.qmd",
+  "feature": "executable cell output",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/citation-margin-latex-xfail.qmd",
+  "feature": "margin citations",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/class-geometry-latex.qmd",
+  "feature": "class and geometry",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-annotations-latex.qmd",
+  "feature": "code annotations",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-blocks-latex.qmd",
+  "feature": "code blocks",
+  "plan": "4.5",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-border-left-latex.qmd",
+  "feature": "code blocks",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-filename-latex.qmd",
+  "feature": "code blocks",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-listings-package-idiomatic-latex.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-listings-package-latex-caption-xfail.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/code-listings-package-latex.qmd",
+  "feature": "listings package",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/fig-align-latex.qmd",
+  "feature": "fig-align",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/fig-env-front-matter-latex.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/fig-pos-element-latex.qmd",
+  "feature": "fig-pos and fig-env",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/fig-pos-front-matter-latex.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/footnotes-latex-xfail.qmd",
+  "feature": "footnotes",
+  "plan": "4.4",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/footnotes-latex.qmd",
+  "feature": "footnotes",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/headings-latex.qmd",
+  "feature": "headings",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/hyperlinks-latex-xfail.qmd",
+  "feature": "hyperlinks",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/hyperlinks-latex.qmd",
+  "feature": "hyperlinks",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/images-latex-xfail.qmd",
+  "feature": "images",
+  "plan": "4.2",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/images-latex.qmd",
+  "feature": "images",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/includes-file-latex.qmd",
+  "feature": "include files",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/includes-latex-xfail.qmd",
+  "feature": "include files",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/includes-latex.qmd",
+  "feature": "include files",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/knitr-cell-options-latex.qmd",
+  "feature": "executable cell output",
+  "plan": null,
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/knitr-figure-latex-xfail.qmd",
+  "feature": "fig-pos and fig-env",
+  "plan": null,
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/knitr-figure-latex.qmd",
+  "feature": "fig-pos and fig-env",
+  "plan": null,
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/koma-article-latex.qmd",
+  "feature": "KOMA-Script defaults",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/koma-defaults-latex.qmd",
+  "feature": "KOMA-Script defaults",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/koma-options-latex.qmd",
+  "feature": "KOMA-Script defaults",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/lang-babel-latex-xfail.qmd",
+  "feature": "language and babel",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/lang-babel-latex.qmd",
+  "feature": "language and babel",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/lang-babel-xref-latex.qmd",
+  "feature": "language and babel",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/lists-quotes-latex.qmd",
+  "feature": "lists and quotes",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/margin-latex.qmd",
+  "feature": "margin content",
+  "plan": "4.4",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/math-latex-xfail.qmd",
+  "feature": "math",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/math-latex.qmd",
+  "feature": "math",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/panel-tabset-latex.qmd",
+  "feature": "panel tabsets",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-callout-order-latex.qmd",
+  "feature": "pdf-callout-order (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-callouts-latex.qmd",
+  "feature": "callouts in PDF",
+  "plan": "6.5b",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-citation-margin-latex-xfail.qmd",
+  "feature": "margin citations (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-citations-latex.qmd",
+  "feature": "citations in PDF",
+  "plan": "6.5b",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-column-page-latex.qmd",
+  "feature": "pdf-column-page (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-column-screen-latex.qmd",
+  "feature": "pdf-column-screen (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-crossref-numbers-latex.qmd",
+  "feature": "pdf-crossref-numbers (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-crossref-section-latex-xfail.qmd",
+  "feature": "cross-reference numbers (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-engines-fonts-latex.qmd",
+  "feature": "engines and fonts",
+  "plan": "6.5b",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-heading-shift-latex.qmd",
+  "feature": "pdf-heading-shift (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-index-latex.qmd",
+  "feature": "index",
+  "plan": "7.5",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-landscape-latex.qmd",
+  "feature": "landscape",
+  "plan": "6.5b",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-div-latex.qmd",
+  "feature": "pdf-margin-div (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-figure-latex.qmd",
+  "feature": "pdf-margin-figure (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-position-latex.qmd",
+  "feature": "margin content (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-position-lualatex-latex.qmd",
+  "feature": "margin content (PDF, lualatex)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-position-xelatex-latex.qmd",
+  "feature": "margin content (PDF, xelatex)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-margin-table-latex.qmd",
+  "feature": "pdf-margin-table (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-metadata-latex-xfail.qmd",
+  "feature": "PDF metadata",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-metadata-latex.qmd",
+  "feature": "PDF metadata",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-metadata-special-latex.qmd",
+  "feature": "pdf-metadata-special (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-positions-latex.qmd",
+  "feature": "text positions",
+  "plan": "6.5a",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-section-numbers-latex.qmd",
+  "feature": "pdf-section-numbers (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-sidenote-latex.qmd",
+  "feature": "sidenotes (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-table-caption-bottom-latex.qmd",
+  "feature": "pdf-table-caption-bottom (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-table-caption-top-latex.qmd",
+  "feature": "pdf-table-caption-top (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-tabset-latex.qmd",
+  "feature": "pdf-tabset (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-tagged-positions-latex.qmd",
+  "feature": "tagged PDF positions",
+  "plan": "6.5b",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-text-latex-xfail.qmd",
+  "feature": "PDF text",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-text-latex.qmd",
+  "feature": "PDF text",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-theorem-ref-number-latex-xfail.qmd",
+  "feature": "cross-reference numbers (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/pdf-toc-lof-latex.qmd",
+  "feature": "pdf-toc-lof (PDF)",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/captionless-margin-image.qmd",
+  "feature": "captionless margin image",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/figure-div-xfail.qmd",
+  "feature": "figure div",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/figure-div.qmd",
+  "feature": "figure div",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/highlight-github-pdf.qmd",
+  "feature": "github highlight style",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/highlight-vimdark-pdf.qmd",
+  "feature": "vimdark highlight style",
+  "plan": "3.3",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/svg-with-rsvg-with-pdf-xfail/index.qmd",
+  "feature": "SVG with rsvg-convert and a PDF",
+  "plan": "3.8",
+  "gates": [
+   "compile",
+   "rsvg-convert"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/svg-with-rsvg-with-pdf/index.qmd",
+  "feature": "SVG with rsvg-convert and a PDF",
+  "plan": null,
+  "gates": [
+   "compile",
+   "rsvg-convert"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/svg-with-rsvg/index.qmd",
+  "feature": "SVG with rsvg-convert",
+  "plan": "6.5b",
+  "gates": [
+   "compile",
+   "rsvg-convert"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd",
+  "feature": "SVG without rsvg-convert",
+  "plan": "3.8",
+  "gates": null,
+  "difference": null,
+  "status": "expected-fail",
+  "expected_failures": [
+   {
+    "spec": "latex",
+    "reason": "D3: bd-llaur1zv, the pdf-images.lua warning is printed only when the process cwd is the document directory; the harness runs from the crate directory"
+   }
+  ],
+  "skip": null
+ },
+ {
+  "path": "tex/new/ported/svg-without-rsvg-no-pdf/index.qmd",
+  "feature": "SVG without rsvg-convert",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/section-numbering-latex.qmd",
+  "feature": "section numbering",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/section-numbering-off-latex.qmd",
+  "feature": "section numbering",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/subfigures-latex-xfail.qmd",
+  "feature": "subfigures",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/subfigures-latex.qmd",
+  "feature": "subfigures",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/syntax-highlighting-latex.qmd",
+  "feature": "syntax highlighting",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/syntax-highlighting-none-key-latex.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/syntax-highlighting-none-latex.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/tables-latex-xfail.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/tables-latex.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/theorems-latex-xfail.qmd",
+  "feature": "theorems",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/theorems-latex.qmd",
+  "feature": "theorems",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/title-block-latex-xfail.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/title-block-latex.qmd",
+  "feature": "title block",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/toc-lists-latex-xfail.qmd",
+  "feature": "toc and lists of floats",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/toc-lists-latex.qmd",
+  "feature": "toc and lists of floats",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/new/wide-columns-latex.qmd",
+  "feature": "wide columns",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/01/03/code-annote-latex.qmd",
+  "feature": "code-annotations",
+  "plan": null,
+  "gates": null,
+  "difference": "the `tests.run.requires: [julia]` gate and the stale `expect-fail` (plan 9.8) are removed: the harness gate only knows markdown, knitr and jupyter, so it skipped the document on every machine. The assertions check annotation markup, which holds whether or not the `{julia}` cell executes; the Julia engine runs the cell whenever `julia` is on PATH (juliaup 1.12.7 here)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/03/01/issue-4568-xfail.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/03/01/issue-4568.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": "a `tests.run.requires: [knitr]` block is added so the document skips without R; and the assertions that fail on q2 moved to 2023/03/01/issue-4568-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/03/07/callout-footnote.qmd",
+  "feature": "callouts",
+  "plan": "4.2",
+  "gates": null,
+  "difference": "the indented footnote continuation is removed (qmd has no indented code blocks, Q-2-59) and the two footnote regexes escape a bare brace",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/03/17/4867.qmd",
+  "feature": "margin-sidenotes",
+  "plan": null,
+  "gates": null,
+  "difference": "the unclosed quote in `when-format=\"HTML}` is closed (`\"HTML\"}`); qmd rejects the original with a parse error",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/09/19/issue-2492-b.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": null,
+  "difference": "support file added: `elephant.jpg` (Quarto 1 does not warn about a missing image in `latex` output; q2 does, Q-5-6)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/09/22/beamer-numsec.qmd",
+  "feature": "beamer",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/09/27/7041-d.qmd",
+  "feature": "margin-sidenotes",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/09/27/7041-e.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "4.4",
+  "gates": null,
+  "difference": "support file added: `elephant.jpg` (see issue-2492-b.qmd)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/11/02/7262.qmd",
+  "feature": "other",
+  "plan": null,
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": "the assertions that failed on q2 were merged back from 2023/11/02/7262-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/11/13/7534.qmd",
+  "feature": "footnotes",
+  "plan": null,
+  "gates": null,
+  "difference": "the indented footnote continuation becomes a block footnote (`::: ^note`), because qmd has no indented code blocks (Q-2-59)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/11/14/7568.qmd",
+  "feature": "code-annotations",
+  "plan": "4.5",
+  "gates": null,
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/11/21/7655-xfail.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/11/21/7655.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": "a `tests.run.requires: [knitr]` block is added so the document skips without R; and the assertions that fail on q2 moved to 2023/11/21/7655-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2023/12/19/7045.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "2.2",
+  "gates": [
+   "jupyter"
+  ],
+  "difference": "a `tests.run.requires: [jupyter]` block is added so the document skips without Jupyter",
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
+ },
+ {
+  "path": "tex/q1/2024/01/10/8206.qmd",
+  "feature": "code-annotations",
+  "plan": "4.5",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/02/08/latex-escape.qmd",
+  "feature": "metadata-keys",
+  "plan": "3.3",
+  "gates": null,
+  "difference": "support file added: `surus.png` (see issue-2492-b.qmd)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/02/14/8733.qmd",
+  "feature": "images",
+  "plan": null,
+  "gates": null,
+  "difference": "support file added: `test_image_r.jpg` (a copy of `elephant.jpg`; Quarto 1 does not ship it, and q2 warns about a missing image, Q-5-6)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/05/06/9593.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "4.4",
+  "gates": null,
+  "difference": "a bare brace in a regex is escaped (the Rust regex crate rejects it)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/06/10/9243-b.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/06/21/10091.qmd",
+  "feature": "images",
+  "plan": null,
+  "gates": null,
+  "difference": "support file added: `dummy.png` (a copy of `surus.png`; Quarto 1 does not ship it, and q2 warns about a missing image, Q-5-6)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/09/26/issue-10894-3-xfail.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2024/09/26/issue-10894-3.qmd",
+  "feature": "callouts",
+  "plan": null,
+  "gates": null,
+  "difference": "the assertions that fail on q2 moved to 2024/09/26/issue-10894-3-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2025/03/31/383-xfail.qmd",
+  "feature": "math",
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "expected-fail",
+  "expected_failures": [
+   {
+    "spec": "html",
+    "reason": "plan 3.6: the HTML math is not written with the equation tag (`x + z \\tag{1}`) the Lua filter's edit and numbering should produce"
+   }
+  ],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2025/03/31/383.qmd",
+  "feature": "math",
+  "plan": null,
+  "gates": null,
+  "difference": "the assertions that fail on q2 moved to 2025/03/31/383-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2025/11/10/13661.qmd",
+  "feature": "svg",
+  "plan": "3.8",
+  "gates": null,
+  "difference": "`run: skip`: q2 does not run `{mermaid}` cells (Q-2-58), so the document cannot produce the `includesvg` the spec asserts",
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "q2 does not run {mermaid} cells (Q-2-58); see the manifest difference"
+ },
+ {
+  "path": "tex/q1/2025/11/12/issue-13667.qmd",
+  "feature": "metadata-keys",
+  "plan": "9.6",
+  "gates": [
+   "compile",
+   "jupyter"
+  ],
+  "difference": null,
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
+ },
+ {
+  "path": "tex/q1/2025/12/09/13775-beamer-variants.qmd",
+  "feature": "beamer",
+  "plan": "2.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2025/12/09/13775-latex-variants.qmd",
+  "feature": "metadata-keys",
+  "plan": "2.2",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations-no-shaded.qmd",
+  "feature": null,
+  "plan": null,
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/03/syntax-highlighting-none-code-annotations.qmd",
+  "feature": "code-annotations",
+  "plan": null,
+  "gates": null,
+  "difference": "the assertions that fail on q2 moved to 2026/02/03/syntax-highlighting-none-code-annotations-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/04/issue-13992-figure.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@fig-cond` there; see the strand named in plan 4.6) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-figure-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/04/issue-13992-listing.qmd",
+  "feature": "listings-highlighting",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@lst-cond` there) and a bare brace is escaped; the assertions that failed on q2 were merged back from 2026/02/04/issue-13992-listing-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/04/issue-13992-nested-callout.qmd",
+  "feature": "callouts",
+  "plan": "4.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/04/issue-13992-table.qmd",
+  "feature": "tables",
+  "plan": "4.4",
+  "gates": [
+   "compile"
+  ],
+  "difference": "the html, typst and native specs are cut (q2 warns about the unresolved `@tbl-mytypes` there); also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/11/issue-14017.qmd",
+  "feature": "listings-highlighting",
+  "plan": "3.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/02/12/mermaid-multi-diagram.qmd",
+  "feature": "svg",
+  "plan": "3.8",
+  "gates": [
+   "compile"
+  ],
+  "difference": "`run: skip`: Mermaid needs headless Chrome, which hung Quarto 1 for minutes on this document, and q2 does not run `{mermaid}` cells (Q-2-58)",
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "headless Chrome hangs for minutes; see the corpus README"
+ },
+ {
+  "path": "tex/q1/2026/06/01/14553.qmd",
+  "feature": "fonts",
+  "plan": "3.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/06/30/14575-xfail.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/06/30/14575.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to 2026/06/30/14575-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/07/22/beamer-logooptions.qmd",
+  "feature": "beamer",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/07/30/14741-raw-latex.qmd",
+  "feature": "tables",
+  "plan": "4.4",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/07/30/14741.qmd",
+  "feature": "tables",
+  "plan": "4.4",
+  "gates": [
+   "r-knitr"
+  ],
+  "difference": "`include-in-header: text:` carries `!str` (a TeX string is not markdown, Q-1-20)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/10/05/issue-14982-level-two.qmd",
+  "feature": "headings-raw-content-visibility",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/2026/10/05/issue-14982.qmd",
+  "feature": "metadata-keys",
+  "plan": "3.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "4.4",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "4.4",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "4.4",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/article-layout/tables/compute-table-margin.qmd",
+  "feature": "tables",
+  "plan": "4.4",
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/citations/biblatex-refs-position.qmd",
+  "feature": "citations",
+  "plan": "4.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/citations/citeproc-refs-position.qmd",
+  "feature": "citations",
+  "plan": "4.3",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/citations/natbib-refs-position.qmd",
+  "feature": "citations",
+  "plan": "4.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/conditional-content/when-format.qmd",
+  "feature": "metadata-keys",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "cut to the latex, pdf and beamer specs; each lookahead `(?!A|B)` is replaced by a list of the other formats' `Only visible in X$` patterns in the must-not-match list (the Rust regex crate has no lookaround); the other 15 formats belong to the plans that own them; also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/equations/equations-alt.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": "the typst spec is cut (q2 writes the equation alt text differently; Typst output belongs to the typst epic); also: q2 prints LaTeX warnings on success (D29, plan 6.8b), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/empty-figure-content.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-fig-title.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": null,
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-float-1.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": null,
+  "difference": "the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-1-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-float-2.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": null,
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-2-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-float-3.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": null,
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd); the assertions that failed on q2 were merged back from crossrefs/float/latex/latex-float-3-xfail.qmd by plan 1.2 of the LaTeX fix plans, once they passed; the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-float-4.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": null,
+  "difference": "support file added: `img/surus.jpg` (see issue-2492-b.qmd)",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-float-5.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "5.2",
+  "gates": null,
+  "difference": "support file added: `img/thinker.jpg` (see issue-2492-b.qmd); plan 5.2 adds the positive assertion for the bold `?@fig-elephant1` marker",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-listings-1.qmd",
+  "feature": "listings-highlighting",
+  "plan": "3.3",
+  "gates": null,
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": "q2 prints LaTeX warnings on success (D29, plan 6.8b; Quarto 1 prints none), so `noErrors` replaces the default `noErrorsOrWarnings` of the pdf run",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-margin-figure.qmd",
+  "feature": "margin-sidenotes",
+  "plan": "9.6",
+  "gates": [
+   "jupyter"
+  ],
+  "difference": "the regex is rewritten without the JavaScript-only escape `\\m` (Rust regex rejects it) and escapes its braces",
+  "status": "skipped",
+  "expected_failures": [],
+  "skip": "tests.run.requires: 'jupyter' runtime not available on this machine"
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-1.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-2.qmd",
+  "feature": "floats-crossrefs",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/float/latex/latex-raw-table-env-no-tbl-label.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": "q2 reports the raw-table warning at level WARN (Quarto 1: INFO), so the printsMessage level is WARN and `noErrors` replaces the default `noErrorsOrWarnings`",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/crossrefs/theorem/proof-rendering.qmd",
+  "feature": "floats-crossrefs",
+  "plan": "4.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/landscape/landscape.qmd",
+  "feature": "landscape",
+  "plan": "3.3",
+  "gates": null,
+  "difference": "the docx and typst specs are cut (the harness has no docx assertion; other formats belong to their own plans) and bare braces in the regexes are escaped",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/latex/empty-latex-div.qmd",
+  "feature": "other",
+  "plan": "3.2",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/latex/syntax-highlighting/idiomatic.qmd",
+  "feature": "listings-highlighting",
+  "plan": "3.3",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/latex/table-captions-bottom-xfail.qmd",
+  "feature": "tables",
+  "plan": "4.2",
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/latex/table-captions-bottom.qmd",
+  "feature": "tables",
+  "plan": null,
+  "gates": [
+   "compile",
+   "r-knitr"
+  ],
+  "difference": "the assertions that fail on q2 moved to latex/table-captions-bottom-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile",
+   "rsvg-convert"
+  ],
+  "difference": null,
+  "status": "expected-fail",
+  "expected_failures": [
+   {
+    "spec": "pdf",
+    "reason": "plan 3.6: q2 does not report the missing alt text: tinytex-rs v0.2.1 cannot parse tagpdf warning wrapped after Using (fix: tinytex-rs 9af1dba on fix/tagpdf-using-wrap, awaiting push, tag and pin bump)"
+   }
+  ],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/caption-not-alt-ua.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile",
+   "rsvg-convert"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/caption-not-alt-ua-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-combined.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-multi-standard.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-pdfa-accessible.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-pdfa1b.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-pdfa3b.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-pdfversion.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-ua1-filtered-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-ua1-filtered.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/latex-ua1-filtered-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-unsupported-warning-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/latex-unsupported-warning.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/latex-unsupported-warning-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/pdfa-2b.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/pdfversion-numeric.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-compliant.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-figure-missing-alt.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-image-alt-text-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-image-alt-text.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/ua-image-alt-text-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-math-test.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-math-with-alt-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-math-with-alt.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/ua-math-with-alt-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.3); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-missing-alt.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-missing-title-xfail.qmd",
+  "feature": "pdf-standard",
+  "plan": "3.6",
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "expected-fail",
+  "expected_failures": [
+   {
+    "spec": "pdf",
+    "reason": "D2: deferred, not planned (bd-ejvwhtiz); q2 does not run veraPDF, which Quarto 1 uses to print the validation warning"
+   }
+  ],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua-missing-title.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": "the assertions that fail on q2 moved to pdf-standard/ua-missing-title-xfail.qmd so the passing ones stay live (LaTeX test audit plan 3.2); the regex lists are re-flowed one item per line",
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ },
+ {
+  "path": "tex/q1/pdf-standard/ua2-unlabeled-figure-caption.qmd",
+  "feature": "pdf-standard",
+  "plan": null,
+  "gates": [
+   "compile"
+  ],
+  "difference": null,
+  "status": "pass",
+  "expected_failures": [],
+  "skip": null
+ }
+]

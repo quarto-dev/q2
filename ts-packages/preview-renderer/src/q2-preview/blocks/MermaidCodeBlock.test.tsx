@@ -6,6 +6,7 @@ import {
     MERMAID_VERSION,
     setMermaidLoaderForTests,
 } from './MermaidCodeBlock';
+import { DiagramCodeBlock } from './DiagramCodeBlock';
 import { previewRegistry } from '../registry';
 import type { NodeArgs, CodeBlock as CodeBlockType } from '../../framework';
 
@@ -22,8 +23,8 @@ import type { NodeArgs, CodeBlock as CodeBlockType } from '../../framework';
  * dynamic-import path is exercised in browser e2e (Phase 4).
  */
 
-const codeBlock = (classes: string[], code: string): CodeBlockType =>
-    ({ t: 'CodeBlock', c: [['', classes, []], code] }) as CodeBlockType;
+const codeBlock = (classes: string[], code: string, attrs: [string, string][] = []): CodeBlockType =>
+    ({ t: 'CodeBlock', c: [['', classes, attrs], code] }) as CodeBlockType;
 
 function renderNode(node: CodeBlockType, Component = MermaidCodeBlock) {
     const args = { node, setLocalAst: () => {} } as NodeArgs<CodeBlockType>;
@@ -65,6 +66,22 @@ describe('MermaidCodeBlock', () => {
         expect(renderCalls).toEqual(['flowchart LR\n  a --> b']);
         // The raw source must not be shown as code once rendered.
         expect(container.querySelector('pre')).toBeNull();
+    });
+
+    // bd-2pmjmjmj: `%%| fig-align` reaches the preview as a CodeBlock
+    // attribute and aligns the diagram.
+    it('aligns the diagram from its fig-align attribute', () => {
+        installFakeMermaid();
+        const { container } = renderNode(codeBlock(['mermaid'], 'flowchart LR', [['fig-align', 'right']]));
+        const wrapper = container.querySelector<HTMLElement>('[data-mermaid-diagram]');
+        expect(wrapper?.style.textAlign).toBe('right');
+    });
+
+    it('ignores a fig-align value that is not an alignment', () => {
+        installFakeMermaid();
+        const { container } = renderNode(codeBlock(['mermaid'], 'flowchart LR', [['fig-align', 'middle']]));
+        const wrapper = container.querySelector<HTMLElement>('[data-mermaid-diagram]');
+        expect(wrapper?.style.textAlign).toBe('');
     });
 
     it('delegates non-mermaid code blocks to the plain CodeBlock', () => {
@@ -112,14 +129,19 @@ describe('MermaidCodeBlock', () => {
         expect(box.textContent).toContain('not a diagram');
     });
 
-    it('is registered as the previewRegistry CodeBlock entry', () => {
-        expect(previewRegistry.CodeBlock).toBe(MermaidCodeBlock);
+    it('is reached through the previewRegistry CodeBlock entry', async () => {
+        // bd-ijlapt70: the entry is the diagram dispatcher, which
+        // forwards everything but ```dot to this component.
+        expect(previewRegistry.CodeBlock).toBe(DiagramCodeBlock);
+        installFakeMermaid();
+        const { container } = renderNode(codeBlock(['mermaid'], 'flowchart LR'), DiagramCodeBlock);
+        expect(container.querySelector('[data-mermaid-diagram]')).not.toBeNull();
     });
 
     it('pins the same mermaid version as the Rust transform', () => {
         // Keep in sync with MERMAID_VERSION in
         // crates/quarto-core/src/transforms/mermaid.rs.
-        expect(MERMAID_VERSION).toBe('11.12.0');
+        expect(MERMAID_VERSION).toBe('12.2.0');
     });
 
     it('is shadowed by a user render-components CodeBlock override', () => {
@@ -130,6 +152,6 @@ describe('MermaidCodeBlock', () => {
         const UserCodeBlock = () => null;
         const merged = { ...previewRegistry, ...{ CodeBlock: UserCodeBlock } };
         expect(merged.CodeBlock).toBe(UserCodeBlock);
-        expect(previewRegistry.CodeBlock).toBe(MermaidCodeBlock);
+        expect(previewRegistry.CodeBlock).toBe(DiagramCodeBlock);
     });
 });

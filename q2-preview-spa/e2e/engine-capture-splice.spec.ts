@@ -15,7 +15,7 @@
  * (`derive_cell_outputs` / `is_cell_wrapper`) maps each engine cell to the next
  * `::: {.cell}` wrapper in the executed markdown.
  *
- * Engine: the committed `echo-engine` TS fixture (deno-gated). It is used
+ * Engine: the committed `echo-engine` TS fixture (node-gated). It is used
  * INSTEAD of julia on purpose — echo spawns NO child julia server, so the
  * Bug C engine-host stdout-corruption path CANNOT occur here, which isolates
  * the delivery chain from Bug C.
@@ -39,7 +39,7 @@ import { cp, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { startPreviewServer, type PreviewServerHandle } from './helpers/previewServer';
+import { Q2_BINARY, startPreviewServer, type PreviewServerHandle } from './helpers/previewServer';
 
 /** Repo root, relative to this file (`q2-preview-spa/e2e/`). */
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -58,10 +58,10 @@ const ECHO_ENGINE_FIXTURE = path.join(
 const SOURCE_TOKEN = 'PC5_ECHO_SOURCE_TOKEN';
 const INDEX_QMD = `---\ntitle: PC5 echo capture\n---\n\n# PC5 heading\n\n\`\`\`{echo}\n${SOURCE_TOKEN}\n\`\`\`\n`;
 
-/** `true` when `deno` is on PATH (the echo engine-host runtime). */
-function denoAvailable(): boolean {
+/** `true` when `node` is on PATH (the echo engine-host runtime). */
+function nodeAvailable(): boolean {
   try {
-    execFileSync('deno', ['--version'], { stdio: 'ignore' });
+    execFileSync('node', ['--version'], { stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -71,12 +71,23 @@ function denoAvailable(): boolean {
 /**
  * Assemble a temp project dir containing `index.qmd` + the echo-engine
  * extension under `_extensions/`, then start `q2 preview` against it.
+ *
+ * bd-r6tkuwhh: TS engine extensions run from a `dist/<name>.js` bundle
+ * (built with `q2 call build-ts-extension`), and the fixture's `dist/` is
+ * gitignored — the native tests regenerate it at test time
+ * (`engine_fixture_build::build_bundle`). Copying the raw fixture left the
+ * extension unbundled, so `q2 preview` logged "has no bundled .js file",
+ * the eager capture failed (Q-PREVIEW-CAP-1), and PC5 timed out on every
+ * CI run since the Node switch. Build the copy before starting the server.
  */
 async function startEchoPreview(): Promise<PreviewServerHandle> {
   const projSrc = await mkdtemp(path.join(tmpdir(), 'q2-pc5-echo-src-'));
   await mkdir(path.join(projSrc, '_extensions'), { recursive: true });
-  await cp(ECHO_ENGINE_FIXTURE, path.join(projSrc, '_extensions', 'echo-engine'), {
-    recursive: true,
+  const extDir = path.join(projSrc, '_extensions', 'echo-engine');
+  await cp(ECHO_ENGINE_FIXTURE, extDir, { recursive: true });
+  execFileSync(Q2_BINARY, ['call', 'build-ts-extension', extDir], {
+    cwd: REPO_ROOT,
+    stdio: 'pipe',
   });
   await writeFile(path.join(projSrc, 'index.qmd'), INDEX_QMD);
   return startPreviewServer({ copyFromDir: projSrc });
@@ -125,7 +136,7 @@ test.afterEach(async () => {
 // occur here. Fail-on-revert proof: reverting `set_capture` (capture_driver.rs)
 // makes this RED by timeout (recorded in .superpowers/sdd/task-p2-report.md).
 test('PC5: recorded echo capture splices into the pane without reload', async ({ page }) => {
-  test.skip(!denoAvailable(), 'deno not on PATH — echo engine-host unavailable');
+  test.skip(!nodeAvailable(), 'node not found on PATH — echo engine-host unavailable');
 
   page.on('console', (msg) => consoleLines.push(`[${msg.type()}] ${msg.text()}`));
   page.on('pageerror', (err) => consoleLines.push(`[pageerror] ${err.message}`));

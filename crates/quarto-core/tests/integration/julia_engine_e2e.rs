@@ -2,16 +2,16 @@
  * tests/integration/julia_engine_e2e.rs
  * Copyright (c) 2026 Posit, PBC
  *
- * Plan 4 (Julia validation) — the julia+deno-gated END-TO-END rows. Drives the
+ * Plan 4 (Julia validation) — the julia+node-gated END-TO-END rows. Drives the
  * BUNDLED julia engine (vendored extension subtree, julia epic Step 4 — see
  * `resources/extension-subtrees/julia-engine/`) through the REAL render path —
- * a TS engine spawning the Deno engine-host subprocess, which in turn spawns a
+ * a TS engine spawning the Node engine-host subprocess, which in turn spawns a
  * real Julia QuartoNotebookRunner control server — and asserts the whole chain
  * works: discovery → static resolution → LoadEngine / LaunchEngine / execute →
  * jupyter `toMarkdown` → HTML writer.
  *
- * These tests are julia+deno-gated: they early-return (skip, with an
- * `eprintln!("SKIP: …")`) when `deno` or `julia` is not on PATH. On a machine
+ * These tests are julia+node-gated: they early-return (skip, with an
+ * `eprintln!("SKIP: …")`) when `node` or `julia` is not found. On a machine
  * with BOTH present they RUN — a skip there is a signal something is wrong, not a
  * pass (Test Seam Spec, CI gating).
  *
@@ -44,20 +44,34 @@ use quarto_core::project::orchestrator::{ProjectPipeline, project_type_for};
 use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file, render_to_file};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
-/// Return `true` when `deno` is on PATH (the engine-host subprocess runtime).
-fn deno_available() -> bool {
-    Command::new("deno")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
+use quarto_core::engine::ts_process::node_available_for_tests;
 
-/// Return `true` when `julia` is on PATH (the QuartoNotebookRunner backend).
-fn julia_available() -> bool {
-    Command::new("julia")
+/// Return `true` when Julia can run a document here: `julia` is on PATH (the
+/// QuartoNotebookRunner backend) AND the QuartoNotebookRunner environment is already
+/// instantiated.
+///
+/// A bare `julia` on PATH is not enough. CI images ship one, but the engine then has to
+/// resolve and precompile QuartoNotebookRunner on first use, and that fails there
+/// ("Ensuring an updated julia server environment failed"). So these tests run where
+/// someone has set the environment up, the same precondition the isolated rows below
+/// already require, and skip everywhere else. The environment is `QUARTO_JULIA_PROJECT`
+/// when set, else the engine's default: the `julia` runtime directory.
+pub fn julia_available() -> bool {
+    let on_path = Command::new("julia")
         .arg("--version")
         .output()
-        .is_ok_and(|o| o.status.success())
+        .is_ok_and(|o| o.status.success());
+    if !on_path {
+        return false;
+    }
+    let project = std::env::var_os("QUARTO_JULIA_PROJECT")
+        .map(PathBuf::from)
+        .or_else(|| {
+            quarto_util::quarto_runtime_dir()
+                .ok()
+                .map(|d| d.join("julia"))
+        });
+    project.is_some_and(|dir| dir.join("Manifest.toml").exists())
 }
 
 /// Recursively copy `src` into `dst` (dst is created).
@@ -102,7 +116,7 @@ fn setup_julia_project() -> TempDir {
 /// `julia_server_log.txt` live (`quarto.path.runtime("julia")` in
 /// julia-engine.ts resolves purely from `HOME`, independent of
 /// `QUARTO_JULIA_PROJECT` — verified by reading + a standalone
-/// `quarto_util::quarto_runtime_dir()` / `Deno.env.get("HOME")` check
+/// `quarto_util::quarto_runtime_dir()` / `process.env.HOME` check
 /// under an overridden `HOME`, both honoring the override; see
 /// task-p3-report.md). Isolating the PROJECT too closes the narrower
 /// remaining exposure: without it, the detached julia server launches
@@ -130,56 +144,90 @@ fn isolate_julia_project() -> Option<TempDir> {
     Some(tmp)
 }
 
-/// Snapshot of the SHARED (non-isolated) julia transport file's
-/// existence + mtime, taken before a live run so the caller can prove
-/// "the shared transport was untouched during the run" after — the
-/// PC3 acceptance criterion for the isolation fix. Resolves the shared
-/// path from `real_home` (the ambient `HOME`, captured BEFORE this
-/// process overrides it) so the check targets the user's actual
-/// `~/Library/Caches/quarto/julia/julia_transport.txt`, never the
-/// isolated one.
+/// Proof that an isolated run never joined the SHARED julia server.
+///
+/// The shared transport file is `~/Library/Caches/quarto/julia/julia_transport.txt`
+/// under the REAL `HOME` (captured before this process overrides it). Other
+/// processes legitimately create, rewrite, and remove that file at any time:
+/// another session's Julia test, a real `q2 preview`, a server idle timeout.
+/// So the old "existence + mtime unchanged across the run" check flaked whenever
+/// anything else touched the file during the run's several minutes. What an
+/// isolated run can actually promise is narrower and stable: the server IT
+/// started is not the server the shared file names. That is the property
+/// asserted here, by pid.
 struct SharedTransportSentinel {
     path: PathBuf,
-    existed_before: bool,
-    mtime_before: Option<std::time::SystemTime>,
 }
 
 impl SharedTransportSentinel {
     fn capture(real_home: &Path) -> Self {
-        let path = real_home
-            .join("Library")
-            .join("Caches")
-            .join("quarto")
-            .join("julia")
-            .join("julia_transport.txt");
-        let meta = std::fs::metadata(&path).ok();
         Self {
-            existed_before: meta.is_some(),
-            mtime_before: meta.and_then(|m| m.modified().ok()),
-            path,
+            path: real_home
+                .join("Library")
+                .join("Caches")
+                .join("quarto")
+                .join("julia")
+                .join("julia_transport.txt"),
         }
     }
 
-    /// Panics with a diagnostic if the shared transport file's
-    /// existence or mtime changed since `capture`.
-    fn assert_untouched(&self) {
-        let meta = std::fs::metadata(&self.path).ok();
-        let existed_after = meta.is_some();
-        let mtime_after = meta.and_then(|m| m.modified().ok());
-        assert_eq!(
-            self.existed_before, existed_after,
-            "shared transport file {:?} existence changed during the run \
-             (before: {}, after: {}) — isolation leaked onto the shared server",
-            self.path, self.existed_before, existed_after
-        );
-        if self.existed_before {
-            assert_eq!(
-                self.mtime_before, mtime_after,
-                "shared transport file {:?} mtime changed during the run \
+    /// Panics if the shared transport file names `isolated_pid` — i.e. the
+    /// isolated run's server registered itself in (or was reached through) the
+    /// shared file. A missing or unparsable shared file passes: it names no
+    /// server at all.
+    fn assert_not_isolated_server(&self, isolated_pid: i32) {
+        if let Some(shared_pid) = transport_pid(&self.path) {
+            assert_ne!(
+                shared_pid, isolated_pid,
+                "shared transport file {:?} names the isolated server (pid {}) \
                  — isolation leaked onto the shared server",
-                self.path
+                self.path, isolated_pid
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod sentinel_tests {
+    use super::*;
+
+    fn write_transport(dir: &Path, pid: i32) -> PathBuf {
+        let path = dir.join("Library/Caches/quarto/julia/julia_transport.txt");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            format!("{{\"port\": 1, \"pid\": {pid}, \"key\": \"k\"}}\n"),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn sentinel_passes_when_shared_file_is_absent() {
+        let home = TempDir::new().unwrap();
+        SharedTransportSentinel::capture(home.path()).assert_not_isolated_server(4242);
+    }
+
+    #[test]
+    fn sentinel_passes_when_another_process_rewrites_the_shared_file() {
+        // The flake: the file is created, replaced, and removed by unrelated
+        // Julia runs while an isolated run is in flight. None of that is a leak.
+        let home = TempDir::new().unwrap();
+        let sentinel = SharedTransportSentinel::capture(home.path());
+        let path = write_transport(home.path(), 1111);
+        sentinel.assert_not_isolated_server(4242);
+        write_transport(home.path(), 2222);
+        sentinel.assert_not_isolated_server(4242);
+        std::fs::remove_file(path).unwrap();
+        sentinel.assert_not_isolated_server(4242);
+    }
+
+    #[test]
+    #[should_panic(expected = "isolation leaked onto the shared server")]
+    fn sentinel_fails_when_shared_file_names_the_isolated_server() {
+        let home = TempDir::new().unwrap();
+        write_transport(home.path(), 4242);
+        SharedTransportSentinel::capture(home.path()).assert_not_isolated_server(4242);
     }
 }
 
@@ -200,7 +248,7 @@ const MINIMAL_DOC: &str =
 
 // ── J1: minimal Julia render (Phase 4B) ───────────────────────────────────────
 //
-// Renders the 4B minimal doc through the full chain with real Deno + real Julia
+// Renders the 4B minimal doc through the full chain with real Node + real Julia
 // (no mocks): discovery → static `Primary(julia)` resolution → LoadEngine /
 // LaunchEngine / execute → QuartoNotebookRunner runs `1 + 1` → jupyter
 // `toMarkdown` → HTML writer. Asserts the rendered HTML contains the cell result
@@ -212,12 +260,14 @@ const MINIMAL_DOC: &str =
 // RED. (Smoke row: binds the fixture's registration.)
 #[test]
 fn j1_minimal_julia_render() {
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j1_minimal_julia_render");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j1_minimal_julia_render");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j1_minimal_julia_render");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j1_minimal_julia_render"
+        );
         return;
     }
     let tmp = setup_julia_project();
@@ -280,15 +330,13 @@ const ECHO_FALSE_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n  e
 // included → RED.
 #[test]
 fn j2_document_level_echo_false_hides_source_keeps_output() {
-    if !deno_available() {
-        eprintln!(
-            "SKIP: deno not on PATH — j2_document_level_echo_false_hides_source_keeps_output"
-        );
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j2_document_level_echo_false_hides_source_keeps_output");
         return;
     }
     if !julia_available() {
         eprintln!(
-            "SKIP: julia not on PATH — j2_document_level_echo_false_hides_source_keeps_output"
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j2_document_level_echo_false_hides_source_keeps_output"
         );
         return;
     }
@@ -406,12 +454,14 @@ const JULIA_BLOCK_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n--
 // `FOO=BAR`).
 #[test]
 fn j3_exeflags_and_env_through_julia_block() {
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j3_exeflags_and_env_through_julia_block");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j3_exeflags_and_env_through_julia_block");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j3_exeflags_and_env_through_julia_block");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j3_exeflags_and_env_through_julia_block"
+        );
         return;
     }
     let tmp = setup_julia_project();
@@ -451,7 +501,7 @@ const ERROR_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n---\n\n`
 // ── J4: error handling does not wedge the host (Phase 4D) ─────────────────────
 //
 // Renders a Julia doc whose only cell calls `error(...)`, then — through the
-// SAME `TsEngineHost` (same Deno subprocess) — renders the J1 minimal doc, to
+// SAME `TsEngineHost` (same Node subprocess) — renders the J1 minimal doc, to
 // prove a failed execute doesn't leave the host wedged (pending-request
 // cleanup).
 //
@@ -476,12 +526,14 @@ const ERROR_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n---\n\n`
 // swallowed/mistyped and assertion (a) reddens.
 #[test]
 fn j4_error_handling_does_not_wedge_host() {
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j4_error_handling_does_not_wedge_host");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j4_error_handling_does_not_wedge_host");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j4_error_handling_does_not_wedge_host");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j4_error_handling_does_not_wedge_host"
+        );
         return;
     }
     let tmp = setup_julia_project();
@@ -544,7 +596,7 @@ fn j4_error_handling_does_not_wedge_host() {
 
     // (c) A subsequent render THROUGH THE SAME HOST (same discovered
     // `project`, same `Arc<EngineRegistry>`, same `Arc<TsEngineHost>`) must
-    // still succeed — proving the failed request didn't leave the Deno
+    // still succeed — proving the failed request didn't leave the Node
     // subprocess / pending-request map wedged.
     let minimal_result = render_document_to_file(
         &minimal_input,
@@ -706,12 +758,14 @@ fn render_julia_website(
 // separately proven by the manual `q2 render` evidence in the 4H report.
 #[test]
 fn j5_website_figure_lands_as_file_and_is_referenced() {
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j5_website_figure_lands_as_file_and_is_referenced");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j5_website_figure_lands_as_file_and_is_referenced");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j5_website_figure_lands_as_file_and_is_referenced");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j5_website_figure_lands_as_file_and_is_referenced"
+        );
         return;
     }
     let tmp = setup_julia_website_project();
@@ -790,7 +844,7 @@ fn j5_website_figure_lands_as_file_and_is_referenced() {
 // directories into files (see J5's comment above), the full render
 // completes and this row is un-`#[ignore]`d. The capture's discrimination
 // is separately proven GREEN by `j6_capture_discriminates_two_hosts`
-// (deno-only, no project render).
+// (node-only, no project render).
 //
 // `QUARTO_JOBS=1` (below) forces the Pass-2 SEQUENTIAL dispatch
 // (`render_batch_serial`), same precedent as `fail_fast.rs`. With the
@@ -812,12 +866,14 @@ fn j5_website_figure_lands_as_file_and_is_referenced() {
 #[test]
 fn j6_one_engine_host_per_project_render() {
     use tracing_subscriber::layer::SubscriberExt;
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j6_one_engine_host_per_project_render");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j6_one_engine_host_per_project_render");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j6_one_engine_host_per_project_render");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j6_one_engine_host_per_project_render"
+        );
         return;
     }
     // SAFETY/scope: process-local under nextest (one process per test).
@@ -849,20 +905,20 @@ fn j6_one_engine_host_per_project_render() {
     );
 }
 
-// J6 discriminator companion (engine-agnostic, deno-only): proves the tracing
+// J6 discriminator companion (engine-agnostic, node-only): proves the tracing
 // capture used by `j6_one_engine_host_per_project_render` genuinely counts
 // per-spawn — two independently-started hosts yield TWO `engine_host` events.
 // This is the cheaper faithful stand-in for J6's invasive named revert (moving
 // host construction into the per-file loop would duplicate the host exactly
 // like this): if the capture could NOT tell one host from two, J6 would pass
-// vacuously. Deno-gated only (no Julia needed — the event fires at spawn).
+// vacuously. Node-gated only (no Julia needed — the event fires at spawn).
 #[test]
 fn j6_capture_discriminates_two_hosts() {
     use quarto_core::engine::ts_process::TsEngineHost;
     use quarto_core::engine::ts_protocol::HostGlobalConfig;
     use tracing_subscriber::layer::SubscriberExt;
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j6_capture_discriminates_two_hosts");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j6_capture_discriminates_two_hosts");
         return;
     }
     let global = HostGlobalConfig {
@@ -878,7 +934,7 @@ fn j6_capture_discriminates_two_hosts() {
     let capture = TargetCapture::default();
     let subscriber = tracing_subscriber::registry().with(capture.clone());
     tracing::subscriber::with_default(subscriber, || {
-        // TWO separate hosts, each spawning the real deno engine-host once.
+        // TWO separate hosts, each spawning the real node engine-host once.
         let h1 = TsEngineHost::new(global.clone());
         h1.ensure_started().expect("host 1 spawn");
         let h2 = TsEngineHost::new(global.clone());
@@ -973,7 +1029,7 @@ impl TargetCapture {
 //   1. record_capture #1 runs a cell that writes a SENTINEL file, then sleeps.
 //      The sentinel is the REAL "worker is executing" signal (not a timing
 //      guess): once it appears, the worker is provably mid-run.
-//   2. We ABANDON #1's client by KILLING its Deno engine-host (identified by the
+//   2. We ABANDON #1's client by KILLING its Node engine-host (identified by the
 //      isolated-HOME bundle path in its cmdline). Its QNR socket closes → EPIPE →
 //      QuartoNotebookRunner leaves the worker BUSY (it does not cancel the task).
 //   3. record_capture #2 (fresh host, same file, same isolated server) →
@@ -1005,8 +1061,8 @@ impl TargetCapture {
 // into a per-test temp dir and re-points `QUARTO_JULIA_PROJECT` at the copy, so
 // the detached server's `--project=` flag never names the shared, real directory
 // (the depot named by `JULIA_DEPOT_PATH` stays shared — no re-instantiation).
-// `SharedTransportSentinel` proves the shared `julia_transport.txt` is untouched
-// across the run (existence + mtime, captured from the REAL `HOME` before the
+// `SharedTransportSentinel` proves the shared `julia_transport.txt` never names this
+// run's isolated server (pid comparison; the REAL `HOME` is captured before the
 // override). Gated behind `QUARTO_PC4A_LIVE=1` AND `#[ignore]` so it never runs —
 // nor touches any julia server — by accident. Unix only (cleanup uses process
 // groups). Run it explicitly:
@@ -1061,10 +1117,10 @@ impl Drop for IsolatedJuliaServerGuard {
     }
 }
 
-/// Kill any Deno engine-host whose cmdline references this isolated HOME's
+/// Kill any Node engine-host whose cmdline references this isolated HOME's
 /// bundle dir (the process is unique to this test's temp HOME). This ABANDONS
 /// the in-flight client the way the live EPIPE did.
-fn kill_deno_under_home(home: &Path) {
+fn kill_node_host_under_home(home: &Path) {
     let pattern = home.join("Library/Caches/quarto/bundles");
     if let Ok(out) = Command::new("pgrep")
         .arg("-f")
@@ -1092,8 +1148,8 @@ fn pc4a_abandoned_worker_close_busy() {
         eprintln!("SKIP: pc4a_abandoned_worker_close_busy cleanup requires unix process groups");
         return;
     }
-    if !deno_available() || !julia_available() {
-        eprintln!("SKIP: deno/julia not on PATH — pc4a_abandoned_worker_close_busy");
+    if !node_available_for_tests() || !julia_available() {
+        eprintln!("SKIP: node/julia not found — pc4a_abandoned_worker_close_busy");
         return;
     }
 
@@ -1135,9 +1191,9 @@ fn pc4a_abandoned_worker_close_busy() {
     let input = tmp.path().join("sleepy.qmd");
     write_file(&input, &sleepy_doc(&sentinel));
 
-    // record_capture #1 on a worker thread: opens a Deno host + QNR socket and
+    // record_capture #1 on a worker thread: opens a Node host + QNR socket and
     // launches the per-file worker (which writes the sentinel, then sleeps).
-    // It returns Err once we kill its Deno host below — that's the abandonment.
+    // It returns Err once we kill its Node host below — that's the abandonment.
     let input_1 = input.clone();
     let handle_1 = std::thread::spawn(move || {
         let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
@@ -1162,9 +1218,9 @@ fn pc4a_abandoned_worker_close_busy() {
          (check the isolation env: JULIA_DEPOT_PATH / QUARTO_JULIA_PROJECT / julia on PATH)"
     );
 
-    // ABANDON #1's client mid-run: kill its Deno engine-host. Its QNR socket
+    // ABANDON #1's client mid-run: kill its Node engine-host. Its QNR socket
     // closes → EPIPE → the worker is LEFT BUSY (QNR does not cancel the task).
-    kill_deno_under_home(home.path());
+    kill_node_host_under_home(home.path());
     let _ = handle_1.join();
 
     // record_capture #2: fresh host, same file, same shared (isolated) server.
@@ -1210,10 +1266,11 @@ fn pc4a_abandoned_worker_close_busy() {
          (proves forceclose recovery ran the cell, not an inert listing); markdown:\n{markdown}"
     );
 
-    // P3 acceptance: the shared, real transport file was never touched by
-    // this run's (isolated) QNR servers.
-    if let Some(sentinel) = &shared_sentinel {
-        sentinel.assert_untouched();
+    // P3 acceptance: the shared, real transport file never names this run's
+    // (isolated) QNR server. Read the pid now, while the isolated transport
+    // file still exists; a missing pid leaves nothing to compare.
+    if let (Some(sentinel), Some(pid)) = (&shared_sentinel, transport_pid(&transport)) {
+        sentinel.assert_not_isolated_server(pid);
     }
 }
 
@@ -1317,12 +1374,14 @@ fn j7_failed_run_does_not_leak_worker() {
         eprintln!("SKIP: j7 worker-count cleanup requires unix process groups");
         return;
     }
-    if !deno_available() {
-        eprintln!("SKIP: deno not on PATH — j7_failed_run_does_not_leak_worker");
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j7_failed_run_does_not_leak_worker");
         return;
     }
     if !julia_available() {
-        eprintln!("SKIP: julia not on PATH — j7_failed_run_does_not_leak_worker");
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j7_failed_run_does_not_leak_worker"
+        );
         return;
     }
     let Some(real_home) = std::env::var("HOME").ok().map(PathBuf::from) else {
@@ -1330,7 +1389,8 @@ fn j7_failed_run_does_not_leak_worker() {
         return;
     };
 
-    // Proves at the end that the isolation never touched the user's real server.
+    // Proves at the end that the isolated server is not the one the user's real
+    // transport file names.
     let shared_sentinel = SharedTransportSentinel::capture(&real_home);
 
     let home = TempDir::new().unwrap();
@@ -1409,5 +1469,366 @@ fn j7_failed_run_does_not_leak_worker() {
         server_pid
     );
 
-    shared_sentinel.assert_untouched();
+    shared_sentinel.assert_not_isolated_server(server_pid);
+}
+
+// ── J8: the record row (EXR-8 B5) ─────────────────────────────────────────────
+//
+// `execute: {record: true}` makes core ask for an execution record, which flips Julia
+// to core presentation (`presentedBy: "core"`, EXR-8 B4). j1 to j7 never ask for a
+// record, so they never exercise that path; this row does.
+const RECORD_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n  record: true\n---\n\n\
+Inline `{julia} 40 + 2` here, and a foreign `{r} 3` span.\n\n\
+```{julia}\nusing QuartoNotebookWorker\nstruct Pair2\n    cells::Any\nend\nQuartoNotebookWorker.expand(p::Pair2) = p.cells\n```\n\n\
+```{julia}\nPair2([Cell(() -> \"expanded-one\"), Cell(() -> \"expanded-two\")])\n```\n\n\
+```{julia}\n1 + 1\n```\n";
+
+#[test]
+fn j8_record_row_core_presents_the_output() {
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j8_record_row_core_presents_the_output");
+        return;
+    }
+    if !julia_available() {
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j8_record_row_core_presents_the_output"
+        );
+        return;
+    }
+    let tmp = setup_julia_project();
+    let input = tmp.path().join("rec.qmd");
+    write_file(&input, RECORD_DOC);
+
+    let html = render_html(&input);
+    if let Ok(dump) = std::env::var("J8_DUMP_HTML") {
+        std::fs::write(dump, &html).unwrap();
+    }
+
+    let text = std::fs::read_to_string(
+        tmp.path()
+            .join(".quarto")
+            .join("execution-records")
+            .join("rec.ipynb"),
+    )
+    .expect("the record file was written");
+    let record = quarto_core::record::read_record(&text).expect("a readable record");
+
+    // Unit count and ids: the inline span first (no leading front-matter cell), then
+    // the three cells. The foreign `{r}` span is not Julia's, so it has no unit.
+    let ids: Vec<&str> = record
+        .cells
+        .iter()
+        .map(|c| c.metadata.quarto_cell_id.as_str())
+        .collect();
+    assert_eq!(
+        ids.len(),
+        4,
+        "one inline span and three cells, no front-matter cell: {ids:?}"
+    );
+    assert!(
+        ids[0].starts_with("0-") && ids[0].ends_with("-inline"),
+        "{ids:?}"
+    );
+    assert!(ids[1].starts_with("0-"), "{ids:?}");
+    assert!(ids[2].starts_with("1-"), "{ids:?}");
+    assert!(ids[3].starts_with("2-"), "{ids:?}");
+    assert!(
+        record
+            .cells
+            .iter()
+            .all(|c| c.metadata.quarto_lang == "julia"
+                && c.metadata.quarto_engine.as_deref() == Some("julia")),
+        "{text}"
+    );
+
+    // The expand cell carries two tagged expansions on its one unit.
+    let expanded = &record.cells[2];
+    let tagged = expanded
+        .outputs
+        .iter()
+        .filter(|o| o.get("quarto_expansion").is_some())
+        .count();
+    assert_eq!(
+        tagged, 4,
+        "marker + output for each of two expansions: {text}"
+    );
+
+    // Presented HTML: the span's value, the foreign span untouched, both expansions
+    // and the plain cell's result.
+    assert!(html.contains("Inline 42 here"), "{}", body_excerpt(&html));
+    assert!(
+        html.contains("<code>{r} 3</code>"),
+        "{}",
+        body_excerpt(&html)
+    );
+    assert!(html.contains("expanded-one"), "{}", body_excerpt(&html));
+    assert!(html.contains("expanded-two"), "{}", body_excerpt(&html));
+    assert!(html.contains("<code>2</code>"), "{}", body_excerpt(&html));
+
+    // Core presented it, not the engine's `toMarkdown`. The engine's markdown gives every code
+    // cell wrapper an id (`#cell-<n>`), the expansions included. Core's presenter gives the
+    // unit's one wrapper its id (OPR-7f) but a unit that expanded into several cells has one
+    // record cell, so the expansions\' wrappers carry none (the known limit, R8). A bare
+    // `<div class="cell">` therefore says core wrote this. (Before OPR-7f the marker was
+    // `data-execution_count`, which the engine wrote and core did not; core now writes it too.)
+    assert!(
+        html.contains("<div class=\"cell\">"),
+        "the engine presented instead of core: {}",
+        body_excerpt(&html)
+    );
+    // The expand cell's own source is shown, as the engine's markdown shows it; its
+    // expansions are hidden by the `#| echo: false` QNR writes on them.
+    assert!(
+        html.contains("hl-function-call\">Pair2<"),
+        "the expand cell's source is listed: {}",
+        body_excerpt(&html)
+    );
+}
+
+// ── J9: units QNR does not run (EXR-8 B5b) ────────────────────────────────────
+//
+// The scanner claims a span with a tab after the language token and a `{julia}` cell in
+// a blockquote; QNR runs neither (its marker is a literal space, and it runs only
+// top-level cells). Aligned by position, not by count, the record still has the units QNR
+// ran, and core presents the other two as their source.
+const UNRUN_DOC: &str = "---\nengine: julia\nexecute:\n  daemon: false\n  record: true\n---\n\n\
+Tab `{julia}\t1 + 1` and run `{julia} 40 + 2`.\n\n\
+> ```{julia}\n> println(\"nested-\" * \"output\")\n> ```\n\n\
+```{julia}\nprintln(\"plain-\" * \"output\")\n```\n";
+
+#[test]
+fn j9_units_qnr_does_not_run_stay_as_source_and_the_rest_are_recorded() {
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — j9_units_qnr_does_not_run_stay_as_source");
+        return;
+    }
+    if !julia_available() {
+        eprintln!(
+            "SKIP: julia or its QuartoNotebookRunner environment not available — j9_units_qnr_does_not_run_stay_as_source"
+        );
+        return;
+    }
+    let tmp = setup_julia_project();
+    let input = tmp.path().join("unrun.qmd");
+    write_file(&input, UNRUN_DOC);
+
+    let html = render_html(&input);
+    let record_path = tmp
+        .path()
+        .join(".quarto")
+        .join("execution-records")
+        .join("unrun.ipynb");
+    eprintln!("record: {}", record_path.display());
+    let text = std::fs::read_to_string(&record_path).expect("the record file was written");
+    let record = quarto_core::record::read_record(&text).expect("a readable record");
+
+    // Four units in the document, two run: the `40 + 2` span and the top-level cell.
+    let sources: Vec<String> = record.cells.iter().map(|c| c.source.concat()).collect();
+    assert_eq!(
+        sources,
+        vec![
+            "40 + 2".to_string(),
+            "println(\"plain-\" * \"output\")".to_string()
+        ],
+        "{text}"
+    );
+
+    // The run units are presented, the others are left as their source.
+    assert!(html.contains("run 42."), "{}", body_excerpt(&html));
+    assert!(html.contains("plain-output"), "{}", body_excerpt(&html));
+    assert!(
+        html.contains("<code>{julia}\t1 + 1</code>"),
+        "the tab span is left as written: {}",
+        body_excerpt(&html)
+    );
+    assert!(
+        html.contains("<blockquote>") && html.contains("nested-"),
+        "the nested cell's source stays: {}",
+        body_excerpt(&html)
+    );
+    assert!(
+        !html.contains("nested-output"),
+        "the nested cell was not run: {}",
+        body_excerpt(&html)
+    );
+}
+
+// ── bd-x3h4zjhl: julia cells see the execute environment ──────────────────────
+//
+// q2 passes the per-document execute environment to the engine as `executeEnv`;
+// the julia engine hands it to QuartoNotebookRunner's per-run `env`. Every case
+// asserts on what the cell itself printed, read back from the rendered HTML.
+// Cells have no JSON package, so the info file is checked with `isfile` and
+// `occursin`.
+
+const EXEC_ENV_KEYS: &[&str] = &[
+    "QUARTO_PROJECT_ROOT",
+    "QUARTO_DOCUMENT_PATH",
+    "QUARTO_DOCUMENT_FILE",
+    "QUARTO_EXECUTE_INFO",
+    "QUARTO_FIG_WIDTH",
+    "QUARTO_FIG_HEIGHT",
+    "QUARTO_FIG_DPI",
+    "QUARTO_FIG_FORMAT",
+];
+
+/// A document that prints every execute variable, then whether the execute-info
+/// file exists and names this document.
+fn env_doc(yaml_extra: &str, file_name: &str) -> String {
+    let keys = EXEC_ENV_KEYS
+        .iter()
+        .map(|k| format!("\"{k}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "---\nengine: julia\nexecute:\n  fig-width: 5.5\n{yaml_extra}---\n\n\
+```{{julia}}\n\
+for k in [{keys}]\n    println(k, \"=\", get(ENV, k, \"<unset>\"))\nend\n\
+info = get(ENV, \"QUARTO_EXECUTE_INFO\", \"\")\n\
+println(\"INFO_IS_FILE=\", isfile(info))\n\
+println(\"INFO_NAMES_DOC=\", isfile(info) && occursin(\"{file_name}\", read(info, String)))\n\
+```\n"
+    )
+}
+
+/// The value a cell printed for `key` (`KEY=value` in the rendered HTML). The last match: the code listing echoes `KEY=` before the output does.
+fn printed(html: &str, key: &str) -> String {
+    let needle = format!("{key}=");
+    let start = html
+        .rfind(&needle)
+        .unwrap_or_else(|| panic!("`{needle}` not printed:\n{}", body_excerpt(html)))
+        + needle.len();
+    let end = html[start..]
+        .find(['\n', '<'])
+        .unwrap_or(html.len() - start);
+    html[start..start + end]
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn same_dir(printed_path: &str, expected: &Path) -> bool {
+    std::fs::canonicalize(printed_path).ok() == std::fs::canonicalize(expected).ok()
+}
+
+/// Assert the cell saw this document's variables.
+fn assert_doc_env(html: &str, project_root: Option<&Path>, doc_dir: &Path, file_name: &str) {
+    if let Some(root) = project_root {
+        let got = printed(html, "QUARTO_PROJECT_ROOT");
+        assert!(same_dir(&got, root), "QUARTO_PROJECT_ROOT={got}");
+    }
+    let got = printed(html, "QUARTO_DOCUMENT_PATH");
+    assert!(same_dir(&got, doc_dir), "QUARTO_DOCUMENT_PATH={got}");
+    assert_eq!(printed(html, "QUARTO_DOCUMENT_FILE"), file_name);
+    assert_eq!(printed(html, "QUARTO_FIG_WIDTH"), "5.5");
+    assert_eq!(printed(html, "QUARTO_FIG_HEIGHT"), "5");
+    assert_eq!(printed(html, "QUARTO_FIG_DPI"), "96");
+    assert_eq!(printed(html, "QUARTO_FIG_FORMAT"), "png");
+    assert_eq!(printed(html, "INFO_IS_FILE"), "true");
+    assert_eq!(printed(html, "INFO_NAMES_DOC"), "true");
+}
+
+/// What an isolated live-daemon case holds for its whole body (drop order:
+/// the server guard last, so it still kills the server on a panic).
+struct IsolatedDaemon {
+    _guard: IsolatedJuliaServerGuard,
+    _home: TempDir,
+}
+
+/// Isolate the julia server as j7 does: temp `HOME`, seeded runtime dir, a guard
+/// that kills the detached server. `None` means skip (reason printed).
+fn isolated_daemon(name: &str) -> Option<IsolatedDaemon> {
+    if !cfg!(unix) {
+        eprintln!("SKIP: requires unix process groups — {name}");
+        return None;
+    }
+    if !node_available_for_tests() || !julia_available() {
+        eprintln!("SKIP: node or julia not available — {name}");
+        return None;
+    }
+    let real_home = PathBuf::from(std::env::var("HOME").ok()?);
+    let home = TempDir::new().unwrap();
+    if !seed_isolated_julia_runtime(&real_home, home.path()) {
+        eprintln!("SKIP: julia runtime dir not instantiated — {name}");
+        return None;
+    }
+    // SAFETY/scope: process-local under nextest (one process per test).
+    unsafe {
+        std::env::set_var("HOME", home.path());
+    }
+    let transport = home
+        .path()
+        .join("Library/Caches/quarto/julia/julia_transport.txt");
+    Some(IsolatedDaemon {
+        _guard: IsolatedJuliaServerGuard { transport },
+        _home: home,
+    })
+}
+
+#[test]
+fn julia_daemon_rerender_sees_the_new_execute_environment() {
+    let Some(_iso) = isolated_daemon("julia_daemon_rerender_sees_the_new_execute_environment")
+    else {
+        return;
+    };
+    let tmp = setup_julia_project();
+    let input = tmp.path().join("doc.qmd");
+
+    write_file(&input, &env_doc("  daemon: true\n", "doc.qmd"));
+    let first = render_html(&input);
+    assert_doc_env(&first, None, tmp.path(), "doc.qmd");
+    let first_info = printed(&first, "QUARTO_EXECUTE_INFO");
+
+    write_file(
+        &input,
+        &env_doc("  daemon: true\n", "doc.qmd").replace("fig-width: 5.5", "fig-width: 6.5"),
+    );
+    let second = render_html(&input);
+    assert_eq!(printed(&second, "QUARTO_FIG_WIDTH"), "6.5");
+    assert_ne!(printed(&second, "QUARTO_EXECUTE_INFO"), first_info);
+    assert_eq!(printed(&second, "INFO_IS_FILE"), "true");
+}
+
+#[test]
+fn julia_shared_worker_documents_each_see_their_own_environment() {
+    let Some(_iso) =
+        isolated_daemon("julia_shared_worker_documents_each_see_their_own_environment")
+    else {
+        return;
+    };
+    let tmp = setup_julia_project();
+    let extra = "  daemon: true\njulia:\n  share_worker_process: true\n";
+    for name in ["a.qmd", "b.qmd"] {
+        write_file(&tmp.path().join(name), &env_doc(extra, name));
+    }
+    for name in ["a.qmd", "b.qmd"] {
+        let html = render_html(&tmp.path().join(name));
+        assert_doc_env(&html, None, tmp.path(), name);
+    }
+}
+
+#[test]
+fn julia_single_file_outside_a_project_sees_the_execute_environment() {
+    if !node_available_for_tests() || !julia_available() {
+        eprintln!("SKIP: node or julia not available");
+        return;
+    }
+    let tmp = setup_julia_project();
+    let input = tmp.path().join("doc.qmd");
+    write_file(&input, &env_doc("  daemon: false\n", "doc.qmd"));
+    let html = render_html(&input);
+    assert_doc_env(&html, None, tmp.path(), "doc.qmd");
+}
+
+#[test]
+fn julia_document_path_with_a_space_sees_the_execute_environment() {
+    if !node_available_for_tests() || !julia_available() {
+        eprintln!("SKIP: node or julia not available");
+        return;
+    }
+    let tmp = setup_julia_project();
+    let input = tmp.path().join("my doc.qmd");
+    write_file(&input, &env_doc("  daemon: false\n", "my doc.qmd"));
+    let html = render_html(&input);
+    assert_doc_env(&html, None, tmp.path(), "my doc.qmd");
 }

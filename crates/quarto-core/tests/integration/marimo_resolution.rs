@@ -8,7 +8,7 @@
  * Spec table + vacuity notes, and the "Static-claims design (Option B)"
  * table.
  *
- * These are pure resolver tests: **no engine load, no subprocess, no deno,
+ * These are pure resolver tests: **no engine load, no subprocess, no node,
  * no uv, no render.** They bind 4c0's Vec-per-language claims-combine
  * machinery (`crates/quarto-core/src/extension/types.rs`) + the committed
  * marimo fixture's Option B claims map (`_extension.yml`) through the REAL
@@ -457,5 +457,24 @@ fn sc17_first_occurrence_wins_v1_single_owner() {
         Some("marimo"),
         "mixed {{python .marimo}} THEN plain {{python}} must resolve python ownership to \
          marimo (FIRST occurrence's first_class wins, v1 single-owner limitation)"
+    );
+}
+
+// ── EXR-9 Phase 9A: a mixed tagged and bare `python` document ────────────────
+//
+// Marimo's class rule (`cellOwnedByMarimo`) claims only the `.marimo`-tagged cell, but the
+// resolver assigns ownership per language. This pins what the resolver says for a document
+// with both kinds of python cell, so the record's unit join can be designed around it.
+#[test]
+fn exr9_mixed_tagged_and_bare_python_resolves_python_to_marimo() {
+    let (_tmp, project) = setup_marimo_project();
+
+    let doc = "```{python .marimo}\n1 + 1\n```\n\n```{python}\n2 + 2\n```\n";
+    let resolution = resolve_doc(doc, &project);
+    assert_eq!(
+        resolution.ownership.get("python").map(String::as_str),
+        Some("marimo"),
+        "first_class is marimo for the document, so the whenClass claim applies to python \
+         as a language: the bare cell is owned by marimo at the language level"
     );
 }

@@ -1,0 +1,16 @@
+---
+title: A short PDF
+author: Ada Example
+format:
+  pdf:
+    pdf-engine: xelatex
+    keep-tex: true
+    toc: true
+bibliography: refs.bib
+---
+
+# Introduction
+
+A citation [@knuth84] and a cross-reference to @fig-box.
+
+![A box.](box.png){#fig-box}

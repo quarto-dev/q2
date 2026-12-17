@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { DocumentId } from '@automerge/automerge-repo';
+import type { DocumentId, StorageAdapterInterface } from '@automerge/automerge-repo';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 
@@ -139,6 +139,7 @@ function installRepo<T>(
       }),
       import: vi.fn().mockReturnValue(handle),
       create: vi.fn().mockReturnValue(handle),
+      flush: vi.fn().mockResolvedValue(undefined),
       networkSubsystem: net,
       // client.ts trackPeers() sweeps repo.handles on connect
       handles: {},
@@ -218,13 +219,12 @@ describe('connect() options bag', () => {
     await flushMicrotasks();
 
     // The whole point: no deadline timer exists. (A finite budget
-    // would have scheduled exactly one setTimeout by now.) The one
-    // live timer is trackPeers' handle-watch interval, not a deadline.
-    expect(vi.getTimerCount()).toBe(1);
+    // would have scheduled exactly one setTimeout by now.)
+    expect(vi.getTimerCount()).toBe(0);
 
     // Simulate the peer arriving far later than any old budget.
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(vi.getTimerCount()).toBe(1); // still no deadline timer, still waiting
+    expect(vi.getTimerCount()).toBe(0); // still no deadline timer, still waiting
     net.emit('peer', { peerId: 'peer-1' });
     await flushMicrotasks();
 
@@ -248,8 +248,8 @@ describe('connect() options bag', () => {
       { peerTimeoutMs: 5000 },
     );
     await flushMicrotasks();
-    // The deadline timer plus trackPeers' handle-watch interval.
-    expect(vi.getTimerCount()).toBe(2);
+    // Exactly the deadline timer.
+    expect(vi.getTimerCount()).toBe(1);
 
     await vi.advanceTimersByTimeAsync(5001);
     await expect(connectPromise).resolves.toEqual([]); // offline fallback
@@ -281,6 +281,44 @@ describe('connect() options bag', () => {
     await client.connect('ws://x', 'mock-doc-id');
 
     expect(IndexedDBStorageAdapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('connect uses the caller storage adapter over storage kind and constructs no network in local mode', async () => {
+    const { handle } = createMockHandle(INDEX_DOC);
+    const { repoCtorArgs } = installRepo(handle);
+    const storageAdapter = Object.assign(new IndexedDBStorageAdapter(), {
+      whenIdle: vi.fn().mockResolvedValue(undefined),
+    }) as unknown as StorageAdapterInterface;
+    const client = createSyncClient(noopCallbacks());
+
+    await client.connect('local://browser', 'mock-doc-id', undefined, undefined, undefined, {
+      storage: 'memory',
+      storageAdapter,
+      network: 'none',
+    });
+
+    expect(repoCtorArgs[0]).toEqual({ network: [], storage: storageAdapter });
+    expect(BrowserWebSocketClientAdapter).not.toHaveBeenCalled();
+  });
+
+  it('createNewProject uses the caller storage adapter over storage kind and constructs no network in local mode', async () => {
+    const { handle } = createMockHandle(INDEX_DOC);
+    const { repoCtorArgs } = installRepo(handle);
+    const storageAdapter = Object.assign(new IndexedDBStorageAdapter(), {
+      whenIdle: vi.fn().mockResolvedValue(undefined),
+    }) as unknown as StorageAdapterInterface;
+    const client = createSyncClient(noopCallbacks());
+
+    await client.createNewProject({
+      syncServer: 'local://browser',
+      files: [],
+      storage: 'memory',
+      storageAdapter,
+      network: 'none',
+    });
+
+    expect(repoCtorArgs[0]).toEqual({ network: [], storage: storageAdapter });
+    expect(BrowserWebSocketClientAdapter).not.toHaveBeenCalled();
   });
 
   // ── retryIntervalMs forwarding ───────────────────────────────────

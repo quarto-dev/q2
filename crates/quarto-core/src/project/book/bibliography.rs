@@ -55,6 +55,15 @@ pub fn aggregate_chapter_citations(
     (order, references)
 }
 
+/// The book-wide bibliography [`build_merged_bibliography`] formats.
+pub struct MergedBibliography {
+    /// One `csl-entry` div per reference.
+    pub blocks: Vec<Block>,
+    /// Whether the CSL style sets its bibliography with a hanging indent;
+    /// the `#refs` div then takes the `hanging-indent` class.
+    pub hanging_indent: bool,
+}
+
 /// Build the project-wide merged bibliography: one fresh
 /// `quarto_citeproc::Processor` over the union of every chapter's cited
 /// references, seeded with citation-number and disambiguation state in
@@ -78,14 +87,17 @@ pub fn build_merged_bibliography(
     cited_order: &[String],
     references: Vec<Reference>,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
-) -> Result<Vec<Block>> {
+) -> Result<MergedBibliography> {
     let style = pampa::citeproc_filter::load_csl_style(config, base_dir, runtime).map_err(|e| {
         QuartoError::other(format!(
             "failed to load CSL style for book-wide bibliography merge: {e}"
         ))
     })?;
 
-    let mut processor = Processor::new(style);
+    // The references chapter's `lang` picks the locale, as in each
+    // chapter's own pass (issue #1110).
+    let mut processor = Processor::with_lang(style, config.lang.as_deref());
+    processor.link_bibliography = config.link_bibliography;
     processor.add_references(references);
 
     // Seed citation-number state in book-wide first-cited order (numeric
@@ -117,10 +129,14 @@ pub fn build_merged_bibliography(
             ))
         })?;
 
-    pampa::citeproc_filter::generate_bibliography(&mut processor).map_err(|e| {
+    let blocks = pampa::citeproc_filter::generate_bibliography(&mut processor).map_err(|e| {
         QuartoError::other(format!(
             "failed to format book-wide merged bibliography: {e}"
         ))
+    })?;
+    Ok(MergedBibliography {
+        blocks,
+        hanging_indent: pampa::citeproc_filter::style_has_hanging_indent(&processor),
     })
 }
 
@@ -172,6 +188,39 @@ mod tests {
                 "c2021".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn merged_bibliography_uses_the_references_chapter_lang() {
+        // Issue #1110: the book-wide merge picks the locale from `lang`, as
+        // each chapter's own citeproc pass does.
+        let reference: Reference = serde_json::from_str(
+            r#"{"id": "item", "type": "webpage", "title": "A page",
+                "author": [{"family": "Smith", "given": "Jane"}],
+                "issued": {"date-parts": [[2020, 7, 12]]}}"#,
+        )
+        .unwrap();
+        let render = |lang: Option<&str>| {
+            let config = CiteprocConfig {
+                lang: lang.map(str::to_string),
+                ..Default::default()
+            };
+            let blocks = build_merged_bibliography(
+                &config,
+                Path::new("."),
+                &["item".to_string()],
+                vec![reference.clone()],
+                &quarto_system_runtime::NativeRuntime::new(),
+            )
+            .unwrap()
+            .blocks;
+            format!("{blocks:?}")
+        };
+        // Bibliography text stays in separate `Str` chunks; check the month.
+        let dutch = render(Some("nl"));
+        assert!(dutch.contains("\"juli\""), "{dutch}");
+        assert!(!dutch.contains("July"), "{dutch}");
+        assert!(render(None).contains("\"July\""));
     }
 
     #[test]

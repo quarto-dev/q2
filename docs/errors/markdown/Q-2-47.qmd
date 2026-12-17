@@ -28,9 +28,14 @@ flowchart LR
 ```
 ````
 
-Diagram cells accept exactly four: `label`, `fig-cap`, `fig-scap`, and
-`fig-alt`. Anything else raises this warning, and the option is
-dropped.
+Diagram cells accept exactly six: `label`, `fig-cap`, `fig-scap`,
+`fig-alt`, `fig-align`, and `title` (a dashboard card title). Anything
+else raises this warning, and the option is dropped.
+
+A Graphviz ```` ```dot ```` block writes its options after `//|`, and
+accepts one more, `graph-layout`, which chooses the layout engine. This
+warning is also raised when `graph-layout` names something that is not a
+Graphviz layout engine; the diagram is then drawn with `dot`.
 
 ## Why this happens
 
@@ -81,3 +86,5 @@ theming are all listed as not-yet-available in the
 
 - [`Q-2-48`](Q-2-48.qmd) — the option marker itself is wrong: `#|`
   where a mermaid diagram expects `%%|`.
+- [`Q-2-57`](Q-2-57.qmd) — `fig-align` is accepted, but its value is not
+  an alignment.

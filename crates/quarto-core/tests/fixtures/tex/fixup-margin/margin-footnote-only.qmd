@@ -1,0 +1,8 @@
+---
+title: Margin footnote only
+reference-location: margin
+---
+
+Text with a note.[^1]
+
+[^1]: ONLY_NOTE_TEXT

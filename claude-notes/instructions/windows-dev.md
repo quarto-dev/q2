@@ -35,4 +35,40 @@ significantly.
 
 ## CI
 
-Windows is not currently in the CI matrix. All Windows testing is manual.
+The main test suites below have no automatic Windows leg. `test-suite.yml`
+has a compile-only Windows clippy leg in its `lint` job that runs on every
+PR, whatever the `runners` input says. In these suites a Windows test leg is
+opt-in through a shared `runners` input, so the platform is a separate axis
+from the suite:
+
+| Workflow | Default runners | Extra inputs |
+|---|---|---|
+| `test-suite.yml` (Rust, nextest) | `ubuntu-latest`, `macos-latest` (PR runs: `ubuntu-latest`) | `filter` (nextest `-E` expression) |
+| `ts-test-suite.yml` (TS suites) | `ubuntu-latest`, `macos-latest` | |
+| `hub-client-e2e.yml` (Playwright) | `ubuntu-latest` | `run-smoke-all`, ... |
+| `q2-preview-spa-e2e.yml` (Playwright) | `ubuntu-latest` | |
+
+Push, PR and scheduled runs always use the default, except that `test-suite.yml`
+drops macOS from PR runs. To add Windows, start a
+manual run with `runners` set to a JSON array, like quarto-cli's `test-smokes.yml`:
+
+```bash
+gh workflow run test-suite.yml --ref <branch> \
+  -f runners='["windows-latest"]' -f filter='package(pampa)'
+gh workflow run q2-preview-spa-e2e.yml --ref <branch> -f runners='["windows-latest"]'
+```
+
+On Windows each job runs its `run:` steps under Git Bash, so the steps stay POSIX.
+
+The pre-landing gate is still a cross-check, which works
+from any OS because `cargo check`/`cargo clippy` do not link:
+
+```bash
+rustup target add x86_64-pc-windows-msvc   # once
+cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+```
+
+Run it for every crate you touch when your change uses `std::os::unix` /
+`std::os::windows`, adds `#[cfg(...)]` gates, or touches test helpers. The full
+rules and patterns are in `.claude/rules/cross-platform.md`; failure history:
+bd-j0pgiips, bd-lhi82470, bd-5tdzaf3t.

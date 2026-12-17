@@ -1,6 +1,6 @@
 /* ImageViewer — image file shown in the editor pane (see ImageViewer.tsx). */
 
-.image-viewer {
+:where(.qh-scope) .image-viewer, :where(.qh-scope):is(.image-viewer) {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -9,7 +9,7 @@
   color: var(--text-secondary);
 }
 
-.image-viewer-canvas {
+:where(.qh-scope) .image-viewer-canvas, :where(.qh-scope):is(.image-viewer-canvas) {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -19,7 +19,7 @@
   overflow: auto;
 }
 
-.image-viewer-img {
+:where(.qh-scope) .image-viewer-img, :where(.qh-scope):is(.image-viewer-img) {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -30,12 +30,12 @@
   background: var(--editor-bg);
 }
 
-.image-viewer-message {
+:where(.qh-scope) .image-viewer-message, :where(.qh-scope):is(.image-viewer-message) {
   font-size: var(--text-md);
   color: var(--text-muted);
 }
 
-.image-viewer-status {
+:where(.qh-scope) .image-viewer-status, :where(.qh-scope):is(.image-viewer-status) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -47,6 +47,6 @@
   color: var(--text-muted);
 }
 
-.image-viewer-meta {
+:where(.qh-scope) .image-viewer-meta, :where(.qh-scope):is(.image-viewer-meta) {
   flex-shrink: 0;
 }

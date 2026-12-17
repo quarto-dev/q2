@@ -18,14 +18,25 @@
  *   isn't deleted for others); "Delete" destroys a file.
  *
  * Scope: the app chrome (header, sidebar, outline, dialogs,
- * notifications, tabs) is migrated. ProjectsHome, the classic
- * ProjectSelector, and ProjectSetError keep local strings for now —
+ * notifications, tabs) is migrated. ProjectsHome and the classic
+ * ProjectSelector keep local strings for now —
  * they share the common vocabulary below where trivially substitutable.
  *
  * Phase 2 deliverable of the UI/UX modernization plan.
  */
 
 /** Shared vocabulary — actions and states used across components. */
+/** The format key as the author wrote it: the TeX PDF artifact key `latex-pdf` stands for `format: pdf`. */
+const declaredFormat = (key: string): string => (key === 'latex-pdf' ? 'pdf' : key);
+/** The TeX family: a document the browser-only host cannot build, because it needs a TeX engine (`pdf`, its artifact key, and the `latex` source). */
+const isTexFamily = (key: string): boolean => ['pdf', 'latex-pdf', 'latex'].includes(key);
+
+export const projectParts = {
+  loading: (part: string) => `Loading ${part}`,
+  empty: (part: string) => `No ${part} to show`,
+  unavailable: (part: string) => `${part} unavailable`,
+} as const;
+
 export const common = {
   cancel: 'Cancel',
   create: 'Create',
@@ -62,6 +73,20 @@ export const pdfPreview = {
   failedTitle: 'The PDF could not be updated.',
   failedKeeping: 'Showing the last PDF that compiled.',
   retry: 'Try again',
+  warningsTitle: (n: number) => `${n} warning${n === 1 ? '' : 's'}`,
+  dismissWarnings: 'Dismiss warnings',
+  dismiss: 'Dismiss',
+};
+
+export const texSource = {
+  title: 'LaTeX source',
+  copy: 'Copy the LaTeX source',
+  copied: 'Copied',
+  updating: 'Updating the source…',
+  failedTitle: 'The LaTeX source could not be updated.',
+  failedKeeping: 'Showing the last source that built.',
+  retry: 'Try again',
+  empty: 'Building the LaTeX source…',
 };
 
 export const download = {
@@ -89,13 +114,14 @@ export const download = {
   /** A whole-book render, before each chapter (`index` is 1-based). */
   renderingChapter: (index: number, total: number, file: string) => `Rendering chapter ${index} of ${total}: ${file}`,
   bookDone: (chapters: number) => (chapters === 1 ? 'Book downloaded (1 chapter)' : `Book downloaded (${chapters} chapters)`),
-  /** Menu entries for a document that is a chapter of a book project (typst, pdf and epub). */
+  /** Menu entries for a document that is a chapter of a book project (docx, typst, pdf and epub). */
   downloadBookAs: (label: string) => `Download book as ${label}`,
   thisChapterOnly: 'This chapter only',
   captureFetchFailed: (n: number) =>
     n === 1
       ? 'The executed output of 1 chapter could not be fetched, so that chapter has its code cells as source.'
       : `The executed output of ${n} chapters could not be fetched, so those chapters have their code cells as source.`,
+  serverBusy: 'The preview server is busy with another render. Try again in a moment.',
   cancelled: 'Download cancelled.',
   done: (fileName: string) => `Downloaded ${fileName}.`,
   warnings: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),
@@ -128,16 +154,21 @@ export const download = {
   noPreviewTitle: (label: string) => `No live preview for ${label} documents`,
   noPreviewBody: 'Download the rendered file to see it. It is rendered when you click, not while you edit.',
   downloadOwn: (label: string) => `Download ${label}`,
-  /** Class "neither": the control is disabled and says why. */
-  neitherTitle: (format: string) => `No preview or download for ${format} documents`,
+  /**
+   * Class "neither": the control is disabled and says why. A declared `format: pdf` now resolves
+   * to the artifact key `latex-pdf` (TeX output epic plan 2.2); the texts still say `pdf`, the
+   * name the author wrote. The TeX family (`pdf`, `latex-pdf`, `latex`) gets the LaTeX wording: the
+   * browser-only host has no TeX engine, while the `q2 preview` embed and viewer produce it natively.
+   */
+  neitherTitle: (format: string) => `No preview or download for ${declaredFormat(format)} documents`,
   neitherBody: (format: string) =>
-    format === 'pdf'
-      ? `format: pdf means LaTeX, which the browser can't run. To make a PDF here, use format: typst.`
-      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${format} can't be shown or downloaded here.`,
+    isTexFamily(format)
+      ? `format: ${declaredFormat(format)} means LaTeX, which the browser can't run. To make a PDF here, use format: typst.`
+      : `The browser can preview HTML and slides, and download Word, PowerPoint and EPUB. A document whose format is ${declaredFormat(format)} can't be shown or downloaded here.`,
   neitherDescription: (format: string) =>
-    format === 'pdf'
-      ? `Download is unavailable: format: pdf means LaTeX. Use format: typst to make a PDF in the browser.`
-      : `Download is unavailable: documents with format ${format} can't be converted in the browser.`,
+    isTexFamily(format)
+      ? `Download is unavailable: format: ${declaredFormat(format)} means LaTeX. Use format: typst to make a PDF in the browser.`
+      : `Download is unavailable: documents with format ${declaredFormat(format)} can't be converted in the browser.`,
 } as const;
 
 /** SyncStatusBadge (FILES section + document bottom bar). */
@@ -145,7 +176,7 @@ export const syncStatus = {
   /** Prefix when disconnected (browser offline / socket down / no peer). */
   savingLocally: 'Offline',
   syncedAgo: (ago: string) => `synced ${ago}`,
-  neverSynced: 'not synced yet',
+  neverSynced: 'not synced',
   synced: 'Synced',
   justNow: 'just now',
   underMinuteAgo: '<1 minute ago',
@@ -183,6 +214,7 @@ export const fileSidebar = {
   deleteFolderNotEmpty: 'Only empty folders can be deleted',
   folderEmpty: 'Empty',
   folderActionsFor: (name: string) => `Actions for folder ${name}`,
+  rootActions: 'Actions for the project root',
   confirmDeleteFolder: (path: string) => `Delete folder ${path}?`,
 } as const;
 
@@ -325,6 +357,13 @@ export const importDoc = {
   reportSucceeded: 'The document was imported.',
   reportSucceededWithNotes: 'The document was imported. Notes from the import:',
   reportFailed: 'The document could not be imported, so nothing was added to the project.',
+  rescueWarning:
+    'The document was converted, but browser storage failed. It is not saved and will be lost if you leave or reload this tab. Download the project ZIP or a document copy before continuing.',
+  rescueHeadline: 'The converted files are available only in this tab.',
+  rescueProjectZip: 'Download project ZIP',
+  rescueQmd: 'Download QMD',
+  rescueOriginal: 'Download original document',
+  rescueZipFailed: (cause: string) => `The project ZIP could not be prepared: ${cause} Download the QMD and original document instead.`,
   groupErrors: (n: number) => (n === 1 ? '1 error' : `${n} errors`),
   groupWarnings: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),
   groupInfo: (n: number) => (n === 1 ? '1 note' : `${n} notes`),
@@ -348,12 +387,10 @@ export const dialogs = {
     folderLabel: 'Folder:',
     typeLabel: 'File type:',
     typeOther: 'Other',
-    extensionLabel: 'Extension:',
-    extensionPlaceholder: 'e.g., css',
     filenameLabel: 'Filename:',
     filenamePlaceholder: 'e.g., chapter1',
+    filenamePlaceholderOther: 'e.g., styles.css',
     errorRequired: 'Filename is required',
-    errorExtensionRequired: 'Enter a file extension',
     errorInvalidChars: 'Filename contains invalid characters',
     errorExists: 'A file with this name already exists',
   },
@@ -383,6 +420,7 @@ export const dialogs = {
   },
   connectionStatus: {
     title: 'Connection status',
+    account: 'Account',
     browserNetwork: 'Browser network',
     browserOnline: 'Online',
     browserOffline: 'Offline',
@@ -407,6 +445,14 @@ export const dialogs = {
     linkLabel: 'Shareable link:',
     copyLink: 'Copy link',
     copied: 'Copied!',
+  },
+  // Text overrides for the project-set variant of the share dialog (the
+  // "link another browser" flow): the link carries the project set document,
+  // which holds every project's document ID, so the warning is broader.
+  linkBrowser: {
+    title: 'Link another browser',
+    warning: 'Anyone with this link can access and edit every project in your project list permanently.',
+    warningDetail: 'Meant for linking your own browsers and devices — only share it with people you trust. The link cannot be revoked.',
   },
   newAsset: {
     title: 'Add asset to project',
@@ -493,17 +539,42 @@ export const viewToggle = {
 
 /** ReplayDrawer transport and overlays. */
 export const replay = {
-  title: 'Replay',
+  title: 'Version history',
   collapse: 'Collapse replay',
   close: 'Close replay',
+  closeTooltip: 'Close replay (Esc)',
   skipToStart: 'Skip to start',
+  skipToStartTooltip: 'Skip to start (Home)',
   stepBackward: 'Step backward',
+  stepBackwardTooltip: 'Step backward (←)',
   pause: 'Pause',
+  pauseTooltip: 'Pause (Space)',
   play: 'Play',
+  playTooltip: 'Play (Space)',
   stepForward: 'Step forward',
+  stepForwardTooltip: 'Step forward (→)',
   skipToEnd: 'Skip to end',
+  skipToEndTooltip: 'Skip to end (End)',
   playbackSpeed: 'Playback speed',
+  playbackSpeedTooltip: 'Playback speed — cycles 1×, 2×, 4×',
   position: 'Replay position',
-  restore: 'Restore',
+  restore: 'Restore this version',
+  restoreTooltip: 'Replace the document with this version (history is preserved)',
   changeTooltip: (n: number) => `Change ${n}`,
+  /** Header label for a step with no recorded timestamp. */
+  unknown: 'unknown',
+  /**
+   * Header label for a step with no attribution key — the norm on
+   * auth-less deployments (`--allow-insecure-auth` / local-prod) for
+   * authorless changes (imports, CLI/MCP edits, pre-author history).
+   * Matches the anonymous-name vocabulary (`generateAnonymousName`).
+   */
+  anonymous: 'anonymous',
 } as const;
+
+// Sign-in status line + button (projects-home top bar, connection status dialog).
+export const signInStatus = {
+  signedInAs: (email: string) => `Signed in as ${email}`,
+  signOut: 'Sign out',
+  sessionExpired: 'Your session expired — sign in again to resume syncing.',
+};

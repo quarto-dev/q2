@@ -53,19 +53,20 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 attr: (
                     "old-id".to_string(),
                     vec!["old-class".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -120,15 +121,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -474,7 +475,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Header(crate::pandoc::Header {
+        blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
             level: 1,
             content: vec![
                 Inline::Str(crate::pandoc::Str {
@@ -489,10 +490,10 @@ end
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 }),
             ],
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             source_info: quarto_source_map::SourceInfo::for_test(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
 
@@ -1136,12 +1137,12 @@ end
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
             }),
-            Block::CodeBlock(crate::pandoc::CodeBlock {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            Block::CodeBlock(Box::new(crate::pandoc::CodeBlock {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 text: "code".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            }),
+            })),
         ],
     };
     let context = ASTContext::new();
@@ -1353,7 +1354,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![
-            Block::Div(crate::pandoc::Div {
+            Block::Div(Box::new(crate::pandoc::Div {
                 content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                     content: vec![Inline::Str(crate::pandoc::Str {
                         text: "inside".to_string(),
@@ -1361,10 +1362,10 @@ end
                     })],
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            }),
+            })),
             Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "outside".to_string(),
@@ -1524,8 +1525,8 @@ end
     // Document: Div containing two paragraphs, each with one Str
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             content: vec![
                 Block::Paragraph(crate::pandoc::Paragraph {
@@ -1544,7 +1545,7 @@ end
                 }),
             ],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
 
@@ -1612,8 +1613,8 @@ end
     // Document: Div containing Para with Str "hello"
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
@@ -1623,7 +1624,7 @@ end
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
 
@@ -2259,14 +2260,14 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Quoted(crate::pandoc::Quoted {
+            content: vec![Inline::Quoted(Box::new(crate::pandoc::Quoted {
                 quote_type: crate::pandoc::QuoteType::SingleQuote,
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "quoted".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2294,14 +2295,14 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Quoted(crate::pandoc::Quoted {
+            content: vec![Inline::Quoted(Box::new(crate::pandoc::Quoted {
                 quote_type: crate::pandoc::QuoteType::DoubleQuote,
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "double".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2349,12 +2350,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Code(crate::pandoc::Code {
-                attr: ("my-code".to_string(), vec!["python".to_string()], attrs),
+            content: vec![Inline::Code(Box::new(crate::pandoc::Code {
+                attr: ("my-code".to_string(), vec!["python".to_string()], attrs).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 text: "print(1)".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2402,12 +2403,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Math(crate::pandoc::Math {
+            content: vec![Inline::Math(Box::new(crate::pandoc::Math {
                 math_type: crate::pandoc::MathType::InlineMath,
                 text: "x^2".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
                 text_source: None,
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2435,12 +2436,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Math(crate::pandoc::Math {
+            content: vec![Inline::Math(Box::new(crate::pandoc::Math {
                 math_type: crate::pandoc::MathType::DisplayMath,
                 text: "E=mc^2".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
                 text_source: None,
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2484,11 +2485,11 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::RawInline(crate::pandoc::RawInline {
+            content: vec![Inline::RawInline(Box::new(crate::pandoc::RawInline {
                 format: "html".to_string(),
                 text: "<b>bold</b>".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2535,12 +2536,13 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Link(crate::pandoc::Link {
+            content: vec![Inline::Link(Box::new(crate::pandoc::Link {
                 attr: (
                     "link-id".to_string(),
                     vec![],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "Click here".to_string(),
@@ -2549,7 +2551,7 @@ end
                 target: ("https://example.com".to_string(), "Example".to_string()),
                 target_source: crate::pandoc::TargetSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2601,8 +2603,8 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Image(crate::pandoc::Image {
-                attr: ("img-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Image(Box::new(crate::pandoc::Image {
+                attr: ("img-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "Alt text".to_string(),
@@ -2611,7 +2613,7 @@ end
                 target: ("image.png".to_string(), "Title".to_string()),
                 target_source: crate::pandoc::TargetSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2717,7 +2719,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Cite(crate::pandoc::Cite {
+            content: vec![Inline::Cite(Box::new(crate::pandoc::Cite {
                 citations: vec![crate::pandoc::Citation {
                     id: "smith2020".to_string(),
                     prefix: vec![],
@@ -2732,7 +2734,7 @@ end
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2794,15 +2796,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Insert(crate::pandoc::Insert {
-                attr: ("ins-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Insert(Box::new(crate::pandoc::Insert {
+                attr: ("ins-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "added".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2829,15 +2831,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Delete(crate::pandoc::Delete {
-                attr: ("del-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Delete(Box::new(crate::pandoc::Delete {
+                attr: ("del-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "removed".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -2864,15 +2866,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Highlight(crate::pandoc::Highlight {
-                attr: ("hl-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Highlight(Box::new(crate::pandoc::Highlight {
+                attr: ("hl-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "important".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3201,15 +3203,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "original".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+                attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3262,17 +3264,17 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Link(crate::pandoc::Link {
+            content: vec![Inline::Link(Box::new(crate::pandoc::Link {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "old text".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 target: ("http://old.url".to_string(), "old title".to_string()),
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 target_source: crate::pandoc::TargetSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3327,17 +3329,17 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Image(crate::pandoc::Image {
+            content: vec![Inline::Image(Box::new(crate::pandoc::Image {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "old_alt".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 target: ("old_image.png".to_string(), "old title".to_string()),
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 target_source: crate::pandoc::TargetSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3390,12 +3392,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Code(crate::pandoc::Code {
+            content: vec![Inline::Code(Box::new(crate::pandoc::Code {
                 text: "old_code()".to_string(),
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3443,11 +3445,11 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::RawInline(crate::pandoc::RawInline {
+            content: vec![Inline::RawInline(Box::new(crate::pandoc::RawInline {
                 text: "<i>old</i>".to_string(),
                 format: "html".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3494,12 +3496,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Math(crate::pandoc::Math {
+            content: vec![Inline::Math(Box::new(crate::pandoc::Math {
                 text: "x = a + b".to_string(),
                 math_type: crate::pandoc::MathType::InlineMath,
                 source_info: quarto_source_map::SourceInfo::for_test(),
                 text_source: None,
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3545,14 +3547,14 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Quoted(crate::pandoc::Quoted {
+            content: vec![Inline::Quoted(Box::new(crate::pandoc::Quoted {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "old_quote".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 quote_type: crate::pandoc::QuoteType::DoubleQuote,
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3669,15 +3671,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Insert(crate::pandoc::Insert {
+            content: vec![Inline::Insert(Box::new(crate::pandoc::Insert {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "original".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3707,15 +3709,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Delete(crate::pandoc::Delete {
+            content: vec![Inline::Delete(Box::new(crate::pandoc::Delete {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "original".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3745,15 +3747,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Highlight(crate::pandoc::Highlight {
+            content: vec![Inline::Highlight(Box::new(crate::pandoc::Highlight {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "original".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3849,7 +3851,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -3858,10 +3860,11 @@ end
                     "old-id".to_string(),
                     vec!["class1".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -3999,7 +4002,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Header(crate::pandoc::Header {
+        blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
             level: 2,
             content: vec![Inline::Str(crate::pandoc::Str {
                 text: "Title".to_string(),
@@ -4009,10 +4012,11 @@ end
                 "my-header".to_string(),
                 vec!["section".to_string()],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4055,16 +4059,17 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::CodeBlock(crate::pandoc::CodeBlock {
+        blocks: vec![Block::CodeBlock(Box::new(crate::pandoc::CodeBlock {
             text: "print('hello')".to_string(),
             attr: (
                 "code-id".to_string(),
                 vec!["python".to_string()],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4106,11 +4111,11 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::RawBlock(crate::pandoc::RawBlock {
+        blocks: vec![Block::RawBlock(Box::new(crate::pandoc::RawBlock {
             text: "<div>html</div>".to_string(),
             format: "html".to_string(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4206,7 +4211,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "inside".to_string(),
@@ -4218,10 +4223,11 @@ end
                 "div-id".to_string(),
                 vec!["wrapper".to_string()],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4322,7 +4328,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::OrderedList(crate::pandoc::OrderedList {
+        blocks: vec![Block::OrderedList(Box::new(crate::pandoc::OrderedList {
             content: vec![vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "first".to_string(),
@@ -4336,7 +4342,7 @@ end
                 crate::pandoc::ListNumberDelim::Period,
             ),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4466,16 +4472,16 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Header(crate::pandoc::Header {
+        blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
             level: 1,
             content: vec![Inline::Str(crate::pandoc::Str {
                 text: "Old Title".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
-            attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4521,16 +4527,17 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::CodeBlock(crate::pandoc::CodeBlock {
+        blocks: vec![Block::CodeBlock(Box::new(crate::pandoc::CodeBlock {
             text: "old_code()".to_string(),
             attr: (
                 "old-id".to_string(),
                 vec!["python".to_string()],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4574,11 +4581,11 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::RawBlock(crate::pandoc::RawBlock {
+        blocks: vec![Block::RawBlock(Box::new(crate::pandoc::RawBlock {
             text: "<div>old</div>".to_string(),
             format: "html".to_string(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4673,7 +4680,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "old_content".to_string(),
@@ -4685,10 +4692,11 @@ end
                 "old-id".to_string(),
                 vec!["wrapper".to_string()],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -4746,7 +4754,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -4755,10 +4763,11 @@ end
                     "test-id".to_string(),
                     vec!["class1".to_string(), "class2".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -4807,7 +4816,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -4816,10 +4825,11 @@ end
                     "named-test-id".to_string(),
                     vec!["a".to_string(), "b".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -4866,7 +4876,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -4875,10 +4885,11 @@ end
                     "old-id".to_string(),
                     vec!["old-class".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -4930,7 +4941,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -4939,10 +4950,11 @@ end
                     "original-id".to_string(),
                     vec!["keep-class".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -4993,7 +5005,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -5002,10 +5014,11 @@ end
                     "test-id".to_string(),
                     vec!["cls".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -5055,7 +5068,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Cite(crate::pandoc::Cite {
+            content: vec![Inline::Cite(Box::new(crate::pandoc::Cite {
                 citations: vec![crate::pandoc::Citation {
                     id: "smith2021".to_string(),
                     prefix: vec![],
@@ -5070,7 +5083,7 @@ end
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -5123,7 +5136,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Figure(crate::pandoc::Figure {
+        blocks: vec![Block::Figure(Box::new(crate::pandoc::Figure {
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "figure content".to_string(),
@@ -5142,10 +5155,10 @@ end
                 })]),
                 source_info: quarto_source_map::SourceInfo::for_test(),
             },
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -5190,15 +5203,15 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 })],
-                attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+                attr: ("old-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -5248,12 +5261,13 @@ end
     use crate::pandoc::table::*;
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Table(Table {
+        blocks: vec![Block::Table(Box::new(Table {
             attr: (
                 "my-table".to_string(),
                 vec![],
                 hashlink::LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             caption: crate::pandoc::Caption {
                 short: None,
@@ -5262,20 +5276,20 @@ end
             },
             colspec: vec![],
             head: TableHead {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 rows: vec![],
                 source_info: quarto_source_map::SourceInfo::for_test(),
             },
             bodies: vec![],
             foot: TableFoot {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 rows: vec![],
                 source_info: quarto_source_map::SourceInfo::for_test(),
             },
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -5441,7 +5455,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::OrderedList(crate::pandoc::OrderedList {
+        blocks: vec![Block::OrderedList(Box::new(crate::pandoc::OrderedList {
             content: vec![vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "item".to_string(),
@@ -5455,7 +5469,7 @@ end
                 crate::pandoc::ListNumberDelim::OneParen,
             ),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -5507,7 +5521,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "test".to_string(),
                     source_info: quarto_source_map::SourceInfo::for_test(),
@@ -5516,10 +5530,11 @@ end
                     "id".to_string(),
                     vec!["cls".to_string()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -5571,16 +5586,16 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Header(crate::pandoc::Header {
+        blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
             level: 1,
             content: vec![Inline::Str(crate::pandoc::Str {
                 text: "Heading".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
-            attr: ("hdr-id".to_string(), vec![], hashlink::LinkedHashMap::new()),
+            attr: ("hdr-id".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -5633,7 +5648,7 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
                 content: vec![
                     Inline::Str(crate::pandoc::Str {
                         text: "one".to_string(),
@@ -5647,10 +5662,10 @@ end
                         source_info: quarto_source_map::SourceInfo::for_test(),
                     }),
                 ],
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -5701,7 +5716,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
             content: vec![
                 Block::Paragraph(crate::pandoc::Paragraph {
                     content: vec![Inline::Str(crate::pandoc::Str {
@@ -5718,10 +5733,10 @@ end
                     source_info: quarto_source_map::SourceInfo::for_test(),
                 }),
             ],
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -5947,16 +5962,16 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Header(crate::pandoc::Header {
+        blocks: vec![Block::Header(Box::new(crate::pandoc::Header {
             level: 1,
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             content: vec![Inline::Str(crate::pandoc::Str {
                 text: "title".to_string(),
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -6124,7 +6139,7 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::OrderedList(crate::pandoc::OrderedList {
+        blocks: vec![Block::OrderedList(Box::new(crate::pandoc::OrderedList {
             attr: (
                 1,
                 quarto_pandoc_types::ListNumberStyle::Default,
@@ -6138,7 +6153,7 @@ end
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })]],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -6189,8 +6204,8 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Figure(crate::pandoc::Figure {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        blocks: vec![Block::Figure(Box::new(crate::pandoc::Figure {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             caption: crate::pandoc::Caption {
                 short: None,
@@ -6211,7 +6226,7 @@ end
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -6316,8 +6331,8 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
@@ -6327,7 +6342,7 @@ end
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -6553,8 +6568,8 @@ end
 
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::Div(crate::pandoc::Div {
-            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+        blocks: vec![Block::Div(Box::new(crate::pandoc::Div {
+            attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
             attr_source: crate::pandoc::AttrSourceInfo::empty(),
             content: vec![Block::Paragraph(crate::pandoc::Paragraph {
                 content: vec![Inline::Str(crate::pandoc::Str {
@@ -6564,7 +6579,7 @@ end
                 source_info: quarto_source_map::SourceInfo::for_test(),
             })],
             source_info: quarto_source_map::SourceInfo::for_test(),
-        })],
+        }))],
     };
     let context = ASTContext::new();
     let filtered = apply_lua_filter(
@@ -6717,8 +6732,8 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![Inline::Str(crate::pandoc::Str {
                     text: "hi".to_string(),
@@ -6733,7 +6748,7 @@ end
                     5,
                     7,
                 ),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -6834,14 +6849,14 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 source_info: quarto_source_map::SourceInfo::generated(
                     quarto_source_map::By::filter("test.lua", 1),
                 ),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -6956,12 +6971,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -7064,12 +7079,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -7122,8 +7137,8 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 // Source range [0, 5) — entirely inside Alice's run.
@@ -7132,7 +7147,7 @@ end
                     0,
                     5,
                 ),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -7188,8 +7203,8 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 // file_id = 1 → non-primary; lookup_range would
@@ -7199,7 +7214,7 @@ end
                     0,
                     5,
                 ),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -7776,8 +7791,8 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 source_info: quarto_source_map::SourceInfo::original(
@@ -7785,7 +7800,7 @@ end
                     5,
                     7,
                 ),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -7840,12 +7855,12 @@ end
     let pandoc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
         blocks: vec![Block::Paragraph(crate::pandoc::Paragraph {
-            content: vec![Inline::Span(crate::pandoc::Span {
-                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()),
+            content: vec![Inline::Span(Box::new(crate::pandoc::Span {
+                attr: (String::new(), vec![], hashlink::LinkedHashMap::new()).into(),
                 attr_source: crate::pandoc::AttrSourceInfo::empty(),
                 content: vec![],
                 source_info: quarto_source_map::SourceInfo::for_test(),
-            })],
+            }))],
             source_info: quarto_source_map::SourceInfo::for_test(),
         })],
     };
@@ -8031,7 +8046,7 @@ async fn test_returned_table_dispatches_name_outside_globals_whitelist() {
     // (bd-18a2r2lp). A returned table must not be filtered through that list.
     let doc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::NoteDefinitionPara(
+        blocks: vec![Block::NoteDefinitionPara(Box::new(
             quarto_pandoc_types::NoteDefinitionPara {
                 id: "1".to_string(),
                 content: vec![Inline::Str(crate::pandoc::Str {
@@ -8040,7 +8055,7 @@ async fn test_returned_table_dispatches_name_outside_globals_whitelist() {
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
             },
-        )],
+        ))],
     };
     let out = run_filter_source(
         r#"
@@ -8186,6 +8201,23 @@ return nil
     );
 }
 
+/// D-numtext (bd-q4gnd5os): an inline handler may return a number or a
+/// boolean; it reads as the text `tostring` would give.
+#[tokio::test]
+async fn test_inline_handler_may_return_a_number() {
+    let out = filter_str(
+        r#"
+function Str(el)
+  if el.text == "MARKER" then return 12.1 end
+end
+"#,
+        "MARKER",
+    )
+    .await
+    .unwrap();
+    assert_eq!(out, "12.1");
+}
+
 #[tokio::test]
 async fn test_non_table_return_is_an_error() {
     let result = filter_str(
@@ -8221,7 +8253,7 @@ async fn test_globals_dispatch_name_outside_old_whitelist() {
     // now generated from the same tag names the walker dispatches on.
     let doc = Pandoc {
         meta: quarto_pandoc_types::ConfigValue::default(),
-        blocks: vec![Block::NoteDefinitionPara(
+        blocks: vec![Block::NoteDefinitionPara(Box::new(
             quarto_pandoc_types::NoteDefinitionPara {
                 id: "1".to_string(),
                 content: vec![Inline::Str(crate::pandoc::Str {
@@ -8230,7 +8262,7 @@ async fn test_globals_dispatch_name_outside_old_whitelist() {
                 })],
                 source_info: quarto_source_map::SourceInfo::for_test(),
             },
-        )],
+        ))],
     };
     let out = run_filter_source(
         r#"
@@ -8418,4 +8450,213 @@ fn test_closest_handler_name_declines_when_nothing_is_close() {
         closest_handler_name("totally_unrelated_helper", &recognized),
         None
     );
+}
+
+/// GH #1012: native filters get the `debug` library, and the filter chunk
+/// is named `@<path>`, so `debug.getinfo(1, "S").source` is the standard
+/// `@`-prefixed path that extensions use to find their own directory.
+#[tokio::test]
+async fn test_debug_getinfo_source_is_at_filter_path() {
+    let dir = TempDir::new().unwrap();
+    let filter_path = dir.path().join("debug_source.lua");
+    fs::write(
+        &filter_path,
+        r#"
+function Pandoc()
+    return pandoc.Pandoc(pandoc.Para(pandoc.Str(debug.getinfo(1, "S").source)))
+end
+"#,
+    )
+    .unwrap();
+
+    let pandoc = Pandoc {
+        meta: quarto_pandoc_types::ConfigValue::default(),
+        blocks: vec![],
+    };
+    let context = ASTContext::new();
+
+    let filtered = apply_lua_filter(
+        &pandoc,
+        &context,
+        &filter_path,
+        "html",
+        native_runtime(),
+        None,
+    )
+    .await
+    .unwrap()
+    .pandoc;
+
+    match &filtered.blocks[0] {
+        Block::Paragraph(p) => match &p.content[0] {
+            Inline::Str(s) => {
+                assert_eq!(s.text, format!("@{}", filter_path.to_string_lossy()));
+            }
+            other => panic!("Expected Str inline, got {other:?}"),
+        },
+        other => panic!("Expected Paragraph block, got {other:?}"),
+    }
+}
+
+// ── pandoc.utils.references (bd-5k0yprom, issue #1407) ────────────────────
+//
+// Pandoc's contract, measured against Pandoc 3.13 (see
+// claude-notes/issue-reports/1407/triage.md): the references the document
+// cites or names in `nocite` (`@*` admits all), bibliography files in
+// order and then inline `references:`, each a CSL table. `id`, `type`,
+// `DOI`, `ISBN`, `ISSN`, `PMCID`, `PMID`, `URL` and `note` are strings;
+// numbers stay numbers; names are a List of string tables; dates are
+// tables with a `date-parts` List; every other variable is Inlines.
+
+const REFS_BIB: &str = "@article{knuth84,\n  author = {Knuth, Donald E.},\n  title = {Literate Programming},\n  journal = {The Computer Journal},\n  year = {1984}\n}\n";
+const REFS_JSON: &str = r#"[
+  {"id": "lamport94", "type": "book", "title": "A <i>rich</i> title",
+   "author": [{"family": "Lamport", "given": "Leslie"}],
+   "issued": {"date-parts": [[1994, 2]]}, "volume": 27, "DOI": "10.1/x",
+   "note": "plain note", "custom-x": "kept"},
+  {"id": "uncited", "type": "book", "title": "Never cited"}
+]"#;
+
+/// Render `qmd` with `filter` in a temporary project holding the test
+/// bibliographies (not the process CWD), and return the first `Str`.
+async fn references_probe(qmd: &str, filter: &str) -> FilterResult<String> {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("refs.bib"), REFS_BIB).unwrap();
+    fs::write(dir.path().join("refs.json"), REFS_JSON).unwrap();
+    let filter_path = dir.path().join("filter.lua");
+    fs::write(&filter_path, filter).unwrap();
+    let (doc, context, _) = crate::readers::qmd::read(
+        qmd.as_bytes(),
+        false,
+        "<input>",
+        &mut std::io::sink(),
+        true,
+        None,
+    )
+    .unwrap();
+    let options = crate::lua_options::LuaOptions {
+        host: crate::lua_options::HostContext {
+            project: Some(crate::lua_options::HostProject {
+                directory: dir.path().to_path_buf(),
+                output_directory: dir.path().to_path_buf(),
+                offset: ".".to_string(),
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    apply_lua_filter_with(
+        &doc,
+        &context,
+        &filter_path,
+        "html",
+        native_runtime(),
+        None,
+        &options,
+    )
+    .await
+    .map(|output| first_str(&output.pandoc))
+}
+
+/// A filter that replaces the document with one `Str` describing what
+/// `pandoc.utils.references` returned for it.
+const LIST_IDS_FILTER: &str = r#"
+function Pandoc(doc)
+  local refs = pandoc.utils.references(doc)
+  local ids = {}
+  for _, ref in ipairs(refs) do ids[#ids + 1] = ref.id end
+  local out = pandoc.utils.type(refs) .. ":" .. table.concat(ids, ",")
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(out) }) })
+end
+"#;
+
+const CITING_DOC: &str = "---\nbibliography: [refs.bib, refs.json]\nreferences:\n  - id: inline1\n    type: webpage\n    title: Inline one\n  - id: inline2\n    type: webpage\n    title: Inline two\n---\n\nSee @inline1, @lamport94 and @knuth84; ping @someone.\n";
+
+#[tokio::test]
+async fn test_references_returns_cited_files_then_inline() {
+    assert_eq!(
+        references_probe(CITING_DOC, LIST_IDS_FILTER).await.unwrap(),
+        "List:knuth84,lamport94,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_nocite_wildcard_returns_all() {
+    let doc = "---\nbibliography: [refs.bib, refs.json]\nnocite: |\n  @*\nreferences:\n  - id: inline1\n    type: webpage\n---\n\nNo citations.\n";
+    assert_eq!(
+        references_probe(doc, LIST_IDS_FILTER).await.unwrap(),
+        "List:knuth84,lamport94,uncited,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_without_bibliography_is_empty_list() {
+    assert_eq!(
+        references_probe("Just @text.\n", LIST_IDS_FILTER)
+            .await
+            .unwrap(),
+        "List:"
+    );
+}
+
+#[tokio::test]
+async fn test_references_accepts_a_rebuilt_document() {
+    // quarto-gitlink rebuilds the document with a new meta before asking.
+    let filter = r#"
+function Pandoc(doc)
+  local meta = {}
+  for k, v in pairs(doc.meta) do meta[k] = v end
+  meta.bibliography = "refs.bib"
+  local ids = {}
+  for _, ref in ipairs(pandoc.utils.references(pandoc.Pandoc(doc.blocks, meta))) do
+    ids[#ids + 1] = ref.id
+  end
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(ids, ",")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(CITING_DOC, filter).await.unwrap(),
+        "knuth84,inline1"
+    );
+}
+
+#[tokio::test]
+async fn test_references_value_shapes_follow_pandoc() {
+    let filter = r#"
+function Pandoc(doc)
+  local r
+  for _, ref in ipairs(pandoc.utils.references(doc)) do
+    if ref.id == "lamport94" then r = ref end
+  end
+  local t = pandoc.utils.type
+  local parts = {
+    t(r.id), t(r.type), t(r.DOI), t(r.note),
+    t(r.title), pandoc.utils.stringify(r.title), r.title[3].t,
+    t(r.volume), tostring(r.volume),
+    t(r.author), t(r.author[1]), t(r.author[1].family), r.author[1].family,
+    t(r.issued), t(r.issued["date-parts"]), t(r.issued["date-parts"][1][2]),
+    tostring(r.issued["date-parts"][1][2]),
+    t(r["custom-x"]),
+  }
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(parts, "|")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(CITING_DOC, filter).await.unwrap(),
+        "string|string|string|string|Inlines|A rich title|Emph|number|27|List|table|string|Lamport|table|List|number|2|Inlines"
+    );
+}
+
+#[tokio::test]
+async fn test_references_missing_bibliography_raises() {
+    let doc = "---\nbibliography: nowhere.bib\n---\n\n@x\n";
+    let filter = r#"
+function Pandoc(doc)
+  local ok, err = pcall(pandoc.utils.references, doc)
+  local msg = ok and "no error" or tostring(err)
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(msg) }) })
+end
+"#;
+    let out = references_probe(doc, filter).await.unwrap();
+    assert!(out.contains("nowhere.bib"), "{out}");
 }

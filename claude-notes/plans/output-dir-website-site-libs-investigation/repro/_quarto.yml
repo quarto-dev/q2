@@ -1,0 +1,17 @@
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "Repro"
+  site-url: https://example.com
+  favicon: favicon.svg
+  navbar:
+    left:
+      - href: index.qmd
+        text: Home
+      - href: posts/p1.qmd
+        text: Post
+
+format:
+  html: default

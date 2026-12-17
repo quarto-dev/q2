@@ -1,0 +1,35 @@
+---
+title: "No Permission to Change the TeX Installation"
+description: "Quarto cannot change the TeX installation, so a missing package was not installed."
+code: Q-28-12
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-12` — No Permission to Change the TeX Installation
+
+> Quarto cannot change the TeX installation, so a missing package was not installed.
+
+## What this means
+
+`tlmgr` could not write to the TeX installation, so it could not install the missing packages. The message names the packages and shows what `tlmgr` printed.
+
+## Why this happens
+
+- The installation belongs to another user, for example a system TeX Live.
+- The installation directory is read-only.
+
+## How to fix
+
+- Render as the user who owns the installation.
+- Or use a user-mode tree: run `tlmgr init-usertree`, then set `latex-tlmgr-opts: ["--usermode"]`. Only relocatable packages install into a user-mode tree.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains when Quarto can install packages and what it needs.
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): the fallback for an install failure with no cause of its own.
+- [`Q-28-6`](Q-28-6.qmd): the engine reported another error.

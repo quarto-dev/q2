@@ -65,6 +65,18 @@ pub fn classify_pandoc_stderr(stderr: &str) -> Vec<DiagnosticMessage> {
     pandoc_warning_texts(stderr, false)
         .into_iter()
         .map(|text| {
+            // bd-3ln6nhld: the deferred Typst key check reads like the
+            // in-process `Q-23-2` warning, not like a Lua log line.
+            if let Some((_, problem)) = text.split_once(DEFERRED_KEY_CHECK_PREFIX) {
+                return DiagnosticMessageBuilder::warning("Citation Key Not Found")
+                    .with_code("Q-23-2")
+                    .problem(problem.trim().to_string())
+                    .add_hint(
+                        "Check the key for a typo, or add the reference to a file listed in \
+                         `bibliography`.",
+                    )
+                    .build();
+            }
             let code = shim_warning_code(&text).unwrap_or("Q-11-1");
             DiagnosticMessageBuilder::warning(text)
                 .with_code(code)
@@ -86,8 +98,10 @@ pub fn pandoc_warning_texts(stderr: &str, join_continuations: bool) -> Vec<Strin
     for line in stderr.lines() {
         let stripped = strip_ansi(line);
         if stripped.starts_with("[WARNING]") || stripped.starts_with("WARNING (") {
+            // A Lua `warn("\nmsg")` leaves a header with no message text; the
+            // message is on the following lines, so fold those in regardless.
+            open = join_continuations || warning_header_is_empty(&stripped);
             out.push(stripped.into_owned());
-            open = join_continuations;
         } else if open && !stripped.trim().is_empty() && !stripped.starts_with('[') {
             if let Some(last) = out.last_mut() {
                 last.push(' ');
@@ -100,13 +114,24 @@ pub fn pandoc_warning_texts(stderr: &str, join_continuations: bool) -> Vec<Strin
     out
 }
 
-/// Recognizes the wire-format shim's own two warning-shaped messages
+/// Whether a warning line is only its header (`[WARNING]` or `WARNING (file:line)`), with no
+/// message text after it.
+fn warning_header_is_empty(line: &str) -> bool {
+    let line = line.trim_end();
+    line == "[WARNING]" || (line.starts_with("WARNING (") && line.ends_with(')'))
+}
+
+/// Recognizes the wire-format shim's own warning-shaped messages
 /// (`quarto2-shim.lua`'s `warn(...)` calls, P5 Task 6) by a fixed
 /// substring in the message text, and maps each to its own catalog code
 /// rather than the generic `Q-11-1` every other warning-shaped line gets.
 /// Every other Lua-filter warning (pandoc's own `[WARNING]` lines, Q1's
 /// `quarto.warn()` calls elsewhere in the vendored tree) still falls
 /// through to `Q-11-1` unchanged.
+/// The prefix of the deferred Typst citation-key check's warnings
+/// (`typst_citations::deferred_key_check_filter`, bd-3ln6nhld).
+pub(crate) const DEFERRED_KEY_CHECK_PREFIX: &str = "q2-citation-key-check: ";
+
 fn shim_warning_code(message: &str) -> Option<&'static str> {
     if message.contains("quarto2-shim: unrecognized custom node type") {
         Some("Q-20-5")
@@ -245,6 +270,21 @@ mod tests {
         assert!(native.title.contains("input JSON retained at"));
     }
 
+    /// bd-3ln6nhld: the deferred Typst key check's `warn()` keeps the
+    /// citation code `Q-23-2`; other Q1 `warn()` lines stay `Q-11-1`.
+    #[test]
+    fn test_deferred_citation_key_warning_is_q_23_2() {
+        let stderr = "\x1b[33mWARNING (q2-citation-key-check.lua:31) q2-citation-key-check: no reference has the citation key `typo`, so the citation renders as `typo?`.\n\x1b[39m\n\x1b[33mWARNING (other.lua:1) something else\n\x1b[39m\n";
+        let diags = classify_pandoc_stderr(stderr);
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert_eq!(diags[0].code.as_deref(), Some("Q-23-2"));
+        assert_eq!(diags[0].title, "Citation Key Not Found");
+        let problem = format!("{:?}", diags[0].problem);
+        assert!(problem.contains("`typo`"), "{problem}");
+        assert!(!problem.contains("WARNING"), "{problem}");
+        assert_eq!(diags[1].code.as_deref(), Some("Q-11-1"));
+    }
+
     /// R2: warnings on a zero exit are `Q-11-1`, same as native.
     #[test]
     fn test_with_variant_classifies_warnings_on_success() {
@@ -277,6 +317,20 @@ mod tests {
         );
         // `classify_pandoc_stderr` keeps its one-line-per-warning behaviour.
         assert_eq!(classify_pandoc_stderr(stderr).len(), 2);
+    }
+
+    /// A Lua `warn()` message that starts with a newline leaves an empty header line; the
+    /// message on the following lines must not be lost (GH #1465).
+    #[test]
+    fn test_warning_with_leading_newline_keeps_message() {
+        let stderr =
+            "\x1b[33mWARNING (f.lua:186) \nEmitting a placeholder\nOutput format json\n\x1b[39m\n";
+        let diags = classify_pandoc_stderr(stderr);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(
+            diags[0].title,
+            "WARNING (f.lua:186)  Emitting a placeholder Output format json"
+        );
     }
 
     /// T10.1 (pure half): a single `[WARNING]` line produces exactly one

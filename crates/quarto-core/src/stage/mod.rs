@@ -98,7 +98,7 @@ pub use context::StageContext;
 pub use data::{
     ConversionProvenance, ConversionStash, DocumentAst, DocumentAtProfile, DocumentSource,
     ExecutedDocument, FinalOutput, LoadedSource, PandocIncludes, PipelineData, PipelineDataKind,
-    RenderedOutput, SourceType,
+    RenderedOutput, SourceType, TexJob,
 };
 pub use error::{PipelineError, PipelineValidationError};
 pub use observer::{EventLevel, NoopObserver, PipelineObserver, TracingObserver};
@@ -116,9 +116,10 @@ pub use stages::PandocWriteStage;
 #[cfg(not(target_arch = "wasm32"))]
 pub use stages::TabsetsJsStage;
 pub use stages::{
-    ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage, CaptureSpliceStage,
-    CompileThemeCssStage, DocumentProfileStage, EngineExecutionStage, EquationNumberStage,
-    IncludeExpansionStage, IncludeResolveStage, LanguageResolveStage, LinkResolutionStage,
+    AppendixBibliographyStage, ApplyTemplateStage, AstTransformsStage, AttributionGenerateStage,
+    AuthoredMetadataStage, CaptureSpliceStage, CompileThemeCssStage, DocumentProfileStage,
+    EngineExecutionStage, EquationNumberStage, IncludeExpansionStage, IncludeInlineFoldStage,
+    IncludeResolveStage, KeepMdStage, LanguageResolveStage, LinkResolutionStage,
     ListingItemInfoStage, MathJsStage, MathMlStage, MetadataMergeStage, ParseDocumentStage,
     PreEngineSugaringStage, RenderHtmlBodyStage, ResourceReportStage, SourceConversionStage,
     UnwrapProfileStage, UserFiltersStage, expand_document_includes,
@@ -229,7 +230,7 @@ mod tests {
             _template: &str,
         ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::TempDir> {
             Ok(quarto_system_runtime::TempDir::new(PathBuf::from(
-                "/tmp/test",
+                "/nonexistent/q2-mock-temp-dir",
             )))
         }
 

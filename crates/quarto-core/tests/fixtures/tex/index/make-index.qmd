@@ -1,0 +1,26 @@
+---
+title: "Pandoc Latex"
+author: "Charles Teague"
+date: "1/21/2021"
+output: html_document
+knit: quarto render
+format: pdf
+header-includes: !str |
+  \usepackage{makeidx}
+  \makeindex
+validate: false
+---
+
+# Document with Index
+
+This document will result in an index `\index{Raw Index}`{=latex} being generated.
+
+`\newpage`{=latex}
+
+# It's Cool, Right?
+
+It is a cool index `\index{Cool Index}`{=latex} right?
+
+`\newpage`{=latex}
+
+`\printindex`{=latex}

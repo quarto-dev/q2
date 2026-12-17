@@ -1,0 +1,25 @@
+---
+title: "TITLE_TEXT"
+subtitle: "SUBTITLE_TEXT"
+author:
+  - name: Ada Lovelace
+  - name: Charles Babbage
+date: 2024-05-01
+abstract: ABSTRACT_TEXT of the document.
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\title\{TITLE\\_TEXT\}'
+          - '\\subtitle\{SUBTITLE\\_TEXT\}'
+          - '\\author\{Ada Lovelace \\and Charles Babbage\}'
+          - '\\date\{2024-05-01\}'
+          - 'pdftitle=\{TITLE\\_TEXT\}'
+          - '\\maketitle\s+\\begin\{abstract\}\s+ABSTRACT\\_TEXT of the document\.\s+\\end\{abstract\}'
+        -
+          - '\\date\{\}'
+---
+
+Body.

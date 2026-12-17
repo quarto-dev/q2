@@ -2,6 +2,7 @@
 title: 'Time-profile `q2 render` on the Connect docs (docs-quarto-2)'
 date: 2026-09-13
 description: 'Time-profiles `q2 render` on a large non-Quarto Connect documentation project, finding that most serial render time goes to recompiling Bootstrap SCSS and that peak memory far exceeds source size.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #687 (research note claude-notes/research/2026-09-13-connect-docs-render-profile.md, perf.sass gauge); scale check deferred to bd-is4q72tt / bd-5yektmwt
 braid:
   strand: bd-fq44dlnm
   priority: P2

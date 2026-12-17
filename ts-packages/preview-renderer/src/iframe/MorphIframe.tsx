@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback, useImperativeHandle, useState } from 'r
 import type { Ref } from 'react';
 import morphdom from 'morphdom';
 import { postProcessIframe } from '../utils/iframePostProcessor';
+import { jumpToAnchor } from '../utils/jumpToAnchor';
 import {
   parseDataLoc,
   scrollIframeToLine,
@@ -29,6 +30,7 @@ interface MorphIframeProps {
   // back to source .qmd files for cross-doc click navigation
   // (bd-lnd3).
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
 
   qmdContent: string;
   // Callback when user navigates to a different document (with optional anchor)
@@ -189,6 +191,7 @@ function MorphIframe({
   html,
   currentFilePath,
   projectFilePaths,
+  allowCreateDocument,
   qmdContent,
   onNavigateToDocument,
   onScroll,
@@ -207,14 +210,8 @@ function MorphIframe({
 
   // Scroll the preview to an anchor element
   const scrollToAnchor = useCallback((anchor: string) => {
-    const iframe = iframeRef.current;
-    const doc = iframe?.contentDocument;
-    if (!doc) return;
-
-    const element = doc.getElementById(anchor);
-    if (element) {
-      element.scrollIntoView({ behavior: 'instant', block: 'start' });
-    }
+    const doc = iframeRef.current?.contentDocument;
+    if (doc) jumpToAnchor(doc, anchor);
   }, []);
 
   // Handler for .qmd link clicks and anchor clicks in the preview
@@ -233,9 +230,10 @@ function MorphIframe({
     postProcessIframe(iframe, {
       currentFilePath,
       projectFilePaths,
+      allowCreateDocument,
       onQmdLinkClick: handleQmdLinkClick,
     });
-  }, [currentFilePath, projectFilePaths, handleQmdLinkClick]);
+  }, [currentFilePath, projectFilePaths, allowCreateDocument, handleQmdLinkClick]);
 
   // Update iframe content when HTML changes
   useEffect(() => {

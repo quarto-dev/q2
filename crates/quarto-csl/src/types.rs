@@ -342,6 +342,10 @@ pub struct Layout {
     /// When set, the first element of each entry is wrapped in a left-margin div,
     /// and the rest is wrapped in a right-inline div.
     pub second_field_align: Option<SecondFieldAlign>,
+    /// `hanging-indent="true"` (bibliography only): entries are set with a
+    /// hanging indent. Pandoc marks the bibliography div with the
+    /// `hanging-indent` class for it.
+    pub hanging_indent: bool,
     /// Subsequent author substitute string (bibliography only).
     /// When set, repeated author names in consecutive entries are replaced
     /// with this string (e.g., "———" or "---").

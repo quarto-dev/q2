@@ -1,0 +1,18 @@
+---
+title: "SVG to PDF with rsvg-convert"
+# Ported from tests/smoke/render/render-pdf-svg-conversion.test.ts (test 1; needs rsvg-convert on PATH)
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    run:
+      requires: [rsvg-convert]
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['\\includegraphics(\[.*?\])?\{[^}]*simple-svg\.pdf[^}]*\}']
+        - ['\\includesvg']
+---
+
+![Test SVG image](simple-svg.svg)

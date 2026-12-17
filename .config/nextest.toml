@@ -45,10 +45,33 @@ quarto-preview-fs-watcher = { max-threads = 1 }
 # intra-suite race, not any single bad test. Serializing the suite is
 # the config-level fix; full hermetic isolation for the j-tests is
 # tracked separately (they belong to the julia-validation plan).
+# `engine_output_parity::parity_julia_cell_and_inline_span` also runs the Julia
+# engine on the real HOME, so it belongs to the group too. The group only
+# serializes within ONE nextest invocation; the isolated rows (j7, pc4a) must
+# not assert on the shared file's existence or mtime, because other sessions
+# running Julia tests concurrently legitimately change it.
 julia-shared-transport = { max-threads = 1 }
 
+# Tests that remove or install TeX Live packages in the shared TinyTeX tree
+# (the auto-install fixtures, plan 6.3a/6.8a; names `tex_mutates_tree::`).
+# A group with max-threads = 1 only serializes its OWN members: every other
+# test that reads the same tree (any PDF compile) would still run beside them
+# while they remove `makeindex`, `fontawesome5` or `sansmath`. The override
+# therefore also sets `threads-required = "num-cpus"`, which keeps every other
+# test from running while one of these runs. The crate's own CI (plan 5.4b)
+# needs the same isolation.
+tex-package-mutation = { max-threads = 1 }
+
+# Tests that run `tectonic`. Tectonic keeps one format cache per user and writes `texput.fmt` by
+# renaming a temporary file over it. On Windows that rename fails with "Access is denied" while
+# another tectonic process has the file open, so two tectonic tests running together make one fail
+# with `cannot write format file texput.fmt`. CI runs 47246776962, 47269572324 and 47425615558
+# each lost one of the two tests in `tex_engines.rs` this way. The group serializes them; unlike
+# the tex-package-mutation group it needs no exclusivity, because nothing else touches that cache.
+tectonic-shared-cache = { max-threads = 1 }
+
 [[profile.default.overrides]]
-filter = "package(quarto-preview) & binary(integration) & test(/^(staleness|eager_capture|boot)::/)"
+filter = "package(quarto-preview) & binary(integration) & test(/^(staleness|eager_capture|boot|live_reexecute)::/)"
 test-group = "quarto-preview-fs-watcher"
 
 # `q2 preview --static` end-to-end tests (bd-sl79jjiq) each spawn the
@@ -61,5 +84,59 @@ filter = "package(quarto) & binary(integration) & test(/^preview_static_e2e::/)"
 test-group = "quarto-preview-fs-watcher"
 
 [[profile.default.overrides]]
-filter = "package(quarto-core) & binary(integration) & test(/^julia_engine_e2e::/)"
+filter = "package(quarto-core) & binary(integration) & (test(/^julia_engine_e2e::/) | test(engine_output_parity::parity_julia_cell_and_inline_span))"
 test-group = "julia-shared-transport"
+
+# Tests that start a real Jupyter kernel (bd-v0ddo4o4). On a loaded CI
+# runner a kernel can take longer than zeromq's 30s connect window to
+# bind its ports; the daemon now keeps waiting for a kernel that is
+# still running (KERNEL_CONNECT_BUDGET in `engine/jupyter/daemon.rs`),
+# and these retries are the backstop. nextest reports a test that only
+# passes on a retry as FLAKY, so the flake stays visible. Kernel tests
+# have no common marker; the name match covers most of them.
+# `smoke_all::smoke_all` is not here: it renders the whole corpus in one test
+# (20+ minutes), so a whole-test retry reruns every fixture for one flake. It
+# retries a single failed document itself (`quarto_test::retry`).
+[[profile.default.overrides]]
+filter = "(package(quarto-core) | package(quarto)) & test(/jupyter/)"
+retries = 2
+
+# Package-mutating TeX tests: serialized, and exclusive of every other test
+# (see the `tex-package-mutation` group above). Tests opt in by living in a
+# module named `tex_mutates_tree` in any crate's integration binary.
+[[profile.default.overrides]]
+filter = "binary(integration) & test(/(^|::)tex_mutates_tree::/)"
+test-group = "tex-package-mutation"
+threads-required = "num-cpus"
+
+[[profile.default.overrides]]
+filter = "package(quarto) & binary(integration) & test(/^tex_engines::.*tectonic/)"
+test-group = "tectonic-shared-cache"
+
+# The three longest tests run 9-17 minutes each and cannot be split across
+# threads. Starting them first keeps them from becoming the tail of the run;
+# without this, the two knitr ones started 20 minutes in (bd-tkd3yg6p).
+[[profile.default.overrides]]
+filter = "(package(quarto) & binary(integration) & test(=smoke_all::smoke_all)) | (package(quarto-core) & binary(integration) & test(/^knitr_corpus_control::/))"
+priority = 100
+
+# Windows: Jupyter and knitr tests that hang there (kernel or R start-up never completes) stall the
+# whole job until GitHub's six-hour limit, because nextest has no timeout by default. CI run
+# 46814603958 stalled at 17296 of 21484 tests on these. A hung test is killed after four minutes
+# and reported as a failure (the cause is a Windows suite problem outside the TeX work). Scoped by
+# name so `smoke_all`, which legitimately runs for minutes, is unaffected.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(/jupyter|knitr_corpus_control/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+# The TeX test modules: a backstop against a hung TeX build or `tlmgr` download (bd-eo2yetnp).
+# Healthy runs of these tests take at most about 90 s (CI, December 2026), but a stalled CTAN
+# mirror once held single tests for 4649 s and 7114 s (runs 48100479244 and 48090922179), and
+# nextest has no timeout by default. The setup-tex action bounds each download through
+# TL_DOWNLOAD_ARGS; this kills anything that still hangs after ten minutes, and reports it as a
+# failure. `smoke_all` is left out: one test renders every fixture and legitimately runs for
+# about 20 minutes.
+[[profile.default.overrides]]
+filter = "binary(integration) & test(/(^|::)tex_(matrix|engines|goldens|install_guide)::/)"
+slow-timeout = { period = "60s", terminate-after = 10 }

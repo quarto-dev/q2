@@ -72,6 +72,29 @@ pub fn extract_quoted_text(
     file_id: quarto_source_map::FileId,
     text_start: usize,
 ) -> (String, quarto_source_map::SourceInfo) {
+    extract_quoted_text_into(text, text_start, |anchor| {
+        ProvenanceBuilder::in_file(file_id, anchor)
+    })
+}
+
+/// [`extract_quoted_text`] with the provenance rooted the way `context`
+/// roots node spans: under `parent_source_info` when this parse is a reparse
+/// of an embedded string, in the context's own file otherwise.
+pub fn extract_quoted_text_with_context(
+    text: &str,
+    context: &ASTContext,
+    text_start: usize,
+) -> (String, quarto_source_map::SourceInfo) {
+    extract_quoted_text_into(text, text_start, |anchor| {
+        crate::pandoc::location::provenance_builder_with_context(context, anchor)
+    })
+}
+
+fn extract_quoted_text_into(
+    text: &str,
+    text_start: usize,
+    builder_at: impl FnOnce(usize) -> ProvenanceBuilder,
+) -> (String, quarto_source_map::SourceInfo) {
     let is_double = text.starts_with('"') && text.ends_with('"') && text.len() >= 2;
     let is_single = text.starts_with('\'') && text.ends_with('\'') && text.len() >= 2;
     let (inner, inner_start) = if is_double || is_single {
@@ -80,7 +103,7 @@ pub fn extract_quoted_text(
         (text, text_start)
     };
 
-    let mut builder = ProvenanceBuilder::in_file(file_id, inner_start);
+    let mut builder = builder_at(inner_start);
     let out = unescape_punctuation(inner, inner_start, &mut builder);
     (out, builder.finish())
 }
@@ -509,17 +532,29 @@ pub fn extract_delimiter_space_info(
     let adjusted_range = if let (Some(first_delim), Some(last_delim)) =
         (&first_delimiter_range, &last_delimiter_range)
     {
+        // Trailing-whitespace trimming only ever applies to bytes inside the
+        // closing delimiter token. When the grammar node extends past that
+        // token — an editorial mark with an explicit attribute,
+        // `[++ added]{author="Bob"}` — the attribute is part of the node and
+        // must stay inside its span, or the incremental writer's verbatim
+        // copy of the node drops it (GH #964 / bd-87t8pnx6).
+        let delimiter_end_offset = last_delim.end.offset - trailing_ws_count;
+        let end = if fallback_range.end.offset > delimiter_end_offset {
+            fallback_range.end
+        } else {
+            quarto_source_map::Location {
+                offset: delimiter_end_offset,
+                row: last_delim.end.row,
+                column: last_delim.end.column - trailing_ws_count,
+            }
+        };
         quarto_source_map::Range {
             start: quarto_source_map::Location {
                 offset: first_delim.start.offset + leading_ws_count,
                 row: first_delim.start.row,
                 column: first_delim.start.column + leading_ws_count,
             },
-            end: quarto_source_map::Location {
-                offset: last_delim.end.offset - trailing_ws_count,
-                row: last_delim.end.row,
-                column: last_delim.end.column - trailing_ws_count,
-            },
+            end,
         }
     } else {
         fallback_range
@@ -550,9 +585,9 @@ pub fn wrap_inline_with_delimiter_spaces(
 
     if let Some(space_range) = &space_info.leading_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range.clone(),
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                space_range,
+                context,
             ),
         }));
     }
@@ -561,9 +596,9 @@ pub fn wrap_inline_with_delimiter_spaces(
 
     if let Some(space_range) = &space_info.trailing_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range.clone(),
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                space_range,
+                context,
             ),
         }));
     }
@@ -605,9 +640,9 @@ where
 
     // Build the inline element using existing helper
     let inlines = process_emphasis_like_inline(children, delimiter_name, native_inline);
-    let adjusted_source_info = quarto_source_map::SourceInfo::from_range(
-        context.current_file_id(),
-        space_info.adjusted_range.clone(),
+    let adjusted_source_info = crate::pandoc::location::range_to_source_info_with_context(
+        &space_info.adjusted_range,
+        context,
     );
     let inline = create_inline(inlines, adjusted_source_info);
 

@@ -1,0 +1,18 @@
+---
+title: Language
+lang: de
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Siehe Abbildung~\\ref\{fig-a\}'
+        - []
+---
+
+# Einleitung
+
+Siehe @fig-a.
+
+![Eine Abbildung](img/elephant.jpg){#fig-a}

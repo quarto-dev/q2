@@ -1,18 +1,36 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type * as Monaco from 'monaco-editor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import { isSourceFile } from '@quarto/preview-renderer/types/project';
 import type { Diagnostic, RenderComment } from '@quarto/preview-renderer/types/diagnostic';
 import type { ActorIdentity, CaptureRef } from '@quarto/preview-runtime';
-import { parseQmdToAst, isWasmReady, initWasm, resolvePandocFormats } from '@quarto/preview-runtime';
+import { isWasmReady, initWasm, resolvePandocFormats } from '@quarto/preview-runtime';
 import Preview from './Preview';
 import ReactPreview from './ReactPreview';
 import { FallbackView, NonQmdPlaceholderView } from '@quarto/preview-renderer/overlays/PreviewStaticInfoViews';
 import { classifyPreviewMode, type PreviewMode } from './getQ2Format';
-import { DownloadOnlyView, NeitherView } from './DownloadOnlyViews';
+import { DownloadOnlyView, NeitherView, UnsupportedFormatView } from './DownloadOnlyViews';
 import PdfPreviewPane from './PdfPreviewPane';
-import { formatByKey, menuFormats, pdfPreviewAvailable, withOutputExt } from '../../pandoc/downloadService';
+import TexSourcePane from './TexSourcePane';
+import { formatByKey, menuFormats, pdfPreviewAvailable, texSourceViewAvailable, withOutputExt } from '../../pandoc/downloadService';
+import { isPreviewEmbed } from '../../pandoc/featureFlag';
 import { useDownloadAs } from '../../pandoc/useDownloadAs';
+import { perfNow, perfSegment } from '../../utils/perfCounters';
+import { resolveEditorRuntime } from '../../services/editorRuntime';
+
+function focusPreviewFrame(frame: HTMLIFrameElement): boolean {
+  try {
+    // Focusing the skip link here would reveal an affordance meant for intentional keyboard navigation.
+    const main = frame.contentDocument?.querySelector<HTMLElement>(
+      '#quarto-document-content, #quarto-content[role="main"]',
+    );
+    if (main) main.focus();
+    else frame.contentWindow?.focus();
+  } catch {
+    frame.contentWindow?.focus();
+  }
+  return document.activeElement === frame;
+}
 
 interface PreviewRouterProps {
   content: string;
@@ -25,19 +43,23 @@ interface PreviewRouterProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   onWasmStatusChange?: (status: 'loading' | 'ready' | 'error', error: string | null) => void;
   onRegisterScrollToLine?: (fn: (line: number) => void) => void;
   onRegisterSetScrollRatio?: (fn: (ratio: number) => void) => void;
   /** q2-preview only: register a deferred scroll-to-line for replay scrubbing. */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  /** q2-preview only: scroll after the next AST commit, for view-state restoration. */
+  onRegisterRestoreScroll?: (fn: (line: number) => void) => void;
+  onRegisterFocus?: (fn: () => boolean) => void;
   onAstChange?: (astJson: string | null) => void;
   currentSlideIndex?: number;
   onSlideChange?: (slideIndex: number) => void;
   onFormatChange?: (format: string | null) => void;
-  /** The router's mode (react / dom / download / neither); drives the "Download as" control. */
+  /** The router's mode (react / dom / download / pdf / source / neither); drives the "Download as" control. */
   onPreviewModeChange?: (mode: PreviewMode) => void;
   onContentRewrite: (content: string) => void;
   /**
@@ -60,11 +82,20 @@ interface PreviewRouterProps {
    */
   attributionOn: boolean;
   /**
+   * Replay: change hashes of the history step that `content` shows, so
+   * attribution is built for that step. Null outside replay.
+   */
+  attributionHeads?: string[] | null;
+  /** The active local branch when `content` is its text; attribution then reads the branch's doc. */
+  attributionBranchId?: string | null;
+  /**
    * Comment-bubble display mode (expand / show / hide). Session-only —
    * owned by `Editor.tsx`, threaded into `ReactPreview` (the non-React
    * `Preview` branch has no comment chrome).
    */
   commentsMode?: 'expand' | 'show' | 'hide';
+  /** Host render components; see `ReactRendererProps.renderComponents`. ReactPreview only. */
+  renderComponents?: Record<string, string>;
   /**
    * Reports the active page's outstanding editorial comments up to
    * `Editor.tsx` for the comments-toggle badge (bd-0rsk07il, GH
@@ -83,7 +114,7 @@ interface PreviewRouterProps {
 
 /**
  * Router component that selects between ReactPreview and Preview based on
- * the document's resolved format (see `getQ2Format` for the rule).
+ * the document's resolved format (see `classifyPreviewMode` for the rule).
  *
  * - The default — no `format:` key, `format: html`, or a `format: html: {…}`
  *   map — and every `q2-*` pseudo-format except `q2-html-render`, plus
@@ -97,13 +128,21 @@ interface PreviewRouterProps {
  * the Edit / Authors pills and the printable-document affordance on it.
  */
 export default function PreviewRouter(props: PreviewRouterProps) {
+  const localEditor = resolveEditorRuntime().kind === 'local-editor';
+  const {
+    content,
+    currentFile,
+    onFormatChange,
+    onPreviewModeChange,
+    onRegisterFocus,
+    onWasmStatusChange,
+  } = props;
+  const currentPath = currentFile?.path;
+  const previewContainerRef = useRef<HTMLDivElement>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>({ mode: 'dom' });
   const reactFormat = previewMode.mode === 'react' ? previewMode.format : null;
   const [checkedPath, setCheckedPath] = useState<string | undefined>(undefined);
-  const initialChecking = checkedPath !== props.currentFile?.path;
-
-  // Track the last stable format to avoid unmounting during re-checks
-  const lastStableFormatRef = useRef<string | null>(null);
+  const initialChecking = checkedPath !== currentPath;
 
   // WASM initialization state - shared by both Preview and ReactPreview
   const [wasmStatus, setWasmStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -127,45 +166,60 @@ export default function PreviewRouter(props: PreviewRouterProps) {
 
   // Notify parent when WASM status changes
   useEffect(() => {
-    props.onWasmStatusChange?.(wasmStatus, wasmError);
-  }, [wasmStatus, wasmError, props.onWasmStatusChange]);
+    onWasmStatusChange?.(wasmStatus, wasmError);
+  }, [wasmStatus, wasmError, onWasmStatusChange]);
 
-  // Check the format whenever content changes
   useEffect(() => {
-    async function checkFormat() {
-      try {
-        // Skip format check if WASM isn't ready yet (will retry when it is)
-        if (!isWasmReady()) {
-          return;
-        }
+    onRegisterFocus?.(() => {
+      const frame = previewContainerRef.current?.querySelector('iframe');
+      if (!frame) return false;
+      return focusPreviewFrame(frame);
+    });
+  }, [onRegisterFocus]);
 
-        // Parse the QMD to AST to check metadata
-        const result = await parseQmdToAst(props.content);
-        const deps = {
-          resolve: (path: string) => (isWasmReady() ? resolvePandocFormats(path) : null),
-          canDownload: (key: string) => menuFormats().some((f) => f.key === key),
-          canPreviewPdf: pdfPreviewAvailable,
-        };
-        // A format the parser's metadata merge does not know (`latex`) fails the parse. The
-        // resolver still classifies it; a failed parse of a previewable document changes nothing.
-        const mode = classifyPreviewMode(result.success ? result.ast : '{"meta":{}}', props.currentFile?.path, deps);
-        if (result.success || mode.mode === 'download' || mode.mode === 'pdf' || mode.mode === 'neither') {
-          const format = mode.mode === 'react' ? mode.format : null;
-          // Keep the same object when nothing changed, so a keystroke does not re-render consumers.
-          setPreviewMode((prev) => (JSON.stringify(prev) === JSON.stringify(mode) ? prev : mode));
-          lastStableFormatRef.current = format;
-          props.onFormatChange?.(format);
-          props.onPreviewModeChange?.(mode);
-        }
-      } catch (err) {
-        console.error('[PreviewRouter] Error checking format:', err);
-      } finally {
-        setCheckedPath(props.currentFile?.path);
+  // Classify the format whenever content changes: the mode is the
+  // resolver's answer, re-read on every content change (sub-millisecond;
+  // Phase 2 of the main-thread render-path plan, bd-luoo7qgu).
+  const resolvedMode = useMemo((): PreviewMode | null => {
+    const fxT0 = perfNow();
+    try {
+      // Skip format check if WASM isn't ready yet (will retry when it is)
+      if (wasmStatus === 'error' || !isWasmReady()) {
+        return null;
       }
-    }
 
-    checkFormat();
-  }, [props.content, props.currentFile?.path, wasmStatus]);
+      const deps = {
+        // The editor buffer, not the VFS copy: it can lag a keystroke behind.
+        // The embed has the native render route: say so, so `latex-pdf` resolves as `download` (plan 8.5a).
+        resolve: (path: string) => resolvePandocFormats(path, { contentOverride: content, ...(isPreviewEmbed() ? { nativeRender: true } : {}) }),
+        canDownload: (key: string) => menuFormats().some((f) => f.key === key),
+        canPreviewPdf: pdfPreviewAvailable,
+        canViewSource: texSourceViewAvailable,
+      };
+      const classifyT0 = perfNow();
+      const mode = classifyPreviewMode(currentPath, deps);
+      perfSegment('router.format-check.classify', classifyT0);
+      return mode;
+    } catch (err) {
+      console.error('[PreviewRouter] Error checking format:', err);
+      return null;
+    } finally {
+      perfSegment('router.format-check', fxT0);
+    }
+  }, [content, currentPath, wasmStatus]);
+
+  if (resolvedMode && JSON.stringify(previewMode) !== JSON.stringify(resolvedMode)) {
+    setPreviewMode(resolvedMode);
+  }
+  if (checkedPath !== currentPath) {
+    setCheckedPath(currentPath);
+  }
+
+  useEffect(() => {
+    if (!resolvedMode) return;
+    onFormatChange?.(resolvedMode.mode === 'react' ? resolvedMode.format : null);
+    onPreviewModeChange?.(resolvedMode);
+  }, [resolvedMode, onFormatChange, onPreviewModeChange]);
 
   // Show loading state only during the very first format check.
   // Subsequent re-checks keep the current Preview mounted to avoid
@@ -176,18 +230,23 @@ export default function PreviewRouter(props: PreviewRouterProps) {
     return <div style={{ height: '100%', background: '#f4f4f4' }} aria-busy="true" />;
   }
 
+  // No file: Editor shows its own empty state instead of mounting the router.
+  if (!props.currentFile) {
+    return null;
+  }
+
   // Non-source files (not .qmd/.md): show placeholder
-  if (!isSourceFile(props.currentFile?.path)) {
-    return <NonQmdPlaceholderView filename={props.currentFile?.path ?? 'no currentFile path'} />;
+  if (!isSourceFile(props.currentFile.path)) {
+    return <NonQmdPlaceholderView filename={props.currentFile.path} />;
   }
 
   // Render the appropriate preview component with shared WASM error banner.
   // `identities` and `attributionOn` are for ReactPreview only — Preview
   // doesn't know about either.
-  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, commentsMode, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
+  const { onRegisterScrollToLine, onRegisterSetScrollRatio, onRegisterReplayScroll, onRegisterRestoreScroll, onRegisterFocus: _onRegisterFocus, onFormatChange: _onFormatChange, onPreviewModeChange: _onPreviewModeChange, onContentRewrite, fileContents, identities, captures, attributionOn, attributionHeads, attributionBranchId, commentsMode, renderComponents, onCommentsChange, onAttributionGeneratingChange, ...commonProps } = props;
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div ref={previewContainerRef} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {wasmError && (
         // WASM loading fallback
         <FallbackView content={props.content} message="Loading WASM renderer..." />
@@ -196,11 +255,19 @@ export default function PreviewRouter(props: PreviewRouterProps) {
         {previewMode.mode === 'download' ? (
           <DownloadModePane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} wasmReady={wasmStatus === 'ready'} />
         ) : previewMode.mode === 'pdf' ? (
-          <PdfPreviewPane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
+          <PdfPreviewPane formatKey={previewMode.formatKey} path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} captureDocId={captures?.[props.currentFile?.path ?? '']?.captureDocId} />
+        ) : isPreviewEmbed() && previewMode.mode === 'source' ? (
+          // The source view needs the native render route, so only the embed produces this mode; the
+          // build-time flag lets the static local editor drop the pane (its artifact check forbids the route).
+          <TexSourcePane path={props.currentFile?.path ?? null} content={props.content} projectKey={props.projectKey} />
         ) : previewMode.mode === 'neither' ? (
           <NeitherView formatKey={previewMode.formatKey} />
+        ) : previewMode.mode === 'unsupported' ? (
+          <UnsupportedFormatView formatKey={previewMode.formatKey} />
         ) : reactFormat ? (
-          <ReactPreview {...commonProps} onContentRewrite={onContentRewrite} fileContents={fileContents} format={reactFormat} identities={identities} captures={captures} attributionOn={attributionOn} commentsMode={commentsMode} onCommentsChange={onCommentsChange} onAttributionGeneratingChange={onAttributionGeneratingChange} onRegisterReplayScroll={onRegisterReplayScroll} />
+          <ReactPreview {...commonProps} onContentRewrite={onContentRewrite} fileContents={fileContents} format={reactFormat} identities={identities} captures={captures} attributionOn={attributionOn} attributionHeads={attributionHeads} attributionBranchId={attributionBranchId} commentsMode={commentsMode} renderComponents={renderComponents} onCommentsChange={onCommentsChange} onAttributionGeneratingChange={onAttributionGeneratingChange} onRegisterReplayScroll={onRegisterReplayScroll} onRegisterRestoreScroll={onRegisterRestoreScroll} />
+        ) : localEditor ? (
+          <UnsupportedFormatView formatKey="unknown" />
         ) : (
           // Phase 9 Decision 6: pass `fileContents` so any sibling
           // edit (including `_quarto.yml`) triggers a re-render via

@@ -93,6 +93,12 @@ pub struct Contributes {
     /// Engine contributions: paths to TS engine modules or engine name
     /// strings for reordering.
     pub engines: Vec<EngineContribution>,
+
+    /// `contributes: modules: true`: the extension ships Lua or lmd
+    /// modules for `require("<name>/module")` (bd-76ogq4ew, phase 3). Every
+    /// discovered extension is addressable that way; this flag lets an
+    /// extension that contributes nothing else say so and pass validation.
+    pub modules: bool,
 }
 
 /// An engine contributed by an extension.
@@ -130,10 +136,32 @@ pub enum EngineContribution {
         /// Unconditional static `claims_file` — extensions claimed WITHOUT content
         /// inspection (§3.3 `claims-files:`). `None` = fall back to dynamic claims_file.
         claims_files: Option<Vec<FileClaim>>,
+        /// Static declaration of kernel equivalence (RFU-2, `kernel-equivalence:`): for which
+        /// languages a unit this engine owns is ordinary kernel code, so the same text gives the
+        /// same outputs in a plain Positron kernel. `None` = undeclared (never admitted).
+        kernel_equivalence: Option<KernelEquivalence>,
     },
     /// A bare engine name string — reordering hint that moves a previously
     /// registered engine to higher priority.
     Reorder { name: String },
+}
+
+/// The `kernel-equivalence:` declaration of an external engine: `true` for every plain
+/// language, or a list of language tokens (compared exactly). `false` declares none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KernelEquivalence {
+    Any,
+    Languages(Vec<String>),
+}
+
+impl KernelEquivalence {
+    /// Whether the declaration covers `language`.
+    pub fn covers(&self, language: &str) -> bool {
+        match self {
+            KernelEquivalence::Any => true,
+            KernelEquivalence::Languages(l) => l.iter().any(|x| x == language),
+        }
+    }
 }
 
 /// One static file-claim entry. Extension is stored **undotted, lowercase**
@@ -643,6 +671,7 @@ mod tests {
             claims: Some(HashMap::new()),
             file_extensions: Some(vec![]),
             claims_files: Some(vec![]),
+            kernel_equivalence: None,
         }
     }
 
@@ -670,6 +699,7 @@ mod tests {
             } else {
                 Some(vec![])
             },
+            kernel_equivalence: None,
         }
     }
 
@@ -793,6 +823,7 @@ mod tests {
                     })
                     .collect()
             }),
+            kernel_equivalence: None,
         }
     }
 

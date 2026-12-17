@@ -1,0 +1,30 @@
+---
+title: widelink
+# Ported from tests/smoke/render/render-text-highlighting.ts (target: latex).
+# NOTE: that TS file is not named *.test.ts so Q1's runner never executes it, and its
+# expectation (/begin{tcolorbox}/ for github) is stale: in Q1 1.11.6 the github style has
+# no background color, so the Shaded environment is empty and no tcolorbox appears.
+toc: true
+html-math-method: mathjax
+date-format: 'YYYY-MM-DDTHH:mm:ssZ'
+format:
+  latex: default
+syntax-highlighting: github
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        - ['\\newenvironment\{Shaded\}\{\}\{\}', '\\begin\{Shaded\}']
+        - ['tcolorbox', 'shadecolor']
+---
+
+## Some Math
+
+$$ e = MC^2 $$
+
+```javascript
+const foo = "bar";
+for (var i = 0; i < 20; i++) {
+  console.log("HELLO!");
+}
+```

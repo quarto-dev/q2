@@ -22,7 +22,7 @@
  */
 
 import './LoginScreen.css';
-import { useAuthProvider } from '../../auth/AuthProvider';
+import { useAuthProvider } from '../../auth/authProviderContext';
 import { authErrorMessage } from '../../auth/authError';
 import { hubPath } from '../../utils/routing';
 import DemoDisclaimer from '../DemoDisclaimer';
@@ -32,8 +32,15 @@ import { landing, links } from '../../strings';
  * `errorReason` is the hub's coarse `auth_error` reason, not a flag —
  * `''` (a bare `/?auth_error`) is a *present* error, so presence is
  * tested with `!== undefined` rather than truthiness.
+ *
  */
-export function LoginScreen({ errorReason, message }: { errorReason?: string; message?: string }) {
+export function LoginScreen({
+  errorReason,
+  message,
+}: {
+  errorReason?: string;
+  message?: string;
+}) {
   const provider = useAuthProvider();
 
   return (
@@ -89,6 +96,7 @@ export function LoginScreen({ errorReason, message }: { errorReason?: string; me
             loginUri={window.location.origin + hubPath('/auth/callback')}
           />
         </div>
+
       </div>
     </div>
   );

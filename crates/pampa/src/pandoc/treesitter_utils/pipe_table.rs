@@ -10,7 +10,7 @@ use crate::pandoc::ast_context::ASTContext;
 use crate::pandoc::attr::empty_attr;
 use crate::pandoc::block::{Block, Plain};
 use crate::pandoc::caption::Caption;
-use crate::pandoc::inline::Inlines;
+use crate::pandoc::inline::{Inline, InlineAttr, Inlines};
 use crate::pandoc::location::node_source_info_with_context;
 use crate::pandoc::table::{
     Alignment, Cell, ColSpec, ColWidth, Row, Table, TableBody, TableFoot, TableHead,
@@ -111,7 +111,7 @@ pub fn process_pipe_table_cell(
         alignment: Alignment::Default,
         col_span: 1,
         row_span: 1,
-        attr: (String::new(), vec![], LinkedHashMap::new()),
+        attr: (String::new(), vec![], LinkedHashMap::new()).into(),
         content: vec![],
         source_info: node_source_info_with_context(node, context),
         attr_source: crate::pandoc::attr::AttrSourceInfo::empty(),
@@ -123,6 +123,13 @@ pub fn process_pipe_table_cell(
             }
             PandocNativeIntermediate::IntermediateInlines(inlines) => {
                 plain_content.extend(inlines);
+            }
+            PandocNativeIntermediate::IntermediateAttr(attr, attr_source, attr_si) => {
+                plain_content.push(Inline::Attr(Box::new(InlineAttr::new(
+                    attr,
+                    attr_source,
+                    attr_si,
+                ))));
             }
             _ => {
                 // Skip other intermediate types (e.g., markers)
@@ -140,9 +147,53 @@ pub fn process_pipe_table_cell(
     PandocNativeIntermediate::IntermediateCell(table_cell)
 }
 
+/// Pandoc's pipe-table width rule: when any line of the table (header,
+/// delimiter row, or body row; not the caption) is longer than `--columns`
+/// (72 characters), column widths are proportional to the lengths of the
+/// delimiter row's cells (the text between pipes, colons and whitespace
+/// included). Otherwise the widths stay default.
+const PIPE_TABLE_COLUMNS: usize = 72;
+
+fn pipe_table_col_widths(node: &tree_sitter::Node, input_bytes: &[u8]) -> Option<Vec<f64>> {
+    let mut cursor = node.walk();
+    let mut delimiter: Option<String> = None;
+    let mut too_long = false;
+    for child in node.children(&mut cursor) {
+        if !matches!(
+            child.kind(),
+            "pipe_table_header" | "pipe_table_delimiter_row" | "pipe_table_row"
+        ) {
+            continue;
+        }
+        let text = child.utf8_text(input_bytes).ok()?;
+        for line in text.lines() {
+            if line.trim_end_matches('\r').chars().count() > PIPE_TABLE_COLUMNS {
+                too_long = true;
+            }
+        }
+        if child.kind() == "pipe_table_delimiter_row" {
+            delimiter = Some(text.to_string());
+        }
+    }
+    if !too_long {
+        return None;
+    }
+    let line = delimiter?;
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').unwrap_or(line);
+    let lens: Vec<usize> = line.split('|').map(|c| c.chars().count()).collect();
+    let total: usize = lens.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    Some(lens.iter().map(|&l| l as f64 / total as f64).collect())
+}
+
 pub fn process_pipe_table(
     node: &tree_sitter::Node,
     children: Vec<(String, PandocNativeIntermediate)>,
+    input_bytes: &[u8],
     context: &ASTContext,
 ) -> PandocNativeIntermediate {
     let mut attr = empty_attr();
@@ -206,6 +257,51 @@ pub fn process_pipe_table(
         }
     }
 
+    if let Some(widths) = pipe_table_col_widths(node, input_bytes)
+        && widths.len() == colspec.len()
+    {
+        for (spec, w) in colspec.iter_mut().zip(widths) {
+            spec.1 = ColWidth::Percentage(w);
+        }
+    }
+
+    // A cell's `{...}` attribute block is kept only where it can be a
+    // caption written directly under the table (`:Caption {.striped}`, no
+    // blank line): a final single-cell row starting with `:`. The postprocess
+    // caption fixup lifts it onto the table (bd-hfghrqvh). Anywhere else it
+    // is dropped, as it always was.
+    let starts_with_colon = |cell: &Cell| match cell.content.first() {
+        Some(Block::Plain(p)) => {
+            matches!(p.content.first(), Some(Inline::Str(s)) if s.text.starts_with(':'))
+        }
+        _ => false,
+    };
+    let caption_row = rows.len().checked_sub(1).filter(|&last| {
+        let cells = &rows[last].cells;
+        cells.len() == 1 && starts_with_colon(&cells[0])
+    });
+    let strip_attrs = |row: &mut Row| {
+        for cell in row.cells.iter_mut() {
+            for block in cell.content.iter_mut() {
+                if let Block::Plain(p) = block
+                    && p.content.iter().any(|i| matches!(i, Inline::Attr(_)))
+                {
+                    p.content.retain(|i| !matches!(i, Inline::Attr(_)));
+                    // Re-trim: the space before a dropped attribute is now trailing.
+                    p.content = trim_inlines(std::mem::take(&mut p.content)).0;
+                }
+            }
+        }
+    };
+    if let Some(h) = header.as_mut() {
+        strip_attrs(h);
+    }
+    for (i, row) in rows.iter_mut().enumerate() {
+        if Some(i) != caption_row {
+            strip_attrs(row);
+        }
+    }
+
     // Check if header row has all empty cells
     let header_is_empty = header.as_ref().is_some_and(|h| {
         h.cells.iter().all(|cell| {
@@ -258,7 +354,7 @@ pub fn process_pipe_table(
         node_source_info_with_context(node, context)
     };
 
-    PandocNativeIntermediate::IntermediateBlock(Block::Table(Table {
+    PandocNativeIntermediate::IntermediateBlock(Block::Table(Box::new(Table {
         attr,
         caption,
         colspec,
@@ -284,5 +380,5 @@ pub fn process_pipe_table(
         },
         source_info: table_source_info,
         attr_source,
-    }))
+    })))
 }

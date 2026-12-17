@@ -110,7 +110,8 @@ export function displayDataMimeType(
       kTextHtml,
     );
   } else if (options.toLatex) {
-    displayPriority.push(kTextLatex, kApplicationPdf);
+    // Quarto 1: `displayPriority.unshift(kTextLatex, kApplicationPdf)`, so both lead.
+    displayPriority.unshift(kTextLatex, kApplicationPdf);
   } else if (options.toMarkdown) {
     displayPriority.push(kTextHtml);
   }

@@ -40,7 +40,6 @@ pub(crate) fn render_with(
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
             attribution: None,
-            scope: quarto_core::pandoc_request::render::BookScope::Auto,
             captures_by_path: Default::default(),
             capture_error: None,
             hooks: None,
@@ -49,7 +48,7 @@ pub(crate) fn render_with(
             format,
             project: &project,
             source_date_epoch: Some(1_700_000_000),
-            captures: Vec::new(),
+            captures: Vec::new().into(),
             typst_available_fonts,
             resolver: None,
         },

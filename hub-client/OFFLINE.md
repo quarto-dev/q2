@@ -1,6 +1,6 @@
 # Offline Support
 
-Quarto Hub includes offline support via Vite PWA plugin powered by Workbox.
+Quarto Hub and the hosted local editor include static-asset offline support via Vite PWA plugin powered by Workbox. Asset caching is separate from project storage: the local editor keeps projects, branches, and identity in IndexedDB, not in the service-worker caches.
 
 ## How it works
 
@@ -15,11 +15,13 @@ The service worker is automatically generated at build time by `vite-plugin-pwa`
 
 ### Precached (available immediately on first load)
 The app shell is precached atomically during service worker installation (about 14 MB total):
-- All HTML pages (`index.html`, `debug.html`, and friends)
+- Application HTML entries (`index.html`, plus the ordinary hub's debug entries)
 - All JavaScript bundles, including the ~7.5 MB `main.js` entry
 - All CSS files
 - All local fonts (.woff, .woff2)
 - Icons and SVG assets
+
+The local-editor artifact omits the auth-capable debug entries. Its pdf.js viewer and cross-origin sandbox are not precached.
 
 `main.js` stays precached deliberately: the precache installs atomically per
 service worker version, so the shell and the entry chunk can never skew.
@@ -50,6 +52,12 @@ precache, runtime caches have no automatic old-revision cleanup.
   - Cached permanently once loaded
   - 1-year expiration, max 10 entries
 
+### Converter assets
+
+Pandoc, the Typst compiler, and the default Typst fonts use their own verified Cache API entries after their first successful download. Typst package tarballs are also cached after download. These assets load on demand rather than as part of the app-shell precache, so a converter that has never been used cannot start for the first time while offline. Connect to the network and retry when the converter reports that its required asset is unavailable.
+
+The pdf.js application is deliberately excluded from both the precache and runtime caching. Viewing a PDF therefore has a different offline boundary from generating one.
+
 ## Update flow
 
 The app registers the service worker through `virtual:pwa-register`
@@ -71,14 +79,28 @@ on schedule. A failed check (e.g. offline right after waking from sleep) is
 swallowed and retried on the next trigger. Each check is a cheap
 conditional request (nginx serves `sw.js` with `no-cache`).
 
-## Limitations
+## Offline behavior and limitations
 
-This is **basic offline support** - it provides:
-- ✅ App shell loads when offline (after first visit)
-- ✅ Previously loaded pages/assets work offline
-- ❌ No offline editing (requires server connection for Automerge sync)
-- ❌ No background sync
-- ❌ No push notifications
+### Authenticated hub
+
+The ordinary authenticated hub can load its app shell and previously cached static assets after the first visit, but editing still requires the hub connection for Automerge sync. There is no background sync or push-notification support.
+
+### Hosted local editor
+
+The local editor has no application backend, authentication, or collaboration connection. Once the app shell and required runtime assets have been cached, an offline reload can reopen the browser-stored project, edit it, and save it to IndexedDB without a network connection. The first visit still requires network access.
+
+Offline conversion works only when every required asset is already cached:
+
+- DOCX and other Pandoc imports/exports require the cached Pandoc WASM asset.
+- Typst source and PDF generation require cached Pandoc and Typst assets, the default fonts, and any Typst packages needed by the document.
+- Remote images and other user-authored remote resources still require network access unless the browser already has a usable cached copy.
+
+Two preview boundaries remain:
+
+- An offline reload currently does not restore the cross-origin live-preview application, even when that preview rendered before the reload. Editing and IndexedDB saving remain available.
+- PDF generation and download work offline after their converter requirements are cached, but an offline reload does not restore the pdf.js preview application.
+
+Clearing site data, browser eviction, private browsing, quota exhaustion, or changing origins can remove cached assets or locally stored projects. Export projects as ZIP files for portable backups; the service-worker cache is not a project backup.
 
 ## Development
 

@@ -1,0 +1,15 @@
+---
+title: HTML Dependency Meta Test
+format: html
+filters:
+  - html-dependency-meta.lua
+_quarto:
+  tests:
+    html:
+      noErrorsOrWarnings: true
+      ensureFileRegexMatches:
+        - ['<meta name="demo:base-dir" content="assets">[\s\S]*</head>']
+        - []
+---
+
+A dependency's `meta` entries become `<meta>` tags in the head.

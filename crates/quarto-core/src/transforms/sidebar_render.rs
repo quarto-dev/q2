@@ -57,7 +57,10 @@
 use quarto_error_reporting::DiagnosticMessage;
 use quarto_navigation::{
     Sidebar, SidebarEntry,
-    render_html::{SidebarRenderOptions, sidebar_to_html_with_options},
+    render_html::{
+        DEFAULT_TOGGLE_SECTION_LABEL, SidebarRenderOptions, SidebarSearch,
+        sidebar_to_html_with_options,
+    },
 };
 use quarto_pandoc_types::config_value::ConfigValue;
 use quarto_pandoc_types::pandoc::Pandoc;
@@ -176,6 +179,27 @@ impl AstTransform for SidebarRenderTransform {
             surface,
             &mut local_diags,
         );
+        // Tool links resolve like any sidebar link: a root-relative
+        // download (`/Book.epub`) becomes page-relative, and an external
+        // or share link passes through.
+        for tool in sidebar.tools.iter_mut() {
+            for link in
+                std::iter::once(&mut tool.href).chain(tool.menu.iter_mut().map(|m| &mut m.href))
+            {
+                if let Some(href) = link.as_mut() {
+                    *href = resolve_href_for_html(
+                        href,
+                        ctx.resource_resolver.as_ref(),
+                        ctx.project_index.as_deref(),
+                        NavSurface::Sidebar {
+                            id: sidebar_id.as_deref(),
+                        },
+                        None,
+                        &mut local_diags,
+                    );
+                }
+            }
+        }
         ctx.diagnostics = local_diags;
 
         // Compute the page-relative URL of the site root directory
@@ -192,12 +216,19 @@ impl AstTransform for SidebarRenderTransform {
         // `rendered.navigation.navbar`, which is why `sidebar-render`
         // must stay registered after `navbar-render`.
         let has_navbar = page_has_navbar(&ast.meta);
+        let search_label = crate::project::search::ui::search_label(&ast.meta);
+        let search = sidebar_search_option(&ast.meta, sidebar.search, &search_label);
+        let toggle_section_label = toggle_section_label(&ast.meta);
+        let landmark_labels = crate::language::landmark_labels(&ast.meta);
         let html = sidebar_to_html_with_options(
             &sidebar,
             &SidebarRenderOptions {
                 home_url: &home_url,
                 appended_html: toc_block.as_deref(),
                 has_navbar,
+                search,
+                toggle_section_label: &toggle_section_label,
+                landmark_labels: &landmark_labels,
             },
         );
 
@@ -223,11 +254,28 @@ fn toc_block_html(meta: &ConfigValue) -> Option<String> {
     if toc.is_empty() {
         return None;
     }
-    let mut html = String::from("<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\">\n");
-    if let Some(title) = meta
-        .get_path(&["rendered", "navigation", "toc-title"])
+    let mut html = String::from("<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\"");
+    // `toc-component:` (bd-toc-scrollspy-js-41e624d8): same attribute as
+    // `TOC_BLOCK_PARTIAL`, so the bound-components runtime finds the nav.
+    if let Some(component) = meta
+        .get_path(&["rendered", "navigation", "toc-component"])
         .and_then(|v| v.as_plain_text())
+        .filter(|s| !s.is_empty())
     {
+        html.push_str(&format!(
+            " data-quarto-component=\"{}\"",
+            component.replace('&', "&amp;").replace('"', "&quot;")
+        ));
+    }
+    let title = meta
+        .get_path(&["rendered", "navigation", "toc-title"])
+        .and_then(|v| v.as_plain_text());
+    // Named by its heading, when there is one (GH #1297).
+    if title.is_some() {
+        html.push_str(" aria-labelledby=\"toc-title\"");
+    }
+    html.push_str(">\n");
+    if let Some(title) = title {
         html.push_str(&format!("<h2 id=\"toc-title\">{title}</h2>\n"));
     }
     html.push_str(&toc);
@@ -281,12 +329,19 @@ fn synthesize_toc_sidebar(ast: &mut Pandoc, ctx: &mut RenderContext, toc_block: 
         .resource_resolver
         .as_ref()
         .map_or_else(|| "./".to_string(), |r| r.page_url_for_site_root_dir());
+    let search_label = crate::project::search::ui::search_label(&ast.meta);
+    let search = sidebar_search_option(&ast.meta, sidebar.search, &search_label);
+    let toggle_section_label = toggle_section_label(&ast.meta);
+    let landmark_labels = crate::language::landmark_labels(&ast.meta);
     let html = sidebar_to_html_with_options(
         &sidebar,
         &SidebarRenderOptions {
             home_url: &home_url,
             appended_html: Some(toc_block),
             has_navbar,
+            search,
+            toggle_section_label: &toggle_section_label,
+            landmark_labels: &landmark_labels,
         },
     );
     ast.meta.insert_path(
@@ -410,6 +465,48 @@ mod tests {
         );
     }
 
+    /// Same `aria-labelledby` rule as the template's `toc-block`
+    /// partial (GH #1297): present only when the `<h2>` is emitted.
+    #[test]
+    fn toc_block_html_twin_is_labelled_by_its_title() {
+        let mut meta = config_map(vec![]);
+        meta.insert_path(&["rendered", "navigation", "toc"], s("<ul><li>x</li></ul>"));
+        let untitled = toc_block_html(&meta).unwrap();
+        assert!(!untitled.contains("aria-labelledby"), "got: {untitled}");
+        meta.insert_path(&["rendered", "navigation", "toc-title"], s("On this page"));
+        let titled = toc_block_html(&meta).unwrap();
+        assert!(
+            titled.starts_with(
+                "<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\" \
+                 aria-labelledby=\"toc-title\">\n<h2 id=\"toc-title\">On this page</h2>"
+            ),
+            "got: {titled}"
+        );
+    }
+
+    #[test]
+    fn toc_block_html_twin_carries_the_component_attribute() {
+        let mut meta = config_map(vec![]);
+        meta.insert_path(&["rendered", "navigation", "toc"], s("<ul><li>x</li></ul>"));
+        assert!(
+            toc_block_html(&meta)
+                .unwrap()
+                .starts_with("<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\">\n"),
+            "no attribute without toc-component"
+        );
+        meta.insert_path(
+            &["rendered", "navigation", "toc-component"],
+            s("quarto-toc"),
+        );
+        let html = toc_block_html(&meta).unwrap();
+        assert!(
+            html.starts_with(
+                "<nav id=\"TOC\" role=\"doc-toc\" class=\"toc-active\" data-quarto-component=\"quarto-toc\">\n"
+            ),
+            "{html}"
+        );
+    }
+
     fn make_profile(source: &str, output_href: &str, title: &str) -> DocumentProfile {
         DocumentProfile {
             source_path: PathBuf::from(source),
@@ -478,7 +575,7 @@ mod tests {
     fn nav_image(url: &str, alt: &str) -> quarto_pandoc_types::inline::Inline {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         use quarto_pandoc_types::inline::{Image, Inline, Str};
-        Inline::Image(Image {
+        Inline::Image(Box::new(Image {
             attr: Default::default(),
             content: vec![Inline::Str(Str {
                 text: alt.to_string(),
@@ -488,13 +585,13 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     fn nav_link(url: &str, text: &str) -> quarto_pandoc_types::inline::Inline {
         use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
         use quarto_pandoc_types::inline::{Inline, Link, Str};
-        Inline::Link(Link {
+        Inline::Link(Box::new(Link {
             attr: Default::default(),
             content: vec![Inline::Str(Str {
                 text: text.to_string(),
@@ -504,7 +601,7 @@ mod tests {
             source_info: SourceInfo::for_test(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Defect 2 of bd-page-footer-image-items-stmpikgo, sidebar
@@ -536,6 +633,7 @@ mod tests {
                         },
                     }],
                     expanded: true,
+                    active: false,
                 },
                 SidebarEntry::Heading(inlines_cv(vec![nav_image("images/z.svg", "head")])),
             ],
@@ -1107,4 +1205,26 @@ mod tests {
             .and_then(|v| v.as_plain_text());
         assert_eq!(body_classes.as_deref(), Some("user-override-class"));
     }
+}
+
+/// The localized `toggle-section` term that names a linked section's
+/// chevron button (bd-3bg8h1rx; Q1 `sidebaritem.ejs`).
+fn toggle_section_label(meta: &ConfigValue) -> String {
+    crate::language::LanguageTerms::from_meta(meta)
+        .and_then(|t| t.get("toggle-section").map(str::to_owned))
+        .unwrap_or_else(|| DEFAULT_TOGGLE_SECTION_LABEL.to_string())
+}
+
+/// The sidebar's search box, if search renders there (bd-6cme): Q1's
+/// `sidebarEjsData` rule via `project::search::ui::sidebar_search_kind`.
+fn sidebar_search_option<'a>(
+    meta: &ConfigValue,
+    explicit: Option<bool>,
+    label: &'a str,
+) -> Option<SidebarSearch<'a>> {
+    use crate::project::search::config::SearchType;
+    crate::project::search::ui::sidebar_search_kind(meta, explicit).map(|kind| SidebarSearch {
+        overlay: kind == SearchType::Overlay,
+        label,
+    })
 }

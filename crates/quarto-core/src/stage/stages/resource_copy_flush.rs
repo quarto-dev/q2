@@ -202,7 +202,7 @@ mod tests {
             _template: &str,
         ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::TempDir> {
             Ok(quarto_system_runtime::TempDir::new(PathBuf::from(
-                "/tmp/test",
+                "/nonexistent/q2-mock-temp-dir",
             )))
         }
         fn exec_pipe(
@@ -288,6 +288,7 @@ mod tests {
             format: Format::docx(),
             content: String::new(),
             is_intermediate: true,
+            tex_job: None,
             supporting_files: vec![],
             metadata: ConfigValue::new_map(vec![], SourceInfo::for_test()),
             source_context: quarto_source_map::SourceContext::new(),

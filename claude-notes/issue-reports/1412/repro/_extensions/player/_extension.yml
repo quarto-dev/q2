@@ -1,0 +1,5 @@
+title: Player
+version: 1.0.0
+contributes:
+  filters:
+    - player.lua

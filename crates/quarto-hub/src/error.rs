@@ -30,6 +30,17 @@ pub enum Error {
     #[error("Server error: {0}")]
     Server(String),
 
+    /// The local directory may not sync with the requested upstream
+    /// project (see `upstream::check_attach`). The message says why and
+    /// what to do.
+    #[error("{0}")]
+    AttachRefused(String),
+
+    /// Finding a project on Posit Connect failed (see `connect`). The
+    /// message says why and what to do.
+    #[error("{0}")]
+    Connect(String),
+
     #[error("Automerge error: {0}")]
     Automerge(String),
 

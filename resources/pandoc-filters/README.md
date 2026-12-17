@@ -6,7 +6,7 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
 
 - `filters/` - Quarto's pandoc filter suite
   - `main.lua` - Main filter entry point (171 `import()` directives, one of
-    which — `quarto2-shim.lua` — is a Task 8 patch, not from `v1.11.3`)
+    which — `quarto2-shim.lua` — is a Task 8 patch, not from `v1.11.6`)
   - `ast/` - AST manipulation utilities
   - `common/` - Common functionality
   - `crossref/` - Cross-reference processing
@@ -43,9 +43,46 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
   chain. Materialized by
   `crate::pandoc_filters::bundle::extract_typst_template`, independent of
   the `filters/`/`pandoc/datadir/` layout above (`--template` and
-  `--data-dir`/`-L` are unrelated pandoc mechanisms). No Q2 customizations
-  exist here yet, so there is no corresponding "Ours vs. pinned" entry
-  below — if that changes, add one.
+  `--data-dir`/`-L` are unrelated pandoc mechanisms). One Q2 customization
+  lives here (the editorial-mark functions, GH #1102); see its "Ours vs.
+  pinned" entries below.
+
+- `latex-template/` - the 23-file latex template tree, vendored
+  from `src/resources/formats/pdf/pandoc/` at the same pin, with q2-only
+  patches to `template.tex` and `hypersetup.latex` (see "Ours vs. pinned"):
+  `template.tex`, 15 Quarto-division `.tex` partials (`babel-lang`,
+  `before-bib`, `biblio`, `biblio-config`, `citations`, `doc-class`,
+  `graphics`, `after-body`, `before-body`, `pandoc`, `tables`, `tightlist`,
+  `before-title`, `title`, `toc`) and 7 Pandoc-division `.latex` partials
+  (`after-header-includes`, `common`, `document-metadata`, `font-settings`,
+  `fonts`, `hypersetup`, `passoptions`) that override Pandoc's built-in
+  partials by name. Upstream's reference copies `latex.template` and
+  `latex.common` are skipped (not used at render time). Flat siblings, for
+  the same `$partial()$` reason as `typst-template/`. Embedded as
+  `crate::pandoc_filters::LATEX_TEMPLATE_DIR` and extracted by
+  `bundle::extract_latex_template`; nothing renders with it yet (plan 3.4
+  stages it). The sibling `latex-template.sha256` (one `<sha256>  <name>`
+  line per file, kept outside the embedded directory) is checked by the
+  `latex_template_manifest` test. The seven `.latex` partials also track
+  Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. Q2-only
+  patches: `template.tex` and `hypersetup.latex` (see "Ours vs. pinned").
+
+- `beamer-template/` - the 22-file beamer template tree, vendored
+  from `src/resources/formats/beamer/pandoc/` at the same pin, with one q2-only
+  patch to `hypersetup.latex` (see "Ours vs. pinned"):
+  `template.tex` plus the same partials as `latex-template/` minus
+  `document-metadata` (15 Quarto-division `.tex` partials and 6 `.latex`
+  partials: `after-header-includes`, `common`, `font-settings`, `fonts`,
+  `hypersetup`, `passoptions`). Upstream's reference copies `beamer.template`
+  and `latex.common` are skipped. Flat siblings, as for `latex-template/`.
+  Embedded as `crate::pandoc_filters::BEAMER_TEMPLATE_DIR` and extracted by
+  `bundle::extract_beamer_template`; nothing renders with it yet (plan 7.2).
+  The sibling `beamer-template.sha256` is checked by the
+  `beamer_template_manifest` test. The six `.latex` partials also track
+  Pandoc's own template at `PANDOC_PIN`, so refresh them on a pandoc bump
+  (`dev-docs/pandoc-wasm-bump.md`), then rewrite the manifest. No q2-only
+  changes yet.
 
 ### Required runtime layout
 
@@ -79,8 +116,8 @@ the `pandoc` invocation shape), with tests in
 ## Source
 
 These files are copied from:
-- quarto-cli tag: `v1.11.3`
-- pandoc version: `3.11`
+- quarto-cli tag: `v1.11.6`
+- pandoc version: `3.13`
 
 To update: Check the original repository at that tag for any changes.
 
@@ -88,11 +125,11 @@ To update: Check the original repository at that tag for any changes.
 
 To re-vendor these files when quarto-cli updates:
 
-1. Ensure v1.11.3 (or newer tag as needed) is available in the quarto-cli checkout
+1. Ensure v1.11.6 (or newer tag as needed) is available in the quarto-cli checkout
 2. Extract the subtrees:
    ```bash
    cd /path/to/quarto-cli
-   git archive v1.11.3 src/resources/filters src/resources/pandoc/datadir | \
+   git archive v1.11.6 src/resources/filters src/resources/pandoc/datadir | \
      tar -xf - -C /path/to/q2/resources/pandoc-filters
    ```
 3. Move extracted files to correct locations:
@@ -113,11 +150,11 @@ These files are maintained as a local copy rather than referencing `external-sou
 
 ## Ours vs. pinned
 
-The following files and modifications are *not* from `v1.11.3` and should be preserved on re-vendor:
+The following files and modifications are *not* from `v1.11.6` and should be preserved on re-vendor. Check the list is complete with a tree diff before and after any re-vendor (`git archive <tag> src/resources/filters | tar -x -C <tmp>; diff -rq <tmp>/src/resources/filters resources/pandoc-filters/filters`): the 2026-10-21 resync (bd-jsfg1494) found five patched files missing from this list.
 
 **Format for entries:** List items must be shaped exactly as `` - `<path/from/repo/root>` — description `` (backtick immediately after `- `) so the `cargo xtask lint` rule `vendored-pandoc-filters` can verify the path exists. The rule checks that every path listed here actually exists on disk.
 
-- `resources/pandoc-filters/filters/main.lua` — patched three times, independently.
+- `resources/pandoc-filters/filters/main.lua` — patched four times, independently.
   (0) bd-2uva9urq: the `pre-shortcodes-filter` entry's flag is changed from
   `has_shortcodes` to `q2_lua_shortcodes_disabled` (never set), marked
   `QUARTO2-PATCH`. The `shortcodes_filter()` call stays, since
@@ -134,6 +171,20 @@ The following files and modifications are *not* from `v1.11.3` and should be pre
   `_quarto.modules.crossref_numbering.assign_crossref_numbers()`, and add a
   fail-fast guard rejecting `crossref-numbering: external` combined with a
   LaTeX-family or Typst target.
+  (3) bd-ykjwiqcc, backport of upstream PR quarto-dev/quarto-cli#15077
+  (c1800b927; not in any tag through the v1.11.6 pin): the
+  `post-render-docx-fixups` entry after `post-render-latex-fixups`, marked
+  `QUARTO-PATCH`. Drop on a re-vendor to a tag that contains #15077.
+- `resources/pandoc-filters/filters/quarto-post/docx.lua` — patched (backport
+  of upstream PR quarto-dev/quarto-cli#15077, c1800b927, marked
+  `QUARTO-PATCH`; bd-ykjwiqcc). Appends `render_docx_fixups()`, which folds
+  an image's `fig-alt` (or `alt`) into its alt inlines after figure layout,
+  so Pandoc's docx writer gets the picture description. q2 depends on it:
+  `crate::pandoc_filters::image_alt_encode` respells a standalone image's
+  alt text as `fig-alt` at the Pandoc cut, so `parsefiguredivs.lua` does
+  not read it as an implicit-figure caption. Tests:
+  `crates/quarto-core/tests/integration/fig_alt.rs`. Drop on a re-vendor to
+  a tag that contains #15077.
 - `resources/pandoc-filters/filters/crossref/crossref.lua` — patched (ours,
   bd-2uva9urq; no upstream PR — marked `QUARTO2-PATCH`). The
   `pre-shortcodes-filter` entry's flag is changed from `has_shortcodes` to
@@ -147,6 +198,26 @@ The following files and modifications are *not* from `v1.11.3` and should be pre
   (CrossrefResolvedRef, Equation — no Q1 constructor; the shim calls Q1's
   render functions directly). The `routes` R/N classification is derived
   from `route_handlers`'s keys, not hand-maintained as a second table.
+  LaTeX cross-references (plan 1.2 of the LaTeX fix plans, `QUARTO2-PATCH`
+  in `route_crossref_resolved_ref`): for `_quarto.format.isLatexOutput()`
+  (`latex`, `pdf`, `beamer`) a resolved reference is the prefix half plus a
+  raw `\ref{id}` (`refs.lua:51-86`), honoring `custom_ref_command` first,
+  with no baked number and no `Link`. An unresolved reference is the bold
+  `?@id` (`refs.lua:127-130`). Unlike Quarto 1, the shim does **not** call
+  `warn("Unable to resolve crossref ...")` there: q2's own unresolved-crossref
+  warning is the only one (a Lua `warn` would add an unlocated `Q-11-1`).
+  Equation alt text (plan 3.6, `QUARTO2-PATCH` in `route_equation`): the
+  span's `alt` attribute is passed to `renderEquation` (Quarto 1,
+  `equations.lua:55-65`), so Typst writes `alt:` for an equation with `alt=`.
+  Figure floats (plan 3.6, `QUARTO2-PATCH` in `route_float_ref_target`): for
+  LaTeX output an image caption equal to the float caption is cleared, as
+  Quarto 1's `parsefiguredivs.lua:508` does, so it is not written as `alt=`.
+- `resources/pandoc-filters/filters/layout/pandoc3_figure.lua` — patched
+  (ours, plan 3.6 of the LaTeX fix plans, `QUARTO2-PATCH` in `figure_renderer`).
+  Before `image.caption` is overwritten with the figure caption, an image alt
+  that differs from the caption (q2's alt normalization puts an implicit
+  figure's `fig-alt` there) is kept as the `alt` attribute, so
+  `\includegraphics[alt=...]` is written for a figure with `fig-alt` and no id.
 - `resources/pandoc-filters/filters/quarto2-shim-probe.lua` — new (ours, P5
   Task 1). A test-only observer `-L` filter appended after `main.lua` by the
   harness's `run_main_lua_capturing_ast`, capturing the post-filter AST for
@@ -173,7 +244,13 @@ The following files and modifications are *not* from `v1.11.3` and should be pre
 - `resources/pandoc-filters/filters/crossref/format.lua` — patched (P3
   Task 6, upstream PR quarto-dev/quarto-cli#14913). One site marked
   `QUARTO-PATCH`: `refNumberOption` guards against `crossref.startAppendix`
-  being nil.
+  being nil. Plan 2.2 of the docx book epic adds a `QUARTO2-PATCH` in
+  `formatNumberOption`: when `order.chapter` is present (Rust's chapter
+  component for a merged book: the chapter number or the appendix letter),
+  it replaces the `section[1]`, `maxHeading`, and `startAppendix` logic and
+  is composed as `chapter.order` (also in the list-style branch), so the
+  label styles keep working. Without `order.chapter` (single documents,
+  EPUB's Lua-computed orders) the Q1 logic runs unchanged.
 - `resources/pandoc-filters/filters/layout/ipynb.lua` — comment-only
   addition (P3 Task 6, upstream PR quarto-dev/quarto-cli#14913, not
   marked `QUARTO-PATCH` since no logic changed). Explains why the two
@@ -212,18 +289,77 @@ The following files and modifications are *not* from `v1.11.3` and should be pre
   crashed indexing a string. Added `pandoc.utils.type(meta.brand) ==
   'string'` to the guard. Tests: the `typst/orange-book` smoke-all
   fixture (`crates/quarto/tests/smoke-all/typst/orange-book/`).
-- `resources/pandoc-filters/filters/modules/typst_css.lua` — patched (ours,
-  bd-hkf3r8i1; no upstream PR — marked in-place by a `Q2 divergence`
-  comment). Typst has no CSS generic font families, so Q1's pass-through of
-  `serif`/`sans-serif`/`monospace`/... made every compile warn `unknown
-  font family`. `translate_font_family_list` now resolves each generic
-  keyword (plus `system-ui` and `ui-*`; `generic(...)` is dropped) to the
-  first *available* font from an ordered candidate list
-  (`_generic_candidates`, sources cited beside the data), via the pure
-  `resolve_font_families`. The keyword is never emitted. Tests:
-  `crates/quarto-core/tests/integration/typst_generic_font_families.rs` and
-  the `typst/brand-yaml` smoke-all fixtures `font-filtering-generics`,
-  `generic-font-families`, `system-ui-table`.
+- `resources/pandoc-filters/filters/modules/mediabag.lua` — patched (ours,
+  b372c3d39, typst smoke-all P5; no upstream PR). Adds `typst_root_relative`,
+  which rebases `write_mediabag_entry`'s filesystem-absolute path to the
+  `typst-root-dir` filter param, because Typst's `image()` treats a leading
+  `/` as rooted at `--root` (the absolute path was doubled). No-op for every
+  non-typst format. Used by the next two entries.
+- `resources/pandoc-filters/filters/quarto-finalize/mediabag.lua` — patched
+  (ours, b372c3d39). Routes the mediabag path it assigns to `el.src` through
+  `typst_root_relative`. Since quarto-cli 1.11.6 dropped `quarto-post/typst.lua`'s
+  hand-built `#box(image(...))` path, this is the site every Typst image goes
+  through.
+- `resources/pandoc-filters/filters/quarto-post/typst.lua` — patched (ours,
+  f36eff1c5; no upstream PR). Pass 0 records each `Cite` node's own
+  citeproc-rendered content (`citeprocInstances`, by document order) and the
+  `Cite` handler emits it, so a margin citation keeps its locator, prefix and
+  suffix; q2 runs citeproc only on Pass 0's side copy. (Its b372c3d39
+  `typst_root_relative` call site went away with upstream's image-path
+  removal in 1.11.6.)
+- `resources/pandoc-filters/filters/normalize/astpipeline.lua` — patched
+  (ours, bd-sccaj7u4, 845681b9e/761f0f114/1d0847912; no upstream PR). Q1's
+  `juice()` (the `juice` npm package via `quarto run juice.ts`, which q2 does
+  not ship) is replaced by `inline_css()`, which pipes the raw HTML table
+  through q2's hidden `call inline-css` subcommand; there is no size limit, so
+  Q1's data-URI placeholder dance is gone. Leaves the HTML as is outside the
+  q2 CLI or when the call fails.
+- `resources/pandoc-filters/filters/quarto-init/resourcerefs.lua` — patched
+  (ours, bd-7ansf9cq, f3b6925fd). Returns early under the `single-file-book`
+  param: the Rust book merge has already re-anchored chapter-relative image
+  targets (`project/book/images.rs`), and doing it again prefixed the chapter
+  directory twice.
+- `resources/pandoc-filters/typst-template/editorial-marks.typ` — new (ours,
+  GH #1102; no upstream counterpart, since editorial marks are q2-only
+  syntax). Defines `quarto-insert`, `quarto-delete`, `quarto-highlight`,
+  `quarto-edit-comment` and their `-block` variants, which
+  `crate::transforms::EditorialMarksTypstTransform` calls. Users restyle the
+  marks by redefining them in a raw-Typst `header-includes`.
+- `resources/pandoc-filters/typst-template/definitions.typ` — patched (ours,
+  GH #1102, marked `QUARTO2-PATCH`). Two lines appended at the end: a
+  pandoc-template comment and `$editorial-marks.typ()$`. The include hangs
+  off `definitions.typ` rather than `template.typ` so a user's custom
+  `template:` (which replaces only `template.typ`) still gets the functions.
+- `resources/pandoc-filters/latex-template/template.tex` — patched (backport of
+  upstream PR quarto-dev/quarto-cli#15154, fix for #15143; not in any tag through
+  the v1.11.6 pin). After `$document-metadata.latex()$`, and only when
+  `pdfstandard` is set, a seven-line `\ExplSyntaxOn` block defines KOMA-Script's
+  `\komascript_documentmetadata_test:` as a no-op unless it already exists.
+  KOMA-Script 3.49.3 (2026-10-19) otherwise aborts every `\DocumentMetadata`
+  with "\DocumentMetadata not supported!". Drop on a re-vendor to a tag that
+  contains #15154 (upstream #15234 proposes a cleaner route for standards that
+  need no tagging). The `latex-template.sha256` manifest carries the patched hash.
+- `resources/pandoc-filters/latex-template/hypersetup.latex` — patched (ours, plan 3.4 of the
+  LaTeX fix plans). The `pdfauthor` line joins the list: `pdfauthor={$for(author-meta)$$author-meta$$sep$; $endfor$}`.
+  q2's `AuthorsNormalizeTransform` always sets `author-meta` as a list of plain names (for the HTML
+  template), so Pandoc's own `; `-joined string never applies and the stock line printed the names
+  with no separator. Quarto 1 gives the template a string, and writes `Ada Lovelace; Charles Babbage`.
+  This partial now differs from both pins (the seven `.latex` partials otherwise track Pandoc's
+  template at `PANDOC_PIN`). Drop on a re-vendor to a tag whose partial joins the list, or if
+  `author-meta` becomes a string. The `latex-template.sha256` manifest carries the patched hash.
+- `resources/pandoc-filters/beamer-template/hypersetup.latex` — patched (ours, plan 3.4 of the
+  LaTeX fix plans). The `pdfauthor` line joins the list: `pdfauthor={$for(author-meta)$$author-meta$$sep$; $endfor$}`.
+  q2's `AuthorsNormalizeTransform` always sets `author-meta` as a list of plain names (for the HTML
+  template), so Pandoc's own `; `-joined string never applies and the stock line printed the names
+  with no separator. Quarto 1 gives the template a string, and writes `Ada Lovelace; Charles Babbage`.
+  This partial now differs from both pins (the seven `.latex` partials otherwise track Pandoc's
+  template at `PANDOC_PIN`). Drop on a re-vendor to a tag whose partial joins the list, or if
+  `author-meta` becomes a string. The `beamer-template.sha256` manifest carries the patched hash.
+
+Upstreamed and no longer ours: `modules/typst_css.lua`'s generic-font-family
+resolution (bd-hkf3r8i1) shipped in quarto-cli 1.11.6 (742f015bc) and is now
+vendored verbatim, as is `typst-template.typ`'s `title: title` outline fix
+(61c81493f), which q2 had carried unrecorded.
 
 ## License
 

@@ -73,10 +73,22 @@ impl DefinitionListConverter {
                 i += 1;
 
                 loop {
-                    // Continue through continuation lines and blank lines
+                    // Continue through continuation lines and blank lines.
+                    // A continuation line is indented by four spaces or a tab,
+                    // or is a lazy line directly after a non-blank line of the
+                    // definition (e.g. two-space lines under a `: ` marker).
+                    // A div fence or new `:` marker is never a lazy line.
                     while i < lines.len() {
                         let line = lines[i];
-                        if line.starts_with("    ") || line.trim().is_empty() {
+                        let is_lazy = !line.trim().is_empty()
+                            && !lines[i - 1].trim().is_empty()
+                            && !line.starts_with("::")
+                            && !self.def_item_regex.is_match(line);
+                        if line.starts_with("    ")
+                            || line.starts_with('\t')
+                            || line.trim().is_empty()
+                            || is_lazy
+                        {
                             end_idx = i;
                             i += 1;
                         } else {

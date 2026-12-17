@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use quarto_core::project::discovery::PROJECT_CONFIG_FILENAMES;
 use quarto_preview::{
     EnginePolicy, PreviewConfig,
-    config::{read_engine_policy_from_project, resolve_project_resource_html},
+    config::{
+        engine_policy_with_overlay, read_engine_policy_from_project, resolve_project_resource_html,
+    },
 };
-use quarto_system_runtime::NativeRuntime;
 use tempfile::TempDir;
 use tracing::info;
 
@@ -59,18 +59,243 @@ pub struct PreviewArgs {
     /// plan Phase 4, bd-jt1etjbn): the read-only preview SPA (default)
     /// or the full hub-client editor. Never changes the write policy.
     pub ui: quarto_preview::PreviewUi,
+    /// `--to`, as `q2 render --to` (F8). Applies to the viewer UI only.
+    pub to: Option<String>,
+    /// `-M/--metadata` arguments, unparsed, as `q2 render -M` (F8).
+    pub metadata: Vec<String>,
+    /// `--profile` values, as `q2 render --profile` (F8).
+    pub profile: Vec<String>,
+    /// `--hub-url` and `--project` (bd-yq3awhmw): mirror that project from
+    /// an existing sync server instead of serving a local directory.
+    pub upstream: Option<(String, String)>,
+}
+
+/// `--to`, `-M` and `--profile` belong to the read-only viewer: the editor
+/// has its own settings UI, so the combination is refused instead of
+/// silently ignored (F8-D1). clap cannot condition a conflict on the value
+/// of `--ui`, so the dispatch calls this.
+pub fn reject_render_flags_with_editor(
+    ui: quarto_preview::PreviewUi,
+    to: Option<&str>,
+    metadata: &[String],
+    profile: &[String],
+) -> Result<()> {
+    if ui != quarto_preview::PreviewUi::Editor {
+        return Ok(());
+    }
+    if to.is_some() {
+        refuse("--to")?;
+    }
+    if !metadata.is_empty() {
+        // The server applies the host-policy TeX keys itself, so the editor accepts those and
+        // only those (plan 8.4); any other key needs an editor-side overlay (bd-y9t3phy4).
+        let overlay = quarto_core::metadata_flag::parse_metadata_flags(metadata)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        if !only_host_policy_keys(overlay.as_ref()) {
+            refuse("-M/--metadata")?;
+        }
+    }
+    if !profile.is_empty() {
+        refuse("--profile")?;
+    }
+    Ok(())
+}
+
+fn refuse(flag: &str) -> Result<()> {
+    let accepted = quarto_preview::host_tex::HOST_KEYS.join(", ");
+    anyhow::bail!(
+        "{flag} does not combine with --ui editor: the editor has its own settings UI. The only \
+         -M keys the editor accepts are the TeX host-policy keys ({accepted}); use the default \
+         --ui viewer for anything else"
+    )
+}
+
+/// Every key of the `-M` overlay is a host-policy TeX key, at the top level or under
+/// `format.<name>.`.
+fn only_host_policy_keys(overlay: Option<&serde_json::Value>) -> bool {
+    use quarto_preview::host_tex::is_host_key;
+    let Some(serde_json::Value::Object(map)) = overlay else {
+        return true;
+    };
+    map.iter().all(|(k, v)| match (k.as_str(), v) {
+        ("format", serde_json::Value::Object(formats)) => formats
+            .values()
+            .all(|f| matches!(f, serde_json::Value::Object(m) if m.keys().all(|k| is_host_key(k)))),
+        (k, _) => is_host_key(k),
+    })
+}
+
+/// Parse and vet the render flags of a viewer session (F8-D1, D3, D4, D6).
+///
+/// A malformed `-M` is an error here, before the server starts. When any
+/// flag is given, the resolved format is judged by the same servable gate
+/// as `--static` (an epub, docx or pptx format is refused, once). Startup
+/// notices go to stderr: `book-scope` is ignored by the live preview, and
+/// `--profile` reaches the native routes only.
+fn resolve_render_flags(
+    to: &Option<String>,
+    metadata: &[String],
+    profile: &[String],
+    project_root: Option<&Path>,
+    single_file: Option<&Path>,
+) -> Result<quarto_preview::RenderFlags> {
+    let overlay = quarto_core::metadata_flag::parse_metadata_flags(metadata)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let flags = quarto_preview::RenderFlags {
+        to: to.clone(),
+        metadata: overlay,
+        profile: profile.to_vec(),
+    };
+    if to.is_none() && metadata.is_empty() && profile.is_empty() {
+        return Ok(flags);
+    }
+    if let Some(root) = project_root {
+        let input = match single_file {
+            Some(rel) => root.join(rel),
+            None => root.to_path_buf(),
+        };
+        let base = super::render::RenderArgs {
+            to: to.clone(),
+            metadata: metadata.to_vec(),
+            profile: profile.to_vec(),
+            ..super::render::RenderArgs::default()
+        };
+        super::preview_static::check_servable(&input, &base)?;
+    }
+    if let Some(serde_json::Value::Object(map)) = &flags.metadata
+        && map.contains_key("book-scope")
+    {
+        eprintln!(
+            "note: `-M book-scope` is ignored by the live preview, which renders one page at a time"
+        );
+    }
+    if !profile.is_empty() {
+        eprintln!(
+            "note: --profile applies to the native routes (PDF, downloads, project settings); \
+             the browser's html preview renders from the synced project and ignores it"
+        );
+    }
+    Ok(flags)
+}
+
+/// The host's record source list for `q2 preview`: `-M 'execute: {record-sources: ...}'`, else
+/// the preview default (`cache,q2,engine`). A document's own `execute: record-sources` is read
+/// per document later; under `--share` this list is the ceiling it may not widen. Called before
+/// anything is printed or bound, so a bad entry fails at the start.
+fn resolve_record_sources(
+    metadata: Option<&serde_json::Value>,
+    project_root: Option<&Path>,
+    profile: &[String],
+) -> Result<quarto_core::record::RecordSources> {
+    use quarto_core::record::{CommandSources, host_record_sources};
+    let cwd = std::env::current_dir().context("reading the working directory")?;
+    let base = project_root.unwrap_or(&cwd);
+    let resolved = host_record_sources(
+        metadata,
+        base,
+        base,
+        &quarto_preview::render_flags::native_runtime_for(profile),
+        &CommandSources::PREVIEW,
+    )
+    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    for note in &resolved.notes {
+        eprintln!("info: {}", note.text);
+    }
+    Ok(resolved.sources)
+}
+
+/// The whole-compile TeX budget of a preview, from `QUARTO_PREVIEW_TEX_TIMEOUT` (D33): whole
+/// seconds, `0` for no deadline, 600 seconds when unset. Anything else stops the server from
+/// starting, with a message that names the accepted form.
+fn parse_tex_timeout(raw: Option<&str>) -> Result<Option<std::time::Duration>> {
+    let Some(raw) = raw else {
+        return Ok(Some(quarto_preview::DEFAULT_TEX_DEADLINE));
+    };
+    match raw.parse::<u64>() {
+        Ok(0) => Ok(None),
+        Ok(secs) => Ok(Some(std::time::Duration::from_secs(secs))),
+        Err(_) => anyhow::bail!(
+            "QUARTO_PREVIEW_TEX_TIMEOUT must be whole seconds (for example 1200), or 0 for no \
+             deadline; got `{raw}`"
+        ),
+    }
+}
+
+/// [`parse_tex_timeout`] on the process environment.
+fn tex_timeout_from_env() -> Result<Option<std::time::Duration>> {
+    match std::env::var("QUARTO_PREVIEW_TEX_TIMEOUT") {
+        Ok(raw) => parse_tex_timeout(Some(&raw)),
+        Err(std::env::VarError::NotPresent) => parse_tex_timeout(None),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            anyhow::bail!("QUARTO_PREVIEW_TEX_TIMEOUT must be whole seconds, not non-Unicode text")
+        }
+    }
+}
+
+/// Warn when `engine` is listed under `preview.engine: off`: the engine will not run (the
+/// guard itself lives in the preview crate).
+/// `preview.engine: auto` runs a document's code on every save. Under `--share` a guest with
+/// edit access changes the document, so their edits would run on the host.
+fn warn_auto_under_share(share: bool, policy: EnginePolicy) {
+    if share && policy == EnginePolicy::Auto {
+        tracing::warn!("`preview.engine` is `auto` under `--share`: guest edits run host code");
+        eprintln!(
+            "warning: `preview.engine` is `auto` and this preview is shared: a guest's edits \
+             to a document will run its code on this machine"
+        );
+    }
+}
+
+/// Startup messages for a shared preview that can compile TeX (plan 8.4, D34): live share is a
+/// full-trust mode, and the host's `-M latex-auto-install:true` opens package installation to
+/// guests' documents.
+fn tex_share_notices(share: bool, tex_found: bool, auto_install: Option<bool>) -> Vec<String> {
+    let mut out = Vec::new();
+    if !share {
+        return out;
+    }
+    if tex_found {
+        out.push(
+            "note: this preview is shared and TeX is installed: guests' documents are compiled \
+             with TeX on this machine, which can read any file TeX can read. Share only with \
+             people you trust"
+                .to_string(),
+        );
+    }
+    if auto_install == Some(true) {
+        out.push(
+            "warning: `-M latex-auto-install:true` and this preview is shared: a guest's \
+             document can make this machine install TeX packages"
+                .to_string(),
+        );
+    }
+    out
+}
+
+fn warn_engine_under_off(list: &quarto_core::record::RecordSources, policy: EnginePolicy) {
+    if policy == EnginePolicy::Off && list.contains_engine() {
+        tracing::warn!(
+            "`engine` is in `execute: record-sources` but `preview.engine` is `off`: the engine will not run"
+        );
+        eprintln!(
+            "warning: `engine` is in `execute: record-sources` but `preview.engine` is `off`; \
+             the engine will not run"
+        );
+    }
 }
 
 pub fn execute(args: PreviewArgs) -> Result<()> {
     // Multi-threaded runtime for the same reasons quarto hub uses
     // one: samod, websockets, file watching, periodic sync.
     let runtime = tokio::runtime::Runtime::new()?;
-    // bd-hxhnnlzs: hold a kernel scope for the server's lifetime so
-    // re-renders reuse warm kernels. It drops after `block_on` returns
-    // (the hub server resolves SIGINT/SIGTERM/Ctrl-C into a graceful
-    // return), outside the runtime — so kernels get the polite
-    // `shutdown_request` path before the kill backstop.
-    let _kernel_scope = quarto_core::engine::jupyter::kernel_scope();
+    // bd-hxhnnlzs: hold a kernel scope for the server's lifetime. It is a
+    // retaining scope (bd-i7yz08uh): each previewed document keeps its own
+    // warm kernel, with its state, for its next re-render, as Quarto 1's
+    // keepalive daemon does. It drops after `block_on` returns (the hub
+    // server resolves SIGINT/SIGTERM/Ctrl-C into a graceful return),
+    // outside the runtime — so kernels get the polite `shutdown_request`
+    // path before the kill backstop.
+    let _kernel_scope = quarto_core::engine::jupyter::kernel_scope_retaining();
     runtime.block_on(run(args))
 }
 
@@ -124,7 +349,23 @@ async fn run(args: PreviewArgs) -> Result<()> {
     // unless we can confidently identify a specific page to seed in
     // the SPA — typically: user gave a file inside a _quarto.yml
     // project, OR the project root has an `index.qmd`.
-    let (project_root, initial_page, single_file) = if args.no_project {
+    // bd-yq3awhmw: `--hub-url` runs the hub standalone and mirrors the
+    // remote project; clap has already rejected a path and --no-project.
+    let upstream = args
+        .upstream
+        .as_ref()
+        .map(
+            |(url, project)| -> Result<quarto_hub::upstream::UpstreamConfig> {
+                Ok(quarto_hub::upstream::UpstreamConfig {
+                    url: url.clone(),
+                    index_doc_id: parse_project_ref(project)?,
+                    token_source: None,
+                    record: Default::default(),
+                })
+            },
+        )
+        .transpose()?;
+    let (project_root, initial_page, single_file) = if args.no_project || upstream.is_some() {
         if args.path.is_some() {
             anyhow::bail!("--no-project and a positional path are mutually exclusive");
         }
@@ -142,6 +383,25 @@ async fn run(args: PreviewArgs) -> Result<()> {
             resolved.single_file,
         )
     };
+
+    // F8: `--to`, `-M` and `--profile`. A malformed `-M` fails here, before
+    // any port is probed or server started; an unservable format is refused
+    // once, up front, as `--static` does.
+    let render_flags = resolve_render_flags(
+        &args.to,
+        &args.metadata,
+        &args.profile,
+        project_root.as_deref(),
+        single_file.as_deref(),
+    )?;
+
+    let record_sources = resolve_record_sources(
+        render_flags.metadata.as_ref(),
+        project_root.as_deref(),
+        &render_flags.profile,
+    )?;
+    // Read once, before anything is bound, so a bad value fails at the start.
+    let tex_deadline = tex_timeout_from_env()?;
 
     // Each invocation gets a fresh `TempDir` by default — when this
     // `_temp` binding drops at function end (or after Ctrl-C), the
@@ -196,14 +456,18 @@ async fn run(args: PreviewArgs) -> Result<()> {
     // here. The editor boot URL is the hub-client share route, which
     // needs the index document id — that only exists once the hub is
     // up, so editor mode defers the print + browser-open into the
-    // server's `on_ready` callback below (which fires before the
-    // listener binds, the same print-before-accept contract as here).
+    // server's `on_ready` callback below (which fires after the bind but
+    // before the listener serves, the same print-before-accept contract as
+    // here).
     match args.ui {
         quarto_preview::PreviewUi::Viewer => {
             let url = build_boot_url(&host, port, initial_page.as_deref());
             info!(%url, "starting q2 preview server");
             println!();
             println!("  q2 preview");
+            if let Some(up) = &upstream {
+                println!("  {}", mirror_note(up, args.allow_edit));
+            }
             println!("  → {url}");
             println!();
 
@@ -220,7 +484,12 @@ async fn run(args: PreviewArgs) -> Result<()> {
             info!("starting q2 preview server (editor UI)");
             println!();
             println!("  q2 preview — editor UI");
-            if let Some(note) = quarto_preview::editor_ephemeral_note(args.allow_edit) {
+            if let Some(warning) = quarto_preview::editor_embed_status().warning() {
+                eprintln!("{warning}");
+            }
+            if let Some(up) = &upstream {
+                println!("  {}", mirror_note(up, args.allow_edit));
+            } else if let Some(note) = quarto_preview::editor_ephemeral_note(args.allow_edit) {
                 println!("  {note}");
             }
         }
@@ -230,11 +499,32 @@ async fn run(args: PreviewArgs) -> Result<()> {
     // driver knows whether to skip eager execution (`off`) or auto-
     // re-execute on edits (`auto`). Single-file projects with no
     // `_quarto.yml` get `Manual` (the safe pre-C.6 default).
-    let engine_policy = match project_root.as_deref() {
-        Some(root) => read_engine_policy_from_project(root, &NativeRuntime::new()),
+    // Every native site goes through the factory, so `--profile` reaches
+    // them all (F8-D6).
+    let session_runtime = quarto_preview::render_flags::native_runtime_for(&render_flags.profile);
+    let project_policy = match project_root.as_deref() {
+        Some(root) => read_engine_policy_from_project(root, &session_runtime, None),
         None => EnginePolicy::Manual,
     };
+    // `-M 'preview: {engine: auto}'` wins over `_quarto.yml`, and is the only way a standalone
+    // document (no `_quarto.yml`) gets anything but `manual`. An unknown value fails here.
+    let engine_policy = engine_policy_with_overlay(project_policy, render_flags.metadata.as_ref())
+        .map_err(|e| anyhow::anyhow!(e))?;
+    warn_auto_under_share(args.share, engine_policy);
+    for line in tex_share_notices(
+        args.share,
+        args.share && quarto_core::stage::stages::tex_engine_available(),
+        quarto_preview::host_tex::HostTexPolicy::from_overlay(
+            render_flags.metadata.as_ref(),
+            args.share,
+        )
+        .settings
+        .latex_auto_install,
+    ) {
+        eprintln!("{line}");
+    }
     info!(?engine_policy, "resolved preview engine policy");
+    warn_engine_under_off(&record_sources, engine_policy);
 
     // bd-kjrpya2d (part 2): resolve the `.html` files made visible by
     // `project.resources:` so the hub carries them into the VFS source
@@ -243,7 +533,7 @@ async fn run(args: PreviewArgs) -> Result<()> {
     // server to answer the iframe's request in preview). Single-file
     // mode has no `_quarto.yml`, hence no project resources.
     let resource_html_files = match project_root.as_deref() {
-        Some(root) => resolve_project_resource_html(root, &NativeRuntime::new()),
+        Some(root) => resolve_project_resource_html(root, &session_runtime, None),
         None => Vec::new(),
     };
     info!(
@@ -256,12 +546,15 @@ async fn run(args: PreviewArgs) -> Result<()> {
         port,
         project_root,
         single_file,
+        initial_page: initial_page.clone(),
         data_dir,
         spa_dir_override: args.preview_dir,
         // CLI uses the default engine registry; tests substitute a
         // passthrough engine via the integration-test surface.
         engine_registry: None,
         engine_policy,
+        record_sources,
+        tex_deadline,
         resource_html_files,
         // Phase C.7: derive the capture cache dir from `data_dir`
         // (per-session; tracked as a follow-up for per-project reuse).
@@ -269,6 +562,8 @@ async fn run(args: PreviewArgs) -> Result<()> {
         allow_edit: args.allow_edit,
         share: args.share,
         ui: args.ui,
+        render: render_flags,
+        upstream,
     };
 
     // Host-side Ctrl-C acknowledgment, symmetric with the guest's line
@@ -350,6 +645,28 @@ async fn run(args: PreviewArgs) -> Result<()> {
 /// loopback proxy, and report connection status until Ctrl-C. Bypasses
 /// project resolution, the TempDir, and the hub entirely — the *host's*
 /// preview server serves everything through the tunnel.
+#[derive(Debug)]
+enum JoinStatusUpdate {
+    Print(String),
+    CleanExit(&'static str),
+    Rejected,
+}
+
+fn join_status_update(status: quarto_p2p::TunnelStatus) -> JoinStatusUpdate {
+    match status {
+        quarto_p2p::TunnelStatus::Connected(kind) => {
+            JoinStatusUpdate::Print(format!("● connected via {kind}"))
+        }
+        quarto_p2p::TunnelStatus::Reconnecting => {
+            JoinStatusUpdate::Print("○ connection lost — reconnecting…".to_string())
+        }
+        quarto_p2p::TunnelStatus::Rejected => JoinStatusUpdate::Rejected,
+        quarto_p2p::TunnelStatus::Ended => JoinStatusUpdate::CleanExit(
+            "the host ended the shared session — this join string is no longer active",
+        ),
+    }
+}
+
 async fn run_join(args: JoinArgs) -> Result<()> {
     let ticket: quarto_p2p::PreviewShareTicket = args.ticket.trim().parse().map_err(|e| {
         anyhow::anyhow!(
@@ -460,10 +777,7 @@ async fn run_join(args: JoinArgs) -> Result<()> {
         }
     };
 
-    let url = match boot {
-        Some(boot) => build_guest_editor_url(&bound, boot),
-        None => format!("http://{bound}/"),
-    };
+    let url = build_guest_boot_url(&bound, config.as_ref());
 
     println!("  → {url}");
     println!();
@@ -479,14 +793,13 @@ async fn run_join(args: JoinArgs) -> Result<()> {
     let mut status = session.status();
     let status_reporter = async move {
         loop {
-            match *status.borrow_and_update() {
-                quarto_p2p::TunnelStatus::Connected(kind) => {
-                    println!("  ● connected via {kind}");
+            match join_status_update(*status.borrow_and_update()) {
+                JoinStatusUpdate::Print(message) => println!("  {message}"),
+                JoinStatusUpdate::CleanExit(message) => {
+                    println!("  ○ {message}");
+                    return Ok(());
                 }
-                quarto_p2p::TunnelStatus::Reconnecting => {
-                    println!("  ○ connection lost — reconnecting…");
-                }
-                quarto_p2p::TunnelStatus::Rejected => {
+                JoinStatusUpdate::Rejected => {
                     return Err(anyhow::anyhow!(
                         "the host rejected this join string — the share session has \
                          ended or was restarted with a new string.\n\
@@ -641,6 +954,8 @@ async fn tunnel_get(
 struct PreviewConfigWire {
     #[serde(rename = "editorBoot")]
     editor_boot: Option<quarto_preview::EditorBootInfo>,
+    #[serde(rename = "initialPage")]
+    initial_page: Option<String>,
     assets: Option<quarto_preview::AssetsBlock>,
 }
 
@@ -651,6 +966,10 @@ impl PreviewConfigWire {
     fn valid_editor_boot(&self) -> Option<&quarto_preview::EditorBootInfo> {
         let boot = self.editor_boot.as_ref()?;
         (!boot.index_doc_id.is_empty() && !boot.file.is_empty()).then_some(boot)
+    }
+
+    fn valid_initial_page(&self) -> Option<&str> {
+        self.initial_page.as_deref().filter(|page| !page.is_empty())
     }
 }
 
@@ -940,17 +1259,13 @@ pub(crate) fn resolve_project_and_initial_page(canonical: &Path) -> Result<Resol
 /// directory, or `None` if the walk reaches the filesystem root without
 /// finding one.
 fn find_project_root_above(start: &Path) -> Option<PathBuf> {
-    let mut current = Some(start.to_path_buf());
-    while let Some(dir) = current {
-        if PROJECT_CONFIG_FILENAMES
-            .iter()
-            .any(|name| dir.join(name).is_file())
-        {
-            return Some(dir);
-        }
-        current = dir.parent().map(|p| p.to_path_buf());
-    }
-    None
+    // Only existence checks, but preview builds every runtime through the
+    // factory (runtime_factory_lint).
+    let runtime = quarto_preview::render_flags::native_runtime();
+    quarto_core::project::discovery::find_project_root(start, &runtime)
+        .ok()
+        .flatten()
+        .map(|(dir, _config)| dir)
 }
 
 /// Build the boot URL with an optional `?page=<rel>` query. The
@@ -1040,12 +1355,57 @@ fn editor_share_route(index_doc_id: &str, file: &str, project_name: &str) -> Str
     )
 }
 
+/// bd-yq3awhmw: the startup line for a `--hub-url` session. Without
+/// `--allow-edit` the mirror gives the browser read-only access, so edits
+/// stay in the browser; with it they go to the remote project.
+fn mirror_note(upstream: &quarto_hub::upstream::UpstreamConfig, allow_edit: bool) -> String {
+    let edits = if allow_edit {
+        "edits are written to that project"
+    } else {
+        "read-only; pass --allow-edit to write edits to that project"
+    };
+    format!(
+        "mirroring project {} from {} ({edits})",
+        upstream.index_doc_id, upstream.url
+    )
+}
+
+/// bd-yq3awhmw: the index document id named by `--project`: a bare id, an
+/// `automerge:` URL, or a hub share URL (`…/#/share/<id>?…`, the shape
+/// `editor_share_route` emits and hub-client's `buildShareableUrl` copies).
+/// Returns the bare id.
+pub(crate) fn parse_project_ref(project: &str) -> Result<String> {
+    let project = project.trim();
+    let id = match project.split_once("#/share/") {
+        Some((_, rest)) => rest.split(['?', '/']).next().unwrap_or_default(),
+        None => project.strip_prefix("automerge:").unwrap_or(project),
+    };
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        anyhow::bail!(
+            "--project expects a project index document id or a hub share URL \
+             (…/#/share/<id>?…), got `{project}`"
+        );
+    }
+    Ok(id.to_string())
+}
+
 /// bd-7htq16rx: build the `--join` guest's boot URL — the same share
 /// route the host prints, but against the guest's local proxy origin.
 /// The params arrive from the host's `/api/preview/config` through the
 /// tunnel ([`fetch_editor_boot`]); `server=%2Fws` resolves against the
 /// page origin, i.e. the proxy, so the guest's hub-client syncs with
 /// the host through the tunnel.
+fn build_guest_boot_url(addr: &std::net::SocketAddr, config: Option<&PreviewConfigWire>) -> String {
+    if let Some(boot) = config.and_then(|config| config.valid_editor_boot()) {
+        return build_guest_editor_url(addr, boot);
+    }
+    let query = match config.and_then(|config| config.valid_initial_page()) {
+        Some(page) => format!("page={}&role=guest", percent_encode_path(page)),
+        None => "role=guest".to_string(),
+    };
+    format!("http://{addr}/?{query}")
+}
+
 fn build_guest_editor_url(
     addr: &std::net::SocketAddr,
     boot: &quarto_preview::EditorBootInfo,
@@ -1081,7 +1441,130 @@ pub(crate) fn pick_editor_file(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_tex_previews_print_a_note_and_an_auto_install_warning() {
+        use super::tex_share_notices as n;
+        assert!(n(false, true, Some(true)).is_empty(), "not shared: silent");
+        assert!(n(true, false, None).is_empty(), "no TeX: no note");
+        let note = n(true, true, None);
+        assert_eq!(note.len(), 1);
+        assert!(
+            note[0].starts_with("note:") && note[0].contains("compiled"),
+            "{note:?}"
+        );
+        let both = n(true, true, Some(true));
+        assert!(both[1].starts_with("warning:") && both[1].contains("latex-auto-install"));
+        assert_eq!(n(true, true, Some(false)).len(), 1);
+    }
+
     use super::*;
+
+    #[test]
+    fn host_ended_status_is_a_clean_exit() {
+        let update = join_status_update(quarto_p2p::TunnelStatus::Ended);
+        match update {
+            JoinStatusUpdate::CleanExit(message) => {
+                assert!(message.contains("host ended the shared session"));
+            }
+            other => panic!("expected a clean exit, got {other:?}"),
+        }
+    }
+
+    /// Plan 8.1: `QUARTO_PREVIEW_TEX_TIMEOUT` is whole seconds; unset is 600 s, `0` is none.
+    #[test]
+    fn tex_timeout_parses_whole_seconds() {
+        use std::time::Duration;
+        assert_eq!(
+            parse_tex_timeout(None).unwrap(),
+            Some(Duration::from_secs(600))
+        );
+        assert_eq!(parse_tex_timeout(Some("0")).unwrap(), None);
+        assert_eq!(
+            parse_tex_timeout(Some("1200")).unwrap(),
+            Some(Duration::from_secs(1200))
+        );
+    }
+
+    #[test]
+    fn a_malformed_tex_timeout_names_the_accepted_form() {
+        for bad in ["abc", "-5", "10m", "", "1.5"] {
+            let err = parse_tex_timeout(Some(bad)).unwrap_err().to_string();
+            assert!(err.contains("QUARTO_PREVIEW_TEX_TIMEOUT"), "{bad}: {err}");
+            assert!(err.contains("whole seconds"), "{bad}: {err}");
+        }
+    }
+
+    /// bd-yq3awhmw: `--project` takes a bare id, an `automerge:` URL, or a
+    /// hub share URL, and always yields the bare id.
+    #[test]
+    fn parse_project_ref_accepts_ids_and_share_urls() {
+        let id = "2xKqHg7Wn3Ub8mRtYp4Lc9VdJfE1";
+        assert_eq!(parse_project_ref(id).unwrap(), id);
+        assert_eq!(parse_project_ref(&format!("automerge:{id}")).unwrap(), id);
+        assert_eq!(
+            parse_project_ref(&format!(
+                "https://quarto-hub.com/#/share/{id}?server=%2Fws&file=index.qmd&name=x"
+            ))
+            .unwrap(),
+            id
+        );
+        // The share route the preview itself prints round-trips.
+        let route = editor_share_route(&format!("automerge:{id}"), "a.qmd", "p");
+        assert_eq!(
+            parse_project_ref(&format!("http://127.0.0.1:1{route}")).unwrap(),
+            id
+        );
+    }
+
+    #[test]
+    fn parse_project_ref_rejects_garbage() {
+        for bad in [
+            "",
+            "automerge:",
+            "https://x/#/share/?server=y",
+            "a b",
+            "../etc",
+        ] {
+            assert!(
+                parse_project_ref(bad).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn record_sources_default_to_cache_q2_engine() {
+        let got = resolve_record_sources(None, None, &[]).unwrap();
+        assert_eq!(got, quarto_core::record::RecordSources::preview_default());
+    }
+
+    #[test]
+    fn record_sources_come_from_the_metadata_flag() {
+        use quarto_core::record::RecordSource as S;
+        let m = serde_json::json!({"execute": {"record-sources": "positron,engine"}});
+        let got = resolve_record_sources(Some(&m), None, &[]).unwrap();
+        assert_eq!(got.as_slice(), [S::Positron, S::Engine]);
+    }
+
+    #[test]
+    fn record_sources_missing_directory_is_a_startup_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let m = serde_json::json!({"execute": {"record-sources": "./nope,engine"}});
+        let err = resolve_record_sources(Some(&m), Some(&root), &[]).unwrap_err();
+        assert!(err.to_string().contains("does not exist"), "{err}");
+    }
+
+    #[test]
+    fn record_sources_with_engine_under_off_still_resolve() {
+        let m = serde_json::json!({"execute": {"record-sources": "cache,engine"}});
+        let got = resolve_record_sources(Some(&m), None, &[]).unwrap();
+        warn_engine_under_off(&got, EnginePolicy::Off);
+        assert!(
+            got.contains_engine(),
+            "the list is kept as given; the guard refuses to run"
+        );
+    }
 
     #[test]
     fn validate_explicit_port_ok_for_zero() {
@@ -1122,6 +1605,78 @@ mod tests {
         t.path()
             .canonicalize()
             .expect("canonicalize tempdir for cross-platform stability")
+    }
+
+    fn flags_project(config: &str) -> (TempDir, std::path::PathBuf) {
+        let tmp = TempDir::with_prefix("f8-flags-").unwrap();
+        let root = canonical_dir(&tmp);
+        std::fs::write(root.join("_quarto.yml"), config).unwrap();
+        std::fs::write(root.join("index.qmd"), "# Hi\n").unwrap();
+        (tmp, root)
+    }
+
+    fn strings(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn no_flags_resolve_to_empty_render_flags() {
+        let (_t, root) = flags_project("project:\n  type: book\nformat: epub\n");
+        // No flag given: the gate does not run, so an epub project still
+        // previews in the viewer exactly as before.
+        let flags = resolve_render_flags(&None, &[], &[], Some(&root), None).unwrap();
+        assert_eq!(flags, quarto_preview::RenderFlags::default());
+        assert!(flags.config_block().is_none());
+    }
+
+    #[test]
+    fn a_malformed_metadata_flag_fails_before_the_server_starts() {
+        let err = resolve_render_flags(&None, &strings(&["no-separator"]), &[], None, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no-separator"), "{err}");
+    }
+
+    #[test]
+    fn flags_become_the_config_render_block() {
+        let (_t, root) = flags_project("project:\n  type: book\nformat: html\n");
+        let flags = resolve_render_flags(
+            &Some("typst".to_string()),
+            &strings(&["toc:true"]),
+            &[],
+            Some(&root),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            flags.config_block().unwrap(),
+            serde_json::json!({ "to": "typst", "metadata": { "toc": true } })
+        );
+    }
+
+    #[test]
+    fn an_unservable_format_is_refused_by_the_gate() {
+        let (_t, root) = flags_project("project:\n  type: book\nformat: html\n");
+        for to in ["docx", "epub", "pptx"] {
+            let err = resolve_render_flags(&Some(to.to_string()), &[], &[], Some(&root), None)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(to), "{to}: {err}");
+        }
+        // A project whose own format is unservable is refused when any flag
+        // is given (here `-M`), by the resolved format.
+        let (_t2, epub) = flags_project("project:\n  type: book\nformat: epub\n");
+        assert!(
+            resolve_render_flags(&None, &strings(&["toc:true"]), &[], Some(&epub), None).is_err()
+        );
+    }
+
+    #[test]
+    fn a_profile_supplied_format_is_judged_by_the_gate() {
+        let (_t, root) = flags_project("project:\n  type: book\nformat: html\n");
+        std::fs::write(root.join("_quarto-print.yml"), "format: docx\n").unwrap();
+        assert!(resolve_render_flags(&None, &[], &strings(&["print"]), Some(&root), None).is_err());
+        assert!(resolve_render_flags(&None, &[], &[], Some(&root), None).is_ok());
     }
 
     #[test]
@@ -1404,6 +1959,62 @@ mod tests {
     }
 
     #[test]
+    fn guest_viewer_url_encodes_page_and_appends_guest_role() {
+        let config = parse_preview_config(r#"{"initialPage":"posts/a b&c#d+e/π.qmd"}"#.as_bytes())
+            .expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), Some(&config)),
+            "http://127.0.0.1:8080/?page=posts/a%20b%26c%23d%2Be/%CF%80.qmd&role=guest"
+        );
+    }
+
+    #[test]
+    fn guest_viewer_url_keeps_role_for_missing_empty_or_malformed_page() {
+        for body in [
+            &br#"{"allowEdit":false}"#[..],
+            &br#"{"initialPage":""}"#[..],
+            &br#"{"initialPage":42}"#[..],
+            b"not json",
+            b"",
+        ] {
+            let config = parse_preview_config(body);
+            assert_eq!(
+                build_guest_boot_url(&guest_addr(), config.as_ref()),
+                "http://127.0.0.1:8080/?role=guest",
+                "body: {}",
+                String::from_utf8_lossy(body)
+            );
+        }
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), None),
+            "http://127.0.0.1:8080/?role=guest"
+        );
+    }
+
+    #[test]
+    fn guest_viewer_url_preserves_ipv6_brackets() {
+        let addr = "[::1]:8080".parse().expect("IPv6 socket address");
+        let config =
+            parse_preview_config(br#"{"initialPage":"posts/intro.qmd"}"#).expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&addr, Some(&config)),
+            "http://[::1]:8080/?page=posts/intro.qmd&role=guest"
+        );
+    }
+
+    #[test]
+    fn valid_editor_boot_wins_over_initial_page() {
+        let config = parse_preview_config(
+            br#"{"initialPage":"viewer.qmd","editorBoot":{"indexDocId":"4XyZabc123","file":"posts/intro.qmd","name":"My Project"}}"#,
+        )
+        .expect("config parses");
+        assert_eq!(
+            build_guest_boot_url(&guest_addr(), Some(&config)),
+            "http://127.0.0.1:8080/#/share/4XyZabc123?server=%2Fws&file=posts%2Fintro.qmd&name=My%20Project&ephemeral=true"
+        );
+    }
+
+    #[test]
     fn parse_editor_boot_reads_config_body() {
         let body = br#"{"allowEdit":false,"editorBoot":{"indexDocId":"4XyZ","file":"index.qmd","name":"proj"}}"#;
         let boot = parse_editor_boot(body).expect("editorBoot parses");
@@ -1656,6 +2267,7 @@ mod tests {
         let conn = quarto_p2p::TunnelClient::connect(
             quarto_p2p::TunnelClientConfig {
                 preset: quarto_p2p::EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             ticket,
         )

@@ -2,7 +2,7 @@
  * P3.2: nestedEditBuffers gating — regenerateNestedBuffers is NOT called
  * when unlockNestingCursor is off, IS called when on.
  *
- * Tests the exported `computeNestedEditBuffers` helper from ReactPreview.
+ * Tests the exported `computeNestedEditBuffers` helper from reactPreviewUtils.
  * The helper is a pure function; we pass a mocked `regen` argument so
  * no WASM boundary is involved and no jsdom/React rendering is needed.
  *
@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { computeNestedEditBuffers } from './ReactPreview';
+import { computeNestedEditBuffers } from './reactPreviewUtils';
 
 const CONTENT = '# Hello\n';
 const AST = '{"pandoc-api-version":[1,23,0],"meta":{},"blocks":[]}';

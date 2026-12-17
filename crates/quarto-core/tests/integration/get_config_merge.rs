@@ -71,7 +71,8 @@ fn merge_doc_html(doc: &std::path::Path) -> (Value, ConfigValue, ASTContext) {
         "fixture should be discovered as a real project (has _quarto.yml)"
     );
 
-    let format = Format::from_format_string("html").expect("html format");
+    let format = Format::resolve("html", &quarto_core::early::EarlySettings::default())
+        .expect("html format");
     let doc_info = DocumentInfo::from_path(doc);
     let source_bytes = std::fs::read(doc).unwrap();
 

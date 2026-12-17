@@ -1,6 +1,7 @@
 ---
 title: 'Preview ↔ Render DOM Parity Harness — Implementation Plan'
 date: 2026-08-24  # (revised the same day after a blank-slate review)
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed on main (b59575611, fa5d13f55, f6e4ea4ba, 227732c4e; PR #593): domParity.ts, smokeAllParity.wasm.test.tsx, dom-parity key in quarto-test spec.rs, ~110 fixtures opted in
 description: 'Adds an automated test that renders opted-in smoke-all fixtures through both the preview React renderer and the native HTML writer, failing when the article body DOM diverges.'
 ---
 

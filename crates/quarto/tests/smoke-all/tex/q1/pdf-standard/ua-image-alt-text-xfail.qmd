@@ -1,0 +1,27 @@
+---
+title: "UA image with alt text"
+lang: en
+format:
+  pdf:
+    pdf-standard: ua-2
+    keep-tex: true
+  typst:
+    pdf-standard: ua-1
+    keep-typ: true
+_quarto:
+  tests:
+    run:
+      # verapdf validation not available on Windows CI
+      not_os: windows
+    pdf:
+      noErrors: default
+      ensureLatexFileRegexMatches:
+        - ['includegraphics\[.*alt=', 'alt=\{A\s+Penrose\s+tiling\s+pattern\}']
+        - ['alt=\{Test\s+image\s+description']
+---
+
+# Test Document
+
+This image has alt text which should be passed through for PDF/UA compliance.
+
+![Test image description](penrose.svg){fig-alt="A Penrose tiling pattern"}

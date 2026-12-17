@@ -133,6 +133,16 @@ function render_pandoc3_figure()
         return figure
       end
       if figure.caption.long ~= nil then
+        -- QUARTO2-PATCH (plan 3.6): q2's image alt normalization has already put an
+        -- implicit figure's `fig-alt` into the image's alt inlines (no `fig-alt`
+        -- attribute remains). Overwriting them with the figure caption loses it,
+        -- so keep an alt that differs from the caption (Quarto 1's rule, as in the
+        -- Typst branch below) as the `alt` attribute. A caption-only figure keeps none.
+        local current_alt = pandoc.utils.stringify(image.caption)
+        if current_alt ~= "" and image.attributes["alt"] == nil
+            and current_alt ~= pandoc.utils.stringify(figure.caption.long) then
+          image.attributes["alt"] = current_alt
+        end
         image.caption = quarto.utils.as_inlines(figure.caption.long)
       end
       for k, v in pairs(figure.attributes) do

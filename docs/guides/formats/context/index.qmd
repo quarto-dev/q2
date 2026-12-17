@@ -1,0 +1,36 @@
+---
+title: ConTeXt
+description: Write ConTeXt source with format context, or build a PDF with pdf-engine context.
+---
+
+## Overview
+
+Quarto 2 supports [ConTeXt](https://wiki.contextgarden.net) in two ways.
+
+| You write | You get |
+|---|---|
+| `format: context` | ConTeXt source (`.tex`), never compiled |
+| `format: pdf` with `pdf-engine: context` | A PDF, built by one `context` run |
+
+``` {.yaml filename="document.qmd"}
+---
+title: A ConTeXt PDF
+format:
+  pdf:
+    pdf-engine: context
+---
+```
+
+## What ConTeXt skips
+
+Both routes use ConTeXt's own writer and none of the LaTeX machinery. Quarto 2 uses no template tree, makes no fixups to the source, runs no engine loop, and installs no packages. `format: context` does not inherit the LaTeX extras or the default `pdf-engine`.
+
+The PDF route runs `context` once, as `context <file> <pdf-engine-opts> --purgeall --batchmode`. Pass options with `pdf-engine-opts`, as described in [Pass options through `-M`](../pdf/index.qmd#pass-options).
+
+Remote images are not fetched for ConTeXt.
+
+## Installing ConTeXt
+
+A TeX installation does not always include ConTeXt. Check it with `context --version`. [Installing TeX](../pdf/installing-tex.qmd#extra-tools) says how to install it.
+
+Documents that run R code through knitr are treated differently for `format: context` and for `pdf-engine: context`. See [LaTeX, Beamer, PDF and ConTeXt output](../../authoring/knitr.qmd#latex-output).

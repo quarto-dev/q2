@@ -33,6 +33,7 @@ use regex::RegexBuilder;
 use crate::Result;
 use crate::error::QuartoError;
 use crate::project::ProjectContext;
+use crate::project::listing::helpers::image_height_style;
 use crate::project::listing::placeholders::{DESC_REGEX, IMG_REGEX};
 
 use super::reader::{PreviewImage, ReaderOptions, RenderedExtraction, extract};
@@ -253,7 +254,8 @@ fn substitute_images(
 
         let replacement = if let Some(pi) = preview {
             // Engine-rendered preview image found.
-            let resolved = resolve_preview_url(host_path, &sibling_abs, &pi.src);
+            let resolved =
+                resolve_preview_url(host_path, &sibling_abs, &project.output_dir, &pi.src);
             build_thumbnail_img(&resolved, &pi, attrs)
         } else if inner.contains("<img") {
             // The envelope wraps the image L1 derived from the body
@@ -295,20 +297,32 @@ fn substitute_images(
     Ok(out)
 }
 
-/// Build the substituted `<img>` tag. v1 emits a fixed shape
-/// matching Q1's `progressive=false, height=, lazy=true` defaults;
-/// the `attrs` field from the marker is preserved verbatim as
-/// extra attributes (placeholder for follow-ups that wire
-/// `listing.image-height` etc. through).
-fn build_thumbnail_img(src: &str, pi: &PreviewImage, _attrs: &str) -> String {
+/// Build the substituted `<img>` tag — Q1's `imageSrc`
+/// (`website-listing-read.ts`): `class="thumbnail-image card-img"`
+/// and the marker's `height=` as an inline height (GH #1155).
+/// `progressive=` / `lazy=` are not wired through yet; the tag is
+/// always eager-`src` with `loading="lazy"`.
+fn build_thumbnail_img(src: &str, pi: &PreviewImage, attrs: &str) -> String {
     let alt = pi.alt.as_deref().unwrap_or("").replace('"', "&quot;");
     let lazy = r#" loading="lazy""#;
     format!(
-        r#"<img src="{}" class="thumbnail-image" alt="{}"{}>"#,
+        r#"<img src="{}" class="thumbnail-image card-img"{} alt="{}"{}>"#,
         escape_attr(src),
+        image_height_style(marker_height(attrs)),
         alt,
         lazy
     )
+}
+
+/// The `height=` value from an image marker's attrs
+/// (`progressive=false, height=150px, lazy=true`), or `None` when
+/// absent or empty.
+fn marker_height(attrs: &str) -> Option<&str> {
+    attrs
+        .split(',')
+        .find_map(|kv| kv.trim().strip_prefix("height="))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
 }
 
 fn escape_attr(s: &str) -> String {
@@ -323,25 +337,33 @@ fn escape_attr(s: &str) -> String {
 /// - `host_path`: absolute path of the host page (rendered file
 ///   currently being substituted).
 /// - `sibling_abs`: absolute path of the sibling output file.
+/// - `site_root`: absolute path of the output tree's root, the
+///   anchor for a site-root-relative src.
 /// - `preview_src`: the `src` attribute of the preview `<img>` in
-///   the sibling. May be relative (to sibling's dir), absolute
-///   path-style (`/leading-slash`), absolute URL (`http://...`),
+///   the sibling. May be relative (to sibling's dir), site-root
+///   relative (`/leading-slash`), absolute URL (`http://...`),
 ///   or a `data:` URI.
 ///
 /// Returns the URL to embed in the host page's `<img src=...>`.
-fn resolve_preview_url(host_path: &Path, sibling_abs: &Path, preview_src: &str) -> String {
+/// A leading `/` is site-root-relative (decision 4 of
+/// bd-root-relative-paths-design-fc5pvkcv; bd-epk8cmdl): the target
+/// is `site_root/<rest>` and it relativizes to the host page like a
+/// sibling-relative src, so it survives a deploy subpath.
+fn resolve_preview_url(
+    host_path: &Path,
+    sibling_abs: &Path,
+    site_root: &Path,
+    preview_src: &str,
+) -> String {
     if quarto_util::is_external_url(preview_src) {
         return preview_src.to_string();
     }
     let host_dir = host_path.parent().unwrap_or(Path::new(""));
     let sibling_dir = sibling_abs.parent().unwrap_or(Path::new(""));
-    // For relative `preview_src`, the absolute target is
-    // `sibling_dir/preview_src`. For `/leading-slash`, treat as
-    // already-absolute path (rare in Q2 output; pass through).
-    if preview_src.starts_with('/') {
-        return preview_src.to_string();
-    }
-    let preview_abs = sibling_dir.join(preview_src);
+    let preview_abs = match preview_src.strip_prefix('/') {
+        Some(rooted) => site_root.join(rooted),
+        None => sibling_dir.join(preview_src),
+    };
     pathdiff::diff_paths(&preview_abs, host_dir).map_or_else(
         || preview_src.to_string(),
         |p| {
@@ -445,14 +467,56 @@ mod tests {
     fn resolve_preview_url_passes_any_scheme_through() {
         let host = Path::new("/site/index.html");
         let sibling = Path::new("/site/posts/foo.html");
+        let root = Path::new("/site");
         for src in [
             "positron://settings/x",
             "vscode://schemas/settings",
             "data:image/png;base64,AAAA",
             "https://example.com/x.png",
+            "//cdn.example.com/x.png",
         ] {
-            assert_eq!(resolve_preview_url(host, sibling, src), src);
+            assert_eq!(resolve_preview_url(host, sibling, root, src), src);
         }
+    }
+
+    #[test]
+    fn resolve_preview_url_relativizes_sibling_relative_src() {
+        let root = Path::new("/site");
+        let sibling = Path::new("/site/posts/foo.html");
+        assert_eq!(
+            resolve_preview_url(Path::new("/site/index.html"), sibling, root, "cover.png"),
+            "posts/cover.png"
+        );
+        assert_eq!(
+            resolve_preview_url(
+                Path::new("/site/posts/index.html"),
+                sibling,
+                root,
+                "cover.png"
+            ),
+            "cover.png"
+        );
+    }
+
+    // bd-epk8cmdl: a leading `/` is the site root, relativized per
+    // host page instead of passed through as a host-absolute link.
+    #[test]
+    fn resolve_preview_url_anchors_leading_slash_at_the_site_root() {
+        let root = Path::new("/site");
+        let sibling = Path::new("/site/posts/foo.html");
+        assert_eq!(
+            resolve_preview_url(Path::new("/site/index.html"), sibling, root, "/img/c.png"),
+            "img/c.png"
+        );
+        assert_eq!(
+            resolve_preview_url(
+                Path::new("/site/posts/index.html"),
+                sibling,
+                root,
+                "/img/c.png"
+            ),
+            "../img/c.png"
+        );
     }
 
     /// Build a minimal ProjectContext rooted in a tempdir.
@@ -723,7 +787,7 @@ mod tests {
 
         let after = read_file(&host_path);
         assert!(
-            after.contains(r#"class="thumbnail-image""#),
+            after.contains(r#"class="thumbnail-image card-img""#),
             "expected substituted thumbnail; got: {after}"
         );
         // src is resolved relative to host: from index.html →
@@ -768,7 +832,7 @@ mod tests {
             after.contains(&format!(r#"src="{}""#, default_url)),
             "expected listing-default URL substituted; got: {after}"
         );
-        assert!(after.contains(r#"class="thumbnail-image""#));
+        assert!(after.contains(r#"class="thumbnail-image card-img""#));
         assert!(!after.contains("img-begin"));
     }
 
@@ -831,6 +895,58 @@ mod tests {
         let after = read_file(&host_path);
         assert!(!after.contains("desc-begin"), "{after}");
         assert!(diags.is_empty(), "expected silence, got {diags:?}");
+    }
+
+    #[test]
+    fn substitute_image_applies_marker_height_and_card_img() {
+        // Q1's `imageSrc`: the substituted preview `<img>` carries
+        // `card-img` and the listing's image-height (GH #1155).
+        let temp = TempDir::new().unwrap();
+        let project = make_project(temp.path());
+        let host_path = temp.path().join("index.html");
+        let sibling_path = temp.path().join("posts").join("p.html");
+        let inner = r#"<div class="listing-item-img-placeholder card-img-top">&nbsp;</div>"#;
+        let envelope = format!(
+            "{}\n{}\n{}",
+            placeholders::image_placeholder_begin(
+                "listing-1",
+                0,
+                "posts/p.html",
+                "progressive=false, height=150px, lazy=true",
+                ""
+            ),
+            inner,
+            placeholders::image_placeholder_end()
+        );
+        write_file(&host_path, &format!("<html><body>{envelope}</body></html>"));
+        write_file(
+            &sibling_path,
+            r#"<html><body><main class="content">
+<img src="figures/preview-image.png">
+</main></body></html>"#,
+        );
+
+        let runtime = NativeRuntime::new();
+        let mut diags = vec![];
+        substitute_listing_placeholders(&project, &[host_path.clone()], &runtime, &mut diags)
+            .unwrap();
+
+        let after = read_file(&host_path);
+        assert!(
+            after.contains(r#"class="thumbnail-image card-img""#),
+            "got: {after}"
+        );
+        assert!(after.contains(r#"style="height: 150px;""#), "got: {after}");
+    }
+
+    #[test]
+    fn marker_height_parses_attrs() {
+        assert_eq!(
+            marker_height("progressive=false, height=150px, lazy=true"),
+            Some("150px")
+        );
+        assert_eq!(marker_height("progressive=false, height=, lazy=true"), None);
+        assert_eq!(marker_height(""), None);
     }
 
     // L7 plan §"Tests" Phase 4 #33

@@ -50,7 +50,7 @@ fn assert_pandoc_available() {
 }
 
 /// Parse `qmd`, run the real `ConditionalContentTransform` with a real
-/// `Format::from_format_string(target_format)`, and serialize the result
+/// `Format::resolve(target_format, &quarto_core::early::EarlySettings::default())`, and serialize the result
 /// to Pandoc JSON via the production streaming writer
 /// (`pampa::writers::json::write`).
 fn run_conditional_content(qmd: &str, target_format: &str) -> String {
@@ -73,8 +73,8 @@ fn run_conditional_content(qmd: &str, target_format: &str) -> String {
         ..Default::default()
     };
     let doc = DocumentInfo::from_path("/p/t.qmd");
-    let format = Format::from_format_string(target_format)
-        .unwrap_or_else(|e| panic!("Format::from_format_string({target_format:?}): {e}"));
+    let format = Format::resolve(target_format, &quarto_core::early::EarlySettings::default())
+        .unwrap_or_else(|e| panic!("Format::resolve({target_format:?}, &quarto_core::early::EarlySettings::default()): {e}"));
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
 
@@ -208,7 +208,7 @@ fn resolved_conditional_content_renders_correctly_to_pptx() {
     let cursor = std::io::Cursor::new(&bytes);
     let mut zip = zip::ZipArchive::new(cursor).expect("pptx output should be a valid ZIP archive");
     let slide_names: Vec<String> = (0..zip.len())
-        .map(|i| zip.by_index(i).unwrap().name().to_string())
+        .map(|i| zip.by_index(i).unwrap().name().unwrap().to_string())
         .filter(|name| name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
         .collect();
     assert!(

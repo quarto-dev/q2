@@ -566,14 +566,14 @@ fn vendored_js_artifacts_emit_script_tags_and_land_under_site_libs() {
     // depth-relative paths (the listing host is at posts/index.html
     // so the path walks up one directory).
     assert!(
-        host.contains(r#"src="../site_libs/listing/list.min.js""#)
-            || host.contains(r#"src="site_libs/listing/list.min.js""#),
+        host.contains(r#"src="../site_libs/listing/list.min.js?v="#)
+            || host.contains(r#"src="site_libs/listing/list.min.js?v="#),
         "expected list.min.js script tag in host HTML; got:\n{}",
         host
     );
     assert!(
-        host.contains(r#"src="../site_libs/listing/quarto-listing.js""#)
-            || host.contains(r#"src="site_libs/listing/quarto-listing.js""#),
+        host.contains(r#"src="../site_libs/listing/quarto-listing.js?v="#)
+            || host.contains(r#"src="site_libs/listing/quarto-listing.js?v="#),
         "expected quarto-listing.js script tag in host HTML; got:\n{}",
         host
     );
@@ -860,6 +860,52 @@ Third body.
     assert!(
         host.contains("quarto-listing.js"),
         "L5 must not perturb L3's quarto-listing.js artifact wiring; got:\n{host}"
+    );
+}
+
+/// GH #1610: `categories: numbered` is Quarto 1's documented name for
+/// the counted list. Q2 parsed it as disabled, so the page got no
+/// sidebar at all. The fixture is the issue's repro.
+#[test]
+fn listing_with_categories_numbered_renders_counted_sidebar_e2e() {
+    let (_dir, outputs) = render_project(|p| {
+        write(
+            &p.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\nwebsite:\n  title: t\nformat: html\n",
+        );
+        write(
+            &p.join("index.qmd"),
+            "---\ntitle: Home\nlisting:\n  contents: posts\n  categories: numbered\n---\n",
+        );
+        write(
+            &p.join("posts/a/index.qmd"),
+            "---\ntitle: A\ndate: 2026-01-01\ncategories: [x, y]\n---\n",
+        );
+        write(
+            &p.join("posts/b/index.qmd"),
+            "---\ntitle: B\ndate: 2026-01-02\ncategories: [x]\n---\n",
+        );
+    });
+
+    let host = html_for(&outputs, "index");
+    let sidebar = extract_sidebar_block(host);
+    assert!(
+        sidebar.contains(r#"<div class="quarto-listing-category category-default">"#),
+        "expected the counted (category-default) sidebar; got:\n{sidebar}"
+    );
+    for pill in [
+        r#"<div class="category" data-category="">All <span class="quarto-category-count">(2)</span></div>"#,
+        r#"<div class="category" data-category="eA==">x <span class="quarto-category-count">(2)</span></div>"#,
+        r#"<div class="category" data-category="eQ==">y <span class="quarto-category-count">(1)</span></div>"#,
+    ] {
+        assert!(
+            sidebar.contains(pill),
+            "missing {pill}; sidebar:\n{sidebar}"
+        );
+    }
+    assert!(
+        host.contains(r#"<div id="quarto-margin-sidebar""#),
+        "expected #quarto-margin-sidebar wrapper; got:\n{host}"
     );
 }
 
@@ -1223,6 +1269,52 @@ fn front_matter_image_rebase_nested_host() {
         host
     );
     assert!(dir.join("_site/posts/cover.png").exists());
+}
+
+/// bd-epk8cmdl: a front-matter `image: /assets/…` is site-root
+/// relative — the same project-relative path as `assets/…` — so it is
+/// relativized per host page and copied, instead of being passed
+/// through as a host-absolute link that breaks under a deploy subpath.
+#[test]
+fn front_matter_rooted_image_anchors_at_project_root() {
+    let (dir, outputs) = render_project(|p| {
+        write(
+            &p.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\nwebsite:\n  title: \"Blog\"\n",
+        );
+        write(
+            &p.join("index.qmd"),
+            "---\ntitle: Home\nformat: html\n---\n",
+        );
+        write(
+            &p.join("posts/index.qmd"),
+            "---\ntitle: Posts\nlisting:\n  contents: \"*.qmd\"\nformat: html\n---\n",
+        );
+        write(
+            &p.join("posts/first.qmd"),
+            "---\ntitle: First\ndate: 2026-01-15\nimage: \"/assets/cover.png\"\nformat: html\n---\n\nBody.\n",
+        );
+        write(&p.join("assets/cover.png"), "not-really-a-png");
+    });
+
+    let host = outputs
+        .iter()
+        .find(|(_, h)| h.contains("quarto-listing"))
+        .map(|(_, h)| h.as_str())
+        .expect("posts listing output");
+    assert!(
+        host.contains(r#"src="../assets/cover.png""#),
+        "rooted image src must be relativized to the nested host; got:\n{}",
+        host
+    );
+    assert!(
+        !host.contains(r#"src="/assets/cover.png""#),
+        "host-absolute src must not survive into the page"
+    );
+    assert!(
+        dir.join("_site/assets/cover.png").exists(),
+        "rooted front-matter image must be copied into the output tree"
+    );
 }
 
 /// The listing SCSS layer must reach the *rendered site's* theme CSS

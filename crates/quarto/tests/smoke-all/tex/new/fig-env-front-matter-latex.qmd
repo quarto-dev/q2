@@ -1,0 +1,14 @@
+---
+title: Float environment from the front matter
+format: latex
+fig-env: figure*
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\*\}'
+          - '\\end\{figure\*\}'
+---
+
+![Starred figure](img/elephant.jpg){#fig-env}

@@ -74,6 +74,8 @@ function setup(opts: {
   topForLine?: number;
   editorTop?: number;
   enabled?: boolean;
+  onExplicitEditorNavigation?: () => void;
+  restoreEnabled?: boolean;
 }) {
   const { editor, fireCursorChange, fireContentChange } = makeEditor(opts.line, opts);
   const editorRef = { current: editor } as RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
@@ -89,6 +91,8 @@ function setup(opts: {
       enabled: opts.enabled ?? true,
       editorHasFocusRef,
       deferToRender: opts.deferToRender ?? true,
+      onExplicitEditorNavigation: opts.onExplicitEditorNavigation,
+      restoreEnabled: opts.restoreEnabled,
     }),
   );
 
@@ -139,6 +143,38 @@ describe('useScrollSync deferred editor→preview scroll', () => {
     expect(scrollPreviewToLine).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(RENDER_SETTLE_TIMEOUT_MS); });
     expect(scrollPreviewToLine).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
+  it('scrollToLineAfterRender (view-state restore): waits for a fresh AST without a content change', () => {
+    const { scrollPreviewToLine, result } = setup({ line: 1, focus: false });
+
+    act(() => {
+      result.current.scrollToLineAfterRender(80);
+      vi.advanceTimersByTime(50);
+    });
+    expect(scrollPreviewToLine).not.toHaveBeenCalled();
+
+    act(() => result.current.handleAstRendered());
+    expect(scrollPreviewToLine).toHaveBeenCalledExactlyOnceWith(80);
+  });
+
+  it('scrollToLineAfterRender does not wait for the editorReady prop to catch up with registration', () => {
+    const { scrollPreviewToLine, result } = setup({ line: 1, focus: false, enabled: false, restoreEnabled: true });
+
+    act(() => result.current.scrollToLineAfterRender(80));
+    act(() => result.current.handleAstRendered());
+
+    expect(scrollPreviewToLine).toHaveBeenCalledExactlyOnceWith(80);
+  });
+
+  it('scrollToLineAfterRender is not overwritten by the restore cursor event', () => {
+    const { scrollPreviewToLine, fireCursorChange, result } = setup({ line: 80, focus: false });
+
+    act(() => result.current.scrollToLineAfterRender(80));
+    act(() => fireCursorChange());
+    act(() => result.current.handleAstRendered());
+
+    expect(scrollPreviewToLine).toHaveBeenCalledExactlyOnceWith(80);
   });
 
   it('scrollToLineDeferred (replay): waits for the render, scrolls to the explicit line, not focus-gated', () => {
@@ -192,6 +228,16 @@ describe('useScrollSync deferred editor→preview scroll', () => {
 describe('useScrollSync revealEditorLine (align, not centre — Phase 1)', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it('cancels a pending view-state restore before applying explicit preview navigation', () => {
+    const onExplicitEditorNavigation = vi.fn();
+    const { result, editor } = setup({ line: 1, focus: false, onExplicitEditorNavigation });
+
+    act(() => result.current.revealEditorLine(73));
+
+    expect(onExplicitEditorNavigation).toHaveBeenCalledOnce();
+    expect(editor.setScrollTop).toHaveBeenCalledOnce();
+  });
 
   it('A1a: revealEditorLine(line, hostY) computes exact scrollTop = topForLine - (hostY - editorTop)', () => {
     // topForLine=400, editorTop=80, hostY=200 → 400 - (200 - 80) = 280,

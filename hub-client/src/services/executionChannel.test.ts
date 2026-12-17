@@ -153,7 +153,7 @@ describe('createExecutionChannel (Phase 2C)', () => {
 
   it('a remote executor beacon makes it appear, and stops listening on stop()', () => {
     const fake = fakeHandle();
-    let clock = 1000;
+    const clock = 1000;
     const onExecutorsChange = vi.fn();
     const ch = createExecutionChannel({
       getIndexHandle: () => fake.handle,

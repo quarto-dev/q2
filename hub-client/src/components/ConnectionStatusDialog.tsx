@@ -8,7 +8,7 @@
  * Refreshes once per second while open.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
   getDocSyncActivityWithPersisted,
@@ -21,6 +21,10 @@ import { getFileHandle, getIndexHandle, getConnectionInfo } from '@quarto/previe
 import type { Patch } from '@automerge/automerge-repo';
 import fastDiff from 'fast-diff';
 import ModalDialog from './ModalDialog';
+import { useNow } from '../hooks/useNow';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import SignInStatus from './auth/SignInStatus';
+import { useSignInStatus } from './auth/signInStatusContext';
 import { dialogs } from '../strings';
 import './ConnectionStatusDialog.css';
 
@@ -207,29 +211,17 @@ function RemoteChangeSection({
   );
 }
 
-export default function ConnectionStatusDialog({
-  currentFilePath,
-  onClose,
-}: ConnectionStatusDialogProps) {
-  const [now, setNow] = useState(() => Date.now());
-  const [liveBrowserOnline, setLiveBrowserOnline] = useState(() => navigator.onLine);
-
-  useEffect(() => {
-    const refresh = () => {
-      setNow(Date.now());
-      setLiveBrowserOnline(navigator.onLine);
-    };
-    const intervalId = setInterval(refresh, 1000);
-    window.addEventListener('online', refresh);
-    window.addEventListener('offline', refresh);
-    return () => {
-      clearInterval(intervalId);
-      window.removeEventListener('online', refresh);
-      window.removeEventListener('offline', refresh);
-    };
-  }, []);
-
-  const browserOnline = liveBrowserOnline;
+/**
+ * The dialog's body by itself: connection state, per-document sync
+ * times, the last remote changes and the connection log. For a host that
+ * shows it somewhere other than a modal.
+ */
+export function ConnectionStatusPanel({ currentFilePath }: { currentFilePath?: string | null }) {
+  // 1s clock for the relative-time cells; browser connectivity as a real
+  // subscription rather than the old poll-navigator.onLine-every-tick.
+  const now = useNow(1000);
+  const browserOnline = useOnlineStatus();
+  const signInStatus = useSignInStatus();
 
   // Resolve the two documents of interest; re-evaluated every tick
   // because handles appear as the project loads / files open.
@@ -261,7 +253,8 @@ export default function ConnectionStatusDialog({
   // Label the file column with the open document's name; "This file"
   // is only the fallback when no file is open.
   const fileLabel = currentFilePath?.split('/').pop() || s.thisFile;
-  const rows: Array<[string, ReactNode]> = [
+  // Optional third entry: extra class for the row.
+  const rows: Array<[string, ReactNode, string?]> = [
     [
       s.browserNetwork,
       <StatusBadge ok={browserOnline} label={browserOnline ? s.browserOnline : s.browserOffline} />,
@@ -282,6 +275,11 @@ export default function ConnectionStatusDialog({
     ],
   ];
 
+  // Sign-in status + button, only when auth is configured.
+  if (signInStatus !== null) {
+    rows.unshift([s.account, <SignInStatus layout="stacked" />]);
+  }
+
   const statDefs: Array<[string, keyof DocSyncActivity]> = [
     [s.lastEphemeralMessage, 'lastEphemeralMessageAt'],
     [s.lastRemoteChange, 'lastRemoteChangeAt'],
@@ -298,49 +296,58 @@ export default function ConnectionStatusDialog({
   };
 
   return (
-    <ModalDialog title={s.title} className="connection-status-dialog wide" onClose={onClose}>
-      <div className="dialog-content">
-        <dl className="connection-status-list">
-          {rows.map(([label, value]) => (
-            <div className="connection-status-row" key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <table className="connection-status-table">
-          <thead>
-            <tr>
-              <th />
-              <th>{s.project}</th>
-              <th>{fileLabel}</th>
+    <div className="dialog-content">
+      <dl className="connection-status-list">
+        {rows.map(([label, value, rowClass]) => (
+          <div
+            className={rowClass === undefined ? 'connection-status-row' : `connection-status-row ${rowClass}`}
+            key={label}
+          >
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <table className="connection-status-table">
+        <thead>
+          <tr>
+            <th />
+            <th>{s.project}</th>
+            <th>{fileLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {statDefs.map(([label, key]) => (
+            <tr key={key}>
+              <th>{label}</th>
+              <td>{statCell(indexStats, key)}</td>
+              <td>{statCell(fileStats, key)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {statDefs.map(([label, key]) => (
-              <tr key={key}>
-                <th>{label}</th>
-                <td>{statCell(indexStats, key)}</td>
-                <td>{statCell(fileStats, key)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <RemoteChangeSection title={fileLabel} change={fileChange} now={now} />
-        <RemoteChangeSection title={s.project} change={indexChange} now={now} />
-        <div className="connection-status-diff">
-          <div className="connection-status-diff-header">{s.connectionLog}</div>
-          <ul className="connection-status-patches">
-            {connLog.length === 0 && <li>{s.never}</li>}
-            {connLog.slice(0, 12).map((e, i) => (
-              <li key={i}>
-                {new Date(e.at).toLocaleTimeString()} · {e.kind}
-                {e.detail ? ` · ${e.detail}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
+          ))}
+        </tbody>
+      </table>
+      <RemoteChangeSection title={fileLabel} change={fileChange} now={now} />
+      <RemoteChangeSection title={s.project} change={indexChange} now={now} />
+      <div className="connection-status-diff">
+        <div className="connection-status-diff-header">{s.connectionLog}</div>
+        <ul className="connection-status-patches">
+          {connLog.length === 0 && <li>{s.never}</li>}
+          {connLog.slice(0, 12).map((e, i) => (
+            <li key={i}>
+              {new Date(e.at).toLocaleTimeString()} · {e.kind}
+              {e.detail ? ` · ${e.detail}` : ''}
+            </li>
+          ))}
+        </ul>
       </div>
+    </div>
+  );
+}
+
+export default function ConnectionStatusDialog({ currentFilePath, onClose }: ConnectionStatusDialogProps) {
+  return (
+    <ModalDialog title={dialogs.connectionStatus.title} className="connection-status-dialog wide" onClose={onClose}>
+      <ConnectionStatusPanel currentFilePath={currentFilePath} />
     </ModalDialog>
   );
 }

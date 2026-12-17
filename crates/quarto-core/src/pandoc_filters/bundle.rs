@@ -18,8 +18,8 @@
 //! `Drop` for its `TempDir` at process exit and leaked one directory per
 //! process that reached it (one per `q2 render --to docx`, one per `L`-tier
 //! test process under nextest). Callers own the destination's lifecycle —
-//! `PandocWriteStage` extracts into `ctx.temp_dir()`, which the pipeline
-//! already cleans up.
+//! `PandocWriteStage` extracts into `ctx.temp_dir()`, which the
+//! `StageContext` owns and removes when it drops (after the last stage).
 //!
 //! Tests: `crates/quarto-core/tests/integration/pandoc_transport.rs`
 //! (T2.1, T2.5).
@@ -27,7 +27,8 @@
 use std::path::Path;
 
 use super::{
-    DATADIR_DIR, FILTERS_DIR, FORMATS_DIR, FORMATS_DOCX_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
+    BEAMER_TEMPLATE_DIR, DATADIR_DIR, FILTERS_DIR, FORMATS_DIR, FORMATS_DOCX_DIR,
+    LATEX_TEMPLATE_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
 };
 use crate::resources::ResourceError;
 
@@ -92,16 +93,33 @@ pub fn extract_typst_template(dest: &Path) -> Result<(), ResourceError> {
         .map_err(|e| ResourceError::Extract(e.to_string()))
 }
 
+/// Extracts the 23 vendored latex template files into `dest`, flat, for the
+/// same reason as [`extract_typst_template`]: `$partial()$` resolves
+/// relative to the main template's own directory. `dest` must already exist.
+pub fn extract_latex_template(dest: &Path) -> Result<(), ResourceError> {
+    LATEX_TEMPLATE_DIR
+        .extract(dest)
+        .map_err(|e| ResourceError::Extract(e.to_string()))
+}
+
+/// Extracts the 22 vendored beamer template files into `dest`, flat, for the
+/// same reason as [`extract_latex_template`]. `dest` must already exist.
+pub fn extract_beamer_template(dest: &Path) -> Result<(), ResourceError> {
+    BEAMER_TEMPLATE_DIR
+        .extract(dest)
+        .map_err(|e| ResourceError::Extract(e.to_string()))
+}
+
 /// Extracts the vendored typst packages + fonts into `dest`, producing
 /// `dest/packages/preview/<name>/<version>/` and `dest/fonts/` — the exact
 /// layout a real typst package cache and `--font-path` argument expect
 /// (pandoc-hybrid-typst Phase 2's compile step). `dest` must already exist.
 ///
-/// Unconditional, full staging (all 5 vendored packages every render) —
+/// Unconditional, full staging (all 6 vendored packages every render) —
 /// simpler than `typst-gather`'s selective per-document analysis, and
 /// correct for any document that only references Quarto's bundled
 /// packages. Selective staging for arbitrary user-referenced `@preview`
-/// packages beyond the vendored 5 is `typst-gather` integration, tracked
+/// packages beyond the vendored 6 is `typst-gather` integration, tracked
 /// separately (see the plan's Phase 2 package-staging bullet).
 pub fn extract_typst_packages(dest: &Path) -> Result<(), ResourceError> {
     TYPST_PACKAGES_DIR

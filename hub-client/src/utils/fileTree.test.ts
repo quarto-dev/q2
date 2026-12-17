@@ -7,7 +7,6 @@ import {
   buildFileTree,
   getAncestorPaths,
   computeExpandedFolders,
-  type FileTreeNode,
 } from './fileTree';
 
 describe('buildFileTree', () => {

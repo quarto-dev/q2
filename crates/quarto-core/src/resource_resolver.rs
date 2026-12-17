@@ -259,6 +259,34 @@ impl ResourceResolverContext {
         rel_to_url(&rel)
     }
 
+    /// [`Self::html_url_for`] plus a `?v=<hash>` query derived from
+    /// the artifact's bytes, for `<script src>` / `<link href>`.
+    ///
+    /// Lib files keep stable paths across Quarto versions
+    /// (`site_libs/quarto-search/quarto-search.js` is also where
+    /// Quarto 1 writes its own, incompatible script), and a host that
+    /// sends no `Cache-Control` lets browsers reuse a cached copy for
+    /// days. Fresh HTML then runs a stale script (GH #1608). The
+    /// version changes the URL whenever the bytes change, so the
+    /// browser fetches the new file; unchanged files keep their URL
+    /// and stay cached.
+    ///
+    /// The bare URL is returned in VFS-root mode, where the
+    /// hub-client reads assets back by their exact URL, and for
+    /// empty content (manifest entries whose bytes q2 never holds).
+    pub fn versioned_url_for(
+        &self,
+        scope: ArtifactScope,
+        artifact_path: &Path,
+        content: &[u8],
+    ) -> String {
+        let url = self.html_url_for(scope, artifact_path);
+        if self.vfs_root_mode.is_some() || content.is_empty() {
+            return url;
+        }
+        format!("{url}?v={}", content_version(content))
+    }
+
     /// Compute the URL to embed in HTML for a link to another page
     /// in the same project, given the target's project-relative
     /// output href (e.g. `"docs/api.html"`).
@@ -451,10 +479,68 @@ fn rel_to_url(rel: &Path) -> String {
     if buf.is_empty() { ".".to_string() } else { buf }
 }
 
+/// The first 16 hex digits of the SHA-256 of `content`: the `?v=`
+/// value of [`ResourceResolverContext::versioned_url_for`].
+fn content_version(content: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(content))[..16].to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// GH #1608: a linked asset's URL carries a content version, so
+    /// a browser holding an older file under the same path (Quarto
+    /// 1's `quarto-search.js`, or an earlier q2's) fetches the new
+    /// one instead of running the stale copy.
+    #[test]
+    fn versioned_url_appends_content_hash() {
+        let r = ResourceResolverContext::website(
+            "/tmp/_site",
+            "/tmp/_site/docs/api.html",
+            "site_libs",
+            "api",
+        );
+        let p = Path::new("quarto-search/quarto-search.js");
+        let v1 = r.versioned_url_for(ArtifactScope::Project, p, b"one");
+        let v2 = r.versioned_url_for(ArtifactScope::Project, p, b"two");
+        let base = "../site_libs/quarto-search/quarto-search.js";
+        let expected_v1 = format!("{base}?v={}", content_version(b"one"));
+        assert_eq!(v1, expected_v1);
+        assert_eq!(content_version(b"one").len(), 16);
+        assert_ne!(v1, v2, "different bytes, different URL");
+        assert_eq!(
+            v1,
+            r.versioned_url_for(ArtifactScope::Project, p, b"one"),
+            "same bytes, same URL"
+        );
+    }
+
+    /// The hub-client reads VFS-mode assets back by their exact URL,
+    /// so VFS mode keeps the bare path.
+    #[test]
+    fn versioned_url_is_bare_in_vfs_mode() {
+        let r = ResourceResolverContext::vfs_root("/.quarto/project-artifacts");
+        let p = Path::new("quarto/theme.css");
+        assert_eq!(
+            r.versioned_url_for(ArtifactScope::Project, p, b"css"),
+            r.html_url_for(ArtifactScope::Project, p)
+        );
+    }
+
+    /// An empty artifact is a manifest entry whose bytes q2 never
+    /// sees, so there is nothing to version it by.
+    #[test]
+    fn versioned_url_is_bare_for_empty_content() {
+        let r = ResourceResolverContext::single_doc("/tmp/doc.html", "doc");
+        let p = Path::new("libs/kbd/kbd.css");
+        assert_eq!(
+            r.versioned_url_for(ArtifactScope::Page, p, b""),
+            "doc_files/libs/kbd/kbd.css"
+        );
+    }
 
     /// Plan test 4: single-doc resolver matches today's
     /// `{stem}_files/<artifact_path>` URL shape.

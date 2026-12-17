@@ -17,7 +17,11 @@ listing:
   # Q-1-11.qmd, ... sorts close enough alphanumerically, though
   # Q-1-10 sorts before Q-1-2).
   sort: filename
-  categories: numbered
+  # Off until table listings can filter by category (bd-bl1e00r6):
+  # a sidebar here would list categories that do nothing when clicked.
+  # This page used to say `numbered`, which Q2 ignored until GH #1610;
+  # switch back to `numbered` once table rows carry data-categories.
+  categories: false
   filter-ui: true
   sort-ui: true
 ---

@@ -1,0 +1,10 @@
+---
+title: Revealjs logo
+format:
+  revealjs:
+    logo: logo.svg
+---
+
+## Slide
+
+Hi.

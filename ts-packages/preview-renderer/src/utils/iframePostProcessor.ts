@@ -11,6 +11,7 @@
 
 import { vfsReadFile, vfsReadBinaryFile } from '@quarto/preview-runtime';
 import { resolveRelativePath, guessMimeType } from './vfsPaths';
+import { isUnresolvedProjectLink, resolveProjectLink } from './projectLinks';
 
 /**
  * VFS path under which the website renderer flushes its
@@ -58,6 +59,7 @@ export interface PostProcessOptions {
    * bd-lnd3.
    */
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
   /**
   * Callback when user clicks a .qmd link or anchor link.
   * - targetPath - The resolved path to the target file
@@ -242,6 +244,26 @@ export function postProcessIframe(
     anchor.setAttribute('rel', 'noopener noreferrer');
   });
 
+  if (options.allowCreateDocument === false) {
+    doc.querySelectorAll('a[href]').forEach((anchor) => {
+      const href = anchor.getAttribute('href');
+      if (!href || !isUnresolvedProjectLink(href, options.currentFilePath, options.projectFilePaths)) return;
+      const text = doc.createElement('span');
+      for (const attribute of Array.from(anchor.attributes)) {
+        if (
+          attribute.name !== 'href' &&
+          attribute.name !== 'role' &&
+          attribute.name !== 'tabindex' &&
+          !attribute.name.startsWith('on')
+        ) {
+          text.setAttribute(attribute.name, attribute.value);
+        }
+      }
+      while (anchor.firstChild) text.appendChild(anchor.firstChild);
+      anchor.replaceWith(text);
+    });
+  }
+
   // Convert .qmd links and anchor links to click handlers
   if (options.onQmdLinkClick) {
     // Handle .qmd links (with or without anchors)
@@ -288,7 +310,10 @@ export function postProcessIframe(
       doc.querySelectorAll(`a[href^="${ARTIFACT_ROOT}"]`).forEach((anchor) => {
         const href = anchor.getAttribute('href');
         if (!href) return;
-        const mapped = reverseMapArtifactHref(href, filePaths);
+        const mapped = reverseMapArtifactHref(href, filePaths) ??
+          (options.allowCreateDocument === true
+            ? resolveProjectLink(href, options.currentFilePath, filePaths)
+            : null);
         if (!mapped) return;
         anchor.addEventListener('click', (e) => {
           e.preventDefault();
@@ -324,12 +349,10 @@ function injectPreviewStyles(doc: Document): void {
   style.textContent = `
     /* Hub-client preview overrides */
     /* Hide the page-level TOC — it doesn't work well in narrow
-       iframe containers. Quarto's website sidebar shares the
-       \`role="doc-toc"\` ARIA role (it's the document's
-       table-of-contents navigation), so we exclude
-       \`.sidebar-navigation\` to avoid collateral-killing the
-       sidebar (bd-f5yi). */
-    nav[role="doc-toc"]:not(.sidebar-navigation) {
+       iframe containers. Only nav#TOC carries \`role="doc-toc"\`;
+       the website sidebar used to share it (bd-f5yi), which is why
+       this selector is scoped to the id (bd-eczdzfqo). */
+    nav#TOC[role="doc-toc"] {
       display: none !important;
     }
 

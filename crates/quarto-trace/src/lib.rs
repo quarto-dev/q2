@@ -61,12 +61,6 @@ use serde::{Deserialize, Serialize};
 pub mod read;
 pub mod write;
 
-/// Git short hash + optional `-dirty` suffix, captured at build time.
-///
-/// Falls back to `"unknown"` when `git` is not available (e.g. tarball
-/// builds via `cargo package` without a `.git` directory).
-pub const BUILD_GIT_HASH: &str = env!("QUARTO_GIT_HASH");
-
 /// Current trace schema version.
 ///
 /// - `1`: original wire format (inline ASTs, no `asts` map).
@@ -217,6 +211,19 @@ pub struct EngineCapture {
     /// pre-field wire format.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<CaptureFile>,
+
+    /// This engine's own (uncoalesced) execution record (EXR-5), as the
+    /// opaque notebook JSON `quarto-core::record` writes.
+    ///
+    /// Trace-only: `EngineExecutionStage` emits it as a separate aux event
+    /// next to the capture, and only `JsonTraceObserver` stores it here,
+    /// pairing by `run_index`. The preview and hub recorders never set it,
+    /// so their captures serialize without the key, byte-identical to the
+    /// pre-field wire format; traces that predate the field still parse
+    /// (`serde(default)`). After the flip (EXR-6) `ReplayEngine` replays
+    /// from this record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<serde_json::Value>,
 }
 
 /// One engine-generated supporting file embedded in an
@@ -253,8 +260,11 @@ pub struct RenderInfo {
     /// `new Date(ms).toISOString()`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_unix_ms: Option<f64>,
-    /// Git short hash of the `quarto` build that produced this trace, with
-    /// `-dirty` suffix if the working tree was dirty at build time.
+    /// Git short hash of the `quarto` build that produced this trace.
+    ///
+    /// No longer written: capturing it took a build script that reran on
+    /// every commit (bd-brei3r4s). The field stays so traces from older
+    /// builds still read back whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_hash: Option<String>,
     /// Total pipeline wall-clock duration in milliseconds.

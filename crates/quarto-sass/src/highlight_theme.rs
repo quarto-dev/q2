@@ -307,9 +307,7 @@ const COVER_SET: &[CoverEntry] = &[
 ///
 /// `name` is used in error messages only.
 pub fn translate_dot_theme(json: &str, name: &str) -> Result<SassLayer, SassError> {
-    let theme: DotTheme = serde_json::from_str(json).map_err(|e| SassError::CompilationFailed {
-        message: format!("highlight palette `{name}`: invalid .theme JSON: {e}"),
-    })?;
+    let theme = parse_dot_theme(json, name)?;
 
     // ── defaults band ──────────────────────────────────────────────
     let mut defaults = String::new();
@@ -321,28 +319,50 @@ pub fn translate_dot_theme(json: &str, name: &str) -> Result<SassLayer, SassErro
         Ok(())
     };
 
-    let token_color = |token: &str| -> Option<&str> {
-        theme
-            .text_styles
+    push_default("code-block-bg", theme.canvas_bg())?;
+    push_default("code-block-color", theme.normal_color())?;
+    // Q1's `resolveTextHighlightingLayer` copy-button feedback.
+    push_default("btn-code-copy-color", theme.token_color("Comment"))?;
+    push_default("btn-code-copy-color-active", theme.token_color("Function"))?;
+
+    Ok(SassLayer {
+        defaults,
+        rules: token_rules(&theme, name)?,
+        ..Default::default()
+    })
+}
+
+fn parse_dot_theme(json: &str, name: &str) -> Result<DotTheme, SassError> {
+    serde_json::from_str(json).map_err(|e| SassError::CompilationFailed {
+        message: format!("highlight palette `{name}`: invalid .theme JSON: {e}"),
+    })
+}
+
+impl DotTheme {
+    fn token_color(&self, token: &str) -> Option<&str> {
+        self.text_styles
             .get(token)
             .and_then(|s| s.text_color.as_deref())
-    };
+    }
 
-    let bg = theme
-        .background_color
-        .as_deref()
-        .or_else(|| theme.editor_colors.get("BackgroundColor")?.as_deref());
-    push_default("code-block-bg", bg)?;
-    let fg = theme
-        .text_color
-        .as_deref()
-        .or_else(|| token_color("Normal"));
-    push_default("code-block-color", fg)?;
-    // Q1's `resolveTextHighlightingLayer` copy-button feedback.
-    push_default("btn-code-copy-color", token_color("Comment"))?;
-    push_default("btn-code-copy-color-active", token_color("Function"))?;
+    /// The canvas (code block background) color.
+    fn canvas_bg(&self) -> Option<&str> {
+        self.background_color
+            .as_deref()
+            .or_else(|| self.editor_colors.get("BackgroundColor")?.as_deref())
+    }
 
-    // ── rules band ─────────────────────────────────────────────────
+    /// The color of text no token claims.
+    fn normal_color(&self) -> Option<&str> {
+        self.text_color
+            .as_deref()
+            .or_else(|| self.token_color("Normal"))
+    }
+}
+
+/// The rules band: one grouped `.hl-*` rule per (token, extras) bucket
+/// over the capture cover set, in canonical order.
+fn token_rules(theme: &DotTheme, name: &str) -> Result<String, SassError> {
     // Group cover-set captures by (resolved token, extras); a group's
     // declarations come from the token's style followed by the
     // palette-independent extras (later declarations win in CSS, so
@@ -410,12 +430,114 @@ pub fn translate_dot_theme(json: &str, name: &str) -> Result<SassLayer, SassErro
         }
         rules.push_str("}\n\n");
     }
+    Ok(rules)
+}
 
-    Ok(SassLayer {
-        defaults,
-        rules,
-        ..Default::default()
-    })
+// ---------------------------------------------------------------------------
+// Decks (reveal.js)
+// ---------------------------------------------------------------------------
+
+/// Pandoc token → the abbreviation Quarto 1 uses in its
+/// `--quarto-hl-<abbr>-color` custom properties (skylighting's CSS
+/// class names). A deck's own rules read some of them: inline code
+/// takes `fu`, annotation markers take `co`.
+const TOKEN_ABBREVIATIONS: &[(&str, &str)] = &[
+    ("Keyword", "kw"),
+    ("DataType", "dt"),
+    ("DecVal", "dv"),
+    ("BaseN", "bn"),
+    ("Float", "fl"),
+    ("Char", "ch"),
+    ("String", "st"),
+    ("Comment", "co"),
+    ("Other", "ot"),
+    ("Alert", "al"),
+    ("Function", "fu"),
+    ("RegionMarker", "re"),
+    ("Error", "er"),
+    ("Constant", "cn"),
+    ("SpecialChar", "sc"),
+    ("VerbatimString", "vs"),
+    ("SpecialString", "ss"),
+    ("Import", "im"),
+    ("Documentation", "do"),
+    ("Annotation", "an"),
+    ("CommentVar", "cv"),
+    ("Variable", "va"),
+    ("ControlFlow", "cf"),
+    ("Operator", "op"),
+    ("BuiltIn", "bu"),
+    ("Extension", "ex"),
+    ("Preprocessor", "pp"),
+    ("Attribute", "at"),
+    ("Information", "in"),
+    ("Warning", "wa"),
+];
+
+/// A palette translated for a reveal.js deck.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevealPalette {
+    /// Plain CSS rules: the palette's custom properties, the color of
+    /// unclaimed code text, and the `.hl-*` token rules.
+    pub rules: String,
+    /// The palette's canvas color, when it names one.
+    pub canvas_bg: Option<String>,
+}
+
+/// Translate a `.theme` JSON string for a deck.
+///
+/// The token rules are those of [`translate_dot_theme`]. A deck adds
+/// what Quarto 1's separate syntax stylesheet gives it:
+///
+/// - `--quarto-hl-<abbr>-color` for each token the palette colors;
+/// - `--quarto-hl-line-number-color`, from the palette's
+///   `line-number-color`, else its text color (what Quarto 1 shows);
+/// - the palette's text color on highlighted code. Quarto 1 sets it
+///   on the line spans; here it goes on `code`, because q2 writes line
+///   spans only for numbered blocks and a rule on them would outrank
+///   the `.hl-*` classes where the tokens are direct children.
+///
+/// Nothing is put in the SCSS defaults band: a deck picks its palette
+/// inside an `@if`, after the defaults are settled. The caller decides
+/// what to do with [`RevealPalette::canvas_bg`].
+pub fn translate_dot_theme_for_reveal(json: &str, name: &str) -> Result<RevealPalette, SassError> {
+    let theme = parse_dot_theme(json, name)?;
+    let normal = theme.normal_color();
+    if let Some(color) = normal {
+        validate_css_value(color, "text-color", name)?;
+    }
+
+    let mut properties = String::new();
+    for (token, abbr) in TOKEN_ABBREVIATIONS {
+        if let Some(color) = theme.token_color(token) {
+            validate_css_value(color, "text-color", name)?;
+            properties.push_str(&format!("  --quarto-hl-{abbr}-color: {color};\n"));
+        }
+    }
+    if let Some(color) = theme.line_number_color.as_deref().or(normal) {
+        validate_css_value(color, "line-number-color", name)?;
+        properties.push_str(&format!("  --quarto-hl-line-number-color: {color};\n"));
+    }
+
+    let mut rules = String::new();
+    if !properties.is_empty() {
+        rules.push_str(&format!(":root {{\n{properties}}}\n\n"));
+    }
+    if let Some(color) = normal {
+        rules.push_str(&format!(
+            ".reveal pre.sourceCode code {{\n  color: {color};\n}}\n\n"
+        ));
+    }
+    rules.push_str(&token_rules(&theme, name)?);
+
+    let canvas_bg = match theme.canvas_bg() {
+        Some(bg) => {
+            validate_css_value(bg, "background-color", name)?;
+            Some(bg.to_string())
+        }
+        None => None,
+    };
+    Ok(RevealPalette { rules, canvas_bg })
 }
 
 /// Whether a color-ish value is safe to splice into SCSS verbatim:

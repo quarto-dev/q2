@@ -111,6 +111,7 @@
           subfloat-numbering(n-super, subfloat-idx)
         })
         show figure.where(kind: kind): set figure.caption(position: position)
+        show figure.where(kind: kind): set figure(outlined: false)
 
         show figure: it => {
           let num = numbering(subcapnumbering, n-super, quartosubfloatcounter.get().first() + 1)
@@ -256,6 +257,77 @@
 #let WarningTok(s) = text(style: "italic",fill: rgb("#5e5e5e"),raw(s))
 
 
+// Editorial marks (Quarto 2; not part of the vendored Quarto 1 template).
+//
+// q2 renders `[++ ]`, `[-- ]`, `[!! ]` and `[>> ]` as calls to the functions below,
+// and their `:::` block forms as calls to the `-block` variants. Every function takes
+// the mark's `author` and `date` (strings, or `none`) and its content as `body`.
+//
+// To restyle the marks, redefine any of these functions with a `#let` of the same name
+// in the document's header includes, which come after these definitions, so yours win:
+//
+//   header-includes: |
+//     ```{=typst}
+//     #let quarto-delete(author: none, date: none, body) = text(fill: gray)[(removed)]
+//     ```
+
+#let quarto-insert(author: none, date: none, body) = {
+  underline(text(fill: rgb("#1a7f37"), body))
+}
+
+#let quarto-delete(author: none, date: none, body) = {
+  strike(text(fill: rgb("#cf222e"), body))
+}
+
+#let quarto-highlight(author: none, date: none, body) = {
+  highlight(fill: rgb("#fff3a3"), body)
+}
+
+#let quarto-edit-comment(author: none, date: none, body) = {
+  box(
+    fill: rgb("#ddeeff"),
+    inset: (x: 3pt),
+    outset: (y: 2pt),
+    radius: 2pt,
+    text(size: 0.85em, fill: rgb("#0b3d91"))[#if author != none [#strong(author): ]#body],
+  )
+}
+
+#let quarto-insert-block(author: none, date: none, body) = {
+  block(
+    width: 100%,
+    stroke: (left: 1.5pt + rgb("#1a7f37")),
+    inset: (left: 8pt),
+    underline(text(fill: rgb("#1a7f37"), body)),
+  )
+}
+
+#let quarto-delete-block(author: none, date: none, body) = {
+  block(
+    width: 100%,
+    stroke: (left: 1.5pt + rgb("#cf222e")),
+    inset: (left: 8pt),
+    strike(text(fill: rgb("#cf222e"), body)),
+  )
+}
+
+#let quarto-highlight-block(author: none, date: none, body) = {
+  block(width: 100%, highlight(fill: rgb("#fff3a3"), body))
+}
+
+#let quarto-edit-comment-block(author: none, date: none, body) = {
+  block(
+    width: 100%,
+    fill: rgb("#ddeeff"),
+    stroke: (left: 1.5pt + rgb("#0b3d91")),
+    inset: 8pt,
+    radius: 2pt,
+    text(size: 0.9em, fill: rgb("#0b3d91"))[
+      #if author != none [#strong(author)#linebreak()]
+      #body
+    ],
+  )
+}
 
 #let article(
   title: none,
@@ -289,6 +361,10 @@
   toc_title: none,
   toc_depth: none,
   toc_indent: 1.5em,
+  lof: false,
+  lof-title: none,
+  lot: false,
+  lot-title: none,
   doc,
 ) = {
   // Set document metadata for PDF accessibility
@@ -393,6 +469,18 @@
     ]
   }
 
+  if lof {
+    block(above: 0em, below: 2em)[
+    #outline(title: lof-title, target: figure.where(kind: "quarto-float-fig"));
+    ]
+  }
+
+  if lot {
+    block(above: 0em, below: 2em)[
+    #outline(title: lot-title, target: figure.where(kind: "quarto-float-tbl"));
+    ]
+  }
+
   doc
 }
 
@@ -430,4 +518,4 @@ supplement: "Figure",
 <fig-square>
 
 
-Inline image #box(image("img/square.png", alt: "small", width: 0.5in)) in a sentence, and #ref(<fig-square>, supplement: [Figure]).
+Inline image #box(image("img/square.png", width: 0.5in, alt: "small")) in a sentence, and #ref(<fig-square>, supplement: [Figure]).

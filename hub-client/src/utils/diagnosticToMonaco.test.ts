@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest';
 import {
   diagnosticsToMarkers,
   lspDiagnosticsToMarkers,
-  type DiagnosticsResult,
 } from './diagnosticToMonaco';
 import type { Diagnostic as LegacyDiagnostic } from '@quarto/preview-renderer/types/diagnostic';
 import type { Diagnostic as LspDiagnostic } from '@quarto/preview-renderer/types/intelligence';
@@ -470,7 +469,7 @@ describe('lspDiagnosticsToMarkers (LSP format)', () => {
           title: 'Unlocated warning',
           hints: [],
           details: [],
-          range: { start: {}, end: {} } as any, // Invalid range
+          range: { start: {}, end: {} } as LspDiagnostic['range'], // Invalid range
         },
       ];
 

@@ -20,6 +20,8 @@ import { QUARTO_XREF } from '../quartoClasses';
  *     `crossref_render.rs:691`). `resolved_number` (book-projects P8's
  *     chapter-scoped composed string) wins over the raw `order.order`
  *     counter whenever present.
+ *   - `cite_mode === "suppress_author"` (`[-@fig-a]`) drops the kind:
+ *     the number alone (Q1 refs.lua; bd-tlmq086u).
  *   - `resolved && !resolved_number && !order` → `kind` alone (rare;
  *     numbered targets always have one or the other).
  *   - `!resolved` → `"?{identifier}?"` (broken-ref affordance; matches
@@ -43,12 +45,12 @@ import { QUARTO_XREF } from '../quartoClasses';
  * `plain_data` (writer: `transforms/crossref_resolve.rs:316`; keys
  * mirrored from `crates/quarto-pandoc-types/resources/custom-node-schema.json`):
  *  - `identifier`, `ref_type`, `kind`, `resolved` (bool),
- *    `kind_source` (unused in render), `cite_mode`, `label_upper` (bool)
- *    (both unused in render — see the P2 wire-schema plan),
+ *    `kind_source` (unused in render), `cite_mode` (`"suppress_author"`
+ *    drops the kind), `label_upper` (bool),
  *    optional `order: { section, order }`.
  *  - book-projects P8: optional `resolved_number` (a pre-composed display
- *    string, e.g. `"2.1"` — written by `crossref_resolve.rs` for a local,
- *    book-seeded resolution, or by `cross_chapter_crossref_resolve.rs` for
+ *    string, e.g. `"2.1"` — written by `crossref_resolve.rs` for every
+ *    resolved `sec` reference and for a local, book-seeded resolution, or by `cross_chapter_crossref_resolve.rs` for
  *    a cross-chapter one; preferred over `order.order` for display when
  *    present, since it's chapter-scoped and `order.order` is not),
  *    optional `target_href` (cross-chapter only; unused here — hub-client
@@ -92,7 +94,13 @@ export const CrossrefResolvedRef = ({
 }: NodeArgs<CustomInlineNode>) => {
     const plain = (node.plain_data ?? {}) as CrossrefResolvedRefPlainData;
     const identifier = (plain.identifier as string | undefined) ?? '';
-    const kind = (plain.kind as string | undefined) ?? '';
+    const rawKind = (plain.kind as string | undefined) ?? '';
+    // `@Fig-a` capitalizes the prefix's first letter (Q1 refPrefix's
+    // `upper` branch; GH #1319), as `render_resolved_ref` does.
+    const kind =
+        plain.label_upper === true
+            ? rawKind.charAt(0).toUpperCase() + rawKind.slice(1)
+            : rawKind;
     const resolved = plain.resolved === true;
     const order = plain.order as { section?: number[]; order?: number } | undefined;
     const number = order?.order;
@@ -107,6 +115,8 @@ export const CrossrefResolvedRef = ({
     let linkText: string;
     if (!resolved) {
         linkText = `?${identifier}?`;
+    } else if (displayNumber !== undefined && plain.cite_mode === 'suppress_author') {
+        linkText = `${displayNumber}`;
     } else if (displayNumber !== undefined) {
         linkText = `${kind} ${displayNumber}`;
     } else {

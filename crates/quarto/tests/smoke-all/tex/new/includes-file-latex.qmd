@@ -1,0 +1,16 @@
+---
+title: Include files
+format:
+  latex:
+    include-before-body: includes-file-before.tex
+    include-after-body: includes-file-after.tex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{document\}\s+\\maketitle\s+\\INBEFORE_FILE_MARK\s+Body\.\s+% a comment with 50% and \\INAFTER_FILE_MARK\s+\\end\{document\}'
+        - []
+---
+
+Body.

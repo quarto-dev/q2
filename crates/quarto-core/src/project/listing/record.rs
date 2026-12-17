@@ -251,7 +251,7 @@ fn diagnose_near_misses(value: &ConfigValue, diags: &mut Vec<DiagnosticMessage>)
 
 /// Optimal string alignment distance (Levenshtein + adjacent
 /// transposition counted once). Small inputs; O(len·len) is fine.
-fn osa_distance(a: &str, b: &str) -> usize {
+pub(super) fn osa_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     let (n, m) = (a.len(), b.len());

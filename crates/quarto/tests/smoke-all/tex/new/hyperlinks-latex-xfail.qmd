@@ -1,0 +1,20 @@
+---
+title: Hyperlinks
+format:
+  latex:
+    colorlinks: true
+    linkcolor: blue
+    urlcolor: red
+    citecolor: green
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Section~\\ref\{sec-target\}'
+        - []
+---
+
+# Target heading {#sec-target}
+
+An [external link](https://example.com/page?a=1&b=2), an autolink <https://example.org>, and a [section link](#sec-target). Also @sec-target.

@@ -1,5 +1,6 @@
 ---
 source: crates/quarto/tests/integration/lmd_snapshots.rs
+assertion_line: 292
 expression: md
 ---
 A Lua syntax error (left as written):
@@ -12,16 +13,15 @@ return {= a =} +
 A markdown error inside a fragment (left as written):
 
 ``` {.lmd .code-with-copy}
-return {=: This line mentions the groups' Unique IDs. :=}
+return {=: This line mentions the groups ' Unique IDs. :=}
 ```
 
-An unsupported node inside a fragment (left as written):
+An unsupported node inside a fragment (left as written; the shortcode is
+underlined, bd-onsqz7sv):
 
 ``` {.lmd .code-with-copy}
 return {=:
-| a | b |
-|---|---|
-| 1 | 2 |
+Version 2 is read with `meta.version` instead.
 :=}
 ```
 
@@ -47,5 +47,7 @@ An inline runtime error `nope()`{.lmd} and a wrong shape
 > ```
 
 Invalid cell options:
+
+An option of the wrong type:
 
 After everything.

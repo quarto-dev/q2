@@ -1,4 +1,4 @@
-// Q-2-57: a fenced code block's opening line takes one language word or one
+// Q-2-66: a fenced code block's opening line takes one language word or one
 // attribute list, not both. ```python {.marimo} gets a coded diagnostic whose
 // hint is the author's own list with the language folded in; shapes that are
 // not that mistake keep the generic parse error.
@@ -33,8 +33,8 @@ fn language_then_braces_gets_a_hint_in_both_forms() {
         "```python{.cls #id key=val}",
     ] {
         let diagnostics = diagnostics_for(&format!("{opening}\ncode\n```\n"));
-        let diag = first_with_code(&diagnostics, "Q-2-57")
-            .unwrap_or_else(|| panic!("no Q-2-57 for {opening:?}: {diagnostics:?}"));
+        let diag = first_with_code(&diagnostics, "Q-2-66")
+            .unwrap_or_else(|| panic!("no Q-2-66 for {opening:?}: {diagnostics:?}"));
         assert_eq!(
             diag.hints.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
             [
@@ -50,7 +50,7 @@ fn language_then_braces_gets_a_hint_in_both_forms() {
 fn braceless_attributes_keep_the_generic_error() {
     let diagnostics = diagnostics_for("```python .marimo\ncode\n```\n");
     assert!(
-        first_with_code(&diagnostics, "Q-2-57").is_none(),
+        first_with_code(&diagnostics, "Q-2-66").is_none(),
         "{diagnostics:?}"
     );
     assert!(!diagnostics.is_empty());
@@ -60,7 +60,7 @@ fn braceless_attributes_keep_the_generic_error() {
 fn two_identifiers_keep_the_generic_error() {
     let diagnostics = diagnostics_for("```python {#a #b}\ncode\n```\n");
     assert!(
-        first_with_code(&diagnostics, "Q-2-57").is_none(),
+        first_with_code(&diagnostics, "Q-2-66").is_none(),
         "{diagnostics:?}"
     );
 }

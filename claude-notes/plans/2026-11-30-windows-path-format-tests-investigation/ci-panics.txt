@@ -1,0 +1,151 @@
+# Path-format candidates from run 45647838335 (job 139323577507), head f92c962
+# Extracted: panic site + first assertion line per failing test
+### glob::expand::tests::a_literal_file_expands_to_itself @ crates\quarto-core\src\glob\expand.rs:429:9:
+        assertion `left == right` failed
+          left: []
+### glob::expand::tests::character_classes_expand @ crates\quarto-core\src\glob\expand.rs:408:9:
+        assertion `left == right` failed
+          left: []
+### glob::expand::tests::expands_a_glob_over_the_runtime @ crates\quarto-core\src\glob\expand.rs:381:9:
+        assertion `left == right` failed
+          left: []
+### glob::expand::tests::negation_subtracts @ crates\quarto-core\src\glob\expand.rs:397:9:
+        assertion `left == right` failed
+          left: []
+### glob::expand::tests::pruning_does_not_change_results @ crates\quarto-core\src\glob\expand.rs:480:9:
+        assertion `left == right` failed
+          left: 0
+### glob::expand::tests::recursive_glob_crosses_directories @ crates\quarto-core\src\glob\expand.rs:389:9:
+        assertion `left == right` failed
+          left: []
+### glob::expand::tests::results_are_sorted_and_deduplicated @ crates\quarto-core\src\glob\expand.rs:445:9:
+        assertion `left == right` failed
+          left: []
+### metadata_layers::tests::deepest_directory_layer_comes_last_and_carries_its_file @ crates\quarto-core\src\metadata_layers.rs:606:9:
+        assertion `left == right` failed
+          left: Some("C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpM34hlv\\a\\_metadata.yml")
+### metadata_layers::tests::layered_value_returns_the_highest_layer_that_sets_the_path @ crates\quarto-core\src\metadata_layers.rs:503:9:
+        assertion `left == right` failed
+          left: "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpB78YAY\\a\\b"
+### metadata_layers::tests::project_layer_carries_the_config_file @ crates\quarto-core\src\metadata_layers.rs:649:9:
+        assertion `left == right` failed
+          left: Some("C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpe6vdiO\\_quarto.yml")
+### metadata_layers::tests::single_file_project_reads_only_its_own_directory @ crates\quarto-core\src\metadata_layers.rs:591:9:
+        assertion `left == right` failed
+          left: Some("C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmptQOFVs\\a\\_metadata.yml")
+--
+### pandoc_filters::format_defaults::tests::test_reference_doc_path_forwarded @ crates\quarto-core\src\pandoc_filters\format_defaults.rs:957:9:
+        assertion `left == right` failed: the pivot-form Path value resolves against the project root
+          left: ["--reference-doc", "\\doc\\custom.docx", "--default-image-extension", "png"]
+### pandoc_filters::params::tests::test_top_level_literals @ crates\quarto-core\src\pandoc_filters\params.rs:783:9:
+        assertion failed: std::path::Path::new(results_file).is_absolute()
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### preview_out::tests::a_project_without_a_config_file_uses_the_document_directory @ crates\quarto-core\src\preview_out.rs:201:9:
+        assertion failed: out.path().starts_with(root.join("sub").join(PREVIEW_OUT_REL))
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### preview_out::tests::creates_under_the_discovered_project_and_cleans_up_on_drop @ crates\quarto-core\src\preview_out.rs:182:9:
+        "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpX8YPFN\\.quarto/preview-out\\4268fe7b-c95f-4326-bfea-d30d0d3dd235"
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+### engine_error_policy::knitr_document_execute_error_true_allows_plain_cell_error @ crates\quarto-core\tests\integration\engine_error_policy.rs:132:6:
+        document-level execute.error: true must allow the render to proceed under knitr too: "StageError { stage: \"engine-execution\", diagnostics: [DiagnosticMessage { code: None, title: \"Missing package: rmarkdown\", kind: Error, problem: None, details: [], hints: [], location: None }] }"
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+### filter_paths::missing_project_filter_names_the_declaration_resolved_path @ crates\quarto-core\tests\integration\filter_paths.rs:301:9:
+        the error must name the declaration-resolved path \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpzVgxM7\nope.lua, not \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpzVgxM7\sub\nope.lua; got: Error: Failed to read filter 'C:\Users\runneradmin\AppData\Local\Temp\.tmpzVgxM7\nope.lua': I/O error: The system cannot find the
+    
+--
+### metadata_layers::probe_in_the_project @ crates\quarto-core\tests\integration\metadata_layers.rs:175:5:
+        assertion `left == right` failed
+          left: Some("C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpx44y0X\\_quarto.yml")
+--
+### pandoc_request_books::a_book_below_the_vfs_root_keys_its_captures_from_that_root @ crates\quarto-core\tests\integration\pandoc_request_books.rs:831:5:
+        keyed from the VFS root
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::a_captured_figure_in_a_subdirectory_chapter_mounts_under_its_own_directory @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1213:5:
+        []
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::a_chapters_capture_shows_there_and_never_in_an_identical_cell_elsewhere @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1122:5:
+        chapter 2's recorded output
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::a_path_key_that_is_not_a_chapter_is_ignored_and_a_corrupt_one_degrades_that_chapter @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1351:10:
+        a diagnostic naming chapter two
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::chapter_scope_prefers_the_given_blob_and_falls_back_to_the_map @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1250:5:
+        {"blocks":[{"a":{"classes":[],"id":null,"kvs":[]},"c":[1,["one",[],[]],[{"c":"One","s":1,"t":"Str"}]],"s":0,"t":"Header"},{"c":[{"c":"Before.","s":3,"t":"Str"}],"s":2,"t":"Para"},{"a":{"classes":[5],"id":null,"kvs":[]},"c":[["",["{r}","code-with-copy"],[]],"SAME"],"s":4,"t":"CodeBlock"}],"meta":{"book":{"c":{"title":{"c"
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::engine_includes_in_a_capture_count_only_for_the_first_chapter @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1176:5:
+        chapter 1's include is seeded
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_books::the_resolver_reports_a_book_chapter_with_the_chapter_keys_in_book_order @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1498:5:
+        assertion `left == right` failed
+          left: ["D:/a/q2/q2/target/tmp/q2-r9-books-Y4kvqu/project/index.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-Y4kvqu/project/one.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-Y4kvqu/project/sub/two.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-Y4kvqu/project/partpage.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-Y4kvqu/project/titleonly.qm
+### pandoc_request_books::the_resolver_says_a_non_chapter_page_is_not_a_chapter_and_other_projects_have_no_book @ crates\quarto-core\tests\integration\pandoc_request_books.rs:1521:5:
+        assertion `left == right` failed
+          left: ["D:/a/q2/q2/target/tmp/q2-r9-books-qOgHtb/project/index.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-qOgHtb/project/one.qmd", "D:/a/q2/q2/target/tmp/q2-r9-books-qOgHtb/project/two.qmd"]
+### pandoc_request_execute::execute_applies_dirs_files_share_tree_argv_and_env @ crates\quarto-core\tests\integration\pandoc_request_execute.rs:203:5:
+        assertion `left == right` failed
+          left: ["-f", "json", "-t", "docx", "--data-dir", "\"C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpN1jmFZ\\root\\pandoc-share\\pandoc\\datadir\"", "-L", "\"C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpN1jmFZ\\root\\pandoc-share\\filters\\main.lua\"", "--resource-path", "/project", "-o", "/project/doc.docx", "--defaul
+### pandoc_request_execute::stage_runs_the_prepared_request_through_the_native_executor @ crates\quarto-core\tests\integration\pandoc_request_execute.rs:152:5:
+        assertion `left == right` failed
+          left: "\"C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpsCOtXG\\tmp\\pandoc-share\\pandoc\\datadir\""
+### pandoc_request_extension_filters::real_pandoc_loads_the_filter_from_the_request_alone @ crates\quarto-core\tests\integration\pandoc_request_extension_filters.rs:211:51:
+        called `Result::unwrap()` on an `Err` value: StripPrefixError(())
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_prepare::docx_request_matches_the_recorded_native_run @ crates\quarto-core\tests\integration\pandoc_request_prepare.rs:454:9:
+        assertion `left == right` failed: callouts: QUARTO_FILTER_PARAMS
+          left: Object {"active-filters": Object {"crossref": Bool(true), "jats_subarticle": Bool(false), "normalization": Bool(true)}, "crossref-apx-prefix": String("Appendix"), "crossref-apx-title": String("Appendix"), "crossref-cau-prefix": String("Caution"), "crossref-cau-title": String("Caution"), "crossref-ch-prefix": Stri
+### pandoc_request_prepare::epub_request_matches_the_recorded_native_run @ crates\quarto-core\tests\integration\pandoc_request_prepare.rs:454:9:
+        assertion `left == right` failed: callouts: QUARTO_FILTER_PARAMS
+          left: Object {"active-filters": Object {"crossref": Bool(true), "jats_subarticle": Bool(false), "normalization": Bool(true)}, "crossref-apx-prefix": String("Appendix"), "crossref-apx-title": String("Appendix"), "crossref-cau-prefix": String("Caution"), "crossref-cau-title": String("Caution"), "crossref-ch-prefix": Stri
+### pandoc_request_prepare::pptx_request_matches_the_recorded_native_run @ crates\quarto-core\tests\integration\pandoc_request_prepare.rs:454:9:
+        assertion `left == right` failed: callouts: QUARTO_FILTER_PARAMS
+          left: Object {"active-filters": Object {"crossref": Bool(true), "jats_subarticle": Bool(false), "normalization": Bool(true)}, "crossref-apx-prefix": String("Appendix"), "crossref-apx-title": String("Appendix"), "crossref-cau-prefix": String("Caution"), "crossref-cau-title": String("Caution"), "crossref-ch-prefix": Stri
+### pandoc_request_prepare::typst_request_matches_the_recorded_native_run @ crates\quarto-core\tests\integration\pandoc_request_prepare.rs:454:9:
+        assertion `left == right` failed: callouts: QUARTO_FILTER_PARAMS
+          left: Object {"active-filters": Object {"crossref": Bool(true), "jats_subarticle": Bool(false), "normalization": Bool(true)}, "crossref-apx-prefix": String("Appendix"), "crossref-apx-title": String("Appendix"), "crossref-cau-prefix": String("Caution"), "crossref-cau-title": String("Caution"), "crossref-ch-prefix": Stri
+### pandoc_request_projects::image_targets_equal_native_when_output_dir_differs @ crates\quarto-core\tests\integration\pandoc_request_projects.rs:115:51:
+        called `Result::unwrap()` on an `Err` value: StripPrefixError(())
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_projects::project_level_reference_doc_resolves_against_the_declaring_file @ crates\quarto-core\tests\integration\pandoc_request_projects.rs:210:5:
+        D:/a/q2/q2/target/tmp/q2-r7-projects-xzGgHh/ref.docx vs //?/D:/a/q2/q2/target/tmp/q2-r7-projects-xzGgHh/ref.docx
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### pandoc_request_projects::image_targets_equal_native_when_output_dir_is_the_project_dir @ crates\quarto-core\tests\integration\pandoc_request_projects.rs:115:51:
+        called `Result::unwrap()` on an `Err` value: StripPrefixError(())
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+### website_social_meta::data_uri_image_is_ignored_with_a_warning @ crates\quarto-core\tests\integration\website_social_meta.rs:93:13:
+        no output \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpKFgVuo\_site\index.html; got: ["C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpKFgVuo\\_site\\index.html"]
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### website_social_meta::site_one_matches_quarto_1 @ crates\quarto-core\tests\integration\website_social_meta.rs:93:13:
+        no output \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmp01cWav\_site\index.html; got: ["C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmp01cWav\\_site\\classy.html", "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmp01cWav\\_site\\explicit.html", "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmp01cWav\\_site\\index
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### website_social_meta::site_two_matches_quarto_1_with_recorded_divergences @ crates\quarto-core\tests\integration\website_social_meta.rs:71:5:
+        unexpected failures: pass1=[] pass2=[FileFailure { input: "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpt44r6k\\index.qmd", error: "Error [Q-5-7]: Resource copy failed\nCould not copy `C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpt44r6k\\site.png` to `C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpt44r6k\\_s
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### website_social_meta::without_site_url_image_tags_are_omitted_with_a_warning @ crates\quarto-core\tests\integration\website_social_meta.rs:93:13:
+        no output \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpLyycj3\_site\index.html; got: ["C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpLyycj3\\_site\\index.html", "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpLyycj3\\_site\\plain.html"]
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### website_social_meta::wrong_types_warn_and_are_ignored @ crates\quarto-core\tests\integration\website_social_meta.rs:93:13:
+        no output \\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpTX6Bnr\_site\index.html; got: ["C:\\Users\\runneradmin\\AppData\\Local\\Temp\\.tmpTX6Bnr\\_site\\index.html"]
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+### import_route::tests::every_fixture_reads_to_the_recorded_json_and_status @ crates\quarto-preview\src\import_route.rs:743:21:
+        assertion `left == right` failed: basic-docx: the qmd from a native run differs from expected.qmd
+          left: Some("---\nauthor: Ada Lovelace\ndate: 2026-09-30\ntitle: Basic import document\n---\n\n# First heading\n\nA paragraph with *emphasis*, **strong text**, `code` and a [link](https://example.com/page).\n\n## Second heading\n\n| Name  | Value |\n| ----- | ----: |\n| alpha | 1     |\n| beta  | 2     |\n\n::: {}\n\n![
+### route_tests::a_book_request_reaches_the_book_seam_with_every_capture @ crates\quarto-preview\src\route_tests.rs:769:5:
+        assertion `left == right` failed
+          left: "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\p9-test-FTOlW6\\one.qmd"
+### route_tests::pdf_is_inline_with_stats_and_the_typst_pdf_target @ crates\quarto-preview\src\route_tests.rs:327:5:
+        the request directory is under the project: "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\p9-test-OX4Gkc\\.quarto/preview-out\\2593e9c3-2bf6-4260-b540-06be68c43ce8"
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+### sandbox::tests::a_dot_dot_cannot_escape_the_allow_list @ crates\quarto-system-runtime\src\sandbox.rs:431:9:
+        assertion failed: policy.can_read(Path::new("/proj/sub/../a.md"))
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### sandbox::tests::can_read_is_allow_minus_deny @ crates\quarto-system-runtime\src\sandbox.rs:439:9:
+        assertion failed: policy.can_read(Path::new("/proj/a/b.lmd"))
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+### vfs::tests::test_vfs_clear_preserving_prefix @ crates\quarto-system-runtime\src\vfs.rs:713:9:
+        assertion failed: vfs.is_file(Path::new("/__quarto_resources__/bootstrap/scss/_variables.scss"))
+        note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

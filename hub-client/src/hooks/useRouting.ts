@@ -32,6 +32,7 @@ export interface UseRoutingOptions {
 export interface UseRoutingResult {
   /** The current route parsed from the URL */
   route: Route;
+  hash: string;
 
   /**
    * Navigate to the project selector.
@@ -74,6 +75,7 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
 
   // Parse initial route from URL
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
+  const [hash, setHash] = useState(window.location.hash);
 
   // Keep a ref to the callback to avoid re-registering the listener
   const onRouteChangeRef = useRef(onRouteChange);
@@ -84,7 +86,9 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
   // Listen for hashchange events (browser back/forward)
   useEffect(() => {
     const handleHashChange = () => {
-      const newRoute = parseHashRoute(window.location.hash);
+      const currentHash = window.location.hash;
+      setHash(currentHash);
+      const newRoute = parseHashRoute(currentHash);
       setRoute((prevRoute) => {
         // Only update if route actually changed (avoid unnecessary re-renders)
         if (routesEqual(prevRoute, newRoute)) {
@@ -103,7 +107,9 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
   // Also listen for popstate (handles some edge cases)
   useEffect(() => {
     const handlePopState = () => {
-      const newRoute = parseHashRoute(window.location.hash);
+      const currentHash = window.location.hash;
+      setHash(currentHash);
+      const newRoute = parseHashRoute(currentHash);
       setRoute((prevRoute) => {
         if (routesEqual(prevRoute, newRoute)) {
           return prevRoute;
@@ -120,12 +126,14 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
   const navigateToProjectSelector = useCallback((opts?: { replace?: boolean }) => {
     const newRoute: Route = { type: 'project-selector' };
     updateUrl(newRoute, { replace: opts?.replace });
+    setHash(window.location.hash);
     setRoute(newRoute);
   }, []);
 
   const navigateToProject = useCallback((projectId: string, opts?: { replace?: boolean }) => {
     const newRoute: Route = { type: 'project', projectId };
     updateUrl(newRoute, { replace: opts?.replace });
+    setHash(window.location.hash);
     setRoute(newRoute);
   }, []);
 
@@ -141,6 +149,7 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
       ...(opts?.anchor && { anchor: opts.anchor }),
     };
     updateUrl(newRoute, { replace: opts?.replace });
+    setHash(window.location.hash);
     setRoute(newRoute);
   }, []);
 
@@ -158,12 +167,14 @@ export function useRouting(options: UseRoutingOptions = {}): UseRoutingResult {
 
       // Always replace (don't add history entries for anchor changes)
       updateUrl(newRoute, { replace: true });
+      setHash(window.location.hash);
       return newRoute;
     });
   }, []);
 
   return {
     route,
+    hash,
     navigateToProjectSelector,
     navigateToProject,
     navigateToFile,

@@ -66,7 +66,7 @@ use crate::language::LanguageTerms;
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
 use crate::transforms::navigation_active::page_relative_source;
-use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html};
+use crate::transforms::navigation_href::{NavSurface, resolve_href_for_html, rewrite_config_text};
 use crate::transforms::{is_feature_disabled, resolve_website_bool};
 
 /// Fallback when the resolved language table has no `toggle-sidebar`
@@ -115,16 +115,26 @@ impl AstTransform for SecondaryNavRenderTransform {
         let toggle_label = LanguageTerms::from_meta(&ast.meta)
             .and_then(|terms| terms.get("toggle-sidebar").map(str::to_string))
             .unwrap_or_else(|| DEFAULT_TOGGLE_LABEL.to_string());
+        let landmarks = crate::language::landmark_labels(&ast.meta);
 
         let show_breadcrumbs = resolve_website_bool(&ast.meta, "bread-crumbs", true);
+
+        // Search button when the sidebar carries the search box
+        // (bd-6cme); `quarto-search.js` defines `window.quartoOpenSearch`.
+        let search_label =
+            crate::project::search::ui::sidebar_search_kind(&ast.meta, sidebar.search)
+                .map(|_| crate::project::search::ui::search_label(&ast.meta));
 
         let html = if show_breadcrumbs {
             let page_source = page_relative_source(ctx);
             let mut crumbs = breadcrumb_trail(&sidebar, &page_source);
-            // Crumb hrefs are sidebar hrefs, already resolved and
-            // diagnosed by sidebar rendering; resolve through the same
-            // helper but discard the duplicate diagnostics. Same
-            // reasoning as `BreadcrumbsRenderTransform`.
+            // Crumb hrefs and text are sidebar hrefs and text, already
+            // resolved and diagnosed by sidebar rendering; resolve
+            // through the same helpers but discard the duplicate
+            // diagnostics. Same reasoning as `BreadcrumbsRenderTransform`.
+            let surface = NavSurface::Sidebar {
+                id: sidebar.id.as_deref(),
+            };
             let mut discarded = Vec::new();
             for crumb in &mut crumbs {
                 if let Some(href) = crumb.href.as_mut() {
@@ -132,20 +142,29 @@ impl AstTransform for SecondaryNavRenderTransform {
                         href,
                         ctx.resource_resolver.as_ref(),
                         ctx.project_index.as_deref(),
-                        NavSurface::Sidebar {
-                            id: sidebar.id.as_deref(),
-                        },
+                        surface.clone(),
                         None,
+                        &mut discarded,
+                    );
+                }
+                if let Some(text) = crumb.text.as_mut() {
+                    rewrite_config_text(
+                        text,
+                        ctx.resource_resolver.as_ref(),
+                        ctx.project_index.as_deref(),
+                        &surface,
                         &mut discarded,
                     );
                 }
             }
             // No extra classes, and no trail-length gate — see the
             // comparison table in the module docs.
-            let breadcrumbs = breadcrumbs_to_html(&crumbs, &[]);
+            let breadcrumbs = breadcrumbs_to_html(&crumbs, &[], &landmarks.breadcrumbs);
             secondary_nav_to_html(
                 SecondaryNavContent::Breadcrumbs(&breadcrumbs),
                 &toggle_label,
+                search_label.as_deref(),
+                &landmarks.toolbar,
             )
         } else {
             // Q1 collapses the page title into the bar instead, and
@@ -154,8 +173,12 @@ impl AstTransform for SecondaryNavRenderTransform {
             let Some(title) = ast.meta.get("title") else {
                 return Ok(());
             };
-            let html =
-                secondary_nav_to_html(SecondaryNavContent::CollapsedTitle(title), &toggle_label);
+            let html = secondary_nav_to_html(
+                SecondaryNavContent::CollapsedTitle(title),
+                &toggle_label,
+                search_label.as_deref(),
+                &landmarks.toolbar,
+            );
             ast.meta.insert_path(
                 &["rendered", "navigation", "secondary-nav-collapsed-title"],
                 ConfigValue::new_bool(true, SourceInfo::generated(By::programmatic_config())),

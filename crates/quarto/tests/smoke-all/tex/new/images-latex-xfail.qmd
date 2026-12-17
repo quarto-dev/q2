@@ -1,0 +1,21 @@
+---
+title: Image attributes
+format: latex
+_quarto:
+  tests:
+    latex:
+      # Pandoc 3.12.1+ wraps figure alt text at 72 columns, so the alt text may
+      # span a line break; whitespace-tolerant on purpose (plan 5.1).
+      ensureFileRegexMatches:
+        -
+          - '\\includegraphics\[width=0\.5\\linewidth,height=\\textheight,keepaspectratio,alt=\{Alt\s+text\}\]\{img/elephant\.jpg\}'
+        - []
+---
+
+![Sized figure](img/elephant.jpg){#fig-sized width=50% fig-alt="Alt text"}
+
+![Fixed width](img/elephant.jpg){width=3in height=2in}
+
+![Left aligned](img/elephant.jpg){fig-align=left width=40%}
+
+Inline image ![](img/elephant.jpg){width=1cm} in text.

@@ -7,6 +7,7 @@ use crate::pandoc::ast_context::ASTContext;
 use crate::pandoc::block::{Block, Paragraph, Plain, RawBlock};
 use crate::pandoc::inline::{Inline, InlineAttr};
 use crate::pandoc::location::node_source_info_with_context;
+use crate::pandoc::treesitter_utils::code_span_helpers::raw_code_span_content;
 use crate::pandoc::treesitter_utils::html_block::{starts_block_html, starts_raw_text_element};
 use crate::pandoc::treesitter_utils::pandocnativeintermediate::PandocNativeIntermediate;
 use quarto_source_map::{FileId, SourceInfo};
@@ -31,7 +32,11 @@ pub fn process_paragraph(
         {
             // Attributes can appear in paragraphs (e.g., after math expressions)
             // They will be processed by postprocess.rs to create Spans
-            inlines.push(Inline::Attr(InlineAttr::new(attr, attr_source, attr_si)));
+            inlines.push(Inline::Attr(Box::new(InlineAttr::new(
+                attr,
+                attr_source,
+                attr_si,
+            ))));
         }
     }
 
@@ -57,11 +62,13 @@ pub fn process_paragraph(
                 }
             }
 
-            return PandocNativeIntermediate::IntermediateBlock(Block::RawBlock(RawBlock {
-                format: "html".to_string(),
-                text,
-                source_info,
-            }));
+            return PandocNativeIntermediate::IntermediateBlock(Block::RawBlock(Box::new(
+                RawBlock {
+                    format: "html".to_string(),
+                    text,
+                    source_info,
+                },
+            )));
         }
     }
 
@@ -117,6 +124,10 @@ fn paragraph_starts_block_html(inlines: &[Inline]) -> bool {
 /// so each break is emitted as a bare newline and everything else is copied
 /// verbatim. At the top level a soft break spans exactly the newline, which
 /// makes this a no-op there.
+///
+/// The one exception is an explicit raw HTML inline (`` `<hr />`{=html} ``):
+/// copying it would put the backticks and the `{=html}` attribute into the
+/// RawBlock, so its raw content is emitted instead (GH #1428).
 fn verbatim_text(node: &tree_sitter::Node, input_bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut pos = node.start_byte();
@@ -130,6 +141,12 @@ fn verbatim_text(node: &tree_sitter::Node, input_bytes: &[u8]) -> String {
         }
         match child.kind() {
             "pandoc_soft_break" | "pandoc_line_break" | "block_continuation" => out.push('\n'),
+            "pandoc_code_span" => match raw_html_content(&child, input_bytes) {
+                Some(text) => out.push_str(&text),
+                None => out.push_str(&String::from_utf8_lossy(
+                    &input_bytes[child.start_byte()..child.end_byte()],
+                )),
+            },
             _ => out.push_str(&String::from_utf8_lossy(
                 &input_bytes[child.start_byte()..child.end_byte()],
             )),
@@ -141,6 +158,18 @@ fn verbatim_text(node: &tree_sitter::Node, input_bytes: &[u8]) -> String {
     }
 
     out.trim().to_string()
+}
+
+/// An explicit raw HTML code span's content, keeping the whitespace that the
+/// grammar folds into the span's opening delimiter (`` <a> `<b>`{=html} ``).
+fn raw_html_content(node: &tree_sitter::Node, input_bytes: &[u8]) -> Option<String> {
+    let text = raw_code_span_content(node, input_bytes, "html")?;
+    let leading = input_bytes[node.byte_range()]
+        .iter()
+        .take_while(|b| b.is_ascii_whitespace())
+        .count();
+    let leading = String::from_utf8_lossy(&input_bytes[node.start_byte()..][..leading]);
+    Some(format!("{leading}{text}"))
 }
 
 /// Does this paragraph open a raw-text element (`<pre>`, `<script>`, …)?
@@ -258,11 +287,11 @@ fn split_html_block_runs(inlines: &[Inline], paragraph_si: &SourceInfo) -> Vec<B
             .collect::<Vec<_>>()
             .join("\n");
         let source_info = span_of(run.iter().map(|i| i.source_info()), fallback);
-        out.push(Block::RawBlock(RawBlock {
+        out.push(Block::RawBlock(Box::new(RawBlock {
             format: "html".to_string(),
             text,
             source_info,
-        }));
+        })));
         run.clear();
     }
 

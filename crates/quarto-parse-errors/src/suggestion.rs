@@ -195,13 +195,31 @@ fn language_with_attributes(input: &[u8], error_offset: usize) -> Suggestion {
 
     let class_word = format!(".{word}");
     let code_block = in_accepted_order(&tokens, Some(&class_word)).join(" ");
+    // An executable cell takes its options from `#|` lines in the body, not
+    // key-values in the header (Q-2-36), so they move there.
+    let (header, options): (Vec<_>, Vec<_>) = in_accepted_order(&tokens, None)
+        .into_iter()
+        .partition(|t| t.starts_with(['#', '.']));
     let cell = std::iter::once(word)
-        .chain(in_accepted_order(&tokens, None))
+        .chain(header)
         .collect::<Vec<_>>()
         .join(" ");
+    let cell_options = if options.is_empty() {
+        String::new()
+    } else {
+        let lines = options
+            .iter()
+            .map(|kv| {
+                let (key, value) = kv.split_once('=').unwrap_or((kv, ""));
+                format!("`#| {key}: {value}`")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(" with {lines} at the top of its body")
+    };
     Suggestion::HintAt {
         hint: format!(
-            "Put the language inside the braces: `{{{code_block}}}` for a code block, or `{{{cell}}}` for an executable cell."
+            "Put the language inside the braces: `{{{code_block}}}` for a code block, or `{{{cell}}}`{cell_options} for an executable cell."
         ),
         start: list_start,
         end: list_start + close + 1,
@@ -410,7 +428,9 @@ mod tests {
             "{h}"
         );
         assert!(
-            h.contains("`{python #id .cls key=val}` for an executable cell"),
+            h.contains(
+                "`{python #id .cls}` with `#| key: val` at the top of its body for an executable cell"
+            ),
             "{h}"
         );
     }
@@ -436,6 +456,18 @@ mod tests {
     fn language_hint_keeps_quoted_values() {
         let (h, _) = hint_and_span(language_hint(r#"```python {title="a b" .c}"#));
         assert!(h.contains(r#"`{.python .c title="a b"}`"#), "{h}");
+        assert!(h.contains(r#"`{python .c}` with `#| title: "a b"`"#), "{h}");
+    }
+
+    #[test]
+    fn cell_hint_moves_every_key_value_into_the_body() {
+        let (h, _) = hint_and_span(language_hint("```r {echo=false .x fig-cap=\"A\"}"));
+        assert!(
+            h.contains(
+                "`{r .x}` with `#| echo: false`, `#| fig-cap: \"A\"` at the top of its body"
+            ),
+            "{h}"
+        );
     }
 
     #[test]

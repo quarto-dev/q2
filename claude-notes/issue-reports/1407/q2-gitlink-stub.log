@@ -1,0 +1,983 @@
+Running pre-render script: sh prepare.sh
+Rendering project: /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site (type: default)
+Warning: [Q-5-54] `quarto-required: ">=1.9"` admits both Quarto 1 and Quarto 2
+   ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_quarto.yml:8:18 ]
+   │
+ 8 │ quarto-required: ">=1.9"
+   │                  ───┬───  
+   │                     ╰───── The range in `_quarto.yml` does not say which major version this project is written for, so both Quarto 1 and Quarto 2 will render it.
+───╯
+ℹ For a Quarto 2 project, write `quarto-required: "^2"`; for a Quarto 1 project, a range below 2, such as `"^1.7"`?
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:19:12 ]
+    │
+ 19 │         - "^(%x+)$"
+    │            ───┬──┬┬  
+    │               ╰────── Could not parse '^(%x+)$' as markdown
+    │                  ││  
+    │                  ╰─── This is the opening '$' mark.
+    │                   │  
+    │                   ╰── I reached the end of the block before finding a closing '$' for the inline math.
+────╯
+ℹ [Q-2-23] Unclosed Inline Math
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:20:12 ]
+    │
+ 20 │         - "([^/]+/[^/@]+)@(%x+)"
+    │            ──────────┬────┬────  
+    │                      │    ╰────── unexpected character or token here
+    │                      │           
+    │                      ╰─────────── Could not parse '([^/]+/[^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:21:12 ]
+    │
+ 21 │         - "([^/@]+)@(%x+)"
+    │            ───────┬─┬────  
+    │                   │ ╰────── unexpected character or token here
+    │                   │        
+    │                   ╰──────── Could not parse '([^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:22:14 ]
+    │
+ 22 │       user: "@(%w[%w%-]*)"
+    │              ─┬────┬─────  
+    │               ╰──────────── unexpected character or token here
+    │                    │       
+    │                    ╰─────── Could not parse '@(%w[%w%-]*)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:24:15 ]
+    │
+ 24 │       issue: "/{repo}/issues/{number}"
+    │               ────┬──────┬───────┬───  
+    │                   ╰──────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │       │     
+    │                          │       ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │             
+    │                          ╰───────────── Could not parse '/{repo}/issues/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:25:23 ]
+    │
+ 25 │       merge-request: "/{repo}/pull/{number}"
+    │                       ────┬─────┬──────┬───  
+    │                           ╰────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                 │      │     
+    │                                 │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                 │            
+    │                                 ╰──────────── Could not parse '/{repo}/pull/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:26:14 ]
+    │
+ 26 │       pull: "/{repo}/pull/{number}"
+    │              ────┬─────┬──────┬───  
+    │                  ╰────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                        │      │     
+    │                        │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                        │            
+    │                        ╰──────────── Could not parse '/{repo}/pull/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:27:16 ]
+    │
+ 27 │       commit: "/{repo}/commit/{sha}"
+    │                ────┬─────┬──────┬──  
+    │                    ╰───────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │      │    
+    │                          │      ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │           
+    │                          ╰─────────── Could not parse '/{repo}/commit/{sha}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:28:14 ]
+    │
+ 28 │       user: "/{username}"
+    │              ─────┬┬────  
+    │                   │╰────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                   │       
+    │                   ╰─────── Could not parse '/{username}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:31:18 ]
+    │
+ 31 │         issues: "/{repo}/issues"
+    │                  ────┬──┬──────  
+    │                      ╰─────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                         │        
+    │                         ╰──────── Could not parse '/{repo}/issues' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:32:25 ]
+    │
+ 32 │         pull-requests: "/{repo}/pulls"
+    │                         ────┬─┬──────  
+    │                             ╰────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                               │        
+    │                               ╰──────── Could not parse '/{repo}/pulls' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:33:20 ]
+    │
+ 33 │         releases: "/{repo}/releases"
+    │                    ────┬───┬───────  
+    │                        ╰───────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                            │         
+    │                            ╰───────── Could not parse '/{repo}/releases' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:34:23 ]
+    │
+ 34 │         discussions: "/{repo}/discussions"
+    │                       ────┬────┬─────────  
+    │                           ╰──────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                │           
+    │                                ╰─────────── Could not parse '/{repo}/discussions' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:35:16 ]
+    │
+ 35 │         star: "/{repo}"
+    │                ───┬┬──  
+    │                   │╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                   │     
+    │                   ╰───── Could not parse '/{repo}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:36:16 ]
+    │
+ 36 │         fork: "/{repo}/fork"
+    │                ────┬─┬─────  
+    │                    ╰───────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                      │       
+    │                      ╰─────── Could not parse '/{repo}/fork' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:37:21 ]
+    │
+ 37 │       sponsor-url: "{base-url}/sponsors/{username}?o=esb"
+    │                     ─────┬────────────┬──────┬──────────  
+    │                          ╰──────────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                       │      │            
+    │                                       │      ╰──────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                       │                   
+    │                                       ╰─────────────────── Could not parse '{base-url}/sponsors/{username}?o=esb' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:39:20 ]
+    │
+ 39 │         endpoint: "https://api.github.com/repos/{repo}"
+    │                    ─────────────────┬──────────────┬──  
+    │                                     │              ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                     │                   
+    │                                     ╰─────────────────── Could not parse 'https://api.github.com/repos/{repo}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:59:12 ]
+    │
+ 59 │         - "^(%x+)$"
+    │            ───┬──┬┬  
+    │               ╰────── Could not parse '^(%x+)$' as markdown
+    │                  ││  
+    │                  ╰─── This is the opening '$' mark.
+    │                   │  
+    │                   ╰── I reached the end of the block before finding a closing '$' for the inline math.
+────╯
+ℹ [Q-2-23] Unclosed Inline Math
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:60:12 ]
+    │
+ 60 │         - "([^/]+/[^/@]+)@(%x+)"
+    │            ──────────┬────┬────  
+    │                      │    ╰────── unexpected character or token here
+    │                      │           
+    │                      ╰─────────── Could not parse '([^/]+/[^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:61:12 ]
+    │
+ 61 │         - "([^/@]+)@(%x+)"
+    │            ───────┬─┬────  
+    │                   │ ╰────── unexpected character or token here
+    │                   │        
+    │                   ╰──────── Could not parse '([^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:62:14 ]
+    │
+ 62 │       user: "@(%w[%w%-%._]*)"
+    │              ─┬─────┬───────  
+    │               ╰─────────────── unexpected character or token here
+    │                     │         
+    │                     ╰───────── Could not parse '@(%w[%w%-%._]*)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:64:15 ]
+    │
+ 64 │       issue: "/{repo}/-/issues/{number}"
+    │               ────┬───────┬────────┬───  
+    │                   ╰────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                           │        │     
+    │                           │        ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                           │              
+    │                           ╰────────────── Could not parse '/{repo}/-/issues/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:65:23 ]
+    │
+ 65 │       merge-request: "/{repo}/-/merge_requests/{number}"
+    │                       ────┬───────────┬────────────┬───  
+    │                           ╰────────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                       │            │     
+    │                                       │            ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                       │                  
+    │                                       ╰────────────────── Could not parse '/{repo}/-/merge_requests/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:66:14 ]
+    │
+ 66 │       pull: "/{repo}/-/merge_requests/{number}"
+    │              ────┬───────────┬────────────┬───  
+    │                  ╰────────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                              │            │     
+    │                              │            ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                              │                  
+    │                              ╰────────────────── Could not parse '/{repo}/-/merge_requests/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:67:16 ]
+    │
+ 67 │       commit: "/{repo}/-/commit/{sha}"
+    │                ────┬──────┬───────┬──  
+    │                    ╰─────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                           │       │    
+    │                           │       ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                           │            
+    │                           ╰──────────── Could not parse '/{repo}/-/commit/{sha}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:68:14 ]
+    │
+ 68 │       user: "/{username}"
+    │              ─────┬┬────  
+    │                   │╰────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                   │       
+    │                   ╰─────── Could not parse '/{username}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:73:18 ]
+    │
+ 73 │         issues: "/{repo}/-/issues"
+    │                  ────┬───┬───────  
+    │                      ╰───────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │         
+    │                          ╰───────── Could not parse '/{repo}/-/issues' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:74:25 ]
+    │
+ 74 │         pull-requests: "/{repo}/-/merge_requests"
+    │                         ────┬───────┬───────────  
+    │                             ╰───────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                     │             
+    │                                     ╰───────────── Could not parse '/{repo}/-/merge_requests' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:75:20 ]
+    │
+ 75 │         releases: "/{repo}/-/releases"
+    │                    ────┬────┬────────  
+    │                        ╰─────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                             │          
+    │                             ╰────────── Could not parse '/{repo}/-/releases' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:76:16 ]
+    │
+ 76 │         star: "/{repo}"
+    │                ───┬┬──  
+    │                   │╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                   │     
+    │                   ╰───── Could not parse '/{repo}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:77:16 ]
+    │
+ 77 │         fork: "/{repo}/-/forks/new"
+    │                ────┬────┬─────────  
+    │                    ╰──────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                         │           
+    │                         ╰─────────── Could not parse '/{repo}/-/forks/new' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:79:20 ]
+    │
+ 79 │         endpoint: "{base-url}/api/v4/projects/{repo-encoded}"
+    │                    ─────┬──────────────┬─────────────┬──────  
+    │                         ╰───────────────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                        │             │        
+    │                                        │             ╰──────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                                        │                      
+    │                                        ╰────────────────────── Could not parse '{base-url}/api/v4/projects/{repo-encoded}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:94:12 ]
+    │
+ 94 │         - "^(%x+)$"
+    │            ───┬──┬┬  
+    │               ╰────── Could not parse '^(%x+)$' as markdown
+    │                  ││  
+    │                  ╰─── This is the opening '$' mark.
+    │                   │  
+    │                   ╰── I reached the end of the block before finding a closing '$' for the inline math.
+────╯
+ℹ [Q-2-23] Unclosed Inline Math
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:95:12 ]
+    │
+ 95 │         - "([^/]+/[^/@]+)@(%x+)"
+    │            ──────────┬────┬────  
+    │                      │    ╰────── unexpected character or token here
+    │                      │           
+    │                      ╰─────────── Could not parse '([^/]+/[^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:96:12 ]
+    │
+ 96 │         - "([^/@]+)@(%x+)"
+    │            ───────┬─┬────  
+    │                   │ ╰────── unexpected character or token here
+    │                   │        
+    │                   ╰──────── Could not parse '([^/@]+)@(%x+)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:97:14 ]
+    │
+ 97 │       user: "@(%w[%w%-%._]*)"
+    │              ─┬─────┬───────  
+    │               ╰─────────────── unexpected character or token here
+    │                     │         
+    │                     ╰───────── Could not parse '@(%w[%w%-%._]*)' as markdown
+────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+    ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:99:15 ]
+    │
+ 99 │       issue: "/{repo}/issues/{number}"
+    │               ────┬──────┬───────┬───  
+    │                   ╰──────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │       │     
+    │                          │       ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+    │                          │             
+    │                          ╰───────────── Could not parse '/{repo}/issues/{number}' as markdown
+────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:100:23 ]
+     │
+ 100 │       merge-request: "/{repo}/pulls/{number}"
+     │                       ────┬──────┬──────┬───  
+     │                           ╰─────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                  │      │     
+     │                                  │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                  │            
+     │                                  ╰──────────── Could not parse '/{repo}/pulls/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:101:14 ]
+     │
+ 101 │       pull: "/{repo}/pulls/{number}"
+     │              ────┬──────┬──────┬───  
+     │                  ╰─────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │      │     
+     │                         │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │            
+     │                         ╰──────────── Could not parse '/{repo}/pulls/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:102:16 ]
+     │
+ 102 │       commit: "/{repo}/commit/{sha}"
+     │                ────┬─────┬──────┬──  
+     │                    ╰───────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │      │    
+     │                          │      ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │           
+     │                          ╰─────────── Could not parse '/{repo}/commit/{sha}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:103:14 ]
+     │
+ 103 │       user: "/{username}"
+     │              ─────┬┬────  
+     │                   │╰────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │       
+     │                   ╰─────── Could not parse '/{username}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:106:18 ]
+     │
+ 106 │         issues: "/{repo}/issues"
+     │                  ────┬──┬──────  
+     │                      ╰─────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │        
+     │                         ╰──────── Could not parse '/{repo}/issues' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:107:25 ]
+     │
+ 107 │         pull-requests: "/{repo}/pulls"
+     │                         ────┬─┬──────  
+     │                             ╰────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                               │        
+     │                               ╰──────── Could not parse '/{repo}/pulls' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:108:20 ]
+     │
+ 108 │         releases: "/{repo}/releases"
+     │                    ────┬───┬───────  
+     │                        ╰───────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                            │         
+     │                            ╰───────── Could not parse '/{repo}/releases' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:109:16 ]
+     │
+ 109 │         star: "/{repo}"
+     │                ───┬┬──  
+     │                   │╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │     
+     │                   ╰───── Could not parse '/{repo}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:110:16 ]
+     │
+ 110 │         fork: "/{repo}/fork"
+     │                ────┬─┬─────  
+     │                    ╰───────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                      │       
+     │                      ╰─────── Could not parse '/{repo}/fork' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:112:20 ]
+     │
+ 112 │         endpoint: "{base-url}/api/v1/repos/{repo}"
+     │                    ─────┬─────────┬───────────┬──  
+     │                         ╰────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                   │           │    
+     │                                   │           ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                   │                
+     │                                   ╰──────────────── Could not parse '{base-url}/api/v1/repos/{repo}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:127:12 ]
+     │
+ 127 │         - "^(%x+)$"
+     │            ───┬──┬┬  
+     │               ╰────── Could not parse '^(%x+)$' as markdown
+     │                  ││  
+     │                  ╰─── This is the opening '$' mark.
+     │                   │  
+     │                   ╰── I reached the end of the block before finding a closing '$' for the inline math.
+─────╯
+ℹ [Q-2-23] Unclosed Inline Math
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:128:12 ]
+     │
+ 128 │         - "([^/]+/[^/@]+)@(%x+)"
+     │            ──────────┬────┬────  
+     │                      │    ╰────── unexpected character or token here
+     │                      │           
+     │                      ╰─────────── Could not parse '([^/]+/[^/@]+)@(%x+)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:129:12 ]
+     │
+ 129 │         - "([^/@]+)@(%x+)"
+     │            ───────┬─┬────  
+     │                   │ ╰────── unexpected character or token here
+     │                   │        
+     │                   ╰──────── Could not parse '([^/@]+)@(%x+)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:130:14 ]
+     │
+ 130 │       user: "@(%w[%w%-%._]*)"
+     │              ─┬─────┬───────  
+     │               ╰─────────────── unexpected character or token here
+     │                     │         
+     │                     ╰───────── Could not parse '@(%w[%w%-%._]*)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:132:15 ]
+     │
+ 132 │       issue: "/{repo}/issues/{number}"
+     │               ────┬──────┬───────┬───  
+     │                   ╰──────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │       │     
+     │                          │       ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │             
+     │                          ╰───────────── Could not parse '/{repo}/issues/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:133:23 ]
+     │
+ 133 │       merge-request: "/{repo}/pulls/{number}"
+     │                       ────┬──────┬──────┬───  
+     │                           ╰─────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                  │      │     
+     │                                  │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                  │            
+     │                                  ╰──────────── Could not parse '/{repo}/pulls/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:134:14 ]
+     │
+ 134 │       pull: "/{repo}/pulls/{number}"
+     │              ────┬──────┬──────┬───  
+     │                  ╰─────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │      │     
+     │                         │      ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │            
+     │                         ╰──────────── Could not parse '/{repo}/pulls/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:135:16 ]
+     │
+ 135 │       commit: "/{repo}/commit/{sha}"
+     │                ────┬─────┬──────┬──  
+     │                    ╰───────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │      │    
+     │                          │      ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │           
+     │                          ╰─────────── Could not parse '/{repo}/commit/{sha}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:136:14 ]
+     │
+ 136 │       user: "/{username}"
+     │              ─────┬┬────  
+     │                   │╰────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │       
+     │                   ╰─────── Could not parse '/{username}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:139:18 ]
+     │
+ 139 │         issues: "/{repo}/issues"
+     │                  ────┬──┬──────  
+     │                      ╰─────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │        
+     │                         ╰──────── Could not parse '/{repo}/issues' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:140:25 ]
+     │
+ 140 │         pull-requests: "/{repo}/pulls"
+     │                         ────┬─┬──────  
+     │                             ╰────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                               │        
+     │                               ╰──────── Could not parse '/{repo}/pulls' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:141:20 ]
+     │
+ 141 │         releases: "/{repo}/releases"
+     │                    ────┬───┬───────  
+     │                        ╰───────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                            │         
+     │                            ╰───────── Could not parse '/{repo}/releases' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:142:16 ]
+     │
+ 142 │         star: "/{repo}"
+     │                ───┬┬──  
+     │                   │╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │     
+     │                   ╰───── Could not parse '/{repo}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:143:16 ]
+     │
+ 143 │         fork: "/{repo}/fork"
+     │                ────┬─┬─────  
+     │                    ╰───────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                      │       
+     │                      ╰─────── Could not parse '/{repo}/fork' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:145:20 ]
+     │
+ 145 │         endpoint: "{base-url}/api/v1/repos/{repo}"
+     │                    ─────┬─────────┬───────────┬──  
+     │                         ╰────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                   │           │    
+     │                                   │           ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                   │                
+     │                                   ╰──────────────── Could not parse '{base-url}/api/v1/repos/{repo}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:160:12 ]
+     │
+ 160 │         - "^(%x+)$"
+     │            ───┬──┬┬  
+     │               ╰────── Could not parse '^(%x+)$' as markdown
+     │                  ││  
+     │                  ╰─── This is the opening '$' mark.
+     │                   │  
+     │                   ╰── I reached the end of the block before finding a closing '$' for the inline math.
+─────╯
+ℹ [Q-2-23] Unclosed Inline Math
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:161:12 ]
+     │
+ 161 │         - "([^/]+/[^/@]+)@(%x+)"
+     │            ──────────┬────┬────  
+     │                      │    ╰────── unexpected character or token here
+     │                      │           
+     │                      ╰─────────── Could not parse '([^/]+/[^/@]+)@(%x+)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:162:12 ]
+     │
+ 162 │         - "([^/@]+)@(%x+)"
+     │            ───────┬─┬────  
+     │                   │ ╰────── unexpected character or token here
+     │                   │        
+     │                   ╰──────── Could not parse '([^/@]+)@(%x+)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:163:14 ]
+     │
+ 163 │       user: "@([%l%d][%l%d%-_]*)"
+     │              ─┬───────┬─────────  
+     │               ╰─────────────────── unexpected character or token here
+     │                       │           
+     │                       ╰─────────── Could not parse '@([%l%d][%l%d%-_]*)' as markdown
+─────╯
+ℹ Parse error
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:165:15 ]
+     │
+ 165 │       issue: "/{repo}/issues/{number}"
+     │               ────┬──────┬───────┬───  
+     │                   ╰──────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │       │     
+     │                          │       ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │             
+     │                          ╰───────────── Could not parse '/{repo}/issues/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:166:23 ]
+     │
+ 166 │       merge-request: "/{repo}/pull-requests/{number}"
+     │                       ────┬──────────┬──────────┬───  
+     │                           ╰─────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                      │          │     
+     │                                      │          ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                      │                
+     │                                      ╰──────────────── Could not parse '/{repo}/pull-requests/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:167:14 ]
+     │
+ 167 │       pull: "/{repo}/pull-requests/{number}"
+     │              ────┬──────────┬──────────┬───  
+     │                  ╰─────────────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                             │          │     
+     │                             │          ╰───── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                             │                
+     │                             ╰──────────────── Could not parse '/{repo}/pull-requests/{number}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:168:16 ]
+     │
+ 168 │       commit: "/{repo}/commits/{sha}"
+     │                ────┬─────┬───────┬──  
+     │                    ╰────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │       │    
+     │                          │       ╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                          │            
+     │                          ╰──────────── Could not parse '/{repo}/commits/{sha}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:169:14 ]
+     │
+ 169 │       user: "/{username}"
+     │              ─────┬┬────  
+     │                   │╰────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │       
+     │                   ╰─────── Could not parse '/{username}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:174:18 ]
+     │
+ 174 │         issues: "/{repo}/issues"
+     │                  ────┬──┬──────  
+     │                      ╰─────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                         │        
+     │                         ╰──────── Could not parse '/{repo}/issues' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:175:25 ]
+     │
+ 175 │         pull-requests: "/{repo}/pull-requests"
+     │                         ────┬─────┬──────────  
+     │                             ╰────────────────── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                                   │            
+     │                                   ╰──────────── Could not parse '/{repo}/pull-requests' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Warning: [Q-1-20] Failed to parse metadata value as markdown
+     ╭─[ /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site/_extensions/gitlink/_modules/platforms.lua[pandoc.read, line 81]:176:16 ]
+     │
+ 176 │         star: "/{repo}"
+     │                ───┬┬──  
+     │                   │╰──── Curly braces are reserved for attribute syntax in Quarto markdown. To write literal braces, escape them as `\{...\}`. If you meant to attach an attribute, use `.class` / `#id` / `key="value"` syntax, e.g. `[text]{.class}`.
+     │                   │     
+     │                   ╰───── Could not parse '/{repo}' as markdown
+─────╯
+ℹ [Q-2-41] Curly braces are reserved for attribute syntax
+ℹ Add the `!str` tag to treat this as a plain string, or fix the markdown syntax
+
+Rendered 1 of 1 files to /Users/cscheid/rooms/room-2/q2/claude-notes/issue-reports/1407/repro/gitlink-site — 75 warnings
+Running post-render script: rm -rf _extensions

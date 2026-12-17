@@ -1,0 +1,9 @@
+---
+title: Hello
+format:
+  dashboard:
+    logo: logo.svg
+    logo-alt: Logo
+---
+
+Hello.

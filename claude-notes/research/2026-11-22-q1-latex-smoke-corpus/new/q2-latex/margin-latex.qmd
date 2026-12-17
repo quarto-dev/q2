@@ -1,0 +1,30 @@
+---
+title: Margin content
+format: latex
+reference-location: margin
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage\{sidenotes\}'
+          - '\\usepackage\{marginnote\}'
+          - '\\usepackage\[left=1in,marginparwidth=[0-9.]+in,textwidth=[0-9.]+in,marginparsep=0\.3in\]\{geometry\}'
+          - 'Text with a note\.\\sidenote\{\\footnotesize MARGIN\\_NOTE\\_TEXT\}'
+          - '\\marginnote\{\\begin\{footnotesize\}\s+MARGIN\\_DIV\\_TEXT\s+\\end\{footnotesize\}\}'
+          - '\\begin\{marginfigure\}'
+          - '\\caption\{\\label\{fig-mar\}Margin figure caption\}'
+          - '\\end\{marginfigure\}'
+        -
+          - '\\footnote\{'
+---
+
+Text with a note.[^1]
+
+[^1]: MARGIN_NOTE_TEXT
+
+::: {.column-margin}
+MARGIN_DIV_TEXT
+:::
+
+![Margin figure caption](img/elephant.jpg){.column-margin #fig-mar}

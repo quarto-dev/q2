@@ -25,6 +25,14 @@ pub enum FormatIdentifier {
     Html,
     /// PDF output (requires Pandoc + LaTeX)
     Pdf,
+    /// LaTeX source (`.tex`), written with Pandoc's `latex` writer. Defined by plan 2.2 of
+    /// the TeX output epic; not admitted until plan 3.2 (`is_pandoc_hybrid` is false).
+    Latex,
+    /// Beamer slides (a LaTeX class), PDF by default. Defined by plan 2.2, admitted by plan 7.2.
+    Beamer,
+    /// ConTeXt source (`.tex`), written with Pandoc's `context` writer. Defined by plan 2.2;
+    /// not admitted yet.
+    Context,
     /// Word document (requires Pandoc)
     Docx,
     /// PowerPoint presentation (requires Pandoc)
@@ -35,6 +43,10 @@ pub enum FormatIdentifier {
     Typst,
     /// RevealJS slides (native Rust pipeline)
     Revealjs,
+    /// Dashboard (native Rust pipeline): Bootstrap HTML laid out as bslib
+    /// pages, rows/columns and cards. Q1 `format-dashboard.ts`; plan
+    /// `claude-notes/plans/2026-11-03-dashboard-format-port.md`.
+    Dashboard,
     /// GitHub-flavored Markdown
     Gfm,
     /// CommonMark
@@ -158,16 +170,85 @@ pub enum FormatIdentifier {
 }
 
 impl FormatIdentifier {
+    /// Every variant, in declaration order (used by exhaustive table tests).
+    pub const ALL: &'static [FormatIdentifier] = &[
+        FormatIdentifier::Html,
+        FormatIdentifier::Pdf,
+        FormatIdentifier::Latex,
+        FormatIdentifier::Beamer,
+        FormatIdentifier::Context,
+        FormatIdentifier::Docx,
+        FormatIdentifier::Pptx,
+        FormatIdentifier::Epub,
+        FormatIdentifier::Typst,
+        FormatIdentifier::Revealjs,
+        FormatIdentifier::Dashboard,
+        FormatIdentifier::Gfm,
+        FormatIdentifier::CommonMark,
+        FormatIdentifier::Odt,
+        FormatIdentifier::Opendocument,
+        FormatIdentifier::Rtf,
+        FormatIdentifier::Fb2,
+        FormatIdentifier::Plain,
+        FormatIdentifier::Rst,
+        FormatIdentifier::Org,
+        FormatIdentifier::Muse,
+        FormatIdentifier::Ms,
+        FormatIdentifier::Man,
+        FormatIdentifier::Texinfo,
+        FormatIdentifier::Tei,
+        FormatIdentifier::Zimwiki,
+        FormatIdentifier::Dokuwiki,
+        FormatIdentifier::Haddock,
+        FormatIdentifier::Json,
+        FormatIdentifier::Native,
+        FormatIdentifier::Icml,
+        FormatIdentifier::Jira,
+        FormatIdentifier::Mediawiki,
+        FormatIdentifier::Xwiki,
+        FormatIdentifier::Textile,
+        FormatIdentifier::Docbook,
+        FormatIdentifier::Docbook4,
+        FormatIdentifier::Docbook5,
+        FormatIdentifier::Markdown,
+        FormatIdentifier::MarkdownStrict,
+        FormatIdentifier::MarkdownPhpExtra,
+        FormatIdentifier::MarkdownGithub,
+        FormatIdentifier::MarkdownMmd,
+        FormatIdentifier::Markua,
+        FormatIdentifier::CommonmarkX,
+        FormatIdentifier::Djot,
+        FormatIdentifier::T2t,
+        FormatIdentifier::Xml,
+        FormatIdentifier::Ansi,
+        FormatIdentifier::Vimdoc,
+        FormatIdentifier::Bbcode,
+        FormatIdentifier::BbcodeSteam,
+        FormatIdentifier::BbcodePhpbb,
+        FormatIdentifier::BbcodeFluxbb,
+        FormatIdentifier::BbcodeHubzilla,
+        FormatIdentifier::BbcodeXenforo,
+        FormatIdentifier::Chunkedhtml,
+        FormatIdentifier::S5,
+        FormatIdentifier::Dzslides,
+        FormatIdentifier::Slidy,
+        FormatIdentifier::Slideous,
+    ];
+
     /// Get the format name as a string
     pub fn as_str(&self) -> &'static str {
         match self {
             FormatIdentifier::Html => "html",
             FormatIdentifier::Pdf => "pdf",
+            FormatIdentifier::Latex => "latex",
+            FormatIdentifier::Beamer => "beamer",
+            FormatIdentifier::Context => "context",
             FormatIdentifier::Docx => "docx",
             FormatIdentifier::Pptx => "pptx",
             FormatIdentifier::Epub => "epub",
             FormatIdentifier::Typst => "typst",
             FormatIdentifier::Revealjs => "revealjs",
+            FormatIdentifier::Dashboard => "dashboard",
             FormatIdentifier::Gfm => "gfm",
             FormatIdentifier::CommonMark => "commonmark",
             FormatIdentifier::Odt => "odt",
@@ -229,85 +310,23 @@ impl FormatIdentifier {
 
     /// Check if this format uses the native Rust pipeline
     pub fn is_native(&self) -> bool {
-        matches!(self, FormatIdentifier::Html | FormatIdentifier::Revealjs)
+        matches!(
+            self,
+            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+        )
     }
 
     /// Check if this format renders through the pandoc-hybrid path
     /// ([`crate::stage::stages::PandocWriteStage`] with a real `pandoc`
     /// `-t <writer>` invocation), as opposed to the native Rust pipeline.
     ///
-    /// Every variant listed here **must** have an explicit arm in
-    /// [`pandoc_writer_name_for`] naming the pandoc writer Q1 uses —
-    /// admitting a variant through the render gate (render.rs's
-    /// `is_pandoc_hybrid()` check) without a writer arm would send pandoc
-    /// the output *extension* as `-t` instead, or fail to reach pandoc at
-    /// all. `Pdf` is deliberately absent: the latex/beamer epic owns it.
+    /// True exactly when a [`crate::pandoc_target::PandocTarget`] exists for
+    /// this identifier; the target names the pandoc writer Q1 uses, so a
+    /// format cannot pass the render gate (render.rs's `is_pandoc_hybrid()`
+    /// check) without one. `Pdf`, `Beamer` and `Context` carry the TeX target (plans 6.5a,
+    /// 7.2 and 7.3).
     pub fn is_pandoc_hybrid(&self) -> bool {
-        matches!(
-            self,
-            FormatIdentifier::Docx
-                | FormatIdentifier::Pptx
-                | FormatIdentifier::Epub
-                | FormatIdentifier::Typst
-                | FormatIdentifier::Gfm
-                | FormatIdentifier::CommonMark
-                // Long-tail Phase 2 (Tier A): wordprocessor, ebook, and
-                // plaintext families — all plain pandoc-writer targets.
-                | FormatIdentifier::Odt
-                | FormatIdentifier::Opendocument
-                | FormatIdentifier::Rtf
-                | FormatIdentifier::Fb2
-                | FormatIdentifier::Plain
-                | FormatIdentifier::Rst
-                | FormatIdentifier::Org
-                | FormatIdentifier::Muse
-                | FormatIdentifier::Ms
-                | FormatIdentifier::Man
-                | FormatIdentifier::Texinfo
-                | FormatIdentifier::Tei
-                | FormatIdentifier::Zimwiki
-                | FormatIdentifier::Dokuwiki
-                | FormatIdentifier::Haddock
-                | FormatIdentifier::Json
-                | FormatIdentifier::Native
-                | FormatIdentifier::Icml
-                | FormatIdentifier::Jira
-                | FormatIdentifier::Mediawiki
-                | FormatIdentifier::Xwiki
-                | FormatIdentifier::Textile
-                | FormatIdentifier::Docbook
-                | FormatIdentifier::Docbook4
-                | FormatIdentifier::Docbook5
-                // Long-tail Phase 3 (Tier B): the markdown family — all
-                // plain pandoc-writer targets like Tier A.
-                | FormatIdentifier::Markdown
-                | FormatIdentifier::MarkdownStrict
-                | FormatIdentifier::MarkdownPhpExtra
-                | FormatIdentifier::MarkdownGithub
-                | FormatIdentifier::MarkdownMmd
-                | FormatIdentifier::Markua
-                | FormatIdentifier::CommonmarkX
-                // Long-tail Phase 4 (Tier C): the stretch tail — bare
-                // pandoc-writer targets (no defaults rows anywhere).
-                | FormatIdentifier::Djot
-                | FormatIdentifier::T2t
-                | FormatIdentifier::Xml
-                | FormatIdentifier::Ansi
-                | FormatIdentifier::Vimdoc
-                | FormatIdentifier::Bbcode
-                | FormatIdentifier::BbcodeSteam
-                | FormatIdentifier::BbcodePhpbb
-                | FormatIdentifier::BbcodeFluxbb
-                | FormatIdentifier::BbcodeHubzilla
-                | FormatIdentifier::BbcodeXenforo
-                | FormatIdentifier::Chunkedhtml
-                // Long-tail Phase 5 (Tier D): the JS slide family —
-                // standalone pandoc decks.
-                | FormatIdentifier::S5
-                | FormatIdentifier::Dzslides
-                | FormatIdentifier::Slidy
-                | FormatIdentifier::Slideous
-        )
+        crate::pandoc_target::PandocTarget::for_identifier(*self).is_some()
     }
 
     /// Whether this is one of Q1's `isMarkdownOutput` flavors
@@ -347,14 +366,20 @@ impl FormatIdentifier {
 
     /// Check if this is an HTML-based format
     pub fn is_html_based(&self) -> bool {
-        matches!(self, FormatIdentifier::Html | FormatIdentifier::Revealjs)
+        matches!(
+            self,
+            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+        )
     }
 
     /// Check if this format produces multiple output files (e.g., HTML website chapters)
     pub fn is_multi_file(&self) -> bool {
         // HTML is multi-file in project context (each chapter gets a file)
         // PDF, DOCX, EPUB are single-file
-        matches!(self, FormatIdentifier::Html | FormatIdentifier::Revealjs)
+        matches!(
+            self,
+            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+        )
     }
 }
 
@@ -371,11 +396,15 @@ impl TryFrom<&str> for FormatIdentifier {
         match s.to_lowercase().as_str() {
             "html" => Ok(FormatIdentifier::Html),
             "pdf" => Ok(FormatIdentifier::Pdf),
+            "latex" => Ok(FormatIdentifier::Latex),
+            "beamer" => Ok(FormatIdentifier::Beamer),
+            "context" => Ok(FormatIdentifier::Context),
             "docx" => Ok(FormatIdentifier::Docx),
             "pptx" => Ok(FormatIdentifier::Pptx),
             "epub" => Ok(FormatIdentifier::Epub),
             "typst" => Ok(FormatIdentifier::Typst),
             "revealjs" => Ok(FormatIdentifier::Revealjs),
+            "dashboard" => Ok(FormatIdentifier::Dashboard),
             "gfm" => Ok(FormatIdentifier::Gfm),
             "commonmark" => Ok(FormatIdentifier::CommonMark),
             "odt" => Ok(FormatIdentifier::Odt),
@@ -456,6 +485,13 @@ fn builtin_pseudo_format(name: &str) -> Option<(&'static str, Option<&'static st
         // shell. See claude-notes/plans/2026-06-08-revealjs-presentations.md
         // Phase 1P.
         "q2-slides" => Some(("html", Some("preview"))),
+        // `q2-dashboard` is the preview pseudo-format for `format:
+        // dashboard`. Unlike `q2-slides` its base is the dashboard format
+        // itself: the dashboard transforms, template and theme layers all
+        // key on `base_format() == "dashboard"`. Its profile is
+        // `DashboardPreview` (plan 2026-11-03-dashboard-format-port.md,
+        // Phase 8).
+        "q2-dashboard" => Some(("dashboard", Some("preview"))),
         "q2-debug" => Some(("html", None)),
         "q2-preview" => Some(("html", Some("preview"))),
         // Sandboxed-preview port (bd-jgpz4hfq): same preview pipeline as
@@ -476,10 +512,29 @@ fn builtin_pseudo_format(name: &str) -> Option<(&'static str, Option<&'static st
 
 /// Whether a `target_format` string should build the reveal.js slide tree
 /// (`RevealSlidesTransform` replacing the generic title-block + sectionize).
-/// True for the native render format (`revealjs`) and its preview
-/// pseudo-format (`q2-slides`).
+/// True for the native render format (`revealjs`), its preview
+/// pseudo-format (`q2-slides`), and extension formats whose base is
+/// `revealjs` (`demo-revealjs`) — the same base-format mapping
+/// [`PipelineProfile::from_format`] applies (GH #1034).
 pub fn is_revealjs_target(target_format: &str) -> bool {
     matches!(target_format, "revealjs" | "q2-slides")
+        || parse_format_descriptor(target_format).base_format == "revealjs"
+}
+
+/// The base format that format-specific metadata is flattened on.
+///
+/// The reveal **preview** pseudo-format (`q2-slides`) has the HTML
+/// identifier, but a deck's options live under `format.revealjs.*`, so it
+/// maps to `revealjs`. Every other target keeps `fallback` (the merge stage
+/// passes the format identifier, the early lookup passes the format key).
+/// `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`] both call
+/// this, so the two cannot drift (bd-y259zb57).
+pub fn flatten_base_format<'a>(target_format: &str, fallback: &'a str) -> &'a str {
+    if is_revealjs_target(target_format) {
+        FormatIdentifier::Revealjs.as_str()
+    } else {
+        fallback
+    }
 }
 
 /// The pipeline-composition axis: which family of transforms
@@ -505,12 +560,30 @@ pub enum PipelineProfile {
     RevealjsRender,
     /// Revealjs preview (`q2-slides`).
     RevealjsPreview,
+    /// Native dashboard render (`dashboard`, extension-style `*-dashboard`).
+    DashboardRender,
+    /// Dashboard preview (`q2-dashboard`): the dashboard lowering runs in
+    /// its preview mode, leaving view nodes for the React preview.
+    DashboardPreview,
     /// A Pandoc-writer output format, carrying its raw format string
     /// (e.g. `"docx"`, `"pptx"`, `"gfm"`).
     Pandoc(String),
 }
 
 impl PipelineProfile {
+    /// `true` for the three profiles whose AST is rendered by the
+    /// q2-preview React renderer instead of the native HTML writer.
+    /// Transforms use it to avoid constructs that renderer cannot show,
+    /// such as an element opened in one `RawBlock` and closed in another.
+    pub fn is_preview(&self) -> bool {
+        matches!(
+            self,
+            PipelineProfile::HtmlPreview
+                | PipelineProfile::RevealjsPreview
+                | PipelineProfile::DashboardPreview
+        )
+    }
+
     /// Derive the pipeline profile from a `target_format` string.
     ///
     /// Reproduces [`is_revealjs_target`] and [`builtin_pseudo_format`]
@@ -530,6 +603,10 @@ impl PipelineProfile {
             };
         }
 
+        if target_format == "q2-dashboard" {
+            return PipelineProfile::DashboardPreview;
+        }
+
         // Builtin pseudo-formats resolve to an HTML base with an optional
         // "preview" pipeline_kind (q2-preview, q2-debug, q2-sandboxed-preview).
         if let Some((_, pipeline_kind)) = builtin_pseudo_format(target_format) {
@@ -545,6 +622,7 @@ impl PipelineProfile {
             return match identifier {
                 FormatIdentifier::Html => PipelineProfile::HtmlRender,
                 FormatIdentifier::Revealjs => PipelineProfile::RevealjsRender,
+                FormatIdentifier::Dashboard => PipelineProfile::DashboardRender,
                 _ => PipelineProfile::Pandoc(target_format.to_string()),
             };
         }
@@ -555,6 +633,7 @@ impl PipelineProfile {
             return match identifier {
                 FormatIdentifier::Html => PipelineProfile::HtmlRender,
                 FormatIdentifier::Revealjs => PipelineProfile::RevealjsRender,
+                FormatIdentifier::Dashboard => PipelineProfile::DashboardRender,
                 _ => PipelineProfile::Pandoc(desc.base_format),
             };
         }
@@ -587,64 +666,29 @@ impl PipelineProfile {
 ///   intentionally differs from [`builtin_pseudo_format`], which reports the
 ///   *output writer* base `html`).
 ///
-/// Any non-pseudo `target_format` (`html`, `revealjs`, `latex`, …) passes
-/// through unchanged.
+/// - `dashboard` and extension-style `*-dashboard` → `html`: Q1 writes a
+///   dashboard with pandoc's `html` writer, so its filters see
+///   `FORMAT == "html"` (`is_format("dashboard")` answers from the base
+///   format, [`Format::base_format`]).
+///
+/// Any other non-pseudo `target_format` (`html`, `revealjs`, `latex`, …)
+/// passes through unchanged.
 pub fn lua_format_for(target_format: &str) -> &str {
     match target_format {
-        "q2-preview" | "q2-debug" | "q2-sandboxed-preview" | "q2-html-render" => "html",
+        "q2-preview" | "q2-debug" | "q2-sandboxed-preview" | "q2-html-render" | "q2-dashboard" => {
+            "html"
+        }
         "q2-slides" => "revealjs",
-        other => other,
+        "dashboard" => "html",
+        other if parse_format_descriptor(other).base_format == "dashboard" => "html",
+        // Pandoc sets `FORMAT` to the bare writer name: `latex-smart` and `latex+without`
+        // are `latex`, so `isLatexOutput()` stays true in the vendored filters.
+        other => crate::extension::discover::without_format_tokens(other),
     }
 }
 
-/// Extract the chosen output format from a document's leading YAML
-/// front-matter: the `format:` scalar, or the first key when `format:` is a
-/// map (e.g. `format: {revealjs: {...}}`). Returns `None` when there is no
-/// front matter or no `format:` key.
-///
-/// This is the lightweight, pre-pipeline peek used to resolve a per-document
-/// format (e.g. a `format: revealjs` deck inside an otherwise-HTML project)
-/// before the render context — and thus the transform pipeline / output
-/// extension — is chosen. The CLI's single-input detection delegates here so
-/// the two paths agree.
-pub fn format_key_from_frontmatter(content: &str) -> Option<String> {
-    let yaml = extract_yaml_frontmatter(content)?;
-    let value: serde_yaml::Value = serde_yaml::from_str(&yaml).ok()?;
-    match value.get("format")? {
-        serde_yaml::Value::String(s) => Some(s.clone()),
-        serde_yaml::Value::Mapping(m) => m.keys().find_map(|k| k.as_str().map(str::to_string)),
-        _ => None,
-    }
-}
-
-/// Extract every key a document's leading YAML front-matter `format:`
-/// declares, in declaration order: the scalar wrapped as a single-element
-/// vec, or every key when it is a map (e.g. `format: {docx: default, html:
-/// default}` → `["docx", "html"]`). Returns an empty vec when there is no
-/// front matter or no `format:` key.
-///
-/// The counterpart to [`format_key_from_frontmatter`], which returns only
-/// the single key that reduction picks; this returns the full declaration so
-/// [`multi_format_diagnostics`] can name what else was skipped.
-pub fn format_keys_from_frontmatter(content: &str) -> Vec<String> {
-    let Some(yaml) = extract_yaml_frontmatter(content) else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(&yaml) else {
-        return Vec::new();
-    };
-    match value.get("format") {
-        Some(serde_yaml::Value::String(s)) => vec![s.clone()],
-        Some(serde_yaml::Value::Mapping(m)) => m
-            .keys()
-            .filter_map(|k| k.as_str().map(str::to_string))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Warn when a document's `format:` declares more than one key but only one
-/// is actually rendered — a signal `render.rs`'s blanket non-native-format
+/// Warn (`Q-20-8`: not yet supported) when a layer's `format:` declares more
+/// than one key but only one is actually rendered — a signal `render.rs`'s blanket non-native-format
 /// refusal used to provide as a side effect before P7-foundation relaxed it
 /// to admit `Docx`/`Pptx` (design doc §14). Returns an empty vec when
 /// `all_keys` has zero or one entries, or when every declared key besides
@@ -671,15 +715,18 @@ pub fn multi_format_diagnostics(
         return Vec::new();
     }
     vec![
-        DiagnosticMessageBuilder::warning(
-            "`format:` declares more than one format; only one is rendered",
-        )
-        .with_code("Q-20-8")
-        .problem(format!(
-            "rendered `{used_key}`; skipped `{}`.",
-            skipped.join("`, `")
-        ))
-        .build(),
+        DiagnosticMessageBuilder::warning("Multiple formats in one render are not yet supported")
+            .with_code("Q-20-8")
+            .problem(format!(
+                "`format:` declares more than one format, and rendering several formats in one \
+             invocation is not yet supported: rendered `{used_key}`; skipped `{}`.",
+                skipped.join("`, `")
+            ))
+            .add_hint(
+                "Render each format on its own: name it with `--to <format>` or \
+             `-M format:<format>`.",
+            )
+            .build(),
     ]
 }
 
@@ -709,76 +756,20 @@ pub fn format_key_from_config_value(value: &ConfigValue) -> Option<String> {
         .and_then(|entries| entries.first().map(|e| e.key.clone()))
 }
 
-/// Resolve a document's effective output format key by prefer-merging the
-/// `format:` declarations, lowest precedence to highest:
-///
-/// ```text
-///   project config   →   document front matter   →   `--to` override
-/// ```
-///
-/// The `--to` override is modeled as a synthesized `format: !prefer <to>`
-/// layer merged on top — uniform with a document that had written that
-/// instruction itself — so an explicit `--to` wins over every in-document
-/// declaration, while in its absence a per-file or project-level `format:` is
-/// honored (the per-file one winning over the project default). Returns
-/// `default` when no layer declares a format.
-///
-/// This runs *before* the render pipeline is built because the format key
-/// selects both the transform pipeline (reveal vs. generic) and the output
-/// file extension; the full format-specific config flattening still happens
-/// later in `MetadataMergeStage`.
-pub fn resolve_format_key(
-    project_format: Option<&str>,
-    document_format: Option<&str>,
-    cli_to: Option<&str>,
-    default: &str,
-) -> String {
-    use quarto_config::MergedConfig;
-    use quarto_pandoc_types::{ConfigMapEntry, MergeOp};
-    use quarto_source_map::{By, SourceInfo};
-
-    // One `{format: !prefer <key>}` layer. All layers use `Prefer` (last
-    // wins); ordering project → document → `--to` encodes the precedence.
-    let format_layer = |key: &str| -> ConfigValue {
-        let si = SourceInfo::generated(By::unknown());
-        ConfigValue::new_map(
-            vec![ConfigMapEntry {
-                key: "format".to_string(),
-                key_source: si.clone(),
-                value: ConfigValue::new_string(key, si.clone()).with_merge_op(MergeOp::Prefer),
-            }],
-            si,
-        )
-    };
-
-    let owned: Vec<ConfigValue> = [project_format, document_format, cli_to]
-        .into_iter()
-        .flatten()
-        .map(format_layer)
-        .collect();
-    if owned.is_empty() {
-        return default.to_string();
-    }
-    let layers: Vec<&ConfigValue> = owned.iter().collect();
-    MergedConfig::new(layers)
-        .materialize()
-        .ok()
-        .as_ref()
-        .and_then(|merged| merged.get("format"))
-        .and_then(format_key_from_config_value)
-        .unwrap_or_else(|| default.to_string())
-}
-
 /// Map a FormatIdentifier to its output file extension.
 fn output_extension_for(id: FormatIdentifier) -> String {
     match id {
         FormatIdentifier::Html => "html",
         FormatIdentifier::Pdf => "pdf",
+        FormatIdentifier::Latex => "tex",
+        FormatIdentifier::Beamer => "pdf",
+        FormatIdentifier::Context => "tex",
         FormatIdentifier::Docx => "docx",
         FormatIdentifier::Pptx => "pptx",
         FormatIdentifier::Epub => "epub",
         FormatIdentifier::Typst => "pdf",
         FormatIdentifier::Revealjs => "html",
+        FormatIdentifier::Dashboard => "html",
         FormatIdentifier::Gfm => "md",
         FormatIdentifier::CommonMark => "md",
         // Long-tail Phase 2 (Tier A) — Q1 `createFormat` extension choices.
@@ -845,171 +836,25 @@ fn output_extension_for(id: FormatIdentifier) -> String {
 
 /// The pandoc **writer** name to pass as `-t` for a `PipelineProfile::Pandoc`
 /// render — distinct from [`output_extension_for`], which names the file
-/// extension of the *final* user-facing artifact.
-///
-/// The two coincide for docx/pptx/epub, which is why nothing needed this
-/// distinction before. It diverges for every format whose pandoc writer
-/// name is not its file extension:
-///
-/// - **Typst** — pandoc's typst *writer* is invoked with `-t typst`, but
-///   the user-facing output is a compiled PDF (`output_extension_for`
-///   correctly says `"pdf"`) — there is no direct `-t pdf` path through
-///   pandoc's typst writer, and passing the final extension here would
-///   skip the writer, the vendored Lua filters, and the template entirely.
-///   Compiling the `.typ` pandoc produces into that PDF is
-///   `TypstCompileStage`'s job (pandoc-hybrid Phase 2), not this stage's.
-/// - **Gfm / CommonMark** (long-tail Phase 1 wrinkle 4) — pandoc's writers
-///   are `-t gfm` / `-t commonmark`, but the output file is `.md`. Passing
-///   the extension (`-t md`) would silently select pandoc's *plain
-///   markdown* writer instead — wrong syntax (no GFM tables/task lists),
-///   wrong thing entirely.
-/// - **Tier A** (long-tail Phase 2) — every one of the 25 gets an explicit
-///   arm even where writer == extension, because four of them *diverge*
-///   (opendocument: writer `opendocument`, extension `xml`; zimwiki:
-///   `zimwiki`/`zim`; plain: `plain`/`txt`; docbook×3: `docbook…`/`xml`)
-///   and a shared `-t xml` would be no pandoc writer at all.
-///
-/// Every `FormatIdentifier` variant for which [`FormatIdentifier::is_pandoc_hybrid`]
-/// is true must have an explicit arm here.
+/// extension of the *final* user-facing artifact (typst writes `.typ` source
+/// that compiles to a PDF; gfm and commonmark write `.md`; and so on). The
+/// per-format names live in [`crate::pandoc_target`]. A format with no
+/// target falls back to its output extension, as before.
 fn pandoc_writer_name_for(id: FormatIdentifier) -> String {
-    match id {
-        FormatIdentifier::Typst => "typst".to_string(),
-        FormatIdentifier::Gfm => "gfm".to_string(),
-        FormatIdentifier::CommonMark => "commonmark".to_string(),
-        // Long-tail Phase 2 (Tier A) — explicit arms for all 25, equal to
-        // the canonical name (which is also pandoc's `-t` writer name for
-        // each of these writers).
-        FormatIdentifier::Odt => "odt".to_string(),
-        FormatIdentifier::Opendocument => "opendocument".to_string(),
-        FormatIdentifier::Rtf => "rtf".to_string(),
-        FormatIdentifier::Fb2 => "fb2".to_string(),
-        FormatIdentifier::Plain => "plain".to_string(),
-        FormatIdentifier::Rst => "rst".to_string(),
-        FormatIdentifier::Org => "org".to_string(),
-        FormatIdentifier::Muse => "muse".to_string(),
-        FormatIdentifier::Ms => "ms".to_string(),
-        FormatIdentifier::Man => "man".to_string(),
-        FormatIdentifier::Texinfo => "texinfo".to_string(),
-        FormatIdentifier::Tei => "tei".to_string(),
-        FormatIdentifier::Zimwiki => "zimwiki".to_string(),
-        FormatIdentifier::Dokuwiki => "dokuwiki".to_string(),
-        FormatIdentifier::Haddock => "haddock".to_string(),
-        FormatIdentifier::Json => "json".to_string(),
-        FormatIdentifier::Native => "native".to_string(),
-        FormatIdentifier::Icml => "icml".to_string(),
-        FormatIdentifier::Jira => "jira".to_string(),
-        FormatIdentifier::Mediawiki => "mediawiki".to_string(),
-        FormatIdentifier::Xwiki => "xwiki".to_string(),
-        FormatIdentifier::Textile => "textile".to_string(),
-        FormatIdentifier::Docbook => "docbook".to_string(),
-        FormatIdentifier::Docbook4 => "docbook4".to_string(),
-        FormatIdentifier::Docbook5 => "docbook5".to_string(),
-        // Long-tail Phase 3 (Tier B) — explicit arms for all seven new
-        // flavors (writer = canonical name): the fall-through would send
-        // `-t md` (their shared *extension*), which silently selects
-        // pandoc's plain markdown writer for every one of them.
-        FormatIdentifier::Markdown => "markdown".to_string(),
-        FormatIdentifier::MarkdownStrict => "markdown_strict".to_string(),
-        FormatIdentifier::MarkdownPhpExtra => "markdown_phpextra".to_string(),
-        FormatIdentifier::MarkdownGithub => "markdown_github".to_string(),
-        FormatIdentifier::MarkdownMmd => "markdown_mmd".to_string(),
-        FormatIdentifier::Markua => "markua".to_string(),
-        FormatIdentifier::CommonmarkX => "commonmark_x".to_string(),
-        // Long-tail Phase 4 (Tier C) — explicit arms for all twelve
-        // (writer = canonical name): the fall-through would send the
-        // *extension* (`-t txt` for ansi/vimdoc/bbcode×6, `-t dj` for
-        // djot, `-t zip` for chunkedhtml), none of which is a pandoc
-        // writer.
-        FormatIdentifier::Djot => "djot".to_string(),
-        FormatIdentifier::T2t => "t2t".to_string(),
-        FormatIdentifier::Xml => "xml".to_string(),
-        FormatIdentifier::Ansi => "ansi".to_string(),
-        FormatIdentifier::Vimdoc => "vimdoc".to_string(),
-        FormatIdentifier::Bbcode => "bbcode".to_string(),
-        FormatIdentifier::BbcodeSteam => "bbcode_steam".to_string(),
-        FormatIdentifier::BbcodePhpbb => "bbcode_phpbb".to_string(),
-        FormatIdentifier::BbcodeFluxbb => "bbcode_fluxbb".to_string(),
-        FormatIdentifier::BbcodeHubzilla => "bbcode_hubzilla".to_string(),
-        FormatIdentifier::BbcodeXenforo => "bbcode_xenforo".to_string(),
-        FormatIdentifier::Chunkedhtml => "chunkedhtml".to_string(),
-        // Long-tail Phase 5 (Tier D) — the deck writers are the format
-        // names; an extension fall-through would send `-t html`, a plain
-        // non-deck document.
-        FormatIdentifier::S5 => "s5".to_string(),
-        FormatIdentifier::Dzslides => "dzslides".to_string(),
-        FormatIdentifier::Slidy => "slidy".to_string(),
-        FormatIdentifier::Slideous => "slideous".to_string(),
-        other => output_extension_for(other),
+    match crate::pandoc_target::PandocTarget::for_identifier(id) {
+        Some(target) => target.writer_name(),
+        None => output_extension_for(id),
     }
 }
 
-/// Extra pandoc CLI flags `PandocWriteStage` should append for a
-/// `PipelineProfile::Pandoc` render, beyond the shared `-f json -t
-/// <writer> -o <output>` invocation every format gets.
-///
-/// Only typst needs any (`format-typst.ts`'s `pandoc.standalone = true`,
-/// `wrap: none`, `default-image-extension: svg`) — every other
-/// Pandoc-hybrid format keeps the pre-existing bare invocation unchanged.
-/// `citeproc: false` from the same registration needs no entry here: Q2
-/// never passes `--citeproc` to pandoc for *any* Pandoc-hybrid format
-/// (citations are resolved upstream of this stage), so "false" is the
-/// already-existing default, not a flag to add. The `-citations` writer
-/// variant Q1 uses when citeproc is on is not an invocation arg: it is a
-/// suffix on the `-t` target, applied by `PandocWriteStage` when Q2's
-/// citeproc filter ran.
+/// Extra pandoc CLI flags `PandocWriteStage` appends beyond the shared
+/// `-f json -t <writer> -o <output>` invocation; see
+/// [`crate::pandoc_target::PandocTarget::invocation_args`]. Formats without a
+/// target (and targets with nothing to add) keep the bare invocation.
 fn pandoc_invocation_args_for(id: FormatIdentifier) -> Vec<String> {
-    match id {
-        FormatIdentifier::Typst => vec![
-            "--standalone".to_string(),
-            "--wrap".to_string(),
-            "none".to_string(),
-            "--default-image-extension".to_string(),
-            "svg".to_string(),
-        ],
-        // Long-tail Phase 2: Q1's `plaintextFormat` sets
-        // `pandoc: standalone: true` for the whole plaintext family, and
-        // `rtfFormat()` adds standalone on top of its wordprocessor base.
-        // Odt/opendocument need no flag (pandoc's zip writers imply
-        // standalone, as shipped docx already shows) and fb2's
-        // `createEbookFormat` sets none. `--default-image-extension` is
-        // NOT repeated here — decision D2 gives it the single sink in
-        // `format_defaults::build_forwarded_args`.
-        FormatIdentifier::Rtf
-        | FormatIdentifier::Plain
-        | FormatIdentifier::Rst
-        | FormatIdentifier::Org
-        | FormatIdentifier::Muse
-        | FormatIdentifier::Ms
-        | FormatIdentifier::Man
-        | FormatIdentifier::Texinfo
-        | FormatIdentifier::Tei
-        | FormatIdentifier::Zimwiki
-        | FormatIdentifier::Dokuwiki
-        | FormatIdentifier::Haddock
-        | FormatIdentifier::Json
-        | FormatIdentifier::Native
-        | FormatIdentifier::Icml
-        | FormatIdentifier::Jira
-        | FormatIdentifier::Mediawiki
-        | FormatIdentifier::Xwiki
-        | FormatIdentifier::Textile
-        | FormatIdentifier::Docbook
-        | FormatIdentifier::Docbook4
-        | FormatIdentifier::Docbook5 => vec!["--standalone".to_string()],
-        // Long-tail Phase 5 (Tier D): Q1's `createHtmlPresentationFormat`
-        // always renders standalone with `wrap: none` (the decks rely on
-        // their own CSS/JS for layout; pandoc's soft wrapping would
-        // corrupt attribute-heavy slide markup).
-        FormatIdentifier::S5
-        | FormatIdentifier::Dzslides
-        | FormatIdentifier::Slidy
-        | FormatIdentifier::Slideous => vec![
-            "--standalone".to_string(),
-            "--wrap".to_string(),
-            "none".to_string(),
-        ],
-        _ => Vec::new(),
-    }
+    crate::pandoc_target::PandocTarget::for_identifier(id)
+        .map(|t| t.invocation_args())
+        .unwrap_or_default()
 }
 
 /// A complete format specification
@@ -1039,6 +884,29 @@ pub struct Format {
     /// `AstTransformsStage::run()`) read this instead of
     /// string-matching on `target_format`.
     pub pipeline_kind: Option<&'static str>,
+
+    /// The resolved pandoc-hybrid target (D40), attached by
+    /// [`Format::resolve`] and by nothing else. `None` for native formats and
+    /// for a `Format` built with [`Format::from_format_string`], which
+    /// leaves it unattached. `PandocWriteStage::prepare` fails when a hybrid
+    /// format arrives with `None`, so a call site that skipped the
+    /// constructor cannot go unnoticed. (Not named `target`: that would be
+    /// confused with [`Format::target_format`].)
+    pub pandoc_target: Option<crate::pandoc_target::PandocTarget>,
+}
+
+/// Why [`Format::resolve`] failed.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum FormatResolveError {
+    /// The format string names no known format. Carries the text
+    /// [`Format::from_format_string`] returns, so existing callers keep their
+    /// message (and the `render_to_file` fallback to `Format::html()`).
+    #[error("{0}")]
+    Unknown(String),
+    /// The TeX-family dispatch rejected the combination (plan 3.2). The
+    /// diagnostic keeps its `tex` error code through to the reporter.
+    #[error("{}", .0.to_text_with_options(None, &quarto_error_reporting::TextRenderOptions::plain()))]
+    Tex(quarto_error_reporting::DiagnosticMessage),
 }
 
 impl Format {
@@ -1052,6 +920,7 @@ impl Format {
             output_extension: "html".to_string(),
             native_pipeline: true,
             pipeline_kind: None,
+            pandoc_target: None,
         }
     }
 
@@ -1065,6 +934,7 @@ impl Format {
             output_extension: "pdf".to_string(),
             native_pipeline: false,
             pipeline_kind: None,
+            pandoc_target: None,
         }
     }
 
@@ -1078,6 +948,9 @@ impl Format {
             output_extension: "docx".to_string(),
             native_pipeline: false,
             pipeline_kind: None,
+            pandoc_target: crate::pandoc_target::PandocTarget::for_identifier(
+                FormatIdentifier::Docx,
+            ),
         }
     }
 
@@ -1094,6 +967,8 @@ impl Format {
     ///   `q2-slides` to `Html` (its *output writer* is HTML), losing
     ///   reveal-ness — the reason a user filter in a reveal preview saw
     ///   `"html"` (bd-5b21rbaq).
+    /// - a TeX target written by the `context` writer → `"context"` (plan 7.3), also for a
+    ///   `pdf` document with `pdf-engine: context`
     /// - everything else → the identifier base (`html`, `pdf`, …), which
     ///   already canonicalizes extension formats (`acm-pdf` → `pdf`) and the
     ///   HTML preview pseudo-formats (`q2-preview`/`q2-debug`/`q2-sandboxed-preview`/`q2-html-render` → `html`).
@@ -1103,6 +978,33 @@ impl Format {
     /// e.g. the transform-pipeline builder); the two agree on the pseudo-format
     /// and base cases.
     pub fn lua_format(&self) -> &str {
+        if is_revealjs_target(&self.target_format) {
+            "revealjs"
+        } else if self.identifier == FormatIdentifier::Dashboard {
+            // Q1 writes dashboards with pandoc's `html` writer.
+            "html"
+        } else if matches!(
+            self.pandoc_target,
+            Some(crate::pandoc_target::PandocTarget::Tex(tex))
+                if tex.dispatch.writer == crate::tex_dispatch::TexWriter::Context
+        ) {
+            // `FORMAT` is Pandoc's writer name: a `pdf` built with `pdf-engine: context` is
+            // written by the `context` writer (plan 7.3), and the vendored Lua's
+            // `isLatexOutput` must not take it for LaTeX.
+            "context"
+        } else {
+            self.identifier.as_str()
+        }
+    }
+
+    /// The base format, as Q1 reports it in `format-identifier.base-format`
+    /// (`_format.lua`'s `isDashboardOutput`, knitr's `is_dashboard_output`):
+    /// the identifier for real and extension-style formats (`acm-html` →
+    /// `html`, `acme-dashboard` → `dashboard`), and the emulated format for
+    /// preview pseudo-formats (`q2-slides` → `revealjs`). It differs from
+    /// [`Self::lua_format`] only where the writer differs from the format:
+    /// a dashboard's writer is `html`, its base format `dashboard`.
+    pub fn base_format(&self) -> &str {
         if is_revealjs_target(&self.target_format) {
             "revealjs"
         } else {
@@ -1130,30 +1032,16 @@ impl Format {
                 output_extension: output_extension_for(identifier),
                 native_pipeline: identifier.is_native(),
                 pipeline_kind: None,
+                pandoc_target: None,
             });
         }
 
-        // 2. Try as extension-style: "acm-html" -> base "html", extension "acm"
-        // Note: For pseudo-formats like "q2-slides", parse_format_descriptor returns
-        // base_format="q2-slides" (no known suffix), so the try_from below fails
-        // just like step 1. This is intentional — step 3 handles pseudo-formats.
-        let desc = parse_format_descriptor(format_str);
-        if let Ok(identifier) = FormatIdentifier::try_from(desc.base_format.as_str()) {
-            return Ok(Self {
-                identifier,
-                target_format: format_str.to_string(),
-                extension_name: desc.extension_name,
-                display_name: format_str.to_string(),
-                output_extension: output_extension_for(identifier),
-                native_pipeline: identifier.is_native(),
-                pipeline_kind: None,
-            });
-        }
-
-        // 3. Try as a builtin pseudo-format: "q2-preview" -> base "html"
+        // 2. Try as a builtin pseudo-format: "q2-preview" -> base "html"
         // with `pipeline_kind = Some("preview")`. The (base, kind)
         // pair is the single source of truth; pipeline-dispatching
-        // stages read `pipeline_kind` instead of string-matching.
+        // stages read `pipeline_kind` instead of string-matching. Checked
+        // before the extension-style parse: `q2-dashboard` would otherwise
+        // read as extension `q2` of `dashboard` and lose its kind.
         if let Some((base, pipeline_kind)) = builtin_pseudo_format(format_str) {
             let identifier = FormatIdentifier::try_from(base).unwrap();
             return Ok(Self {
@@ -1164,6 +1052,25 @@ impl Format {
                 output_extension: output_extension_for(identifier),
                 native_pipeline: identifier.is_native(),
                 pipeline_kind,
+                pandoc_target: None,
+            });
+        }
+
+        // 3. Try as extension-style: "acm-html" -> base "html", extension "acm"
+        // Note: For pseudo-formats like "q2-slides", parse_format_descriptor returns
+        // base_format="q2-slides" (no known suffix), so the try_from below fails
+        // just like step 1; step 2 has already handled pseudo-formats.
+        let desc = parse_format_descriptor(format_str);
+        if let Ok(identifier) = FormatIdentifier::try_from(desc.base_format.as_str()) {
+            return Ok(Self {
+                identifier,
+                target_format: format_str.to_string(),
+                extension_name: desc.extension_name,
+                display_name: format_str.to_string(),
+                output_extension: output_extension_for(identifier),
+                native_pipeline: identifier.is_native(),
+                pipeline_kind: None,
+                pandoc_target: None,
             });
         }
 
@@ -1171,12 +1078,85 @@ impl Format {
         Err(format!("Unknown format: {}", format_str))
     }
 
+    /// The one constructor of a render-ready `Format`: parses `format_str`
+    /// like [`Self::from_format_string`], then attaches the pandoc-hybrid
+    /// target for a hybrid identifier (the plan 1.4 table,
+    /// [`crate::pandoc_target::PandocTarget::for_identifier`]).
+    ///
+    /// `early` carries the settings read before the pipeline runs (plan 1.1).
+    /// Most targets need none of them; the TeX-family dispatch
+    /// ([`crate::tex_dispatch::TexDispatch::resolve`], plan 3.2 for `latex`) reads them to
+    /// choose the writer and route, and returns [`FormatResolveError::Tex`] when it rejects a
+    /// combination. `pdf`, `beamer` and `context` get theirs too (plans 6.5a, 7.2 and 7.3).
+    pub fn resolve(
+        format_str: &str,
+        early: &crate::early::EarlySettings,
+    ) -> Result<Self, FormatResolveError> {
+        let mut format =
+            Self::from_format_string(format_str).map_err(FormatResolveError::Unknown)?;
+        format.pandoc_target = if matches!(
+            format.identifier,
+            FormatIdentifier::Latex
+                | FormatIdentifier::Pdf
+                | FormatIdentifier::Beamer
+                | FormatIdentifier::Context
+        ) {
+            let dispatch = crate::tex_dispatch::TexDispatch::resolve(format.identifier, early)
+                .map_err(FormatResolveError::Tex)?;
+            Some(crate::pandoc_target::PandocTarget::Tex(
+                crate::pandoc_target::TexTarget::with_early(dispatch, early),
+            ))
+        } else {
+            crate::pandoc_target::PandocTarget::for_identifier(format.identifier)
+        };
+        Ok(format)
+    }
+
+    /// Who produces the PDF when this format's attached target is TeX-family; `None` for every
+    /// other format. The typst-gated seams (plan 3.8) key on this, never on the `Pdf`
+    /// identifier (D43).
+    pub fn tex_route(&self) -> Option<crate::tex_dispatch::TexRoute> {
+        self.pandoc_target
+            .as_ref()
+            .and_then(crate::pandoc_target::PandocTarget::tex_route)
+    }
+
+    /// Whether the written source is compiled where it is written, so its resources must be
+    /// found beside it rather than copied into an output tree: typst, and the TeX family when
+    /// q2's own compile stage builds the PDF (route Ours). Route None (`format: latex`, the
+    /// `.tex` is the deliverable) and route Pandoc keep the stock behavior.
+    pub fn compiles_beside_output(&self) -> bool {
+        self.identifier == FormatIdentifier::Typst
+            || self.tex_route() == Some(crate::tex_dispatch::TexRoute::Ours)
+    }
+
+    /// Test helper: a `latex` format whose attached target carries `route`.
+    #[cfg(test)]
+    pub(crate) fn latex_with_route(route: crate::tex_dispatch::TexRoute) -> Self {
+        use crate::tex_dispatch::{TexDispatch, TexFamily, TexWriter};
+        let mut format = Self::from_format_string("latex").unwrap();
+        format.pandoc_target = Some(crate::pandoc_target::PandocTarget::Tex(
+            crate::pandoc_target::TexTarget::new(TexDispatch {
+                family: TexFamily::Latex,
+                route,
+                writer: TexWriter::Latex,
+                artifact_key: "latex",
+            }),
+        ));
+        format
+    }
+
     /// The pandoc writer name `PandocWriteStage` should pass as `-t` for a
     /// `PipelineProfile::Pandoc` render. See [`pandoc_writer_name_for`] for
     /// why this differs from [`Self::output_extension`] (typst, gfm,
     /// commonmark).
     pub fn pandoc_writer_name(&self) -> String {
-        pandoc_writer_name_for(self.identifier)
+        // An attached target is authoritative: a `pdf` format whose engine is `context` writes
+        // with the `context` writer, which the identifier alone cannot say.
+        match &self.pandoc_target {
+            Some(target) => target.writer_name(),
+            None => pandoc_writer_name_for(self.identifier),
+        }
     }
 
     /// Extra pandoc CLI flags this format needs beyond the shared
@@ -1719,6 +1699,8 @@ mod tests {
             "q2-slides",
             "q2-debug",
             "q2-html-render",
+            "dashboard",
+            "q2-dashboard",
         ] {
             let f = Format::from_format_string(fmt).unwrap();
             assert_eq!(
@@ -1767,18 +1749,131 @@ mod tests {
         );
     }
 
+    /// Plan 1.4: `FormatIdentifier::is_pandoc_hybrid` is exactly "a
+    /// `PandocTarget` exists for this identifier", and every target's writer
+    /// name and invocation args equal this golden table, captured from the
+    /// pre-`PandocTarget` match tables (columns: name, hybrid, writer,
+    /// space-joined args).
+    #[test]
+    fn test_is_pandoc_hybrid_iff_target_exists() {
+        use crate::pandoc_target::PandocTarget;
+        let golden: &[(&str, bool, &str, &str)] = &[
+            ("html", false, "html", ""),
+            // Plan 6.5a admits `pdf`: the `Tex` target with the `latex` writer.
+            ("pdf", true, "latex", "--standalone"),
+            // Plan 2.2 defined these; plan 3.2 admits `latex` (the `Tex` target, `--standalone`).
+            // `beamer` and `context` have no target yet, so their writer falls back to the output
+            // extension; their plans (7.2, 7.3) attach the real targets.
+            ("latex", true, "latex", "--standalone"),
+            // Plan 7.2 admits `beamer`: the `Tex` target with the `beamer` writer.
+            ("beamer", true, "beamer", "--standalone"),
+            // Plan 7.3 admits `context`: the `Tex` target with the `context` writer.
+            ("context", true, "context", "--standalone"),
+            ("docx", true, "docx", ""),
+            ("pptx", true, "pptx", ""),
+            ("epub", true, "epub", ""),
+            (
+                "typst",
+                true,
+                "typst",
+                "--standalone --wrap none --default-image-extension svg",
+            ),
+            ("revealjs", false, "html", ""),
+            ("dashboard", false, "html", ""),
+            ("gfm", true, "gfm", ""),
+            ("commonmark", true, "commonmark", ""),
+            ("odt", true, "odt", ""),
+            ("opendocument", true, "opendocument", ""),
+            ("rtf", true, "rtf", "--standalone"),
+            ("fb2", true, "fb2", ""),
+            ("plain", true, "plain", "--standalone"),
+            ("rst", true, "rst", "--standalone"),
+            ("org", true, "org", "--standalone"),
+            ("muse", true, "muse", "--standalone"),
+            ("ms", true, "ms", "--standalone"),
+            ("man", true, "man", "--standalone"),
+            ("texinfo", true, "texinfo", "--standalone"),
+            ("tei", true, "tei", "--standalone"),
+            ("zimwiki", true, "zimwiki", "--standalone"),
+            ("dokuwiki", true, "dokuwiki", "--standalone"),
+            ("haddock", true, "haddock", "--standalone"),
+            ("json", true, "json", "--standalone"),
+            ("native", true, "native", "--standalone"),
+            ("icml", true, "icml", "--standalone"),
+            ("jira", true, "jira", "--standalone"),
+            ("mediawiki", true, "mediawiki", "--standalone"),
+            ("xwiki", true, "xwiki", "--standalone"),
+            ("textile", true, "textile", "--standalone"),
+            ("docbook", true, "docbook", "--standalone"),
+            ("docbook4", true, "docbook4", "--standalone"),
+            ("docbook5", true, "docbook5", "--standalone"),
+            ("markdown", true, "markdown", ""),
+            ("markdown_strict", true, "markdown_strict", ""),
+            ("markdown_phpextra", true, "markdown_phpextra", ""),
+            ("markdown_github", true, "markdown_github", ""),
+            ("markdown_mmd", true, "markdown_mmd", ""),
+            ("markua", true, "markua", ""),
+            ("commonmark_x", true, "commonmark_x", ""),
+            ("djot", true, "djot", ""),
+            ("t2t", true, "t2t", ""),
+            ("xml", true, "xml", ""),
+            ("ansi", true, "ansi", ""),
+            ("vimdoc", true, "vimdoc", ""),
+            ("bbcode", true, "bbcode", ""),
+            ("bbcode_steam", true, "bbcode_steam", ""),
+            ("bbcode_phpbb", true, "bbcode_phpbb", ""),
+            ("bbcode_fluxbb", true, "bbcode_fluxbb", ""),
+            ("bbcode_hubzilla", true, "bbcode_hubzilla", ""),
+            ("bbcode_xenforo", true, "bbcode_xenforo", ""),
+            ("chunkedhtml", true, "chunkedhtml", ""),
+            ("s5", true, "s5", "--standalone --wrap none"),
+            ("dzslides", true, "dzslides", "--standalone --wrap none"),
+            ("slidy", true, "slidy", "--standalone --wrap none"),
+            ("slideous", true, "slideous", "--standalone --wrap none"),
+        ];
+        assert_eq!(golden.len(), FormatIdentifier::ALL.len());
+        for (id, (name, hybrid, writer, args)) in FormatIdentifier::ALL.iter().zip(golden) {
+            assert_eq!(id.as_str(), *name);
+            let target = PandocTarget::for_identifier(*id);
+            assert_eq!(id.is_pandoc_hybrid(), *hybrid, "{id}");
+            assert_eq!(
+                target.is_some(),
+                id.is_pandoc_hybrid(),
+                "{id}: is_pandoc_hybrid must equal 'a target exists'"
+            );
+            let f = Format::from_format_string(name).unwrap();
+            assert_eq!(f.pandoc_writer_name(), *writer, "{id}");
+            assert_eq!(f.pandoc_invocation_args().join(" "), *args, "{id}");
+            if let Some(t) = target {
+                assert_eq!(t.writer_name(), *writer, "{id}");
+                assert_eq!(t.invocation_args().join(" "), *args, "{id}");
+            }
+        }
+    }
+
     /// Phase 1 wrinkle 3: the CLI gate's predicate. True exactly for the
     /// formats routed through `PandocWriteStage`; every variant listed here
     /// must have an explicit `pandoc_writer_name_for` arm (see
-    /// `test_gfm_commonmark_writer_names_are_not_md`). Pdf stays refused
-    /// (latex/beamer epic); Html/Revealjs are native.
+    /// `test_gfm_commonmark_writer_names_are_not_md`). Pdf is admitted by
+    /// plan 6.5a, Beamer by plan 7.2 and Context by plan 7.3; Html/Revealjs are native.
     #[test]
     fn test_is_pandoc_hybrid_predicate() {
         use FormatIdentifier as F;
-        for id in [F::Docx, F::Pptx, F::Epub, F::Typst, F::Gfm, F::CommonMark] {
+        for id in [
+            F::Docx,
+            F::Pptx,
+            F::Epub,
+            F::Typst,
+            F::Gfm,
+            F::CommonMark,
+            F::Latex,
+            F::Pdf,
+            F::Beamer,
+            F::Context,
+        ] {
             assert!(id.is_pandoc_hybrid(), "{id} must be pandoc-hybrid");
         }
-        for id in [F::Html, F::Pdf, F::Revealjs] {
+        for id in [F::Html, F::Revealjs] {
             assert!(!id.is_pandoc_hybrid(), "{id} must not be pandoc-hybrid");
         }
     }
@@ -1797,6 +1892,292 @@ mod tests {
         );
         assert_eq!(FormatIdentifier::Gfm.canonical_name(), "gfm");
         assert_eq!(FormatIdentifier::Docx.canonical_name(), "docx");
+    }
+
+    /// Plan 2.2: `latex`, `beamer` and `context` parse (plans 3.2 and 7.2 admit `latex` and `beamer`), and
+    /// `canonical_name` is the format key the vendored Lua reads as
+    /// `format-identifier.base-format`, never the output extension.
+    #[test]
+    fn test_tex_identifiers_parse_and_only_latex_is_admitted() {
+        use FormatIdentifier as F;
+        for (name, id, ext) in [
+            ("latex", F::Latex, "tex"),
+            ("beamer", F::Beamer, "pdf"),
+            ("context", F::Context, "tex"),
+            ("pdf", F::Pdf, "pdf"),
+        ] {
+            let f = Format::from_format_string(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(f.identifier, id, "{name}");
+            assert_eq!(f.output_extension, ext, "{name}");
+            assert_eq!(f.identifier.canonical_name(), name);
+            assert_eq!(F::try_from(name), Ok(id));
+            assert!(!f.native_pipeline, "{name}");
+            assert!(!id.is_native(), "{name}");
+            // Plan 3.2 admits `latex` only; `Format::from_format_string` never attaches a target.
+            assert_eq!(
+                id.is_pandoc_hybrid(),
+                matches!(id, F::Latex | F::Pdf | F::Beamer | F::Context),
+                "{name}"
+            );
+            assert!(f.pandoc_target.is_none(), "{name}");
+        }
+        // The extension-style spelling reaches the same identifier.
+        let acm = Format::from_format_string("acm-latex").unwrap();
+        assert_eq!(acm.identifier, F::Latex);
+        assert_eq!(acm.extension_name.as_deref(), Some("acm"));
+    }
+
+    /// Plan 7.2: `Format::resolve` fills the `Tex` target for `beamer`: the `beamer` writer,
+    /// route Ours by default (it builds a PDF), route `None` with `output-ext: tex`, and a
+    /// non-LaTeX engine (`context`) is the invalid combination of plan 2.2.
+    #[test]
+    fn test_beamer_resolve_fills_the_tex_target() {
+        use crate::early::EarlySettings;
+        use crate::pandoc_target::PandocTarget;
+        use crate::tex_dispatch::{TexRoute, TexWriter};
+        let f = Format::resolve("beamer", &EarlySettings::default()).unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Beamer);
+        assert_eq!(f.pandoc_writer_name(), "beamer");
+        assert!(f.identifier.is_pandoc_hybrid());
+        let target = f.pandoc_target.expect("beamer carries a target");
+        assert_eq!(target.tex_route(), Some(TexRoute::Ours));
+        assert_eq!(target.invocation_args(), ["--standalone"]);
+        let PandocTarget::Tex(tex) = target else {
+            panic!("expected the Tex target, got {target:?}");
+        };
+        assert_eq!(tex.dispatch.writer, TexWriter::Beamer);
+        assert_eq!(tex.dispatch.artifact_key, "latex-pdf");
+        // `output-ext: tex` writes the `.tex` as the deliverable.
+        let early = EarlySettings {
+            output_ext: Some("tex".to_string()),
+            ..Default::default()
+        };
+        let f = Format::resolve("beamer", &early).unwrap();
+        assert_eq!(f.pandoc_target.unwrap().tex_route(), Some(TexRoute::None));
+        // A non-LaTeX engine is an invalid combination.
+        let early = EarlySettings {
+            pdf_engine: Some("context".to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            Format::resolve("beamer", &early),
+            Err(FormatResolveError::Tex(_))
+        ));
+    }
+
+    /// Plan 7.3: `Format::resolve` fills the `Tex` target for `context` (the source writer, route
+    /// `None`) and for `pdf` with `pdf-engine: context` (the ConTeXt writer, route Ours); a LaTeX
+    /// engine for `context` is the invalid combination of plan 2.2.
+    #[test]
+    fn test_context_resolve_fills_the_tex_target() {
+        use crate::early::EarlySettings;
+        use crate::pandoc_target::PandocTarget;
+        use crate::tex_dispatch::{TexFamily, TexRoute, TexWriter};
+        let f = Format::resolve("context", &EarlySettings::default()).unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Context);
+        assert_eq!(f.pandoc_writer_name(), "context");
+        assert!(f.identifier.is_pandoc_hybrid());
+        let target = f.pandoc_target.expect("context carries a target");
+        assert_eq!(target.tex_route(), Some(TexRoute::None));
+        assert_eq!(target.invocation_args(), ["--standalone"]);
+        let PandocTarget::Tex(tex) = target else {
+            panic!("expected the Tex target, got {target:?}");
+        };
+        assert_eq!(tex.dispatch.family, TexFamily::Context);
+        assert_eq!(tex.dispatch.writer, TexWriter::Context);
+        assert_eq!(tex.dispatch.artifact_key, "context");
+        // `pdf` with the context engine: ConTeXt writer, our own run.
+        let early = EarlySettings {
+            pdf_engine: Some("context".to_string()),
+            ..Default::default()
+        };
+        let f = Format::resolve("pdf", &early).unwrap();
+        assert_eq!(f.pandoc_writer_name(), "context");
+        assert_eq!(f.pandoc_target.unwrap().tex_route(), Some(TexRoute::Ours));
+        // A LaTeX engine cannot produce ConTeXt.
+        let early = EarlySettings {
+            pdf_engine: Some("xelatex".to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            Format::resolve("context", &early),
+            Err(FormatResolveError::Tex(_))
+        ));
+    }
+
+    /// Plan 7.3: the filters' `FORMAT` is Pandoc's writer name. A `pdf` document built with
+    /// `pdf-engine: context` is written by the `context` writer, so its filters must see
+    /// `context` (not `pdf`, which the vendored Lua's `isLatexOutput` takes for LaTeX and would
+    /// emit `{=latex}` raw blocks the ConTeXt writer drops). A LaTeX-engine `pdf` keeps `pdf`.
+    #[test]
+    fn test_lua_format_follows_the_context_writer() {
+        use crate::early::EarlySettings;
+        let context_engine = EarlySettings {
+            pdf_engine: Some("context".to_string()),
+            ..Default::default()
+        };
+        let pdf = Format::resolve("pdf", &context_engine).unwrap();
+        assert_eq!(pdf.lua_format(), "context");
+        let source = Format::resolve("context", &EarlySettings::default()).unwrap();
+        assert_eq!(source.lua_format(), "context");
+        let latex_engine = Format::resolve("pdf", &EarlySettings::default()).unwrap();
+        assert_eq!(latex_engine.lua_format(), "pdf");
+    }
+
+    /// Plan 3.2: `Format::resolve` fills the `Tex` target for `latex` from the dispatch: route
+    /// `None`, writer `latex`, `--standalone`; a rejected combination keeps its `tex` code.
+    #[test]
+    fn test_latex_resolve_fills_the_tex_target() {
+        use crate::early::EarlySettings;
+        use crate::pandoc_target::PandocTarget;
+        use crate::tex_dispatch::{TexRoute, TexWriter};
+        let f = Format::resolve("latex", &EarlySettings::default()).unwrap();
+        let target = f.pandoc_target.expect("latex carries a target");
+        assert_eq!(target.tex_route(), Some(TexRoute::None));
+        assert_eq!(target.writer_name(), "latex");
+        assert_eq!(target.invocation_args(), ["--standalone"]);
+        assert_eq!(f.pandoc_writer_name(), "latex");
+        let PandocTarget::Tex(tex) = target else {
+            panic!("expected the Tex target, got {target:?}");
+        };
+        assert_eq!(tex.dispatch.writer, TexWriter::Latex);
+        assert_eq!(tex.dispatch.artifact_key, "latex");
+        // `pdf-engine: context` on a `latex` document is moot (it never builds a PDF).
+        let early = EarlySettings {
+            pdf_engine: Some("context".to_string()),
+            ..Default::default()
+        };
+        assert!(Format::resolve("latex", &early).is_ok());
+        // Every non-TeX target answers `None`.
+        for key in ["docx", "typst", "gfm", "epub"] {
+            let f = Format::resolve(key, &EarlySettings::default()).unwrap();
+            assert_eq!(f.pandoc_target.unwrap().tex_route(), None, "{key}");
+        }
+    }
+
+    /// Plan 6.5a: `format: pdf` resolves with the `Tex` target, route Ours and the `latex`
+    /// writer; `latex-auto-mk: false` resolves with route Pandoc; the early engine rides on the
+    /// target for the compile stage's mismatch check; `output-ext: tex` resolves with route
+    /// None; `pdf-engine: context` selects the ConTeXt writer.
+    #[test]
+    fn test_pdf_resolve_fills_the_tex_target_with_the_dispatch() {
+        use crate::early::EarlySettings;
+        use crate::pandoc_target::PandocTarget;
+        use crate::tex_dispatch::TexRoute;
+        let f = Format::resolve("pdf", &EarlySettings::default()).unwrap();
+        assert_eq!(f.tex_route(), Some(TexRoute::Ours));
+        assert_eq!(f.pandoc_writer_name(), "latex");
+        assert!(f.compiles_beside_output());
+        let auto_mk_off = EarlySettings {
+            latex_auto_mk: Some(false),
+            ..Default::default()
+        };
+        let f = Format::resolve("pdf", &auto_mk_off).unwrap();
+        assert_eq!(f.tex_route(), Some(TexRoute::Pandoc));
+        let Some(PandocTarget::Tex(tex)) = f.pandoc_target else {
+            panic!("expected the Tex target");
+        };
+        assert_eq!(tex.early_auto_mk, Some(false));
+        let xelatex = EarlySettings {
+            pdf_engine: Some("xelatex".to_string()),
+            ..Default::default()
+        };
+        let f = Format::resolve("pdf", &xelatex).unwrap();
+        let Some(PandocTarget::Tex(tex)) = f.pandoc_target else {
+            panic!("expected the Tex target");
+        };
+        assert_eq!(tex.early_engine, Some("xelatex"));
+        let source_only = EarlySettings {
+            output_ext: Some("tex".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            Format::resolve("pdf", &source_only).unwrap().tex_route(),
+            Some(TexRoute::None)
+        );
+        let context = EarlySettings {
+            pdf_engine: Some("context".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            Format::resolve("pdf", &context)
+                .unwrap()
+                .pandoc_writer_name(),
+            "context"
+        );
+    }
+
+    #[test]
+    fn test_latex_resolve_rejected_combination_keeps_its_tex_code() {
+        let early = crate::early::EarlySettings {
+            pdf_engine: Some("typst".to_string()),
+            ..Default::default()
+        };
+        match Format::resolve("latex", &early) {
+            Err(FormatResolveError::Tex(d)) => assert_eq!(d.code.as_deref(), Some("Q-28-1")),
+            other => panic!("expected a tex error, got {other:?}"),
+        }
+    }
+
+    /// Plan 2.2 checks, and does not extend, the profile a TeX string receives: the Pandoc
+    /// profile, as for any non-native format (an extension-style `acm-latex` now names its
+    /// base, as `acm-pdf` always did).
+    #[test]
+    fn test_tex_strings_take_the_pandoc_profile() {
+        for (input, base) in [
+            ("latex", "latex"),
+            ("beamer", "beamer"),
+            ("context", "context"),
+            ("pdf", "pdf"),
+            ("acm-pdf", "pdf"),
+            ("acm-latex", "latex"),
+        ] {
+            assert_eq!(
+                PipelineProfile::from_format(input),
+                PipelineProfile::Pandoc(base.to_string()),
+                "{input}"
+            );
+        }
+    }
+
+    /// Plan 3.5 (flipped: this test used to assert `pdf+smart` is an error): a format name may
+    /// carry Pandoc variants and modifiers, as in Quarto 1. `target_format` keeps the full name.
+    #[test]
+    fn test_format_name_with_variants_and_modifiers_resolves() {
+        for (name, id) in [
+            ("pdf+smart", FormatIdentifier::Pdf),
+            ("latex-smart", FormatIdentifier::Latex),
+            ("latex+without", FormatIdentifier::Latex),
+            ("beamer-smart", FormatIdentifier::Beamer),
+            ("html+smart", FormatIdentifier::Html),
+            ("html-smart", FormatIdentifier::Html),
+        ] {
+            let f = Format::from_format_string(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(f.identifier, id, "{name}");
+            assert_eq!(f.target_format, name);
+            assert_eq!(f.extension_name, None, "{name}");
+        }
+    }
+
+    /// Plan 3.5: Pandoc sets `FORMAT` to the bare writer name, and the pipeline profile follows
+    /// the base format, so a variant or modifier changes neither.
+    #[test]
+    fn test_variants_do_not_change_lua_format_or_profile() {
+        for name in ["latex-smart", "latex+without", "latex+smart"] {
+            assert_eq!(lua_format_for(name), "latex", "{name}");
+            assert_eq!(
+                PipelineProfile::from_format(name),
+                PipelineProfile::Pandoc("latex".to_string()),
+                "{name}"
+            );
+        }
+        assert_eq!(lua_format_for("acm-pdf"), "acm-pdf");
+        assert!(is_revealjs_target("revealjs-smart"));
+        assert!(is_revealjs_target("demo-revealjs+smart"));
+        assert_eq!(
+            PipelineProfile::from_format("html+smart"),
+            PipelineProfile::HtmlRender
+        );
     }
 
     /// For every Pandoc-routed format without a dedicated writer arm, the
@@ -1881,6 +2262,20 @@ mod tests {
             .position(|a| a == flag)
             .and_then(|i| args.get(i + 1))
             .cloned()
+    }
+
+    #[test]
+    fn test_is_revealjs_target_extension_formats() {
+        // GH #1034: an extension format whose base is revealjs is a reveal
+        // target, like `revealjs` itself and the `q2-slides` preview.
+        assert!(is_revealjs_target("revealjs"));
+        assert!(is_revealjs_target("q2-slides"));
+        assert!(is_revealjs_target("demo-revealjs"));
+        assert!(is_revealjs_target("my-org-revealjs"));
+        assert!(!is_revealjs_target("html"));
+        assert!(!is_revealjs_target("demo-html"));
+        assert!(!is_revealjs_target("q2-preview"));
+        assert!(!is_revealjs_target("revealjs-html"));
     }
 
     #[test]
@@ -1991,6 +2386,18 @@ mod tests {
     /// silently running the full reveal-render pipeline for the preview leg.
     /// This asserts the `RevealjsPreview` cell by name AND by distinctness
     /// from `RevealjsRender` — the only surface the two differ on.
+    #[test]
+    fn test_pipeline_profile_q2_dashboard_is_dashboard_preview() {
+        assert_eq!(
+            PipelineProfile::from_format("q2-dashboard"),
+            PipelineProfile::DashboardPreview
+        );
+        let f = Format::from_format_string("q2-dashboard").unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Dashboard);
+        assert_eq!(f.pipeline_kind, Some("preview"));
+        assert_eq!(lua_format_for("q2-dashboard"), "html");
+    }
+
     #[test]
     fn test_pipeline_profile_q2_slides_is_revealjs_preview_not_render() {
         assert_ne!(
@@ -2140,27 +2547,6 @@ mod tests {
     fn test_single_format_no_warning() {
         assert!(multi_format_diagnostics(&keys(&["html"]), "html").is_empty());
         assert!(multi_format_diagnostics(&[], "html").is_empty());
-    }
-
-    #[test]
-    fn test_format_keys_from_frontmatter_map_preserves_order() {
-        let content =
-            "---\nformat:\n  docx: default\n  pptx: default\n  html: default\n---\nbody\n";
-        assert_eq!(
-            format_keys_from_frontmatter(content),
-            vec!["docx", "pptx", "html"]
-        );
-    }
-
-    #[test]
-    fn test_format_keys_from_frontmatter_scalar() {
-        let content = "---\nformat: html\n---\nbody\n";
-        assert_eq!(format_keys_from_frontmatter(content), vec!["html"]);
-    }
-
-    #[test]
-    fn test_format_keys_from_frontmatter_absent() {
-        assert!(format_keys_from_frontmatter("no front matter here").is_empty());
     }
 
     // === long-tail Phase 2: Tier A bulk tail (25 variants) ===
@@ -2705,6 +3091,91 @@ mod tests {
             assert_eq!(
                 defaults.output_divs, None,
                 "{name} must not override output-divs"
+            );
+        }
+    }
+
+    // --- format: dashboard (bd-dashboard-format-k21hd4vy, Phase 1) --------
+
+    #[test]
+    fn test_dashboard_identifier() {
+        let id = FormatIdentifier::try_from("dashboard").unwrap();
+        assert_eq!(id, FormatIdentifier::Dashboard);
+        assert_eq!(id.as_str(), "dashboard");
+        assert!(
+            id.is_native(),
+            "dashboards render through the native HTML pipeline"
+        );
+        assert!(id.is_html_based());
+        assert!(id.is_multi_file());
+        assert!(!id.is_pandoc_hybrid());
+    }
+
+    #[test]
+    fn test_dashboard_format_string() {
+        let f = Format::from_format_string("dashboard").unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Dashboard);
+        assert_eq!(f.output_extension, "html");
+        assert!(f.native_pipeline);
+        assert!(f.is_html());
+    }
+
+    /// `foo-dashboard` extension formats resolve to the dashboard base, as
+    /// Q1's `isHtmlDashboardOutput` (`src/config/format.ts:92`) matches
+    /// `*-dashboard`.
+    #[test]
+    fn test_dashboard_extension_format_string() {
+        let f = Format::from_format_string("acme-dashboard").unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Dashboard);
+        assert_eq!(f.extension_name.as_deref(), Some("acme"));
+        assert_eq!(f.output_extension, "html");
+    }
+
+    #[test]
+    fn test_dashboard_pipeline_profile() {
+        assert_eq!(
+            PipelineProfile::from_format("dashboard"),
+            PipelineProfile::DashboardRender
+        );
+        assert_eq!(
+            PipelineProfile::from_format("acme-dashboard"),
+            PipelineProfile::DashboardRender
+        );
+    }
+
+    /// Q1 writes dashboards with pandoc's `html` writer, so Lua sees
+    /// `FORMAT == "html"` and HTML-gated filters and shortcodes still fire;
+    /// `is_format("dashboard")` answers from the base format instead
+    /// ([`Format::base_format`]).
+    #[test]
+    fn test_dashboard_lua_format_is_html() {
+        for fmt in ["dashboard", "acme-dashboard"] {
+            let f = Format::from_format_string(fmt).unwrap();
+            assert_eq!(f.lua_format(), "html", "{fmt}");
+            assert_eq!(lua_format_for(fmt), "html", "{fmt}");
+            assert_eq!(f.base_format(), "dashboard", "{fmt}");
+        }
+    }
+
+    /// The base format Q1 reports as `format-identifier.base-format`: the
+    /// identifier for real and extension formats, the emulated format for
+    /// preview pseudo-formats.
+    #[test]
+    fn test_base_format() {
+        for (fmt, base) in [
+            ("html", "html"),
+            ("acm-html", "html"),
+            ("revealjs", "revealjs"),
+            ("q2-slides", "revealjs"),
+            ("q2-preview", "html"),
+            ("docx", "docx"),
+            ("dashboard", "dashboard"),
+            ("q2-dashboard", "dashboard"),
+        ] {
+            assert_eq!(
+                Format::from_format_string(fmt).unwrap().base_format(),
+                base,
+                "{fmt}"
             );
         }
     }

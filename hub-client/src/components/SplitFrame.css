@@ -1,0 +1,59 @@
+/* Mirrors the editor/preview split in Editor.css (.editor-main, .pane,
+   .pane-divider). */
+:where(.qh-scope) .split-frame, :where(.qh-scope):is(.split-frame) {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+:where(.qh-scope) .split-frame-pane, :where(.qh-scope):is(.split-frame-pane) {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 5px grab target with a 1px line drawn down its center. */
+:where(.qh-scope) .split-frame-divider, :where(.qh-scope):is(.split-frame-divider) {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  /* Pointer events must reach the divider, not scroll the page (touch). */
+  touch-action: none;
+  background: linear-gradient(to right,
+      transparent 2px,
+      var(--editor-header-border) 2px 3px,
+      transparent 3px);
+}
+
+:where(.qh-scope) .split-frame-divider:hover,
+:where(.qh-scope):is(.split-frame-divider:hover),
+:where(.qh-scope) .split-frame--dragging > .split-frame-divider,
+:where(.qh-scope):is(.split-frame--dragging) > .split-frame-divider {
+  background: var(--editor-drag-accent);
+}
+
+:where(.qh-scope) .split-frame-divider:focus-visible, :where(.qh-scope):is(.split-frame-divider:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* A set split animates; scoped to the transient class so drags stay instant. */
+:where(.qh-scope) .split-frame--animating > .split-frame-pane, :where(.qh-scope):is(.split-frame--animating) > .split-frame-pane {
+  transition: flex-grow 0.3s ease;
+}
+
+/* While dragging, an iframe in a slot must not swallow pointer events. */
+:where(.qh-scope) .split-frame--dragging iframe, :where(.qh-scope):is(.split-frame--dragging) iframe {
+  pointer-events: none;
+}
+
+:where(.qh-scope) .split-frame--dragging, :where(.qh-scope):is(.split-frame--dragging) {
+  cursor: col-resize;
+  user-select: none;
+}

@@ -726,7 +726,7 @@ test exists and breaks, STOP and show it before deleting/updating.
 - [x] Class H core (bd-9p2686pc closed 2026-07-14): marshaling error
   contract + divergence-registry formalization. Decisions
   (Carlos): Inlines/Blocks ERROR on nil/no-arg like pandoc (the
-  permissive empty-list read was ambiguous: nil = keep vs {} =
+  permissive empty-list read was ambiguous: nil = keep vs `{}` =
   remove); granular Q-codes over a catch-all. Q-11-3 invalid
   argument (`"<expected> expected, got <type>"`, hslua shape, via
   `type_mismatch_error` in types.rs), Q-11-4 invalid filter

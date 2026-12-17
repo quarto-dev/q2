@@ -1,0 +1,5 @@
+---
+title: "gitlink mentions vs citations"
+---
+
+A real citation: @knuth84. A user mention: @cscheid.

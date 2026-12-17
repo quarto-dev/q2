@@ -6,6 +6,7 @@
  * - quarto.doc.is_format(fmt) / quarto.doc.isFormat(fmt)
  * - quarto.doc.has_bootstrap()  / quarto.doc.hasBootstrap()
  * - quarto.doc.add_html_dependency(dep) / quarto.doc.addHtmlDependency(dep)
+ * - quarto.doc.attach_to_dependency(name, file) / quarto.doc.attachToDependency(name, file)
  * - quarto.doc.include_text(location, text) / quarto.doc.includeText(location, text)
  *
  * Also provides extraction functions to read back collected dependencies
@@ -15,6 +16,7 @@
 use std::path::PathBuf;
 
 use mlua::{Lua, Result, Table, Value};
+use quarto_pandoc_types::config_value::{ConfigValue, ConfigValueKind};
 
 use super::quarto_api::current_script_dir;
 
@@ -23,7 +25,7 @@ use super::quarto_api::current_script_dir;
 // =========================================================================
 
 /// An HTML dependency registered by an extension via `quarto.doc.add_html_dependency`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HtmlDependency {
     pub name: String,
     /// Optional version, as declared by `quarto.doc.add_html_dependency`.
@@ -33,8 +35,147 @@ pub struct HtmlDependency {
     /// asset — the requirement `freeze` will depend on. See
     /// `claude-notes/plans/2026-08-14-add-html-dependency-version.md`.
     pub version: Option<String>,
-    pub stylesheets: Vec<PathBuf>,
-    pub scripts: Vec<PathBuf>,
+    pub stylesheets: Vec<DependencyFile>,
+    pub scripts: Vec<DependencyFile>,
+    /// Files copied into the dependency directory without being linked or
+    /// loaded, such as fonts or data a script fetches (issue #1412).
+    /// `#[serde(default)]` keeps stored engine captures that pre-date the
+    /// field deserializing.
+    #[serde(default)]
+    pub resources: Vec<DependencyFile>,
+    /// Directory of the filter that registered the dependency. Dependency
+    /// files inside it keep their layout relative to it in the output, so
+    /// a stylesheet's relative `url()` references keep working (issue
+    /// #1412, decision D5 in
+    /// `claude-notes/plans/2026-11-30-html-dependency-resources.md`).
+    /// `None` for dependencies registered without a known script
+    /// directory, and for engine dependencies: their files are copied flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_dir: Option<PathBuf>,
+}
+
+/// One file of an [`HtmlDependency`].
+///
+/// Serialized as a plain path string when `name` is `None` and `attribs`
+/// is empty, which is the form stored engine captures already use, and as
+/// `{path, name?, attribs?}` otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyFile {
+    /// Absolute (or runtime-resolvable) path of the source file.
+    pub path: PathBuf,
+    /// Output path relative to the dependency directory, from the `name`
+    /// sub-field of a `{name, path}` entry (bd-mcy2316m). A relative path
+    /// with no `..` component; validated at registration.
+    pub name: Option<String>,
+    /// Extra HTML attributes for the `<script>` / `<link>` tag, from the
+    /// `attribs` sub-field of a `{path, attribs}` entry (issue #1507), e.g.
+    /// `type="module"`. Sorted by name so the output is deterministic;
+    /// names are validated at registration. Unused for `resources`.
+    pub attribs: Vec<(String, String)>,
+}
+
+impl DependencyFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            name: None,
+            attribs: Vec::new(),
+        }
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Set the tag attributes, sorted by name (a later duplicate wins).
+    pub fn with_attribs(
+        mut self,
+        attribs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        let sorted: std::collections::BTreeMap<String, String> = attribs
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        self.attribs = sorted.into_iter().collect();
+        self
+    }
+}
+
+impl From<PathBuf> for DependencyFile {
+    fn from(path: PathBuf) -> Self {
+        Self::new(path)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum DependencyFileRepr {
+    Path(PathBuf),
+    Table {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        attribs: std::collections::BTreeMap<String, String>,
+    },
+}
+
+impl serde::Serialize for DependencyFile {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        if self.name.is_none() && self.attribs.is_empty() {
+            DependencyFileRepr::Path(self.path.clone())
+        } else {
+            DependencyFileRepr::Table {
+                path: self.path.clone(),
+                name: self.name.clone(),
+                attribs: self.attribs.iter().cloned().collect(),
+            }
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DependencyFile {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Ok(match DependencyFileRepr::deserialize(d)? {
+            DependencyFileRepr::Path(path) => Self::new(path),
+            DependencyFileRepr::Table {
+                path,
+                name,
+                attribs,
+            } => Self {
+                path,
+                name,
+                attribs: attribs.into_iter().collect(),
+            },
+        })
+    }
+}
+
+/// Whether `name` is usable as an HTML attribute name on a dependency's
+/// `<script>` / `<link>` tag: non-empty, with no whitespace, control
+/// characters, quotes, `>`, `/`, or `=` (the HTML spec's exclusions), so
+/// it can be written into the tag unescaped.
+pub fn is_valid_dependency_attribute_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| {
+            !c.is_whitespace() && !c.is_control() && !matches!(c, '"' | '\'' | '>' | '/' | '=')
+        })
+}
+
+/// Whether `name` is usable as an output path inside a dependency
+/// directory: non-empty, relative, and never climbing out with `..`.
+pub fn is_valid_dependency_file_name(name: &str) -> bool {
+    use std::path::Component;
+    // `/abs` is not `is_absolute()` on Windows (no drive), so check the
+    // leading separator explicitly as well.
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.starts_with('\\')
+        && std::path::Path::new(name)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// A text include registered by an extension via `quarto.doc.include_text`.
@@ -57,10 +198,58 @@ pub enum IncludeLocation {
 // =========================================================================
 
 /// Fields we support.
-const SUPPORTED_FIELDS: &[&str] = &["name", "version", "scripts", "stylesheets"];
+const SUPPORTED_FIELDS: &[&str] = &[
+    "name",
+    "version",
+    "scripts",
+    "stylesheets",
+    "resources",
+    "meta",
+];
 
 /// Fields that TS Quarto supports but we don't yet.
-const UNSUPPORTED_FIELDS: &[&str] = &["meta", "links", "resources", "serviceworkers", "head"];
+const UNSUPPORTED_FIELDS: &[&str] = &["links", "serviceworkers", "head"];
+
+/// Escape a string for use inside a double-quoted HTML attribute value.
+fn escape_html_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Render a dependency's `meta` table as `<meta name content>` tags, one per
+/// entry, as Quarto 1 does. Keys are sorted because Lua table iteration order
+/// is not stable, and the output should be.
+fn dep_meta_tags(dep: &Table) -> Result<Vec<String>> {
+    let meta: Option<Table> = dep.get("meta")?;
+    let Some(meta) = meta else {
+        return Ok(Vec::new());
+    };
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for pair in meta.pairs::<String, String>() {
+        entries.push(pair?);
+    }
+    entries.sort();
+    Ok(entries
+        .into_iter()
+        .map(|(name, content)| {
+            format!(
+                "<meta name=\"{}\" content=\"{}\">",
+                escape_html_attr(&name),
+                escape_html_attr(&content)
+            )
+        })
+        .collect())
+}
 
 // =========================================================================
 // Format alias matching (matching TS Quarto's _format.lua)
@@ -71,6 +260,18 @@ const UNSUPPORTED_FIELDS: &[&str] = &["meta", "links", "resources", "servicework
 /// Public: quarto-core's conditional-content transform reuses this for
 /// `when-format` / `unless-format` (bd-fu16z22k) so Lua's
 /// `quarto.doc.is_format` and the attribute syntax can never disagree.
+/// [`is_format_match`], also true when `query` names the base format
+/// (Q1's `format-identifier.base-format`, e.g. `"dashboard"` while `FORMAT`
+/// is `"html"`). Shared by `quarto.doc.is_format` and `when-format` so they
+/// agree.
+pub fn is_format_match_with_base(format: &str, base_format: Option<&str>, query: &str) -> bool {
+    is_format_match(format, query) || base_format.is_some_and(|base| base == query)
+}
+
+/// Lua registry key holding the host's base format (see
+/// [`crate::lua_options::HostContext::base_format`]).
+pub(crate) const BASE_FORMAT_REGISTRY_KEY: &str = "quarto.base_format";
+
 pub fn is_format_match(format: &str, query: &str) -> bool {
     // Exact match
     if format == query {
@@ -136,19 +337,41 @@ fn resolve_dep_path(lua: &Lua, path: &str) -> Result<PathBuf> {
     }
     let script_dir = current_script_dir(lua)?;
     if script_dir.is_empty() {
-        return Ok(PathBuf::from(path));
+        return Ok(super::process_view::resolve_path(lua, path));
     }
     Ok(PathBuf::from(&script_dir).join(path))
 }
 
 /// Normalize a dependency file entry: either a bare string or a {name, path} table.
-/// Returns the resolved absolute path.
-fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<PathBuf> {
+/// The path is resolved against the registering script's directory.
+fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<DependencyFile> {
     match value {
-        Value::String(s) => resolve_dep_path(lua, &s.to_str()?),
+        Value::String(s) => Ok(DependencyFile::new(resolve_dep_path(lua, &s.to_str()?)?)),
         Value::Table(t) => {
             let path: String = t.get("path")?;
-            resolve_dep_path(lua, &path)
+            let mut file = DependencyFile::new(resolve_dep_path(lua, &path)?);
+            if let Some(attribs) = t.get::<Option<Table>>("attribs")? {
+                let mut pairs = Vec::new();
+                for pair in attribs.pairs::<String, String>() {
+                    let (key, value) = pair?;
+                    if !is_valid_dependency_attribute_name(&key) {
+                        return Err(mlua::Error::runtime(format!(
+                            "add_html_dependency: 'attribs' of the entry for '{path}' has an \
+                             invalid attribute name '{key}'"
+                        )));
+                    }
+                    pairs.push((key, value));
+                }
+                file = file.with_attribs(pairs);
+            }
+            match t.get::<Option<String>>("name")? {
+                None => Ok(file),
+                Some(name) if is_valid_dependency_file_name(&name) => Ok(file.with_name(name)),
+                Some(name) => Err(mlua::Error::runtime(format!(
+                    "add_html_dependency: 'name' of the entry for '{path}' must be a relative \
+                     path inside the dependency directory, got '{name}'"
+                ))),
+            }
         }
         _ => Err(mlua::Error::runtime(
             "dependency file entry must be a string or table with 'path' field",
@@ -156,8 +379,56 @@ fn normalize_dep_file(lua: &Lua, value: &Value) -> Result<PathBuf> {
     }
 }
 
+/// Store a dependency file as a Lua table `{path = ..., name = ..., attribs = ...}`.
+fn dep_file_to_lua(lua: &Lua, file: &DependencyFile) -> Result<Table> {
+    let t = lua.create_table()?;
+    t.set("path", file.path.to_string_lossy().to_string())?;
+    t.set("name", file.name.clone())?;
+    if !file.attribs.is_empty() {
+        let attribs = lua.create_table()?;
+        for (k, v) in &file.attribs {
+            attribs.set(k.as_str(), v.as_str())?;
+        }
+        t.set("attribs", attribs)?;
+    }
+    Ok(t)
+}
+
+fn dep_file_from_lua(t: &Table) -> Result<DependencyFile> {
+    let path: String = t.get("path")?;
+    let mut file = DependencyFile::new(PathBuf::from(path));
+    if let Some(attribs) = t.get::<Option<Table>>("attribs")? {
+        file = file.with_attribs(
+            attribs
+                .pairs::<String, String>()
+                .collect::<Result<Vec<_>>>()?,
+        );
+    }
+    Ok(match t.get::<Option<String>>("name")? {
+        Some(name) => file.with_name(name),
+        None => file,
+    })
+}
+
+fn dep_files_to_lua(lua: &Lua, files: &[DependencyFile]) -> Result<Table> {
+    let t = lua.create_table()?;
+    for (i, file) in files.iter().enumerate() {
+        t.set(i + 1, dep_file_to_lua(lua, file)?)?;
+    }
+    Ok(t)
+}
+
+fn dep_files_from_lua(entry: &Table, field: &str) -> Result<Vec<DependencyFile>> {
+    let Some(t) = entry.get::<Option<Table>>(field)? else {
+        return Ok(Vec::new());
+    };
+    (1..=t.raw_len())
+        .map(|i| dep_file_from_lua(&t.get::<Table>(i)?))
+        .collect()
+}
+
 /// Read an optional array of dependency files from a table field.
-fn read_dep_files(lua: &Lua, dep: &Table, field: &str) -> Result<Vec<PathBuf>> {
+fn read_dep_files(lua: &Lua, dep: &Table, field: &str) -> Result<Vec<DependencyFile>> {
     let value: Value = dep.get(field)?;
     match value {
         Value::Nil => Ok(Vec::new()),
@@ -190,6 +461,9 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     // Internal storage tables
     doc.set("_dependencies", lua.create_table()?)?;
+    // Files added with `attach_to_dependency`, as `{dep = name, file = {path, name}}`.
+    // Merged into the named dependency's `resources` at extraction time.
+    doc.set("_attachments", lua.create_table()?)?;
     doc.set("_text_includes", lua.create_table()?)?;
     // bd-o8pr Phase 3: Lua-filter-declared resources. Filters call
     // `quarto.doc.add_resource(path)` and entries are drained back
@@ -199,7 +473,8 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     // quarto.doc.is_format(fmt) — alias-based format matching
     let is_format_fn = lua.create_function(|lua, fmt: String| {
         let format: String = lua.globals().get("FORMAT")?;
-        Ok(is_format_match(&format, &fmt))
+        let base: Option<String> = lua.named_registry_value(BASE_FORMAT_REGISTRY_KEY)?;
+        Ok(is_format_match_with_base(&format, base.as_deref(), &fmt))
     })?;
     doc.set("is_format", is_format_fn.clone())?;
     doc.set("isFormat", is_format_fn)?;
@@ -296,26 +571,35 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
                 }
             }
 
+            // `meta` entries become `<meta>` tags in the head, once per
+            // distinct dependency (this is after the dedup early-return).
+            let meta_tags = dep_meta_tags(&dep)?;
+            if !meta_tags.is_empty() {
+                let includes: Table = doc_table.get("_text_includes")?;
+                for tag in meta_tags {
+                    let include = lua.create_table()?;
+                    include.set("location", "in-header")?;
+                    include.set("text", tag)?;
+                    includes.set(includes.raw_len() + 1, include)?;
+                }
+            }
+
             // Read and resolve file paths
             let stylesheets = read_dep_files(lua, &dep, "stylesheets")?;
             let scripts = read_dep_files(lua, &dep, "scripts")?;
+            let resources = read_dep_files(lua, &dep, "resources")?;
+            let script_dir = current_script_dir(lua)?;
 
             // Store as a Lua table
             let entry = lua.create_table()?;
             entry.set("name", name)?;
             entry.set("version", version)?;
-
-            let ss_table = lua.create_table()?;
-            for (i, path) in stylesheets.iter().enumerate() {
-                ss_table.set(i + 1, path.to_string_lossy().to_string())?;
+            entry.set("stylesheets", dep_files_to_lua(lua, &stylesheets)?)?;
+            entry.set("scripts", dep_files_to_lua(lua, &scripts)?)?;
+            entry.set("resources", dep_files_to_lua(lua, &resources)?)?;
+            if !script_dir.is_empty() {
+                entry.set("base_dir", script_dir)?;
             }
-            entry.set("stylesheets", ss_table)?;
-
-            let sc_table = lua.create_table()?;
-            for (i, path) in scripts.iter().enumerate() {
-                sc_table.set(i + 1, path.to_string_lossy().to_string())?;
-            }
-            entry.set("scripts", sc_table)?;
 
             let len = deps.raw_len();
             deps.set(len + 1, entry)?;
@@ -325,6 +609,31 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     )?;
     let add_dep_fn: mlua::Function = doc.get("add_html_dependency")?;
     doc.set("addHtmlDependency", add_dep_fn)?;
+
+    // quarto.doc.attach_to_dependency(name, pathOrFileObj)
+    //
+    // Add a file to the `resources` of the dependency called `name`. The file
+    // is a path or a `{path = ..., name = ...}` table, resolved like the
+    // entries of `add_html_dependency`. As in Quarto 1, attachments are matched
+    // to dependencies when the filter finishes, so the call may come before the
+    // dependency is registered. An attachment whose dependency is never
+    // registered by the same filter is dropped.
+    doc.set(
+        "attach_to_dependency",
+        lua.create_function(|lua, (name, file): (String, Value)| {
+            let file = normalize_dep_file(lua, &file)?;
+            let quarto: Table = lua.globals().get("quarto")?;
+            let doc_table: Table = quarto.get("doc")?;
+            let attachments: Table = doc_table.get("_attachments")?;
+            let entry = lua.create_table()?;
+            entry.set("dep", name)?;
+            entry.set("file", dep_file_to_lua(lua, &file)?)?;
+            attachments.set(attachments.raw_len() + 1, entry)?;
+            Ok(())
+        })?,
+    )?;
+    let attach_fn: mlua::Function = doc.get("attach_to_dependency")?;
+    doc.set("attachToDependency", attach_fn)?;
 
     // quarto.doc.include_text(location, text)
     doc.set(
@@ -359,10 +668,13 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     // quarto.doc.add_resource(path) — bd-o8pr Phase 3.
     //
-    // Append `path` to the per-document resource report. The path is
-    // interpreted relative to the document being processed (Q1
-    // parity). The orchestrator drains the report after the filter
-    // pass and copies the file into the output dir.
+    // Append `path` to the per-document resource report. A relative path
+    // is resolved against the calling script's directory, as Quarto 1
+    // does (`resolvePathExt` in init.lua; bd-2ly17i0d). Without a known
+    // script directory it is left as is, and resolved against the
+    // document downstream. The orchestrator drains the report after the
+    // filter pass and copies the file into the output dir, at its
+    // project-relative path.
     //
     // Calls are append-only by design: there is no remove_resource.
     // A filter that mutates `meta.resources` to remove an entry is
@@ -380,8 +692,17 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
             let quarto: Table = lua.globals().get("quarto")?;
             let doc_table: Table = quarto.get("doc")?;
             let resources: Table = doc_table.get("_resources")?;
+            let script_dir = current_script_dir(lua)?;
+            let resolved = if script_dir.is_empty() || std::path::Path::new(&path).is_absolute() {
+                path
+            } else {
+                PathBuf::from(&script_dir)
+                    .join(&path)
+                    .to_string_lossy()
+                    .to_string()
+            };
             let len = resources.raw_len();
-            resources.set(len + 1, path)?;
+            resources.set(len + 1, resolved)?;
             Ok(())
         })?,
     )?;
@@ -390,6 +711,34 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
 
     quarto.set("doc", doc)?;
     Ok(())
+}
+
+/// Set `quarto.doc.language` from `meta`: the resolved language terms as a
+/// plain table of strings (`quarto.doc.language['toc-title-document']`), as
+/// Quarto 1 provides (GH #1569).
+///
+/// quarto-core's LanguageResolveStage injects the table at
+/// `meta.quarto.language` before any Lua runs. Without it (pampa run on its
+/// own) the field is an empty table, like Q1's `param("language", {})`
+/// default. Does nothing when `quarto.doc` is not registered.
+pub fn set_doc_language(lua: &Lua, meta: &ConfigValue) -> Result<()> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let Some(doc) = quarto.get::<Option<Table>>("doc")? else {
+        return Ok(());
+    };
+    let language = lua.create_table()?;
+    if let Some(ConfigValueKind::Map(entries)) = meta
+        .get("quarto")
+        .and_then(|q| q.get("language"))
+        .map(|l| &l.value)
+    {
+        for entry in entries {
+            if let Some(text) = entry.value.as_plain_text() {
+                language.set(entry.key.as_str(), text)?;
+            }
+        }
+    }
+    doc.set("language", language)
 }
 
 // =========================================================================
@@ -401,6 +750,7 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
     let quarto: Table = lua.globals().get("quarto")?;
     let doc: Table = quarto.get("doc")?;
     let deps: Table = doc.get("_dependencies")?;
+    let attachments: Table = doc.get("_attachments")?;
 
     let mut result = Vec::new();
     for i in 1..=deps.raw_len() {
@@ -408,25 +758,29 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
         let name: String = entry.get("name")?;
         let version: Option<String> = entry.get("version")?;
 
-        let ss_table: Table = entry.get("stylesheets")?;
-        let mut stylesheets = Vec::new();
-        for j in 1..=ss_table.raw_len() {
-            let path: String = ss_table.get(j)?;
-            stylesheets.push(PathBuf::from(path));
-        }
+        let base_dir: Option<String> = entry.get("base_dir")?;
 
-        let sc_table: Table = entry.get("scripts")?;
-        let mut scripts = Vec::new();
-        for j in 1..=sc_table.raw_len() {
-            let path: String = sc_table.get(j)?;
-            scripts.push(PathBuf::from(path));
+        // Extensions such as shinylive attach the same file once per code
+        // block, so skip files the dependency already has.
+        let mut resources = dep_files_from_lua(&entry, "resources")?;
+        for j in 1..=attachments.raw_len() {
+            let attachment: Table = attachments.get(j)?;
+            if attachment.get::<String>("dep")? != name {
+                continue;
+            }
+            let file = dep_file_from_lua(&attachment.get::<Table>("file")?)?;
+            if !resources.contains(&file) {
+                resources.push(file);
+            }
         }
 
         result.push(HtmlDependency {
             name,
             version,
-            stylesheets,
-            scripts,
+            stylesheets: dep_files_from_lua(&entry, "stylesheets")?,
+            scripts: dep_files_from_lua(&entry, "scripts")?,
+            resources,
+            base_dir: base_dir.map(PathBuf::from),
         });
     }
 
@@ -436,9 +790,9 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
 /// Extract resource paths collected during Lua execution
 /// (`bd-o8pr` Phase 3).
 ///
-/// Returns the raw path strings the filter passed to
-/// `quarto.doc.add_resource(...)`. Resolution against the project
-/// root happens upstream in
+/// Returns the paths the filter passed to `quarto.doc.add_resource(...)`,
+/// already joined to the calling script's directory when one was known.
+/// Resolution against the project root happens upstream in
 /// `quarto_core::project_resources::resolve_reported_resources`.
 pub fn extract_resources(lua: &Lua) -> Result<Vec<PathBuf>> {
     let quarto: Table = lua.globals().get("quarto")?;
@@ -528,6 +882,32 @@ mod tests {
     // =====================================================================
     // is_format tests
     // =====================================================================
+
+    #[test]
+    fn test_is_format_match_with_base() {
+        assert!(is_format_match_with_base(
+            "html",
+            Some("dashboard"),
+            "dashboard"
+        ));
+        assert!(is_format_match_with_base("html", Some("dashboard"), "html"));
+        assert!(is_format_match_with_base(
+            "html",
+            Some("dashboard"),
+            "html:js"
+        ));
+        assert!(!is_format_match_with_base(
+            "html",
+            Some("dashboard"),
+            "revealjs"
+        ));
+        assert!(!is_format_match_with_base("html", None, "dashboard"));
+        assert!(!is_format_match_with_base(
+            "html",
+            Some("html"),
+            "dashboard"
+        ));
+    }
 
     #[test]
     fn test_is_format_exact_match() {
@@ -699,8 +1079,180 @@ mod tests {
         let deps = extract_html_dependencies(&lua).unwrap();
         assert_eq!(deps.len(), 1);
         assert_eq!(deps[0].stylesheets.len(), 2);
-        assert_eq!(deps[0].stylesheets[0], PathBuf::from("/ext/style.css"));
-        assert_eq!(deps[0].stylesheets[1], PathBuf::from("/ext/other.css"));
+        assert_eq!(
+            deps[0].stylesheets[0],
+            DependencyFile::new(PathBuf::from("/ext").join("style.css"))
+        );
+        assert_eq!(
+            deps[0].stylesheets[1],
+            DependencyFile::new(PathBuf::from("/ext").join("other.css")).with_name("other.css")
+        );
+    }
+
+    // bd-mcy2316m: the `name` sub-field of a table entry is the output path
+    // of the copied file, relative to the dependency directory (Q1 parity).
+    #[test]
+    fn test_add_html_dependency_table_entry_name_is_kept() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "zoom",
+                scripts = {{name = "zoom.min.js", path = "src/zoom.js"}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(
+            deps[0].scripts,
+            vec![
+                DependencyFile::new(PathBuf::from("/ext").join("src/zoom.js"))
+                    .with_name("zoom.min.js")
+            ]
+        );
+    }
+
+    // Issue #1507: `attribs` of a table entry are kept, sorted by name, and
+    // survive the round trip through the Lua-side registry.
+    #[test]
+    fn test_add_html_dependency_table_entry_attribs_are_kept() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "demo",
+                scripts = {{path = "demo.js", attribs = {type = "module", defer = "defer"}}},
+                stylesheets = {{path = "demo.css", attribs = {media = "print"}}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(
+            deps[0].scripts,
+            vec![
+                DependencyFile::new(PathBuf::from("/ext").join("demo.js"))
+                    .with_attribs([("defer", "defer"), ("type", "module")])
+            ]
+        );
+        assert_eq!(
+            deps[0].scripts[0].attribs,
+            vec![
+                ("defer".to_string(), "defer".to_string()),
+                ("type".to_string(), "module".to_string())
+            ]
+        );
+        assert_eq!(
+            deps[0].stylesheets[0].attribs,
+            vec![("media".to_string(), "print".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_add_html_dependency_attribs_names_are_validated() {
+        for bad in ["", "a b", "x\\\"y", "a>b", "a=b"] {
+            let lua = create_test_lua_with_format("html");
+            let err = lua
+                .load(format!(
+                    r#"quarto.doc.add_html_dependency({{
+                        name = "demo",
+                        scripts = {{{{path = "demo.js", attribs = {{["{bad}"] = "v"}}}}}},
+                    }})"#
+                ))
+                .exec()
+                .expect_err(&format!("attribute name {bad:?} must be rejected"));
+            assert!(
+                err.to_string().contains("'attribs'"),
+                "error for {bad:?} should mention 'attribs': {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_add_html_dependency_name_must_stay_inside_dependency_dir() {
+        for bad in ["../escape.js", "/abs/escape.js", "a/../../escape.js", ""] {
+            let lua = create_test_lua_with_format("html");
+            let err = lua
+                .load(format!(
+                    r#"quarto.doc.add_html_dependency({{
+                        name = "zoom",
+                        scripts = {{{{name = "{bad}", path = "zoom.js"}}}},
+                    }})"#
+                ))
+                .exec()
+                .expect_err(&format!("name {bad:?} must be rejected"));
+            assert!(
+                err.to_string().contains("'name'"),
+                "error for {bad:?} should mention 'name': {err}"
+            );
+        }
+    }
+
+    // D5: the registering filter's directory is recorded, so the output
+    // layout can mirror the extension's own layout.
+    #[test]
+    fn test_add_html_dependency_records_script_dir_as_base_dir() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/my/extension").unwrap();
+        lua.load(r#"quarto.doc.add_html_dependency({name = "dep", stylesheets = {"css/a.css"}})"#)
+            .exec()
+            .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps[0].base_dir, Some(PathBuf::from("/my/extension")));
+    }
+
+    #[test]
+    fn test_add_html_dependency_without_script_dir_has_no_base_dir() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(r#"quarto.doc.add_html_dependency({name = "dep", stylesheets = {"a.css"}})"#)
+            .exec()
+            .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps[0].base_dir, None);
+    }
+
+    // Stored engine captures carry dependency files as plain strings; they
+    // must keep deserializing, and a file without an explicit name must keep
+    // serializing in that form.
+    #[test]
+    fn test_dependency_file_serde_accepts_and_emits_plain_strings() {
+        let plain: DependencyFile = serde_json::from_str(r#""libs/a.js""#).unwrap();
+        assert_eq!(plain, DependencyFile::new(PathBuf::from("libs/a.js")));
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#""libs/a.js""#);
+
+        let named = DependencyFile::new(PathBuf::from("src/a.js")).with_name("a.min.js");
+        let json = serde_json::to_string(&named).unwrap();
+        assert_eq!(json, r#"{"path":"src/a.js","name":"a.min.js"}"#);
+        assert_eq!(
+            serde_json::from_str::<DependencyFile>(&json).unwrap(),
+            named
+        );
+
+        let attributed =
+            DependencyFile::new(PathBuf::from("a.js")).with_attribs([("type", "module")]);
+        let json = serde_json::to_string(&attributed).unwrap();
+        assert_eq!(json, r#"{"path":"a.js","attribs":{"type":"module"}}"#);
+        assert_eq!(
+            serde_json::from_str::<DependencyFile>(&json).unwrap(),
+            attributed
+        );
+
+        // A dependency serialized before `resources` / `base_dir` existed.
+        let old: HtmlDependency = serde_json::from_str(
+            r#"{"name":"d","version":null,"stylesheets":["a.css"],"scripts":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.resources, vec![]);
+        assert_eq!(old.base_dir, None);
     }
 
     #[test]
@@ -720,11 +1272,9 @@ mod tests {
         .unwrap();
 
         let deps = extract_html_dependencies(&lua).unwrap();
-        assert_eq!(
-            deps[0].stylesheets[0],
-            PathBuf::from("/my/extension/style.css")
-        );
-        assert_eq!(deps[0].scripts[0], PathBuf::from("/my/extension/script.js"));
+        let ext = PathBuf::from("/my/extension");
+        assert_eq!(deps[0].stylesheets[0].path, ext.join("style.css"));
+        assert_eq!(deps[0].scripts[0].path, ext.join("script.js"));
     }
 
     #[test]
@@ -736,7 +1286,7 @@ mod tests {
             quarto.doc.add_html_dependency({
                 name = "dep",
                 stylesheets = {"style.css"},
-                meta = {viewport = "width=device-width"},
+                links = {{rel = "preload", href = "x.css"}},
             })
             "#,
         )
@@ -786,7 +1336,7 @@ mod tests {
                 quarto.doc.add_html_dependency({
                     name = "dep",
                     stylesheets = {"style.css"},
-                    meta = {viewport = "width=device-width"},
+                    links = {{rel = "preload", href = "x.css"}},
                 })
             end
             "#,
@@ -801,8 +1351,191 @@ mod tests {
             1,
             "expected exactly one warning for one distinct dependency, got: {warnings:?}"
         );
-        assert!(warnings[0].contains("'meta'"), "was: {}", warnings[0]);
+        assert!(warnings[0].contains("'links'"), "was: {}", warnings[0]);
         assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
+    }
+
+    // Issue #1506: `meta` entries become `<meta name content>` tags in the
+    // head, sorted by name, HTML-escaped, once per distinct dependency, and
+    // without a "not yet supported" warning.
+    #[test]
+    fn test_add_html_dependency_meta_becomes_header_meta_tags() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(
+            r#"
+            for _ = 1, 2 do
+                quarto.doc.add_html_dependency({
+                    name = "demo",
+                    scripts = {"demo.js"},
+                    meta = {
+                        ["demo:z"] = "last",
+                        ["demo:base-dir"] = "assets",
+                        ["demo:quote"] = 'a "b" & <c>',
+                    },
+                })
+            end
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert!(
+            diagnostic_messages(&lua).is_empty(),
+            "expected no warnings, got: {:?}",
+            diagnostic_messages(&lua)
+        );
+        let includes = extract_text_includes(&lua).unwrap();
+        let contents: Vec<&str> = includes.iter().map(|i| i.content.as_str()).collect();
+        assert_eq!(
+            contents,
+            vec![
+                r#"<meta name="demo:base-dir" content="assets">"#,
+                r#"<meta name="demo:quote" content="a &quot;b&quot; &amp; &lt;c&gt;">"#,
+                r#"<meta name="demo:z" content="last">"#,
+            ]
+        );
+        assert!(
+            includes
+                .iter()
+                .all(|i| i.location == IncludeLocation::InHeader)
+        );
+        assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
+    }
+
+    // Issue #1412: `resources` is supported. Files are resolved like
+    // stylesheets and scripts, and no "not yet supported" warning fires.
+    #[test]
+    fn test_add_html_dependency_resources_are_extracted_without_warning() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({
+                name = "player",
+                stylesheets = {"player.css"},
+                resources = {"notes.txt", {path = "fonts/Mono.woff2", name = "Mono.woff2"}},
+            })
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert_eq!(diagnostic_messages(&lua), Vec::<String>::new());
+        let deps = extract_html_dependencies(&lua).unwrap();
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("notes.txt")),
+                DependencyFile::new(ext.join("fonts/Mono.woff2")).with_name("Mono.woff2"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_add_html_dependency_resources_must_be_an_array() {
+        let lua = create_test_lua_with_format("html");
+        let err = lua
+            .load(r#"quarto.doc.add_html_dependency({name = "d", resources = "notes.txt"})"#)
+            .exec()
+            .expect_err("a string 'resources' must be rejected");
+        assert!(
+            err.to_string().contains("'resources' must be an array"),
+            "{err}"
+        );
+    }
+
+    // Issue #1504: `attach_to_dependency` adds files to the `resources` of
+    // the named dependency, before or after it is registered, once each.
+    #[test]
+    fn test_attach_to_dependency_adds_resources() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.attach_to_dependency("demo", "early.json")
+            quarto.doc.add_html_dependency({name = "demo", scripts = {"demo.js"}})
+            quarto.doc.attach_to_dependency("demo", "data.json")
+            quarto.doc.attachToDependency("demo", {path = "pkgs/a.whl", name = "a.whl"})
+            quarto.doc.attach_to_dependency("demo", "data.json")
+            quarto.doc.attach_to_dependency("other", "lost.json")
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        assert_eq!(deps.len(), 1);
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].scripts,
+            vec![DependencyFile::new(ext.join("demo.js"))]
+        );
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("early.json")),
+                DependencyFile::new(ext.join("data.json")),
+                DependencyFile::new(ext.join("pkgs/a.whl")).with_name("a.whl"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_attach_to_dependency_keeps_declared_resources_first() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(
+            r#"
+            quarto.doc.add_html_dependency({name = "demo", resources = {"a.txt"}})
+            quarto.doc.attach_to_dependency("demo", "a.txt")
+            quarto.doc.attach_to_dependency("demo", "b.txt")
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        let deps = extract_html_dependencies(&lua).unwrap();
+        let ext = PathBuf::from("/ext");
+        assert_eq!(
+            deps[0].resources,
+            vec![
+                DependencyFile::new(ext.join("a.txt")),
+                DependencyFile::new(ext.join("b.txt")),
+            ]
+        );
+    }
+
+    // bd-2ly17i0d: `add_resource` paths are relative to the calling
+    // script, as in Quarto 1 (`resolvePathExt` in init.lua).
+    #[test]
+    fn test_add_resource_resolves_against_the_script_directory() {
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(r#"quarto.doc.add_resource("data/x.csv")"#)
+            .exec()
+            .unwrap();
+
+        assert_eq!(
+            extract_resources(&lua).unwrap(),
+            vec![PathBuf::from("/ext").join("data/x.csv")]
+        );
+    }
+
+    /// Without a known script directory there is nothing to resolve
+    /// against; the path is left for the document-relative resolution
+    /// downstream.
+    #[test]
+    fn test_add_resource_without_script_dir_keeps_the_raw_path() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(r#"quarto.doc.add_resource("data/x.csv")"#)
+            .exec()
+            .unwrap();
+
+        assert_eq!(
+            extract_resources(&lua).unwrap(),
+            vec![PathBuf::from("data/x.csv")]
+        );
     }
 
     /// The field loop does double duty: it warns on unsupported fields *and*
@@ -995,5 +1728,66 @@ mod tests {
         assert!(deps.is_empty());
         let includes = extract_text_includes(&lua).unwrap();
         assert!(includes.is_empty());
+    }
+
+    // =====================================================================
+    // quarto.doc.language (GH #1569)
+    // =====================================================================
+
+    /// Metadata whose `quarto.language` holds `terms`, the shape
+    /// quarto-core's LanguageResolveStage injects.
+    fn meta_with_language(terms: &[(&str, &str)]) -> ConfigValue {
+        use quarto_pandoc_types::config_value::ConfigMapEntry;
+        let src = quarto_source_map::SourceInfo::for_test;
+        let entry = |key: &str, value: ConfigValue| ConfigMapEntry {
+            key: key.to_string(),
+            key_source: src(),
+            value,
+        };
+        let language = ConfigValue::new_map(
+            terms
+                .iter()
+                .map(|(k, v)| entry(k, ConfigValue::new_string(*v, src())))
+                .collect(),
+            src(),
+        );
+        let quarto = ConfigValue::new_map(vec![entry("language", language)], src());
+        ConfigValue::new_map(vec![entry("quarto", quarto)], src())
+    }
+
+    #[test]
+    fn test_doc_language_holds_resolved_terms_as_strings() {
+        let lua = create_test_lua();
+        let meta = meta_with_language(&[
+            ("toc-title-document", "Table des matières"),
+            ("section-title-appendices", "Annexes"),
+        ]);
+        crate::lua::metadata::register_quarto_metadata(&lua, &meta).unwrap();
+        let (toc, appendices, ty): (String, String, String) = lua
+            .load(
+                "local l = quarto.doc.language
+                 return l['toc-title-document'], l['section-title-appendices'],
+                        type(l['toc-title-document'])",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(toc, "Table des matières");
+        assert_eq!(appendices, "Annexes");
+        assert_eq!(ty, "string");
+    }
+
+    /// Without a resolved table (pampa run outside quarto-core) the field
+    /// is an empty table, as Q1's `param("language", {})` default, so
+    /// indexing it gives nil rather than an error.
+    #[test]
+    fn test_doc_language_is_empty_table_without_resolved_terms() {
+        let lua = create_test_lua();
+        let meta = ConfigValue::new_map(vec![], quarto_source_map::SourceInfo::for_test());
+        crate::lua::metadata::register_quarto_metadata(&lua, &meta).unwrap();
+        let v: Option<String> = lua
+            .load("return quarto.doc.language['toc-title-document']")
+            .eval()
+            .unwrap();
+        assert_eq!(v, None);
     }
 }

@@ -2,7 +2,7 @@
 title: 'lmd ("lua+md"): a JSX-like Lua + Markdown mode for Quarto 2 (bd-lmd-exploration-jqv2nbl4)'
 date: 2026-10-12
 description: 'Exploration of a syntax that puts filter logic next to the markdown it acts on: executable lmd cells whose Lua can contain markdown fragment expressions, desugared into pandoc constructor calls. Spike 1 vendors a tree-sitter-lua fork with the fragment syntax and shows the desugaring in rendered output.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: spikes 1-7 merged in PR #823; follow-on lmd plans (docs, modules, desugar contract, inline numbers) merged; open follow-ups bd-o7ujtnk3, bd-f6tt2exg
 braid:
   strand: bd-lmd-exploration-jqv2nbl4
 ---
@@ -74,7 +74,7 @@ Spike 1 first shipped with a single `{= … =}` form that always produced blocks
 
 - **`pandoc.Nodes`** exists in pampa's Lua API as a stub that raises an error naming the two marked forms, so the desugared Lua is well-formed but an unmarked fragment cannot run until the context-deferred semantics are designed.
 
-  The emitter (`lmd/emit.rs`) covers every `Block` and `Inline` that has a pandoc constructor, with pandoc's argument order (`Link(content, target, title, attr)`, `Header(level, content, attr)`, ...). An empty `Attr` is omitted. Unsupported nodes (`Table`, note definitions, `Shortcode`, the CriticMarkup inlines, `Custom`) fail the cell with `LmdError::Unsupported`.
+  The emitter (`lmd/emit.rs`) covers every `Block` and `Inline` that has a pandoc constructor, with pandoc's argument order (`Link(content, target, title, attr)`, `Header(level, content, attr)`, ...). An empty `Attr` is omitted. Unsupported nodes (note definitions, `Shortcode`, the CriticMarkup inlines, `Custom`) fail the cell with `LmdError::Unsupported`. (`Table` was on that list until bd-7gqr148v, 2026-10-16, which also made cell *results* get the reader's list-table / definition-list / implicit-figure rewrites; see `2026-10-15-lmd-ast-desugar-contract.md`.)
 
   The escape hatches back to Lua: an inline `` `{lmd} expr` `` (a `Code` whose text starts with `{lmd}`) becomes `expr` in the enclosing inline list, parsed as a Lua *expression* (wrapped in `return` for the parse) and desugared recursively; a block `` ```{lmd} `` cell inside a fragment becomes `(function() body end)()` in the enclosing block list.
 
@@ -579,6 +579,7 @@ Scanner rules, so they are not re-derived: every `{=` opens a nested fragment wh
 - Filed as follow-up strands: bd-o7ujtnk3 (project-relative chunk names) and bd-f6tt2exg (`CodeBlock.text_source`). The snapshot suite is in.
 - Turn the demo documents into integration fixtures with snapshots of the `--to markdown` output.
 - The dispatch half proper: whether a cell's Lua should become a filter that other Lua filters compose with, rather than a chunk that runs once at its position.
+- Reuse across documents is in `2026-10-15-lmd-modules-and-qol.md` (bd-76ogq4ew): `require` of `.lmd` modules (PR #856), fragment call arguments, escapes, leveled delimiters and footnotes (PR #858), then project-root and extension modules, `lmd: modules:` autoload and `quarto.include` (phase 3). Open question 5, the name, stayed `lmd`.
 
 ## Verification (spike 1)
 

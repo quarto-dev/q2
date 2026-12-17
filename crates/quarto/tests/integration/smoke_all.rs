@@ -13,8 +13,22 @@ use std::path::{Path, PathBuf};
 
 use quarto_core::project::ProjectContext;
 use quarto_system_runtime::NativeRuntime;
-use quarto_test::{ProjectRenderCache, TestResult, run_test_file_with_project_cache};
+use quarto_test::{ProjectRenderCache, TestResult, run_test_file_with_project_cache_retrying};
 use walkdir::WalkDir;
+
+/// The wall clock as `HH:MM:SS` UTC. `nextest` shows a test's captured output only when it ends, so
+/// the log's own timestamps are all the end of the run; this is the time a fixture finished.
+fn utc_clock() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!(
+        "{:02}:{:02}:{:02}Z",
+        (secs / 3600) % 24,
+        (secs / 60) % 60,
+        secs % 60
+    )
+}
 
 /// Run all smoke-all tests by discovering .qmd files in the smoke-all directory.
 ///
@@ -29,6 +43,10 @@ fn smoke_all() {
     if !smoke_all_dir.exists() {
         panic!("smoke-all directory not found: {}", smoke_all_dir.display());
     }
+
+    // Serve `http://*.quarto-test.invalid/` fixture URLs from disk so no
+    // fixture depends on the real network.
+    crate::smoke_all_remote::install(Path::new(manifest_dir).join("tests/smoke-all-remote"));
 
     // Discover all .qmd files
     let mut test_files: Vec<_> = WalkDir::new(&smoke_all_dir)
@@ -80,6 +98,9 @@ fn smoke_all() {
     let mut project_cache = ProjectRenderCache::default();
     let mut passed = 0;
     let mut skipped = 0;
+    let mut expected_failures = 0;
+    // Documents that passed only on a retry: reported, never absorbed (the way nextest shows FLAKY).
+    let mut flaky: Vec<(String, String)> = Vec::new();
     let mut failures: Vec<(String, String)> = Vec::new();
 
     for path in &test_files {
@@ -99,13 +120,62 @@ fn smoke_all() {
         let project_root = projects
             .iter()
             .find_map(|(root, files)| files.contains(path).then_some(root.as_path()));
-        match run_test_file_with_project_cache(path, project_root, &mut project_cache) {
+        let started = std::time::Instant::now();
+        let (result, retried) =
+            run_test_file_with_project_cache_retrying(path, project_root, &mut project_cache);
+        if let Some(retried) = &retried {
+            let outcome = if retried.recovered {
+                "passed on retry"
+            } else {
+                "failed again on retry"
+            };
+            eprintln!(
+                "  ↻ {rel_path}: {outcome} after {}\n{}",
+                retried.reason.label(),
+                retried.first_failure
+            );
+            if retried.recovered {
+                flaky.push((rel_path.clone(), retried.reason.label().to_string()));
+            }
+        }
+        // Where a fixture's time went, and when it ended, so a failure can be set beside the
+        // other tests' timestamps (a TeX failure caused by a neighbor shows up this way).
+        let stamp = format!("[{} {:.1}s]", utc_clock(), started.elapsed().as_secs_f32());
+        match result {
             Ok(TestResult::Pass) => {
-                eprintln!("  ✓ {}", rel_path);
+                eprintln!("  {stamp} ✓ {}", rel_path);
                 passed += 1;
             }
+            Ok(TestResult::PassSkippingFormats(skipped_formats)) => {
+                eprintln!("  {stamp} ✓ {}", rel_path);
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                passed += 1;
+            }
+            Ok(TestResult::ExpectedFailure {
+                expected,
+                skipped: skipped_formats,
+            }) => {
+                for detail in &expected {
+                    eprintln!(
+                        "  {stamp} ~ {} [{}] expected failure: {}",
+                        rel_path, detail.format, detail.reason
+                    );
+                }
+                for skipped_format in &skipped_formats {
+                    eprintln!(
+                        "      ⊘ {} (skipped: {})",
+                        skipped_format.format, skipped_format.reason
+                    );
+                }
+                expected_failures += 1;
+            }
             Ok(TestResult::Skipped(reason)) => {
-                eprintln!("  ⊘ {} (skipped: {})", rel_path, reason);
+                eprintln!("  {stamp} ⊘ {} (skipped: {})", rel_path, reason);
                 skipped += 1;
             }
             Ok(TestResult::Fail(test_failures)) => {
@@ -114,12 +184,12 @@ fn smoke_all() {
                     .map(|f| format!("    {} [{}]: {}", f.format, f.assertion, f.message))
                     .collect();
                 let detail = messages.join("\n");
-                eprintln!("  ✗ {}\n{}", rel_path, detail);
+                eprintln!("  {stamp} ✗ {}\n{}", rel_path, detail);
                 failures.push((rel_path, detail));
             }
             Err(e) => {
                 let detail = format!("    error: {}", e);
-                eprintln!("  ✗ {}\n{}", rel_path, detail);
+                eprintln!("  {stamp} ✗ {}\n{}", rel_path, detail);
                 failures.push((rel_path, detail));
             }
         }
@@ -127,11 +197,16 @@ fn smoke_all() {
 
     eprintln!();
     eprintln!(
-        "Results: {} passed, {} skipped, {} failed",
+        "Results: {} passed, {} skipped, {} expected failures, {} failed, {} flaky (passed on retry)",
         passed,
         skipped,
-        failures.len()
+        expected_failures,
+        failures.len(),
+        flaky.len()
     );
+    for (path, reason) in &flaky {
+        eprintln!("  FLAKY {path}: {reason}");
+    }
 
     if !failures.is_empty() {
         eprintln!("\nFailures:");

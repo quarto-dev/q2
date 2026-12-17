@@ -21,49 +21,11 @@ import { stripAnsi } from '@quarto/preview-renderer/utils/stripAnsi';
 import { PreviewErrorOverlay } from '@quarto/preview-renderer/overlays/PreviewErrorOverlay';
 import { usePreference } from '../../hooks/usePreference';
 import { useScrollSync } from '../../hooks/useScrollSync';
+import { perfNow, perfSegment, perfMark } from '../../utils/perfCounters';
 import type { Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
+import { ProjectLinkPolicyProvider } from '@quarto/preview-renderer/q2-preview';
 import ReactRenderer from './ReactRenderer';
-
-/**
- * P3.2: Referentially stable empty object returned by the nestedEditBuffers
- * memo when unlockNestingCursor is off (or inputs are unavailable). A module-
- * level constant avoids creating a new object on every render, which would
- * churn the iframe's UPDATE_AST effect even when nothing has changed.
- */
-const EMPTY_NESTED_BUFFERS: Record<string, string> = {};
-
-/**
- * P3.2: Pure gating helper for the nested-edit-buffer table.
- *
- * Returns EMPTY_NESTED_BUFFERS (referentially stable) when:
- *   - `unlock` is false (flag is off — the WASM pass must not run), OR
- *   - `content` is absent/empty, OR
- *   - `ast` is absent/empty.
- *
- * The `regen` callback is required — pass `regenerateNestedBuffers` at
- * production call sites; pass a `vi.fn()` in tests. This avoids a
- * problematic default-parameter reference to the import (which breaks when
- * other test files mock @quarto/preview-runtime without the export).
- *
- * Exported so unit tests can call it directly, giving a genuine
- * fail-on-revert: removing `!unlock` from the guard causes the "flag off"
- * assertion to call regen and turn RED.
- */
-export function computeNestedEditBuffers(
-  unlock: boolean,
-  content: string | undefined,
-  ast: string | null | undefined,
-  regen: (c: string, a: string) => Record<string, string>,
-): Record<string, string> {
-  if (!unlock || !content || !ast) {
-    return EMPTY_NESTED_BUFFERS;
-  }
-  try {
-    return regen(content, ast);
-  } catch {
-    return EMPTY_NESTED_BUFFERS;
-  }
-}
+import { classifyCommitOutcome, computeNestedEditBuffers } from './reactPreviewUtils';
 
 // Preview pane state machine:
 // START: Initial blank page
@@ -87,8 +49,9 @@ interface PreviewProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   /**
    * Reports the active page's outstanding editorial comments
@@ -110,6 +73,7 @@ interface PreviewProps {
    * lands once against the fresh DOM instead of racing the async render.
    */
   onRegisterReplayScroll?: (fn: (line: number) => void) => void;
+  onRegisterRestoreScroll?: (fn: (line: number) => void) => void;
   format: string; // 'q2-slides', 'q2-debug', or 'q2-preview'
   /**
    * Automerge actor → display identity (name + colour). Consumed
@@ -135,11 +99,24 @@ interface PreviewProps {
    */
   attributionOn: boolean;
   /**
+   * Replay: change hashes of the history step that `content` shows.
+   * `useAttribution` then builds for that step instead of the live heads,
+   * whose run offsets belong to a different text. Null outside replay.
+   */
+  attributionHeads?: string[] | null;
+  /**
+   * The active local branch when `content` is that branch's text.
+   * `useAttribution` then reads the branch's doc instead of the synced one.
+   */
+  attributionBranchId?: string | null;
+  /**
    * Comment-bubble display mode (three-way toggle in the replay bar:
    * expand / show / hide). Forwarded into the q2-preview iframe.
    * Absent ⇒ 'show'.
    */
   commentsMode?: 'expand' | 'show' | 'hide';
+  /** Host render components; see `ReactRendererProps.renderComponents`. */
+  renderComponents?: Record<string, string>;
   /**
    * Reports whether `useAttribution` is mid-build. The Attribution
    * pill animates its border while true so a long run-list build on
@@ -238,6 +215,7 @@ async function doRender(
     // pipeline splices the recorded engine output into the AST. `undefined`
     // renders code cells as source.
     captureGzJson?: Uint8Array;
+    captureUntransformedAst: boolean;
   }
 ): Promise<RenderResult> {
   if (!isWasmReady()) {
@@ -260,10 +238,10 @@ async function doRender(
     // One entry point for every preview-pipeline format (bd-kltzdhle, D3):
     // `renderPageInProjectWithAttribution` with `preferPreviewFormat = true`.
     //
-    // The WASM re-detects the format from the file's own front matter, so
+    // The WASM re-resolves the format (document, project) itself, so
     // the flag is what makes the router's decision stick: a plain document
     // (no `format:` key, which the WASM reports as `html`) reaches us as
-    // `q2-preview` from `getQ2Format`, and the flag applies the same
+    // `q2-preview` from `classifyPreviewMode`, and the flag applies the same
     // `html → q2-preview` substitution inside the pipeline so the response
     // carries `ast_json` rather than `html`. The same flag maps
     // `revealjs → q2-slides` (convergence, bd-vwp4y5ku): the full transform
@@ -281,6 +259,7 @@ async function doRender(
       options.attributionJson,
       options.captureGzJson,
       true,
+      { captureUntransformedAst: options.captureUntransformedAst },
     );
     const allDiagnostics: Diagnostic[] = [
       ...(result.diagnostics ?? []),
@@ -355,14 +334,6 @@ async function doRender(
       error: errorMsg,
     };
   }
-}
-
-// Exported for unit test. SPURIOUS = the edit round-tripped to identical QMD.
-export function classifyCommitOutcome(
-  newQmd: string,
-  renderedContent: string,
-): 'change' | 'spurious' {
-  return newQmd === renderedContent ? 'spurious' : 'change';
 }
 
 /**
@@ -464,6 +435,10 @@ export function CommitStatusBulb({
   );
 }
 
+// One object for "no identities": a fresh `{}` per render would re-run the
+// attribution effects, which set state, on every render.
+const NO_IDENTITIES: Record<string, ActorIdentity> = {};
+
 export default function ReactPreview({
   content,
   currentFile,
@@ -473,6 +448,7 @@ export default function ReactPreview({
   editorRef,
   editorReady,
   editorHasFocusRef,
+  onExplicitEditorNavigation,
   onFileChange,
   onOpenNewFileDialog,
   onDiagnosticsChange,
@@ -482,11 +458,15 @@ export default function ReactPreview({
   onSlideChange,
   onContentRewrite,
   onRegisterReplayScroll,
+  onRegisterRestoreScroll,
   format,
   identities,
   captures,
   attributionOn,
+  attributionHeads,
+  attributionBranchId,
   commentsMode,
+  renderComponents,
   onAttributionGeneratingChange,
 }: PreviewProps) {
   // Preview state machine for error handling
@@ -496,18 +476,19 @@ export default function ReactPreview({
   // overlay itself is package-internal in @quarto/preview-renderer and
   // takes the value via props (controlled component).
   const [errorOverlayCollapsed, setErrorOverlayCollapsed] = usePreference('errorOverlayCollapsed');
-  // P3.2: nesting-cursor mode preference (default-ON). When true, the
-  // nestedEditBuffers memo below calls regenerateNestedBuffers to produce
-  // a per-siKey clean QMD buffer table; when off, that WASM pass is
-  // completely unreachable.
+  // P3.2: nesting-cursor mode preference (default-ON). With editing enabled,
+  // the nestedEditBuffers memo below calls regenerateNestedBuffers to produce
+  // a per-siKey clean QMD buffer table; read mode or nesting-off skips that
+  // WASM pass completely.
   const [unlockNestingCursor] = usePreference('unlockNestingCursor');
   // bd-j1nto6eq: rich-text editor preference (default-ON), forwarded to the
   // q2-preview iframe so editable paragraphs/headings open the tiptap editor
   // instead of the monospaced textarea.
   const [richText] = usePreference('richText');
-  // bd-ew0vak6b: the bottom-bar Edit pill. Off ⇒ the iframe runs read-only
-  // (`editingDisabled`), and `handleSetAst` below drops any edit payload
-  // that still arrives (defense in depth, mirroring the q2-preview SPA).
+  // bd-ew0vak6b: the bottom-bar Edit pill. Off ⇒ no content edit surface in
+  // the iframe (`editingDisabled`), and `handleSetAst` below drops any content
+  // edit that still arrives (defense in depth, mirroring the q2-preview SPA).
+  // Comments keep working (GH #973).
   const [previewEditing] = usePreference('previewEditing');
   // Track previewState in a ref for use in callbacks
   const previewStateRef = useRef<PreviewState>('START');
@@ -529,17 +510,17 @@ export default function ReactPreview({
   // P3.2: gated nested buffer table. Delegates to computeNestedEditBuffers
   // (the exported pure helper) so the gating logic has a single testable
   // source of truth. Returns EMPTY_NESTED_BUFFERS (a module-level constant)
-  // when unlockNestingCursor is off or either render input is missing, keeping
-  // the iframe effect dep referentially stable across renders.
+  // in read mode, when unlockNestingCursor is off, or when either render input
+  // is missing, keeping the iframe effect dep referentially stable across renders.
   const nestedEditBuffers = useMemo(
     () =>
       computeNestedEditBuffers(
-        unlockNestingCursor ?? true,
+        previewEditing && (unlockNestingCursor ?? true),
         rendered.renderedContent,
         rendered.untransformedAstJson,
         regenerateNestedBuffers,
       ),
-    [unlockNestingCursor, rendered.renderedContent, rendered.untransformedAstJson],
+    [previewEditing, unlockNestingCursor, rendered.renderedContent, rendered.untransformedAstJson],
   );
 
   // Scroll sync (editor ↔ preview). Mirrors `Preview.tsx`: the q2-preview
@@ -555,7 +536,7 @@ export default function ReactPreview({
   // leave the handle unattached.
   const previewScrollRef = useRef<Q2PreviewIframeHandle>(null);
 
-  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred } = useScrollSync({
+  const { handlePreviewScroll, revealEditorLine, handleAstRendered, scrollToLineDeferred, scrollToLineAfterRender } = useScrollSync({
     editorRef,
     scrollPreviewToLine: (line: number) => {
       previewScrollRef.current?.scrollToLine(line);
@@ -564,8 +545,10 @@ export default function ReactPreview({
       return previewScrollRef.current?.getScrollRatio() ?? null;
     },
     enabled: scrollSyncEnabled && editorReady,
+    restoreEnabled: scrollSyncEnabled,
     editorHasFocusRef,
     deferToRender: true,
+    onExplicitEditorNavigation,
   });
 
   // Register the deferred scroll-to-line with the parent (Editor.tsx) so
@@ -576,6 +559,10 @@ export default function ReactPreview({
       scrollToLineDeferred(line);
     });
   }, [onRegisterReplayScroll, scrollToLineDeferred]);
+
+  useEffect(() => {
+    onRegisterRestoreScroll?.(scrollToLineAfterRender);
+  }, [onRegisterRestoreScroll, scrollToLineAfterRender]);
 
   // Three-way theme fingerprint (Plan 2A item 11):
   //   `undefined` → pre-first-render or render failed; iframe keeps
@@ -604,13 +591,18 @@ export default function ReactPreview({
   // table threaded down from `Editor.tsx`; missing entries fall back
   // to the hook's `(actor.slice(0, 8), actorColor(fnv1aHex8(actor)))`
   // so the Phase 6 producer invariant always holds.
-  const { payload: attributionPayload, generating: attributionGenerating } =
-    useAttribution({
-      enabled: attributionOn,
-      filePath: currentFile?.path ?? null,
-      sourceText: content,
-      identities: identities ?? {},
-    });
+  const {
+    payload: attributionPayload,
+    generating: attributionGenerating,
+    pending: attributionPending,
+  } = useAttribution({
+    enabled: attributionOn,
+    filePath: currentFile?.path ?? null,
+    sourceText: content,
+    identities: identities ?? NO_IDENTITIES,
+    atHeads: attributionHeads,
+    branchId: attributionBranchId,
+  });
 
   // Surface the hook's generating flag to the Attribution pill in the
   // replay bar. Cleanup emits `false` on unmount so switching to a
@@ -679,6 +671,12 @@ export default function ReactPreview({
     if (commitStatusTimerRef.current !== null) clearTimeout(commitStatusTimerRef.current);
   }, []);
 
+  const projectLinkPolicy = useMemo(() => ({
+    currentFilePath: currentFile?.path ?? '',
+    projectFilePaths: files.map((file) => file.path),
+    allowCreateDocument: onOpenNewFileDialog !== undefined,
+  }), [currentFile?.path, files, onOpenNewFileDialog]);
+
   // Handler for cross-document navigation
   const handleNavigateToDocument = useCallback(
     (targetPath: string, anchor: string | null) => {
@@ -693,7 +691,7 @@ export default function ReactPreview({
         // Non-existent file - open create dialog with pre-filled name
         // Strip leading slash for the dialog
         const filename = targetPath.startsWith('/') ? targetPath.slice(1) : targetPath;
-        onOpenNewFileDialog(filename);
+        onOpenNewFileDialog?.(filename);
       }
     },
     [files, onFileChange, onOpenNewFileDialog]
@@ -707,14 +705,39 @@ export default function ReactPreview({
   const doRenderWithStateManagement = useCallback(async (qmdContent: string, documentPath?: string) => {
     lastContentRef.current = qmdContent;
 
-    const result = await doRender(qmdContent, {
-      scrollSyncEnabled,
-      documentPath,
-      format,
-      attributionJson: attributionPayload,
-      captureGzJson: captureBytes,
-    });
-    if (qmdContent !== lastContentRef.current) return;
+    let result: RenderResult;
+    try {
+      result = await doRender(qmdContent, {
+        scrollSyncEnabled,
+        documentPath,
+        format,
+        attributionJson: attributionPayload,
+        captureGzJson: captureBytes,
+        captureUntransformedAst: previewEditing || (commentsMode ?? 'show') !== 'hide',
+      });
+    } catch (err) {
+      // bd-r8iqmg2f: a render a newer edit superseded while it was still
+      // queued never runs; it settles with a RenderSupersededError
+      // rejection, and the superseding render owns the state machine —
+      // drop silently. Name-matched (not instanceof) so partial
+      // vi.mock('@quarto/preview-runtime') doubles, which omit the
+      // class, cannot break the check.
+      if (err instanceof Error && err.name === 'RenderSupersededError') {
+        return;
+      }
+      throw err;
+    }
+    if (qmdContent !== lastContentRef.current) {
+      // A newer edit superseded this render while it was in flight; drop
+      // the stale result (finding 2's second line of defense). Since
+      // bd-r8iqmg2f's latest-wins queue, superseded QUEUED renders never
+      // execute and arrive as the rejection handled above, so this guard
+      // now fires only for the render that was IN FLIGHT when the edit
+      // landed (the wasted work already happened, which
+      // `render.started/completed` counts).
+      perfMark('render.discarded-stale');
+      return;
+    }
 
     // Update diagnostics
     onDiagnosticsChange(result.diagnostics);
@@ -762,14 +785,14 @@ export default function ReactPreview({
         setPreviewState('ERROR_FROM_GOOD');
       }
     }
-  }, [scrollSyncEnabled, onDiagnosticsChange, onCommentsChange, onAstChange, format, attributionPayload, captureBytes]);
+  }, [scrollSyncEnabled, onDiagnosticsChange, onCommentsChange, onAstChange, format, attributionPayload, captureBytes, previewEditing, commentsMode]);
 
   // Immediate render update (no debounce)
-  const updatePreview = useCallback((newContent: string, documentPath?: string) => {
+  const updatePreview = useCallback(async (newContent: string, documentPath?: string) => {
     if (renderTimeoutRef.current) {
       clearTimeout(renderTimeoutRef.current);
     }
-    doRenderWithStateManagement(newContent, documentPath);
+    await doRenderWithStateManagement(newContent, documentPath);
   }, [doRenderWithStateManagement]);
 
   // Re-render when the active page's content changes, a sibling file's
@@ -783,12 +806,24 @@ export default function ReactPreview({
   // brand/theme change underneath the deck never recompiled the theme CSS
   // until a manual reload. This matches the HTML path's effect in
   // `Preview.tsx` (Phase 9 Decision 6). `updatePreview` here is
-  // debounce-free, but `doRenderWithStateManagement`'s `lastContentRef`
-  // guard discards stale in-flight results, so a burst settles on the
-  // latest content.
+  // debounce-free, but renders pass through preview-runtime's serial
+  // queue, which coalesces queued renders latest-wins (bd-r8iqmg2f), and
+  // `doRenderWithStateManagement`'s `lastContentRef` guard discards the
+  // stale result of the one render that was in flight — so a burst
+  // settles on the latest content.
   useEffect(() => {
-    // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
-    updatePreview(content, currentFile?.path);
+    async function renderPreview() {
+      // Authors overlay on, replay seek: wait for the step's attribution, so
+      // it is drawn once and never with the runs of another text. The effect
+      // runs again when `attributionPending` clears.
+      if (attributionPending) return;
+      const fxT0 = perfNow();
+      // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
+      const rendering = updatePreview(content, currentFile?.path);
+      perfSegment('effect.react-preview-rerender', fxT0);
+      await rendering;
+    }
+    void renderPreview();
   }, [
     content,
     fileContents,
@@ -797,14 +832,17 @@ export default function ReactPreview({
     currentFile?.path,
     onDiagnosticsChange,
     attributionPayload,
+    attributionPending,
     captureBytes,
   ]);
 
   // Reset preview state when file changes
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(currentFile?.path);
+  if (previousPath !== currentFile?.path) {
+    setPreviousPath(currentFile?.path);
     setPreviewState('START');
     setCurrentError(null);
-  }, [currentFile?.path]);
+  }
 
   // Handler for AST modifications - converts AST back to QMD and updates content.
   //
@@ -815,7 +853,7 @@ export default function ReactPreview({
   // For other formats (q2-debug, q2-slides): expects a full PandocAST
   // and calls incrementalWriteQmd as before.
   const handleSetAst = useCallback(
-    (newAst: any) => {
+    (newAst: unknown) => {
       if (usesPreviewPipeline(format)) {
         const edit = newAst as PreviewNodeEditPayload;
         if (!edit.__isPreviewNodeEdit) {
@@ -828,7 +866,10 @@ export default function ReactPreview({
         // bd-ew0vak6b: read-only mode never writes. The iframe renders no
         // edit surface while editing is off, but a payload can still be in
         // flight from a session that was open when the pill was flipped.
-        if (!previewEditing) return;
+        // Comments are exempt: the pill governs content editing, and adding
+        // or resolving a comment stays available in read mode (GH #973).
+        const isCommentEdit = edit.channel === 'subtree' && edit.scope === 'comment';
+        if (!previewEditing && !isCommentEdit) return;
         if (!rendered.untransformedAstJson) {
           console.warn(
             'q2-preview setAst: no untransformedAstJson retained; render first',
@@ -874,7 +915,7 @@ export default function ReactPreview({
         return;
       }
       try {
-        const newQmd = incrementalWriteQmd(content, newAst);
+        const newQmd = incrementalWriteQmd(content, newAst as Parameters<typeof incrementalWriteQmd>[1]);
         onContentRewrite(newQmd);
       } catch (err) {
         console.error('Failed to write AST back to QMD:', err);
@@ -890,30 +931,33 @@ export default function ReactPreview({
       <CommitStatusBulb status={commitError ? 'idle' : commitStatus} />
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden', background: '#f4f4f4' }}>
         {rendered.astJson && (previewState === 'GOOD' || previewState === 'ERROR_FROM_GOOD') ? (
-          <ReactRenderer
-            astJson={rendered.astJson}
-            currentFilePath={currentFile?.path ?? ''}
-            files={files}
-            fileContents={fileContents}
-            onNavigateToDocument={handleNavigateToDocument}
-            setAst={handleSetAst}
-            currentSlideIndex={currentSlideIndex}
-            onSlideChange={onSlideChange}
-            format={format}
-            themeFingerprint={themeFingerprint}
-            renderedContent={rendered.renderedContent}
-            untransformedAstJson={rendered.untransformedAstJson}
-            currentActor={getAuthorId()}
-            commentsMode={commentsMode}
-            unlockNestingCursor={unlockNestingCursor}
-            richText={richText}
-            editingDisabled={!previewEditing}
-            nestedEditBuffers={nestedEditBuffers}
-            scrollHandleRef={previewScrollRef}
-            onPreviewScroll={handlePreviewScroll}
-            onPreviewClickAtLine={revealEditorLine}
-            onAstRendered={handleAstRendered}
-          />
+          <ProjectLinkPolicyProvider value={projectLinkPolicy}>
+            <ReactRenderer
+              astJson={rendered.astJson}
+              currentFilePath={currentFile?.path ?? ''}
+              files={files}
+              fileContents={fileContents}
+              onNavigateToDocument={handleNavigateToDocument}
+              setAst={handleSetAst}
+              currentSlideIndex={currentSlideIndex}
+              onSlideChange={onSlideChange}
+              format={format}
+              themeFingerprint={themeFingerprint}
+              renderedContent={rendered.renderedContent}
+              untransformedAstJson={rendered.untransformedAstJson}
+              currentActor={getAuthorId()}
+              commentsMode={commentsMode}
+              renderComponents={renderComponents}
+              unlockNestingCursor={unlockNestingCursor}
+              richText={richText}
+              editingDisabled={!previewEditing}
+              nestedEditBuffers={nestedEditBuffers}
+              scrollHandleRef={previewScrollRef}
+              onPreviewScroll={handlePreviewScroll}
+              onPreviewClickAtLine={revealEditorLine}
+              onAstRendered={handleAstRendered}
+            />
+          </ProjectLinkPolicyProvider>
         ) : previewState === 'ERROR_AT_START' && currentError ? (
           <div style={{ padding: '20px', color: 'red' }}>
             <strong>Render Error</strong>

@@ -1,0 +1,18 @@
+---
+title: No syntax highlighting
+format: latex
+highlight-style: none
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{verbatim\}\s*def f\(\): return 1\s*\\end\{verbatim\}'
+        -
+          - 'KeywordTok'
+          - 'Shaded'
+---
+
+```python
+def f(): return 1
+```

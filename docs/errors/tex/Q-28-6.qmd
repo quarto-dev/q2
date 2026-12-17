@@ -1,0 +1,42 @@
+---
+title: "LaTeX Compilation Failed"
+description: "The TeX engine reported an error while compiling the document."
+code: Q-28-6
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-6` — LaTeX Compilation Failed
+
+> The TeX engine reported an error while compiling the document.
+
+## What this means
+
+The TeX engine ran on the generated `.tex` file and stopped with an error, or it finished without writing a PDF. The message shows the error blocks from the engine's log, with a hint where Quarto recognizes the error, and names the log file.
+
+## Why this happens
+
+- The document contains LaTeX the engine cannot process, for example an undefined command or text that needs math delimiters.
+- A character in the document is not supported by the engine. `pdflatex` handles fewer Unicode characters than `xelatex` or `lualatex`.
+- The engine finished but wrote no PDF, for example because the document produced no pages.
+- A tool the engine needs, such as Ghostscript, is missing.
+
+## How to fix
+
+Read the error block and the hint in the message. For the full context, open the log file the message names. Quarto keeps the log, the `.tex` file and the other files of a failed build beside the source document (or in `latex-output-dir` when you set it).
+
+If the hint suggests another engine, set it:
+
+```yaml
+format:
+  pdf:
+    pdf-engine: xelatex
+```
+
+## Related errors
+
+- [`Q-28-7`](Q-28-7.qmd): a LaTeX package is missing.
+- [`Q-28-8`](Q-28-8.qmd): the bibliography or index tool failed.

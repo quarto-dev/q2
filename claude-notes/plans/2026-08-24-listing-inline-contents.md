@@ -2,7 +2,7 @@
 title: 'Listing inline `contents:` records — Implementation Plan'
 date: 2026-08-24
 description: 'Makes listings render one item per inline metadata record under `contents:`, including records that overlay a project document through `path:`, and replaces silent empty listings with diagnostics.'
-status: approved  # Plan written 2026-08-24 after design alignment with the user; **awaiting go-ahead to execute.**
+status: done  # verified 2026-12-15 against main 8a1eeafc2: phases 1-5 landed on main (record items in project/listing/item.rs; tests/integration/listing_inline_records.rs)
 braid:
   strand: bd-listing-inline-contents-tyy446ze
   priority: P1

@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { platform } from 'os';
+import { parseLockedWasmBindgenVersion } from './wasm-bindgen-lock.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '../..');
@@ -48,7 +49,12 @@ function findLlvmClang() {
  * payload plan Phase 1), so it is a hard requirement, not a nice-to-have.
  */
 function findWasmOpt() {
-  const onPath = spawnSync('wasm-opt', ['--version'], { encoding: 'utf-8' });
+  // `npm install -g binaryen` puts a `wasm-opt.cmd` shim on PATH on Windows,
+  // which spawnSync only finds through a shell (same as run() below).
+  const onPath = spawnSync('wasm-opt', ['--version'], {
+    encoding: 'utf-8',
+    shell: platform() === 'win32',
+  });
   if (!onPath.error && onPath.status === 0) return 'wasm-opt';
   if (platform() === 'darwin') {
     const locations = [
@@ -88,14 +94,9 @@ function run(cmd, args, opts = {}) {
  * Returns a string like "0.2.108", or null if it can't be determined.
  */
 function lockedWasmBindgenVersion() {
-  try {
-    const lockPath = join(wasmCrate, 'Cargo.lock');
-    const text = readFileSync(lockPath, 'utf-8');
-    const match = text.match(/name = "wasm-bindgen"\nversion = "([^"]+)"/);
-    return match ? match[1] : null;
-  } catch {
-    return null;
-  }
+  const lockPath = join(wasmCrate, 'Cargo.lock');
+  const text = readFileSync(lockPath, 'utf-8');
+  return parseLockedWasmBindgenVersion(text);
 }
 
 /**
@@ -104,10 +105,20 @@ function lockedWasmBindgenVersion() {
  * build error ("schema version … must exactly match").
  */
 function checkWasmBindgenVersion() {
-  const expected = lockedWasmBindgenVersion();
+  let expected;
+  try {
+    expected = lockedWasmBindgenVersion();
+  } catch (err) {
+    const lockPath = join(wasmCrate, 'Cargo.lock');
+    console.error(`Error: could not read wasm-bindgen lock file: ${lockPath}`);
+    console.error(`  ${err.message}`);
+    process.exit(1);
+  }
   if (!expected) {
-    console.warn('Warning: could not read wasm-bindgen version from Cargo.lock');
-    return;
+    console.error('Error: no wasm-bindgen version found in Cargo.lock.');
+    console.error('The lock file format may have changed.');
+    console.error('Update the parser in hub-client/scripts/wasm-bindgen-lock.mjs.');
+    process.exit(1);
   }
 
   const result = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf-8' });
@@ -134,6 +145,20 @@ function checkWasmBindgenVersion() {
 }
 
 async function buildWasm() {
+  // CI restores this directory before the toolchain setup; see dev-docs/wasm.md.
+  // A claimed restore with incomplete output is an error, never a rebuild.
+  if (process.env.Q2_WASM_PREBUILT === '1') {
+    const pkgDir = join(wasmCrate, 'pkg');
+    for (const file of ['wasm_quarto_hub_client_bg.wasm', 'wasm_quarto_hub_client.js']) {
+      const path = join(pkgDir, file);
+      if (!existsSync(path)) {
+        throw new Error(`Q2_WASM_PREBUILT=1 but ${path} is missing; the restore step must have failed`);
+      }
+    }
+    console.log('Q2_WASM_PREBUILT=1: using the prebuilt crates/wasm-quarto-hub-client/pkg/, skipping the build');
+    return;
+  }
+
   checkWasmBindgenVersion();
   console.log('Building wasm-quarto-hub-client...\n');
 

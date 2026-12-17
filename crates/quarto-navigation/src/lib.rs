@@ -19,6 +19,8 @@
 //! HTML rendering of resolved structures lives in [`render_html`]. The
 //! `quarto-core` crate owns the AST transforms that call into this crate.
 
+pub mod announcement;
+pub mod breakpoint;
 pub mod footer;
 pub mod item;
 pub mod navbar;
@@ -27,8 +29,14 @@ pub mod render_html;
 pub mod repo_actions;
 pub mod sidebar;
 
-pub use footer::{FooterBorder, FooterRegion, PageFooter, resolve_page_footer};
-pub use item::{BareScalar, NavigationItem};
+pub use announcement::{
+    Announcement, AnnouncementPosition, AnnouncementType, AnnouncementWarning, resolve_announcement,
+};
+pub use breakpoint::Breakpoint;
+pub use footer::{
+    FooterBorder, FooterRegion, PageFooter, resolve_page_footer, resolve_top_level_page_footer,
+};
+pub use item::{BareScalar, NavigationItem, ResponsiveTextWarning, responsive_text_warnings};
 pub use navbar::{
     CollapseBelow, LogoVariant, Navbar, NavbarLogo, NavbarTitle, TogglePosition, resolve_navbar,
 };
@@ -38,5 +46,6 @@ pub use repo_actions::{
 };
 pub use sidebar::{
     AutoSpec, Crumb, SectionTextConflict, Sidebar, SidebarEntry, SidebarStyle, SidebarTitle,
-    breadcrumb_trail, resolve_active_state, section_text_conflicts_per_sidebar, sidebar_for_page,
+    SidebarTool, breadcrumb_trail, resolve_active_state, section_text_conflicts_per_sidebar,
+    sidebar_for_page,
 };

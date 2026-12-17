@@ -82,7 +82,8 @@ fn render_html(content: &[u8]) -> String {
 fn render_preview_ast(content: &[u8], pseudo_format: &str) -> String {
     let project = test_project();
     let doc = DocumentInfo::from_path("/project/test.qmd");
-    let format = Format::from_format_string(pseudo_format).expect("pseudo-format");
+    let format = Format::resolve(pseudo_format, &quarto_core::early::EarlySettings::default())
+        .expect("pseudo-format");
     let binaries = BinaryDependencies::new();
     let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
     pollster::block_on(render_qmd_to_preview_ast(
@@ -91,7 +92,7 @@ fn render_preview_ast(content: &[u8], pseudo_format: &str) -> String {
         &mut ctx,
         fresh_runtime(),
         None,
-        vec![],
+        vec![].into(),
     ))
     .expect("q2-preview pipeline render")
     .ast_json

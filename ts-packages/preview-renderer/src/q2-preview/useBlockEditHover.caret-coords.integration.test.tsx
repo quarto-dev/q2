@@ -152,6 +152,7 @@ describe('useBlockEditHover — opening-selection capture', () => {
             kind: 'range',
             anchor: { x: 150, y: 110 },
             head: { x: 40, y: 110 },
+            text: { block: 'the quick brown fox', anchorOffset: 15, headOffset: 4 },
         });
     });
 

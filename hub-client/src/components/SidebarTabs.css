@@ -1,4 +1,4 @@
-.sidebar-sections {
+:where(.qh-scope).sidebar-sections {
   /* Header height = the button's natural size (8px padding × 2 + a 13px
      line of 11px text), fixed so sticky folder headers inside FILES can
      offset themselves below it exactly. */
@@ -17,23 +17,23 @@
 /* Narrow windows (Phase 4): lower the width floor so the sidebar plus
    the pane strips fit a 320px window without clipping; rows and section
    labels already truncate. Phase 5 owns the designed drawer layout. */
-@media (max-width: 480px) {
-  .sidebar-sections {
+@container project-editor (max-width: 480px) {
+  :where(.qh-scope).sidebar-sections {
     min-width: 120px;
   }
 }
 
-.sidebar-section {
+:where(.qh-scope) .sidebar-section {
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--sidebar-border);
 }
 
-.sidebar-section:last-child {
+:where(.qh-scope) .sidebar-section:last-child {
   border-bottom: none;
 }
 
-.sidebar-section-header-row {
+:where(.qh-scope) .sidebar-section-header-row {
   position: sticky;
   top: 0;
   /* Above the sticky folder headers (--z-raised) inside FILES. */
@@ -45,7 +45,7 @@
   background: var(--sidebar-section-bg);
 }
 
-.section-header {
+.qh-scope .section-header {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -70,40 +70,40 @@
    re-renders the region). Collapse unmounts immediately: no exit
    animation without JS height measurement, and height transitions are
    layout motion, which the motion principle forbids. */
-.section-content {
+.qh-scope .section-content {
   animation: qh-rise-in var(--duration-fast) var(--ease-out);
 }
 
-.section-header:hover {
+.qh-scope .section-header:hover {
   background: var(--sidebar-section-hover);
 }
 
 /* WCAG 2.4.7: visible keyboard focus — inset so the ring isn't clipped
    by the sidebar's overflow. */
-.section-header:focus-visible {
+.qh-scope .section-header:focus-visible {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-.section-chevron {
+.qh-scope .section-chevron {
   font-size: 8px;
   color: var(--editor-text-muted);
   width: 12px;
   flex-shrink: 0;
 }
 
-.section-label {
+.qh-scope .section-label {
   flex: 1;
 }
 
-.section-content {
+.qh-scope .section-content {
   display: flex;
   flex-direction: column;
   background: var(--sidebar-bg);
 }
 
 /* Dimmed state during replay mode */
-.sidebar-sections--disabled {
+:where(.qh-scope).sidebar-sections--disabled {
   opacity: 0.4;
   pointer-events: none;
 }
@@ -111,7 +111,7 @@
 /* When FILES section is expanded, let it take available space. No
    overflow clipping: it would become the scrollport for the sticky
    folder headers inside (see FileSidebar.css). */
-.sidebar-section.expanded:first-child .section-content {
+.qh-scope .sidebar-section.expanded[data-section-id="files"] > .section-content {
   flex: 1;
   min-height: 150px;
 }

@@ -1,0 +1,20 @@
+---
+title: Knitr figure position
+format: latex
+_quarto:
+  tests:
+    run:
+      requires: [knitr]
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{figure\}\[t\]'
+        - []
+---
+
+```{r}
+#| label: fig-plot
+#| fig-cap: Simple plot
+#| fig-pos: t
+plot(1 + 1)
+```

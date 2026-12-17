@@ -1,0 +1,7 @@
+true        sidebar-lines=2 q12-diags=0
+false       sidebar-lines=0 q12-diags=0
+numbered    sidebar-lines=0 q12-diags=0
+unnumbered  sidebar-lines=2 q12-diags=0
+cloud       sidebar-lines=2 q12-diags=0
+default     sidebar-lines=2 q12-diags=0
+bogus       sidebar-lines=0 q12-diags=0

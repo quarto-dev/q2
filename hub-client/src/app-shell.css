@@ -1,0 +1,47 @@
+:root {
+  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color: var(--page-text);
+  background-color: var(--page-bg);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  font-weight: 500;
+  color: var(--posit-blue);
+  text-decoration: inherit;
+}
+
+a:hover {
+  color: var(--link-hover);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.workspace-project-editor {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+/* Minimal global button rule — real button styling lives in the shared
+   classes (ui.css) and component CSS. Keep this from leaking scaffold
+   chrome (radius, padding, fill) into unclassed buttons. */
+button {
+  font-family: inherit;
+  cursor: pointer;
+}

@@ -2,6 +2,7 @@
 title: 'bd-oejuizi9 — declaration-site resolution for theme / include-\* config paths'
 date: 2026-08-19
 description: 'Resolves `include-in-header`, `include-before-body`, `include-after-body` and `theme` paths against the declaring config file rather than each document''s directory, so project-wide settings reach subdirectory pages.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in fe2040e98 (crates/quarto-core/src/project/format_paths.rs FORMAT_PATH_KEYS; tests in crates/quarto-core/tests/integration/format_path_keys.rs)
 braid:
   strand: bd-oejuizi9
   priority: P2
@@ -110,10 +111,10 @@ Policy rationale:
 - [x] Contract: update the inventory (move include/theme rows from
       VIOLATIONS to conforming; note residual keys); record any contract
       tweaks below.
-- [ ] Braid: comment + close-or-update bd-oejuizi9 (theme+include done; css
+- [x] Braid: comment + close-or-update bd-oejuizi9 (theme+include done; css
       was done; residual keys under bd-hjv5o); update bd-rdcvjy2s; comment
       on GH #455 is the user's call.
-- [ ] `cargo xtask verify --skip-hub-build` (quarto-core touched: consider
+- [x] `cargo xtask verify --skip-hub-build` (passed 2026-08-19); full verify (WASM leg) (quarto-core touched: consider
       full verify per CLAUDE.md before any push).
 
 ### Phase notes

@@ -122,6 +122,12 @@ describe('bootWithRetry', () => {
     expect(backoffs).toEqual([1000, 2000, 4000, 8000, 10000, 10000]);
   });
 
+  it('uses guest wording only when the guest role is requested', () => {
+    expect(new ServerGoneError().message).toContain('restart `q2 preview`');
+    expect(new ServerGoneError(true).message).toContain('host preview session is not reachable');
+    expect(new ServerGoneError(true).message).not.toContain('restart');
+  });
+
   it('throws ServerGoneError when /health fails after a connect failure', async () => {
     const connect = vi.fn().mockRejectedValue(new Error('boom'));
     const checkHealth = vi.fn().mockResolvedValue(false);

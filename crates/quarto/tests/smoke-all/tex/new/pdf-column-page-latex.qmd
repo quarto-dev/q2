@@ -1,0 +1,21 @@
+---
+title: Wide column in the PDF
+format:
+  pdf:
+    keep-tex: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfTextPositions:
+        - - subject: {text: WIDELINE, role: Decoration, edge: right}
+            relation: rightOf
+            object: {text: NARROWLINE, role: Decoration, edge: right}
+            byMin: 5
+---
+
+NARROWLINE is a paragraph whose line runs the full text width, long enough that the text block reaches its right edge before the sentence ends, and then it goes on a little.
+
+::: {.column-page}
+WIDELINE is a paragraph in a wide column whose line runs the full width of that column, long enough that the block reaches its right edge before the sentence ends, and then it goes on and on and on and on.
+:::

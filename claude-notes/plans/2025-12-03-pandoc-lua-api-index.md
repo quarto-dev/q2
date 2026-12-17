@@ -570,7 +570,7 @@ Plain-text document layout (for custom writers).
 | after_break | 6109-6128 | Conditional after break |
 | before_non_blank | 6130-6146 | Conditional before non-blank |
 | blanklines | 6148-6163 | Insert blank lines |
-| braces | 6165-6180 | Wrap in {} |
+| braces | 6165-6180 | Wrap in `{}` |
 | brackets | 6182-6197 | Wrap in `[]` |
 | cblock | 6199-6219 | Centered block |
 | chomp | 6221-6236 | Remove trailing blanks |

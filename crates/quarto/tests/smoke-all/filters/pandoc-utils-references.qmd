@@ -1,0 +1,17 @@
+---
+title: pandoc.utils.references
+format: html
+bibliography: refs/mentions.json
+filters:
+  - path: mentions.lua
+    at: post-quarto
+_quarto:
+  tests:
+    html:
+      noErrorsOrWarnings: true
+      ensureHtmlElements:
+        - ['a.mention[href="https://example.org/someone"]', 'span.citation[data-cites="doe2020"]', "#refs #ref-doe2020"]
+        - ['a.mention[href="https://example.org/doe2020"]']
+---
+
+bd-5k0yprom / issue #1407: a filter tells a real citation (@doe2020) from a mention (@someone).

@@ -3,40 +3,155 @@ name: q2-preview-spa E2E (browser trial)
 # Trial workflow: runs the q2 preview Playwright suite on Chromium and
 # Firefox to find out whether Firefox is viable. These specs are not run
 # by any other workflow (locally they go through `cargo xtask verify --e2e`).
-# Triggers only on changes to this file or the SPA's Playwright config, and
-# on manual dispatch.
+# Triggers on manual dispatch, and on pull requests and pushes to main that
+# touch this file, the SPA and its Playwright config, or the crates and
+# packages the preview binary embeds (the paths below). Installs native pandoc and typst for the typst-pdf
+# preview spec, and TeX plus rsvg-convert (the shared setup-tex action) for the
+# CLI TeX render spec.
 
 on:
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'JSON array of runner labels. Add "windows-latest" to run on Windows; push, PR and scheduled runs use the default.'
+        required: false
+        type: string
+        default: '["ubuntu-latest"]'
   pull_request:
     paths:
       - '.github/workflows/q2-preview-spa-e2e.yml'
       - 'q2-preview-spa/playwright.config.ts'
+      - 'q2-preview-spa/src/**'
+      - 'q2-preview-spa/e2e/**'
+      - 'crates/quarto/**'
+      - 'crates/quarto-preview/**'
+      - 'crates/quarto-p2p/**'
+      - 'crates/quarto-core/**'
+      - 'crates/quarto-hub/**'
+      - 'crates/spa-manifest/**'
+      - 'scripts/**'
+      - '.github/actions/setup-tex/**'
+      - '.github/actions/hub-client-wasm/**'
+      - '.github/actions/setup-rust/**'
+      - '.github/tinytex-packages.txt'
+      - 'resources/**'
+      - 'ts-packages/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'hub-client/src/**'
+      - 'hub-client/public/**'
+      - 'hub-client/scripts/**'
+      - 'hub-client/quarto-hub-sandboxed-preview/**'
+      - 'hub-client/vite.config.ts'
+      - 'hub-client/index.html'
+      - 'hub-client/debug.html'
+      - 'hub-client/q2-debug.html'
+      - 'hub-client/q2-preview.html'
+      - 'hub-client/package.json'
+      - 'hub-client/tsconfig.json'
+      - 'hub-client/tsconfig.app.json'
+      - 'hub-client/tsconfig.node.json'
+      - 'hub-client/wasm-quarto-hub-client/**'
+      - 'crates/xtask/**'
+      - 'crates/wasm-quarto-hub-client/**'
+      - 'crates/quarto-build-support/**'
+      - 'crates/quarto-wasm-embed/**'
+  # Also on pushes to main (same paths), so main saves the Rust cache that
+  # PR runs restore; PRs don't save it (see the rust-cache step).
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/q2-preview-spa-e2e.yml'
+      - 'q2-preview-spa/playwright.config.ts'
+      - 'q2-preview-spa/src/**'
+      - 'q2-preview-spa/e2e/**'
+      - 'crates/quarto/**'
+      - 'crates/quarto-preview/**'
+      - 'crates/quarto-p2p/**'
+      - 'crates/quarto-core/**'
+      - 'crates/quarto-hub/**'
+      - 'crates/spa-manifest/**'
+      - 'scripts/**'
+      - '.github/actions/setup-tex/**'
+      - '.github/actions/hub-client-wasm/**'
+      - '.github/actions/setup-rust/**'
+      - '.github/tinytex-packages.txt'
+      - 'resources/**'
+      - 'ts-packages/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'hub-client/src/**'
+      - 'hub-client/public/**'
+      - 'hub-client/scripts/**'
+      - 'hub-client/quarto-hub-sandboxed-preview/**'
+      - 'hub-client/vite.config.ts'
+      - 'hub-client/index.html'
+      - 'hub-client/debug.html'
+      - 'hub-client/q2-debug.html'
+      - 'hub-client/q2-preview.html'
+      - 'hub-client/package.json'
+      - 'hub-client/tsconfig.json'
+      - 'hub-client/tsconfig.app.json'
+      - 'hub-client/tsconfig.node.json'
+      - 'hub-client/wasm-quarto-hub-client/**'
+      - 'crates/xtask/**'
+      - 'crates/wasm-quarto-hub-client/**'
+      - 'crates/quarto-build-support/**'
+      - 'crates/quarto-wasm-embed/**'
+
+# Pins copied from test-suite.yml (keep in step with it).
+env:
+  PANDOC_VERSION: "3.13"
+  BINARYEN_VERSION: 132.0.0
+  TYPST_VERSION: "0.15.1"
+  # TeX pins, copied from test-suite.yml; `cargo xtask lint`
+  # (tinytex-pin-agreement) fails when they drift.
+  TINYTEX_VERSION: "v2026.12"
+  TINYTEX_REPOSITORY: "https://tlnet.yihui.org"
+  # The mirror setup-tex retries from when TINYTEX_REPOSITORY stalls (bd-eo2yetnp): a
+  # second pinned host, never a redirector, and never the primary (`cargo xtask lint`).
+  TINYTEX_FALLBACK_REPOSITORY: "https://mirrors.rit.edu/CTAN/systems/texlive/tlnet"
+  TECTONIC_VERSION: "0.17.0"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Same as test-suite.yml: every main run completes (and saves the Rust
+  # cache); a newer PR run cancels the older one.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    # Windows runs bash too, so the run: blocks below stay POSIX. Other runners
+    # keep GitHub's default shell (`bash -e {0}`) unchanged.
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
     name: q2-preview-spa E2E
     if: github.repository == 'quarto-dev/q2'
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
     continue-on-error: true
 
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      # The cache key covers every WASM build input; see dev-docs/wasm.md.
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
         with:
-          targets: wasm32-unknown-unknown
-          components: rust-src
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
+
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
 
       - name: Set up Clang
         uses: egor-tensin/setup-clang@v2
@@ -46,21 +161,44 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
+          # copied from test-suite.yml, where they broke macOS runs.
+          cache-bin: false
+          # Only main saves: per-PR saves overflowed the repo's 10 GB cache
+          # and evicted main's entries, the only ones every PR can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install wasm-pack
-        run: cargo install wasm-pack
-
-      - name: Install wasm-bindgen-cli
+      # Prebuilt, at the version pinned in Cargo.lock (compiling it took
+      # ~100 s per run).
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
+        shell: bash
         run: |
           VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
-          cargo install -f wasm-bindgen-cli --version "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Set up tree-sitter CLI
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+
+      - name: Set up tree-sitter CLI (Linux)
+        if: runner.os == 'Linux'
         run: |
           curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
           gunzip tree-sitter-linux-x86.gz
           chmod +x tree-sitter-linux-x86
           sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Set up tree-sitter CLI (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
+          mkdir -p "$RUNNER_TEMP/tree-sitter"
+          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
+          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -71,14 +209,22 @@ jobs:
       - run: npm ci
 
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen@132.0.0
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
 
       # The q2 binary embeds the WASM and both SPA dists at compile time,
       # so build them in this order before `cargo build`
       # (q2-preview-spa/e2e/README.md §1).
       - name: Build WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
         run: npm run build:wasm
         working-directory: hub-client
+
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
 
       - name: Build trace-viewer
         run: npm run build
@@ -88,23 +234,79 @@ jobs:
         run: npm run build
         working-directory: q2-preview-spa
 
+      # The `embed` project needs the hub-client editor embedded in the binary: build it after the SPA
+      # (the embed build dedupes its files against the viewer dist) and before `cargo build`, or build.rs
+      # embeds a placeholder and the embed specs skip. About 4 GB of heap; it re-runs `build:wasm`.
+      # The other projects serve the viewer SPA, so one binary runs them all (as `cargo xtask verify --e2e`).
+      - name: Build the hub-client preview embed
+        run: cargo xtask build-hub-client-embed
+
       # globalSetup requires the debug binary at target/debug/q2.
       - name: Build q2
         run: cargo build --bin q2
 
+      # The typst-pdf preview spec compiles with native typst and renders through native pandoc.
+      - name: Set up Pandoc (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -LO "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          sudo dpkg -i "pandoc-${PANDOC_VERSION}-1-amd64.deb"
+
+      - name: Set up Pandoc (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o pandoc.zip "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-windows-x86_64.zip"
+          7z x pandoc.zip -o"$RUNNER_TEMP/pandoc" -y
+          echo "$RUNNER_TEMP/pandoc/pandoc-${PANDOC_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Set up Typst (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -LO "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+          tar -xf "typst-x86_64-unknown-linux-musl.tar.xz"
+          sudo mv "typst-x86_64-unknown-linux-musl/typst" /usr/local/bin/typst
+
+      - name: Set up Typst (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o typst.zip "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-pc-windows-msvc.zip"
+          7z x typst.zip -o"$RUNNER_TEMP/typst" -y
+          echo "$RUNNER_TEMP/typst/typst-x86_64-pc-windows-msvc" >> "$GITHUB_PATH"
+      # TeX and rsvg-convert for the CLI TeX render spec (latex-render-cli.spec.ts), through the same
+      # action and TinyTeX cache as test-suite.yml.
+      - name: Set up TeX
+        uses: ./.github/actions/setup-tex
+        with:
+          tinytex-version: ${{ env.TINYTEX_VERSION }}
+          tinytex-repository: ${{ env.TINYTEX_REPOSITORY }}
+          tinytex-fallback-repository: ${{ env.TINYTEX_FALLBACK_REPOSITORY }}
+          tectonic-version: ${{ env.TECTONIC_VERSION }}
+
+      # The TeX spec skips when TeX is absent, like the typst specs, so a broken install would pass
+      # silently: fail the leg instead. `cargo xtask verify --e2e` has the same preflight.
+      - name: Check TeX tooling
+        shell: bash
+        run: |
+          for tool in pdflatex rsvg-convert; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is not on PATH after the TeX setup"; exit 1; }
+          done
+          pdflatex --version | head -1
+          rsvg-convert --version
+
       - name: Install Playwright
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: npx playwright install --with-deps chromium firefox
         working-directory: q2-preview-spa
 
+      # Every project in playwright.config.ts, firefox-ws-queue included.
       - name: Run E2E tests
-        run: npx playwright test --project=${{ matrix.browser }}
+        run: npx playwright test
         working-directory: q2-preview-spa
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: q2-preview-spa-results-${{ matrix.browser }}
+          name: q2-preview-spa-results-${{ matrix.os }}
           path: |
             q2-preview-spa/test-results/
             q2-preview-spa/playwright-report/

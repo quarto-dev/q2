@@ -44,4 +44,104 @@ basic suppress author with brackets
             (citation_delimiter)
             (citation_id_suppress_author)
             (citation_delimiter)))))
-            
+
+================================================================================
+wildcard author in text (bd-ae2i9ei1)
+================================================================================
+@*
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text)))))
+================================================================================
+wildcard suppress author (bd-ae2i9ei1)
+================================================================================
+-@*
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_suppress_author)))))
+================================================================================
+leading star key (bd-ae2i9ei1)
+================================================================================
+@*foo
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text)))))
+================================================================================
+suppress author after many citations on one line (bd-tlmq086u)
+================================================================================
+a @b @c @d @e @f [-@z].
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (pandoc_str)
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text))
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text))
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text))
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text))
+          (citation
+            (citation_delimiter)
+            (citation_id_author_in_text))
+          (pandoc_space)
+          (pandoc_span
+            (content
+              (citation
+                (citation_delimiter)
+                (citation_id_suppress_author))))
+          (pandoc_str))))
+================================================================================
+suppress author after many emphasis spans on one line (bd-tlmq086u)
+================================================================================
+a *b* *c* *d* *e* *f* [-@z].
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (pandoc_str)
+          (pandoc_emph
+            (emphasis_delimiter)
+            (pandoc_str)
+            (emphasis_delimiter))
+          (pandoc_emph
+            (emphasis_delimiter)
+            (pandoc_str)
+            (emphasis_delimiter))
+          (pandoc_emph
+            (emphasis_delimiter)
+            (pandoc_str)
+            (emphasis_delimiter))
+          (pandoc_emph
+            (emphasis_delimiter)
+            (pandoc_str)
+            (emphasis_delimiter))
+          (pandoc_emph
+            (emphasis_delimiter)
+            (pandoc_str)
+            (emphasis_delimiter))
+          (pandoc_space)
+          (pandoc_span
+            (content
+              (citation
+                (citation_delimiter)
+                (citation_id_suppress_author))))
+          (pandoc_str))))

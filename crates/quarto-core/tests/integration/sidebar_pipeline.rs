@@ -603,7 +603,10 @@ fn pipeline_section_with_text_key_shows_configured_text() {
     // <title>/<h1>).
     let index_html = find_html(&outputs, "index");
     assert!(
-        index_html.contains("class=\"sidebar-item-text sidebar-link\">Short Name</a>"),
+        index_html.contains(
+            "class=\"sidebar-item-text sidebar-link\"><span class=\"menu-text\" \
+             id=\"quarto-sidebar-section-0-label\">Short Name</span></a>"
+        ),
         "sidebar section header must show the configured `text:`; \
          got sidebar region: {}",
         index_html
@@ -614,5 +617,223 @@ fn pipeline_section_with_text_key_shows_configured_text() {
     assert!(
         !index_html.contains("The Much Longer Landing Page Title"),
         "the landing page's title must not leak into another page's sidebar"
+    );
+}
+
+/// bd-gtpwby98 — a page that is itself a sidebar section header gets
+/// `active` on the header anchor (Q1 parity), for both authoring forms:
+/// `section:` + `href:` and `file:` + `contents:`. A page that is a leaf
+/// inside the section leaves the header unmarked.
+#[test]
+fn pipeline_section_header_page_is_marked_active() {
+    let (_dir, outputs) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             website:\n  sidebar:\n    contents:\n\
+             \x20     - index.qmd\n\
+             \x20     - section: Groups\n\
+             \x20       href: groups.qmd\n\
+             \x20       contents:\n\
+             \x20         - leaf.qmd\n\
+             \x20     - file: files.qmd\n\
+             \x20       contents:\n\
+             \x20         - other.qmd\n",
+        );
+        for (name, title) in [
+            ("index", "Home"),
+            ("groups", "Groups"),
+            ("leaf", "Leaf"),
+            ("files", "Files"),
+            ("other", "Other"),
+        ] {
+            write(
+                &project_dir.join(format!("{name}.qmd")),
+                &format!("---\ntitle: {title}\n---\n\nBody.\n"),
+            );
+        }
+    });
+
+    let sidebar_region = |html: &str| -> String {
+        html.find("<nav id=\"quarto-sidebar\"")
+            .map_or("<no sidebar nav>".to_string(), |i| {
+                html[i..(i + 3000).min(html.len())].to_string()
+            })
+    };
+
+    // `section:` + `href:` form.
+    let groups = find_html(&outputs, "groups");
+    assert!(
+        groups.contains("href=\"groups.html\" class=\"sidebar-item-text sidebar-link active\""),
+        "section header for the current page must carry `active`; got: {}",
+        sidebar_region(groups)
+    );
+    assert_eq!(
+        groups.matches("sidebar-link active").count(),
+        1,
+        "exactly one sidebar link is active; got: {}",
+        sidebar_region(groups)
+    );
+
+    // `file:` + `contents:` form.
+    let files = find_html(&outputs, "files");
+    assert!(
+        files.contains("href=\"files.html\" class=\"sidebar-item-text sidebar-link active\""),
+        "file+contents header for the current page must carry `active`; got: {}",
+        sidebar_region(files)
+    );
+    assert_eq!(files.matches("sidebar-link active").count(), 1);
+
+    // A leaf inside the section: the leaf is active, the header is not.
+    let leaf = find_html(&outputs, "leaf");
+    assert!(leaf.contains("href=\"leaf.html\" class=\"sidebar-item-text sidebar-link active\""));
+    assert!(
+        leaf.contains("href=\"groups.html\" class=\"sidebar-item-text sidebar-link\""),
+        "a section containing the active page is not itself active; got: {}",
+        sidebar_region(leaf)
+    );
+    assert_eq!(leaf.matches("sidebar-link active").count(), 1);
+}
+
+// === bd-3bg8h1rx ==========================================================
+
+/// Sidebar section toggles are keyboard-operable `<button>`s named after
+/// their section, with the `toggle-section` term localized through the
+/// real language pipeline (Q1 #14826). Neither a linked nor an unlinked
+/// section emits an `<a role="navigation">` toggle.
+#[test]
+fn pipeline_section_toggles_are_localized_buttons() {
+    let (_dir, outputs) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             lang: pt\n\
+             website:\n  sidebar:\n    contents:\n\
+             \x20     - index.qmd\n\
+             \x20     - section: Grupos\n\
+             \x20       href: groups.qmd\n\
+             \x20       contents:\n\
+             \x20         - leaf.qmd\n\
+             \x20     - section: Outros\n\
+             \x20       contents:\n\
+             \x20         - other.qmd\n",
+        );
+        for (name, title) in [
+            ("index", "Home"),
+            ("groups", "Groups"),
+            ("leaf", "Leaf"),
+            ("other", "Other"),
+        ] {
+            write(
+                &project_dir.join(format!("{name}.qmd")),
+                &format!("---\ntitle: {title}\n---\n\nBody.\n"),
+            );
+        }
+    });
+
+    let index = find_html(&outputs, "index");
+    let sidebar = index
+        .find("<nav id=\"quarto-sidebar\"")
+        .map_or("<no sidebar nav>", |i| &index[i..]);
+    let sidebar = &sidebar[..sidebar.find("</nav>").unwrap_or(sidebar.len())];
+
+    assert!(
+        sidebar.contains("<button type=\"button\" class=\"sidebar-item-toggle text-start")
+            && sidebar.contains("aria-label=\"Alternar seção: Grupos\""),
+        "linked section needs a localized, named chevron button; got: {sidebar}"
+    );
+    assert!(
+        sidebar.contains(
+            "<button type=\"button\" class=\"sidebar-item-text sidebar-item-toggle sidebar-link"
+        ),
+        "unlinked section must be a single button; got: {sidebar}"
+    );
+    assert!(
+        sidebar.contains("aria-labelledby=\"quarto-sidebar-section-1-label\"")
+            && sidebar.contains("aria-labelledby=\"quarto-sidebar-section-2-label\""),
+        "each section list is labelled by its header; got: {sidebar}"
+    );
+    assert!(
+        !sidebar.contains("role=\"navigation\""),
+        "toggles must not be navigation landmarks; got: {sidebar}"
+    );
+}
+
+// === GH #1217 =============================================================
+
+/// GH #1217 — a page's `sidebar: <id>` selects that sidebar (Quarto 1
+/// semantics), even for a page outside its contents. It must not
+/// replace `website.sidebar` with the bare string.
+#[test]
+fn pipeline_page_level_sidebar_id_selects_sidebar() {
+    let (_dir, outputs) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             website:\n  navbar:\n    left: [index.qmd, a.qmd, c.qmd]\n  sidebar:\n    - id: main\n      contents: [index.qmd, a.qmd]\n\
+             \n    - id: reference\n      contents: [r.qmd]\n",
+        );
+        write(
+            &project_dir.join("index.qmd"),
+            "---\ntitle: Home\n---\n\nHome.\n",
+        );
+        write(
+            &project_dir.join("a.qmd"),
+            "---\ntitle: A\nsidebar: main\n---\n\nA.\n",
+        );
+        write(&project_dir.join("r.qmd"), "---\ntitle: R\n---\n\nR.\n");
+        // c.qmd is in no sidebar's contents; its id picks `reference`.
+        write(
+            &project_dir.join("c.qmd"),
+            "---\ntitle: C\nsidebar: reference\n---\n\nC.\n",
+        );
+    });
+
+    let a_html = find_html(&outputs, "a");
+    assert!(
+        a_html.contains("id=\"quarto-sidebar\""),
+        "a.html should keep its sidebar"
+    );
+    assert!(
+        a_html.contains("id=\"quarto-header\""),
+        "a.html should keep its navbar"
+    );
+
+    let c_html = find_html(&outputs, "c");
+    assert!(
+        c_html.contains("id=\"quarto-sidebar\""),
+        "c.html should get the `reference` sidebar"
+    );
+    assert!(c_html.contains("href=\"r.html\""));
+}
+
+/// GH #1217 — a page's `navbar: true` keeps the site's navbar; only
+/// `false` turns it off (Quarto 1 semantics).
+#[test]
+fn pipeline_page_level_navbar_true_keeps_navbar() {
+    let (_dir, outputs) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             website:\n  navbar:\n    left: [index.qmd, b.qmd, c.qmd]\n",
+        );
+        write(
+            &project_dir.join("index.qmd"),
+            "---\ntitle: Home\n---\n\nHome.\n",
+        );
+        write(
+            &project_dir.join("b.qmd"),
+            "---\ntitle: B\nnavbar: true\n---\n\nB.\n",
+        );
+        write(
+            &project_dir.join("c.qmd"),
+            "---\ntitle: C\nnavbar: false\n---\n\nC.\n",
+        );
+    });
+
+    assert!(find_html(&outputs, "b").contains("id=\"quarto-header\""));
+    assert!(
+        !find_html(&outputs, "c").contains("id=\"quarto-header\""),
+        "`navbar: false` still disables the navbar"
     );
 }

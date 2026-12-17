@@ -1,0 +1,10 @@
+# Fixtures of the `annotations` topic (plan 6.3b). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "annotations-on.qmd"
+gates = []
+plan = "6.3b"
+[[fixture]]
+path = "annotations-off.qmd"
+gates = []
+plan = "6.3b"

@@ -39,7 +39,7 @@ pub fn process_editorial_div(
     context: &ASTContext,
 ) -> PandocNativeIntermediate {
     let mut marker: Option<(&'static str, quarto_source_map::SourceInfo)> = None;
-    let mut attr: Attr = (String::new(), vec![], LinkedHashMap::new());
+    let mut attr: Attr = (String::new(), vec![], LinkedHashMap::new()).into();
     let mut attr_source = AttrSourceInfo::empty();
     let mut content: Vec<Block> = Vec::new();
 
@@ -48,7 +48,7 @@ pub fn process_editorial_div(
             if let PandocNativeIntermediate::IntermediateUnknown(range) = child {
                 marker = Some((
                     class,
-                    quarto_source_map::SourceInfo::from_range(context.current_file_id(), range),
+                    crate::pandoc::location::range_to_source_info_with_context(&range, context),
                 ));
             }
             continue;
@@ -90,10 +90,10 @@ pub fn process_editorial_div(
     attr.1 = classes;
     attr_source.classes = class_sources;
 
-    PandocNativeIntermediate::IntermediateBlock(Block::Div(Div {
+    PandocNativeIntermediate::IntermediateBlock(Block::Div(Box::new(Div {
         attr,
         content,
         source_info: node_source_info_with_context(node, context),
         attr_source,
-    }))
+    })))
 }

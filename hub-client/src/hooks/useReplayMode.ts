@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   getFileHandle,
   updateFileContent,
@@ -23,6 +23,11 @@ export interface ReplayState {
   isPlaying: boolean;
   playbackSpeed: PlaybackSpeed;
   currentContent: string;
+  /**
+   * Change hashes identifying the document shown at `currentIndex`; null
+   * outside replay. Attribution is built for these, not the live heads.
+   */
+  currentHeads: string[] | null;
   timestamp: number | null;
   actor: string | null; // short hash of the actor who made the change
   chunkActors: ChunkActorShare[][]; // per-chunk actor fractions for the waveform
@@ -50,6 +55,7 @@ const INITIAL_STATE: ReplayState = {
   isPlaying: false,
   playbackSpeed: 1,
   currentContent: '',
+  currentHeads: null,
   timestamp: null,
   actor: null,
   chunkActors: [],
@@ -114,6 +120,16 @@ export function useReplayMode(
     }
   }, []);
 
+  const closeSession = useCallback(() => {
+    clearPlayInterval();
+    isActiveRef.current = false;
+    if (sessionRef.current) {
+      sessionRef.current.close();
+      sessionRef.current = null;
+    }
+  }, [clearPlayInterval]);
+  useEffect(() => closeSession, [closeSession]);
+
   const getContentAtIndex = useCallback((index: number): string => {
     const session = sessionRef.current;
     if (!session) return '';
@@ -133,11 +149,7 @@ export function useReplayMode(
   const enter = useCallback(() => {
     if (!filePath) return;
 
-    // Close any existing session first (fixes clone leak on double-enter)
-    if (sessionRef.current) {
-      sessionRef.current.close();
-      sessionRef.current = null;
-    }
+    closeSession();
 
     let handle;
     try {
@@ -169,6 +181,7 @@ export function useReplayMode(
       isPlaying: false,
       playbackSpeed: 1,
       currentContent: getContentAtIndex(lastIndex),
+      currentHeads: session.getHeadsAt(lastIndex),
       timestamp: lastMeta.timestamp,
       actor: lastMeta.actor,
       chunkActors: [],
@@ -182,7 +195,7 @@ export function useReplayMode(
       const chunkActors = computeChunkActors(session);
       setState(prev => ({ ...prev, chunkActors }));
     });
-  }, [filePath, getContentAtIndex, getMetadataAtIndex]);
+  }, [filePath, closeSession, getContentAtIndex, getMetadataAtIndex]);
 
   const seekTo = useCallback((index: number) => {
     const session = sessionRef.current;
@@ -197,6 +210,7 @@ export function useReplayMode(
       ...prev,
       currentIndex: clamped,
       currentContent: content,
+      currentHeads: session.getHeadsAt(clamped),
       timestamp: meta.timestamp,
       actor: meta.actor,
     }));
@@ -228,6 +242,7 @@ export function useReplayMode(
           ...prev,
           currentIndex: nextIndex,
           currentContent: content,
+          currentHeads: session.getHeadsAt(nextIndex),
           timestamp: meta.timestamp,
           actor: meta.actor,
         }));
@@ -297,16 +312,11 @@ export function useReplayMode(
   }, [seekTo]);
 
   const reset = useCallback(() => {
-    clearPlayInterval();
-    isActiveRef.current = false;
-    if (sessionRef.current) {
-      sessionRef.current.close();
-      sessionRef.current = null;
-    }
+    closeSession();
     indexRef.current = 0;
     speedRef.current = 1;
     setState(INITIAL_STATE);
-  }, [clearPlayInterval]);
+  }, [closeSession]);
 
   const exit = useCallback(() => {
     reset();
@@ -320,22 +330,33 @@ export function useReplayMode(
     reset();
   }, [filePath, reset]);
 
-  return {
-    state,
-    controls: {
-      enter,
-      exit,
-      apply,
-      seekTo,
-      seekToStart,
-      seekToEnd,
-      play,
-      pause,
-      stepForward,
-      stepBackward,
-      cycleSpeed,
-      getTimestampAtIndex,
-    },
-    isActiveRef,
-  };
+  const controls = useMemo<ReplayControls>(() => ({
+    enter,
+    exit,
+    apply,
+    seekTo,
+    seekToStart,
+    seekToEnd,
+    play,
+    pause,
+    stepForward,
+    stepBackward,
+    cycleSpeed,
+    getTimestampAtIndex,
+  }), [
+    enter,
+    exit,
+    apply,
+    seekTo,
+    seekToStart,
+    seekToEnd,
+    play,
+    pause,
+    stepForward,
+    stepBackward,
+    cycleSpeed,
+    getTimestampAtIndex,
+  ]);
+
+  return { state, controls, isActiveRef };
 }

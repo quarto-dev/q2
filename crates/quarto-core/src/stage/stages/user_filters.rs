@@ -8,6 +8,7 @@
 use async_trait::async_trait;
 
 use crate::filter_resolve::resolve_filters;
+use crate::pandoc_target::PandocTarget;
 use crate::stage::{
     EventLevel, PipelineData, PipelineDataKind, PipelineError, PipelineStage, StageContext,
 };
@@ -62,6 +63,102 @@ impl UserFiltersStage {
 /// a `main.lua` entry-point mechanism for `UserFiltersStage::post()` to
 /// redirect `Position::Post` filters into — HTML has no `main.lua` leg at
 /// all, so it must keep running them via pampa exactly as before.
+/// Whether this render defaults `link-citations` to true, as Q1's
+/// Bootstrap HTML (dashboards included) and revealjs formats do
+/// (`format-html-bootstrap.ts`, `format-reveal.ts`). Citeproc reads the key with a `false` default,
+/// Pandoc's, which every other format keeps.
+///
+/// Minimal HTML is not Bootstrap HTML, so it keeps `false`.
+///
+/// Book chapters follow the same rule. In a multi-file HTML book the
+/// entry a citation links to is on the references chapter's page, so
+/// `render_book_multi_file_html` rewrites each `#ref-` target to point
+/// there (or removes the link when the book has no references chapter).
+fn links_citations_by_default(ctx: &StageContext, meta: &quarto_pandoc_types::ConfigValue) -> bool {
+    use crate::format::PipelineProfile;
+
+    match PipelineProfile::from_format(&ctx.format.target_format) {
+        PipelineProfile::RevealjsRender | PipelineProfile::RevealjsPreview => true,
+        // Q1 dashboards build on its Bootstrap HTML format, so they share
+        // its default.
+        PipelineProfile::HtmlRender
+        | PipelineProfile::HtmlPreview
+        | PipelineProfile::DashboardRender
+        | PipelineProfile::DashboardPreview => !crate::format::is_minimal_html(meta),
+        PipelineProfile::Pandoc(_) => false,
+    }
+}
+
+/// Set `link-citations: true` unless the document already sets it.
+fn default_link_citations(meta: &mut quarto_pandoc_types::ConfigValue) {
+    if meta.get("link-citations").is_none() {
+        meta.insert_path(
+            &["link-citations"],
+            quarto_pandoc_types::ConfigValue::new_bool(
+                true,
+                quarto_source_map::SourceInfo::generated(
+                    quarto_source_map::By::programmatic_config(),
+                ),
+            ),
+        );
+    }
+}
+
+/// The citeproc defaults this render applies (see
+/// [`crate::filter_resolve::apply_citeproc_default`]), or `None` when it
+/// adds no citeproc entry at all.
+///
+/// - Typst keeps Q1's `citeproc: false` format default: only an explicit
+///   `citeproc: true` runs citeproc (bd-ysqekrm2).
+/// - Every other format follows Q1's `citeMethod()`: a bibliography alone
+///   runs citeproc (GH #1026).
+/// - On the Pandoc-hybrid leg, margin-citation mode belongs to the Lua
+///   margin handler. HTML has no such handler, so its margin citations
+///   still need citeproc.
+/// - An HTML book chapter gets the same default as any HTML page, but
+///   placed in `.pre` (`before_quarto`). A multi-file HTML book merges
+///   its bibliography from the citations each chapter's citeproc has
+///   resolved by the time the chapter pauses, and `.post` runs after
+///   that point (`Q-23-1`). Before GH #1157 these chapters got no entry
+///   at all, and every citation stayed a literal `@key`.
+/// - A Pandoc-hybrid book (Typst, EPUB) runs citeproc once on the merged
+///   document, so its chapters get an entry only for `citeproc: true`.
+fn citeproc_defaults(ctx: &StageContext) -> Option<crate::filter_resolve::CiteprocDefaults> {
+    use crate::filter_resolve::CiteprocDefaults;
+
+    let in_book = ctx.project.project_kind() == crate::project::ProjectKind::Book;
+    if is_pandoc_hybrid(&ctx.format) {
+        // The target owns its defaults; a format with no target yet keeps
+        // the generic hybrid ones.
+        Some(match ctx.format.pandoc_target {
+            Some(target) => target.citeproc_defaults(in_book),
+            None => CiteprocDefaults {
+                from_bibliography: !in_book,
+                margin_handled_elsewhere: true,
+                before_quarto: false,
+            },
+        })
+    } else {
+        Some(CiteprocDefaults {
+            from_bibliography: true,
+            margin_handled_elsewhere: false,
+            before_quarto: in_book,
+        })
+    }
+}
+
+/// Whether q2's citeproc must keep the resolved `Cite` nodes: `citation-location: margin` on a
+/// LaTeX-written TeX target (`cites.lua` runs when `isLatexOutput()` and margin citations are on).
+fn keeps_cites_for_margin(
+    format: &crate::format::Format,
+    meta: &quarto_pandoc_types::ConfigValue,
+) -> bool {
+    matches!(
+        format.pandoc_target,
+        Some(PandocTarget::Tex(tex)) if tex.dispatch.writer != crate::tex_dispatch::TexWriter::Context
+    ) && crate::filter_resolve::margin_citations(meta)
+}
+
 fn is_pandoc_hybrid(format: &crate::format::Format) -> bool {
     matches!(
         crate::format::PipelineProfile::from_format(&format.target_format),
@@ -108,41 +205,75 @@ impl PipelineStage for UserFiltersStage {
             crate::project::book::strip_citeproc_from_filters(&mut doc.ast.meta);
         }
 
+        // Citation settings (`citeproc: true`, or a bibliography alone)
+        // reach citeproc only through the `filters` list `resolve_filters`
+        // reads, so spell the entry out there. This runs after the
+        // deferral strip above: a deferred render must leave citeproc to
+        // its driver.
+        if matches!(self.position, FilterPosition::Pre)
+            && !ctx.defer_citeproc
+            && let Some(defaults) = citeproc_defaults(ctx)
+        {
+            crate::filter_resolve::apply_citeproc_default(&mut doc.ast.meta, defaults);
+        }
+        if matches!(self.position, FilterPosition::Pre)
+            && links_citations_by_default(ctx, &doc.ast.meta)
+        {
+            default_link_citations(&mut doc.ast.meta);
+        }
+
         // book-projects P6: a non-references book chapter gets
         // `suppress-bibliography: true` written into its metadata before
         // filter resolution reads it, so its own per-chapter citeproc pass
         // renders in-text citations normally but appends no local
         // bibliography div — the project-wide merge owns the one true
         // bibliography, installed later into the references chapter only.
-        // The `citeproc: true` shorthand only reaches citeproc through the
-        // `filters` list `resolve_filters` reads, so spell it out there
-        // (after the deferral strip above — a deferred render must leave
-        // citeproc to its driver). Pandoc-hybrid targets only: HTML has
-        // its own citation path.
-        if matches!(self.position, FilterPosition::Pre)
-            && !ctx.defer_citeproc
-            && is_pandoc_hybrid(&ctx.format)
-        {
-            crate::filter_resolve::apply_citeproc_shorthand(&mut doc.ast.meta);
-        }
-
         if matches!(self.position, FilterPosition::Pre) && ctx.suppress_book_bibliography {
             crate::project::book::set_suppress_bibliography(&mut doc.ast.meta);
         }
 
-        // Resolve filters from merged metadata
+        // Resolve filters from merged metadata. Each entry resolves
+        // against the file that declared it (bd-nqq41zgx / GH #945);
+        // the document dir is only the fallback for span-less values.
         let document_dir = ctx
             .document
             .input
             .parent()
             .unwrap_or(std::path::Path::new("."));
+        let path_ctx = crate::config_paths::PathCtx {
+            source_context: Some(&doc.source_context),
+            project_dir: &ctx.project.dir,
+            document_dir,
+        };
 
         let resolved = resolve_filters(
             &doc.ast.meta,
-            document_dir,
+            &path_ctx,
             &ctx.extensions,
             ctx.runtime.as_ref(),
         );
+
+        // bd-kcpkgftw: a filter entry naming an extension Quarto now
+        // builds in (`quarto-ext/lightbox`) was dropped. Both passes
+        // resolve the same metadata, so say so once, from `Pre`.
+        if matches!(self.position, FilterPosition::Pre) {
+            for (id, source_info) in &resolved.superseded {
+                ctx.diagnostics.push(
+                    quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                        "Extension is now built in",
+                    )
+                    .with_code("Q-16-13")
+                    .with_location(source_info.clone())
+                    .problem(format!(
+                        "The `{id}` extension is now part of Quarto, so this filter entry is ignored and the built-in feature is used instead."
+                    ))
+                    .add_hint(format!(
+                        "Remove the entry from `filters`, and delete the extension's folder (`_extensions/{id}/`)."
+                    ))
+                    .build(),
+                );
+            }
+        }
 
         // book-projects P6: record whether filter resolution placed
         // `"citeproc"` into `.post` — computed once, from the `Pre` pass
@@ -174,7 +305,11 @@ impl PipelineStage for UserFiltersStage {
         let filters: Vec<pampa::unified_filter::FilterSpec> = match self.position {
             FilterPosition::Pre => resolved.pre.clone(),
             FilterPosition::Post if hybrid_post => {
-                if crate::filter_resolve::margin_citations(&doc.ast.meta) {
+                // The same per-target rule `citeproc_defaults` applies to the shorthand: Typst's
+                // margin handler owns the citations, the TeX family's does not (plan 3.7).
+                if crate::filter_resolve::margin_citations(&doc.ast.meta)
+                    && citeproc_defaults(ctx).is_none_or(|d| d.margin_handled_elsewhere)
+                {
                     Vec::new()
                 } else {
                     resolved
@@ -187,10 +322,68 @@ impl PipelineStage for UserFiltersStage {
             }
             FilterPosition::Post => resolved.post.clone(),
         };
+
+        // Typst resolves citations itself unless Q2's citeproc runs, and
+        // fails the whole compile on an unknown key, pointing at the
+        // generated `.typ`. Check the keys here instead, at their source
+        // (issue #1111). Margin-citation mode is left alone: its Lua
+        // handler runs citeproc on the `Cite` nodes itself.
+        if hybrid_post
+            && citation_key_check_applies(&ctx.format)
+            && !crate::filter_resolve::margin_citations(&doc.ast.meta)
+            && !resolved
+                .pre
+                .iter()
+                .chain(resolved.post.iter())
+                .any(|f| *f == pampa::unified_filter::FilterSpec::Citeproc)
+        {
+            // User post filters forwarded to `main.lua` run after this
+            // stage. Rewriting here would turn a `Cite` such a filter means
+            // to handle (quarto-gitlink's `@user` mentions) into `**user?**`
+            // first; Quarto 1 hands the filter the `Cite`. So the rewrite
+            // moves into `main.lua`, after every user filter (bd-3ln6nhld).
+            let forwards_user_filters = resolved.post.iter().any(|f| {
+                matches!(
+                    f,
+                    pampa::unified_filter::FilterSpec::Lua(_)
+                        | pampa::unified_filter::FilterSpec::Json(_)
+                )
+            });
+            if forwards_user_filters {
+                ctx.deferred_citation_keys = pampa::citeproc_filter::known_citation_keys(
+                    &doc.ast,
+                    &ctx.project.dir,
+                    ctx.runtime.as_ref(),
+                );
+            } else {
+                let (ast, warnings) = pampa::citeproc_filter::check_citation_keys(
+                    doc.ast,
+                    &ctx.project.dir,
+                    ctx.runtime.as_ref(),
+                );
+                doc.ast = ast;
+                ctx.diagnostics.extend(warnings);
+            }
+        }
+
         if filters.is_empty() {
             return Ok(PipelineData::DocumentAst(doc));
         }
         let filters = filters.as_slice();
+
+        // GH #1226: citeproc placed in `.pre` (an explicit
+        // `filters: [citeproc]`, which books need) sees crossref keys
+        // (`@sec-one`) as plain `Cite`s, since crossrefs resolve later in
+        // `AstTransformsStage`, and warns `Q-23-2` for each. Record their
+        // spans now, before the filters rewrite the `Cite`s, so those
+        // warnings can be dropped below.
+        let crossref_key_spans = if filters.contains(&pampa::unified_filter::FilterSpec::Citeproc)
+            && let Some(registry) = ctx.ref_type_registry.as_ref()
+        {
+            crossref_cite_spans(&mut doc.ast.blocks, registry)
+        } else {
+            Vec::new()
+        };
 
         trace_event!(
             ctx,
@@ -227,13 +420,28 @@ impl PipelineStage for UserFiltersStage {
                 )) as std::sync::Arc<dyn pampa::attribution::AttributionLookup>
             });
 
-        // bd-oqoozmtr: citeproc's relative `bibliography`/`csl` resolve
-        // against the document's own directory — the declaration site for
-        // front-matter values. Captured before `doc.ast` is moved below.
-        let doc_dir = doc
-            .path
-            .parent()
-            .map_or_else(|| std::path::PathBuf::from("."), |p| p.to_path_buf());
+        // The citeproc filter resolves `bibliography`/`csl` against this
+        // base. Marked values are in pivot (project-root-relative) form
+        // after the metadata merge (bd-okqrjh8v), so the base is the
+        // project root; an unmarked (missing-file) value is reported
+        // relative to it too.
+        let citeproc_base_dir = ctx.project.dir.clone();
+        // The lmd dialect and the project's module roots, for the filters'
+        // `require` (bd-76ogq4ew), plus this document's place in the
+        // project for quarto.project / quarto.doc.input_file (GH #939, #940).
+        let mut lua_options = crate::lmd::lua_options_for_document(
+            &ctx.project,
+            ctx.runtime.as_ref(),
+            &ctx.document,
+            ctx.output_path(),
+            Some(ctx.env_snapshot.clone()),
+            ctx.format.base_format(),
+        );
+        // Plan 3.1 (D42 reversed): in margin mode on the TeX family, q2's citeproc keeps each
+        // resolved `Cite` node, so the vendored `layout/cites.lua` can mark it with a margin
+        // placeholder and Pandoc's LaTeX writer prints the rendered citation inline, as Quarto 1
+        // does. ConTeXt is excluded: `cites.lua` does nothing there.
+        lua_options.keep_resolved_cites = keeps_cites_for_margin(&ctx.format, &doc.ast.meta);
 
         // The Lua filter future is !Send (mlua::Lua is !Send), but this
         // pipeline stage runs under #[async_trait] which requires Send on native.
@@ -250,35 +458,49 @@ impl PipelineStage for UserFiltersStage {
                     .enable_all()
                     .build()
                     .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
-                rt.block_on(pampa::unified_filter::apply_filters(
+                rt.block_on(pampa::unified_filter::apply_filters_with(
                     ast,
                     ast_context,
                     filters,
                     target_format,
                     runtime,
                     attribution,
-                    &doc_dir,
+                    &citeproc_base_dir,
+                    &lua_options,
                 ))
                 .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))
             })
         };
         #[cfg(target_arch = "wasm32")]
-        let filter_result = pampa::unified_filter::apply_filters(
+        let filter_result = pampa::unified_filter::apply_filters_with(
             doc.ast,
             doc.ast_context,
             filters,
             target_format,
             ctx.runtime.clone(),
             attribution,
-            &doc_dir,
+            &citeproc_base_dir,
+            &lua_options,
         )
         .await
         .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()));
 
-        let output = filter_result?;
+        let mut output = filter_result?;
+        if !crossref_key_spans.is_empty() {
+            output.diagnostics.retain(|d| {
+                d.code.as_deref() != Some(UNKNOWN_CITATION_KEY)
+                    || d.location
+                        .as_ref()
+                        .is_none_or(|loc| !crossref_key_spans.contains(loc))
+            });
+        }
 
         doc.ast = output.pandoc;
         doc.ast_context = output.context;
+        // The adopted `ast_context` already holds the files `pandoc.read`
+        // minted (GH #884); keep `doc.source_context`, which diagnostics
+        // render against, in lockstep.
+        pampa::lua::register_read_sources(&mut doc.source_context, &output.read_sources);
         ctx.diagnostics.extend(output.diagnostics);
         // book-projects P6: harvest this chapter's citation manifest
         // alongside the citeproc filter's own unchanged pass. `None` when
@@ -312,6 +534,42 @@ impl PipelineStage for UserFiltersStage {
 
         Ok(PipelineData::DocumentAst(doc))
     }
+}
+
+/// Citeproc's "Citation Key Not Found" warning code.
+const UNKNOWN_CITATION_KEY: &str = "Q-23-2";
+
+/// The span citeproc reports each crossref citation item at (the key, else
+/// the whole `Cite`; see `pampa::citeproc_filter::citation_key_location`),
+/// for every item whose id `registry` classifies as a crossref.
+fn crossref_cite_spans(
+    blocks: &mut [quarto_pandoc_types::block::Block],
+    registry: &crate::crossref::RefTypeRegistry,
+) -> Vec<quarto_source_map::SourceInfo> {
+    let mut spans = Vec::new();
+    crate::ast_walk::for_each_inline_mut(blocks, &mut |inline| {
+        if let quarto_pandoc_types::inline::Inline::Cite(cite) = inline {
+            for citation in &cite.citations {
+                if registry.classify_cite_id(&citation.id).is_some() {
+                    spans.push(
+                        citation
+                            .id_source
+                            .clone()
+                            .unwrap_or_else(|| cite.source_info.clone()),
+                    );
+                }
+            }
+        }
+    });
+    spans
+}
+
+/// Whether the post-filter citation-key check (issue #1111, `Q-21-5`) applies to `format`.
+/// Typst only (plan 3.7, D43): Typst fails the whole compile on an unknown key and points at the
+/// generated `.typ`, so the check reports it at its source. The TeX family reports unresolved
+/// citations through its own diagnostics (plan 6.8), whatever the route.
+fn citation_key_check_applies(format: &crate::format::Format) -> bool {
+    format.identifier == crate::format::FormatIdentifier::Typst
 }
 
 #[cfg(test)]
@@ -405,7 +663,7 @@ mod tests {
             Ok(PathBuf::from("/"))
         }
         fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-            Ok(TempDir::new(PathBuf::from("/tmp/test")))
+            Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
         }
         fn exec_pipe(
             &self,
@@ -653,6 +911,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         }
     }
 
@@ -917,9 +1176,26 @@ mod tests {
     async fn run_pre_post(
         format: crate::format::Format,
         defer_citeproc: bool,
+        meta_entries: Vec<(&str, ConfigValue)>,
+    ) -> Result<(), PipelineError> {
+        run_pre_post_in(
+            crate::project::ProjectKind::Default,
+            format,
+            defer_citeproc,
+            meta_entries,
+        )
+        .await
+    }
+
+    /// [`run_pre_post`] inside a project of the given kind.
+    async fn run_pre_post_in(
+        project_kind: crate::project::ProjectKind,
+        format: crate::format::Format,
+        defer_citeproc: bool,
         mut meta_entries: Vec<(&str, ConfigValue)>,
     ) -> Result<(), PipelineError> {
         let mut ctx = make_ctx();
+        ctx.project.config.project_kind = project_kind;
         ctx.format = format;
         ctx.defer_citeproc = defer_citeproc;
         meta_entries.push(("bibliography", cv_str("/nonexistent/path/refs.json")));
@@ -936,7 +1212,29 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn citeproc_true_runs_citeproc_on_pandoc_hybrid_target() {
         let result = run_pre_post(
-            crate::format::Format::from_format_string("typst").unwrap(),
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
+            false,
+            vec![(
+                "citeproc",
+                ConfigValue::new_bool(true, SourceInfo::for_test()),
+            )],
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "citeproc: true must run citeproc (failing on the missing bibliography)"
+        );
+    }
+
+    /// Plan 3.2: the `latex` target keeps the generic hybrid citeproc rules (`citeproc: true`
+    /// runs q2's citeproc; the new `Tex` target answers `citeproc_defaults` like every
+    /// non-typst target).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn citeproc_true_runs_citeproc_on_latex_target() {
+        let result = run_pre_post(
+            crate::format::Format::resolve("latex", &crate::early::EarlySettings::default())
+                .unwrap(),
             false,
             vec![(
                 "citeproc",
@@ -957,7 +1255,8 @@ mod tests {
     async fn explicit_post_citeproc_runs_on_pandoc_hybrid_target() {
         for format in [
             crate::format::Format::docx(),
-            crate::format::Format::from_format_string("typst").unwrap(),
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
         ] {
             let result = run_pre_post(
                 format,
@@ -975,6 +1274,46 @@ mod tests {
         }
     }
 
+    /// Plan 3.7 / 3.1: on the TeX family, margin citations keep q2's citeproc at both sites
+    /// (the shorthand and an explicit post-position entry); the old `Q-28-9` is retired.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn margin_citations_still_run_citeproc_on_latex() {
+        let margin = || ("citation-location", cv_str("margin"));
+        let latex = || {
+            crate::format::Format::resolve("latex", &crate::early::EarlySettings::default())
+                .unwrap()
+        };
+        let shorthand = run_pre_post(
+            latex(),
+            false,
+            vec![
+                margin(),
+                (
+                    "citeproc",
+                    ConfigValue::new_bool(true, SourceInfo::for_test()),
+                ),
+            ],
+        )
+        .await;
+        assert!(
+            shorthand.is_err(),
+            "citeproc must run (failing on the missing bibliography)"
+        );
+        let explicit = run_pre_post(
+            latex(),
+            false,
+            vec![
+                margin(),
+                (
+                    "filters",
+                    cv_array(vec![cv_str("quarto"), cv_str("citeproc")]),
+                ),
+            ],
+        )
+        .await;
+        assert!(explicit.is_err(), "post-position citeproc must run");
+    }
+
     /// Margin citations on Typst resolve citations in the Lua margin
     /// handler, so the whole-document filter stays out — for both the
     /// shorthand and an explicit post-position `citeproc`.
@@ -982,7 +1321,8 @@ mod tests {
     async fn margin_citations_skip_whole_document_citeproc() {
         let margin = || ("citation-location", cv_str("margin"));
         let shorthand = run_pre_post(
-            crate::format::Format::from_format_string("typst").unwrap(),
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
             false,
             vec![
                 margin(),
@@ -995,7 +1335,8 @@ mod tests {
         .await;
         assert!(shorthand.is_ok(), "{shorthand:?}");
         let explicit = run_pre_post(
-            crate::format::Format::from_format_string("typst").unwrap(),
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
             false,
             vec![
                 margin(),
@@ -1010,11 +1351,12 @@ mod tests {
     }
 
     /// The book single-file driver defers citeproc to the merged document;
-    /// the shorthand must not reintroduce it per chapter.
+    /// `citeproc: true` must not reintroduce it per chapter.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn deferred_citeproc_is_not_reintroduced_by_shorthand() {
         let result = run_pre_post(
-            crate::format::Format::from_format_string("typst").unwrap(),
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
             true,
             vec![(
                 "citeproc",
@@ -1025,20 +1367,213 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
-    /// Scope guard: the shorthand is only wired for Pandoc-hybrid targets;
-    /// an HTML render is untouched.
+    /// GH #1026: on HTML a bibliography alone runs citeproc, as in Q1.
+    /// (Every `run_pre_post` call sets a missing bibliography, so citeproc
+    /// running shows up as an error.)
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn citeproc_shorthand_leaves_html_untouched() {
+    async fn bibliography_alone_runs_citeproc_on_html() {
+        let result = run_pre_post(crate::format::Format::html(), false, vec![]).await;
+        assert!(
+            result.is_err(),
+            "a bibliography must run citeproc on HTML (failing on the missing file)"
+        );
+    }
+
+    /// GH #1026: an explicit `citeproc: true` on HTML used to do nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn citeproc_true_runs_citeproc_on_html() {
         let result = run_pre_post(
             crate::format::Format::html(),
             false,
-            vec![(
-                "citeproc",
-                ConfigValue::new_bool(true, SourceInfo::for_test()),
-            )],
+            vec![("citeproc", cv_bool(true))],
+        )
+        .await;
+        assert!(result.is_err(), "citeproc: true must run citeproc on HTML");
+    }
+
+    /// `citeproc: false` turns the bibliography default off.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn citeproc_false_skips_citeproc_on_html() {
+        let result = run_pre_post(
+            crate::format::Format::html(),
+            false,
+            vec![("citeproc", cv_bool(false))],
         )
         .await;
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// HTML has no margin-citation handler of its own, so margin mode
+    /// still resolves citations with citeproc.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn margin_citations_still_run_citeproc_on_html() {
+        let result = run_pre_post(
+            crate::format::Format::html(),
+            false,
+            vec![("citation-location", cv_str("margin"))],
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "margin mode must still run citeproc on HTML"
+        );
+    }
+
+    /// The bibliography default also covers Pandoc-hybrid targets other
+    /// than Typst (Q1 registers only Typst with `citeproc: false`).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn bibliography_alone_runs_citeproc_on_docx() {
+        let result = run_pre_post(crate::format::Format::docx(), false, vec![]).await;
+        assert!(result.is_err(), "a bibliography must run citeproc on docx");
+    }
+
+    /// Typst keeps Q1's `citeproc: false` default: a bibliography alone
+    /// leaves citations to Typst's native `#bibliography()`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn bibliography_alone_skips_citeproc_on_typst() {
+        let result = run_pre_post(
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap(),
+            false,
+            vec![],
+        )
+        .await;
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// GH #1157: an HTML book chapter gets citeproc from a bibliography
+    /// alone, and from `citeproc: true`, like any HTML page. (The missing
+    /// bibliography file makes the filter fail, which shows it ran.)
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn book_projects_get_the_citeproc_default_on_html() {
+        for extra in [vec![], vec![("citeproc", cv_bool(true))]] {
+            let result = run_pre_post_in(
+                crate::project::ProjectKind::Book,
+                crate::format::Format::html(),
+                false,
+                extra,
+            )
+            .await;
+            assert!(result.is_err(), "citeproc must run on an HTML book chapter");
+        }
+    }
+
+    /// The default citeproc of an HTML book chapter runs in `.pre`: a
+    /// multi-file HTML book merges its bibliography from the citations
+    /// resolved before the chapter pauses (`Q-23-1`).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn book_html_default_citeproc_runs_in_pre() {
+        let mut ctx = make_ctx();
+        ctx.project.config.project_kind = crate::project::ProjectKind::Book;
+        ctx.format = crate::format::Format::html();
+        let doc = make_doc_ast(cv_map(vec![(
+            "bibliography",
+            cv_str("/nonexistent/path/refs.json"),
+        )]));
+        let result = UserFiltersStage::pre()
+            .run(PipelineData::DocumentAst(doc), &mut ctx)
+            .await;
+        assert!(
+            result.is_err(),
+            "citeproc must already run in the pre stage"
+        );
+        assert!(!ctx.citeproc_filter_in_post);
+    }
+
+    /// A Pandoc-hybrid book chapter keeps the pre-#1026 rule: only an
+    /// explicit `citeproc: true` adds citeproc, not the bibliography.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn book_projects_get_only_explicit_citeproc_on_docx() {
+        let bib_only = run_pre_post_in(
+            crate::project::ProjectKind::Book,
+            crate::format::Format::docx(),
+            false,
+            vec![],
+        )
+        .await;
+        assert!(bib_only.is_ok(), "{bib_only:?}");
+        let explicit = run_pre_post_in(
+            crate::project::ProjectKind::Book,
+            crate::format::Format::docx(),
+            false,
+            vec![("citeproc", cv_bool(true))],
+        )
+        .await;
+        assert!(
+            explicit.is_err(),
+            "citeproc: true must still run on a docx book"
+        );
+    }
+
+    /// The `link-citations` value the `Pre` stage leaves in the metadata
+    /// of a document with `meta_entries` (no bibliography, so citeproc
+    /// itself never runs).
+    async fn link_citations_after_pre(
+        project_kind: crate::project::ProjectKind,
+        format: crate::format::Format,
+        meta_entries: Vec<(&str, ConfigValue)>,
+    ) -> Option<bool> {
+        let mut ctx = make_ctx();
+        ctx.project.config.project_kind = project_kind;
+        ctx.format = format;
+        let out = UserFiltersStage::pre()
+            .run(
+                PipelineData::DocumentAst(make_doc_ast(cv_map(meta_entries))),
+                &mut ctx,
+            )
+            .await
+            .expect("pre stage");
+        out.into_document_ast()
+            .unwrap()
+            .ast
+            .meta
+            .get("link-citations")
+            .and_then(|v| v.as_bool())
+    }
+
+    /// bd-390vcoox: Q1's Bootstrap HTML and revealjs formats default
+    /// `link-citations: true`; Pandoc-writer formats keep Pandoc's
+    /// `false`, and book projects keep it too (a chapter's `#ref-` link
+    /// would point at another page).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn link_citations_defaults_follow_q1_formats() {
+        use crate::format::Format;
+        use crate::project::ProjectKind::{Book, Default};
+
+        let cases = [
+            (Default, Format::html(), Some(true)),
+            (
+                Default,
+                Format::resolve("revealjs", &crate::early::EarlySettings::default()).unwrap(),
+                Some(true),
+            ),
+            (Default, Format::docx(), None),
+            (Book, Format::html(), Some(true)),
+        ];
+        for (kind, format, expected) in cases {
+            let label = format!("{kind:?} {}", format.target_format);
+            assert_eq!(
+                link_citations_after_pre(kind, format, vec![]).await,
+                expected,
+                "{label}"
+            );
+        }
+    }
+
+    /// An explicit `link-citations` setting is never overridden.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn explicit_link_citations_wins_over_the_default() {
+        let value = link_citations_after_pre(
+            crate::project::ProjectKind::Default,
+            crate::format::Format::html(),
+            vec![("link-citations", cv_bool(false))],
+        )
+        .await;
+        assert_eq!(value, Some(false));
+    }
+
+    fn cv_bool(b: bool) -> ConfigValue {
+        ConfigValue::new_bool(b, SourceInfo::for_test())
     }
 
     /// book-projects P6 regression: a non-book (or ordinary) render leaves
@@ -1065,5 +1600,23 @@ mod tests {
             "suppress-bibliography must not be injected when \
              ctx.suppress_book_bibliography is false"
         );
+    }
+
+    /// Plan 3.8 (D43, decided in plan 3.7): the post-filter citation-key check (issue #1111)
+    /// stays typst-only. No TeX-family target, whatever its route, reaches it.
+    #[test]
+    fn citation_key_check_is_typst_only() {
+        use crate::tex_dispatch::TexRoute;
+        let typst =
+            crate::format::Format::resolve("typst", &crate::early::EarlySettings::default())
+                .unwrap();
+        assert!(citation_key_check_applies(&typst));
+        for route in [TexRoute::Ours, TexRoute::Pandoc, TexRoute::None] {
+            let tex = crate::format::Format::latex_with_route(route);
+            assert!(!citation_key_check_applies(&tex), "{route:?}");
+        }
+        assert!(!citation_key_check_applies(
+            &crate::format::Format::from_format_string("latex").unwrap()
+        ));
     }
 }

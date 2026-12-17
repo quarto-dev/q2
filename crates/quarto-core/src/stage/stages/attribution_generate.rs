@@ -200,6 +200,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         }
     }
 
@@ -242,7 +243,8 @@ mod tests {
     #[tokio::test]
     async fn pandoc_hybrid_formats_populate_sidecar() {
         for name in ["docx", "pptx", "typst"] {
-            let format = Format::from_format_string(name).expect(name);
+            let format =
+                Format::resolve(name, &crate::early::EarlySettings::default()).expect(name);
             let json = r##"{
                 "runs": [{"start": 0, "end": 10, "actor": "alice@example.com", "time": 1}],
                 "identities": {}

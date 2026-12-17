@@ -1,0 +1,28 @@
+---
+title: "Typst: post-quarto filters see unknown citation keys"
+format:
+  typst:
+    keep-typ: true
+bibliography: refs.bib
+filters:
+  - path: mentions-typst.lua
+    at: post-quarto
+_quarto:
+  tests:
+    typst:
+      noErrors: true
+      printsMessage:
+        level: WARN
+        regex: "typo2020"
+      ensureTypstFileRegexMatches:
+        - ['#link\("https://example.org/user-jane"\)', '#cite\(<Cronbach_1951>', 'typo2020\?']
+        - ['user-jane\?']
+---
+
+bd-3ln6nhld / issue #1407: Q2's unknown-key check must not rewrite
+`@user-jane` before the post-quarto filter (forwarded to Pandoc's
+`main.lua`) can turn it into a link, as Quarto 1 hands it the `Cite`. A
+key nothing handles (@typo2020) still becomes a marker with a warning, so
+Typst does not fail. A real citation: @Cronbach_1951.
+
+Mention: @user-jane.

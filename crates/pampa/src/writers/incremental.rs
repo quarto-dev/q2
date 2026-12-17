@@ -19,7 +19,7 @@ use quarto_pandoc_types::config_value::{ConfigMapEntry, ConfigValue, ConfigValue
 use quarto_source_map::{FileId, SourceInfo};
 use std::ops::Range;
 
-use super::qmd;
+use super::qmd::{self, EmphasisDelimiter, EmphasisStackFrame};
 
 // =============================================================================
 // Types
@@ -84,6 +84,11 @@ pub fn incremental_write(
     new_ast: &Pandoc,
     plan: &ReconciliationPlan,
 ) -> Result<String, Vec<quarto_error_reporting::DiagnosticMessage>> {
+    // An empty original has nothing to keep.
+    if original_qmd.trim().is_empty() {
+        return write_document_to_string(new_ast);
+    }
+
     // The QMD reader internally pads input with '\n' when it doesn't end with
     // one, producing source spans relative to the padded input. We must use the
     // same padded string so that block source spans are valid byte indices.
@@ -96,10 +101,11 @@ pub fn incremental_write(
     // Step 2: Assemble the result string
     let mut result = assemble(qmd, original_ast, new_ast, &coarsened)?;
 
-    // If we padded the input, strip the trailing '\n' from the result so that
-    // the output preserves the original document's trailing-newline convention.
-    if did_pad && result.ends_with('\n') {
-        result.pop();
+    // If we padded the input, strip the trailing newline from the result so
+    // that the output preserves the original document's trailing-newline
+    // convention. A rewritten last block in a CRLF document ends with `\r\n`.
+    if did_pad {
+        strip_trailing_newline(&mut result);
     }
 
     Ok(result)
@@ -129,9 +135,7 @@ pub fn compute_incremental_edits(
             if edit.range.end > original_qmd.len() {
                 edit.range.end = original_qmd.len();
             }
-            if edit.replacement.ends_with('\n') {
-                edit.replacement.pop();
-            }
+            strip_trailing_newline(&mut edit.replacement);
         }
     }
 
@@ -304,6 +308,9 @@ fn assemble(
     coarsened: &[CoarsenedEntry],
 ) -> Result<String, Vec<quarto_error_reporting::DiagnosticMessage>> {
     let target_file_id = derive_target_file_id(&original_ast.blocks);
+    // Text the standard writer generates uses `\n`; in a CRLF document,
+    // rewritten blocks and synthesized separators must use `\r\n` (GH #966).
+    let crlf = original_qmd.contains("\r\n");
     let mut result = String::new();
 
     // 2a. Metadata prefix
@@ -327,6 +334,7 @@ fn assemble(
                 entry,
                 prev_block_text.as_deref(),
                 target_file_id,
+                crlf,
             );
             result.push_str(separator);
         }
@@ -337,7 +345,8 @@ fn assemble(
                 original_qmd[byte_range.clone()].to_string()
             }
             CoarsenedEntry::Rewrite { new_idx } => {
-                write_block_to_string(&new_ast.blocks[*new_idx])?
+                let text = write_block_to_string(&new_ast.blocks[*new_idx])?;
+                if crlf { lf_to_crlf(&text) } else { text }
             }
             CoarsenedEntry::InlineSplice { block_text, .. } => block_text.clone(),
         };
@@ -345,6 +354,20 @@ fn assemble(
         result.push_str(&block_text);
         prev_block_text = Some(block_text);
         prev_entry = Some(entry);
+    }
+
+    // 2d. Epilogue: copy the bytes after the original's last block (e.g.
+    // trailing blank lines) verbatim, mirroring the metadata prefix. It is
+    // anchored to the original's last block, not the last coarsened entry,
+    // so it survives edits to that block (GH #963).
+    if prev_entry.is_some()
+        && let Some(last_span) = original_ast
+            .blocks
+            .last()
+            .and_then(|b| b.source_info().preimage_in(target_file_id))
+        && let Some(epilogue) = original_qmd.get(last_span.end..)
+    {
+        result.push_str(epilogue);
     }
 
     Ok(result)
@@ -365,16 +388,14 @@ fn emit_metadata_prefix(
     // entry's offset — when blocks are removed from the beginning, the
     // first coarsened block may reference a later original block whose
     // start > 0, falsely triggering the metadata prefix logic.
-    let first_block_start = if !original_ast.blocks.is_empty() {
-        Some(block_source_span(&original_ast.blocks[0]).start)
-    } else {
-        None
+    // A document with no blocks is all metadata region.
+    let start = match original_ast.blocks.first() {
+        Some(block) => block_source_span(block).start,
+        None => original_qmd.len(),
     };
 
     // Check if there's a metadata region before the first block
-    if let Some(start) = first_block_start
-        && start > 0
-    {
+    if start > 0 {
         // There is a metadata prefix region
         if metadata_content_eq(&original_ast.meta, &new_ast.meta) {
             // Metadata unchanged — copy verbatim
@@ -424,7 +445,8 @@ fn find_metadata_trailing_gap(original_qmd: &str, first_block_start: usize) -> &
 ///
 /// For consecutive Verbatim blocks from consecutive original positions, use the
 /// original gap verbatim (preserves exact whitespace for idempotence).
-/// Otherwise, use "\n" unless the previous block already ends with "\n\n".
+/// Otherwise, use "\n" unless the previous block already ends with "\n\n"
+/// (or "\r\n" and "\r\n\r\n" when `crlf` is set).
 fn compute_separator<'a>(
     original_qmd: &'a str,
     original_ast: &Pandoc,
@@ -432,6 +454,7 @@ fn compute_separator<'a>(
     curr_entry: &CoarsenedEntry,
     prev_block_text: Option<&str>,
     target_file_id: FileId,
+    crlf: bool,
 ) -> &'a str {
     // Try to use original gap for consecutive blocks that preserve original positions
     let prev_orig_idx = match prev_entry {
@@ -464,12 +487,12 @@ fn compute_separator<'a>(
 
     // Standard separator — but check if previous block already ends with \n\n
     if let Some(text) = prev_block_text
-        && text.ends_with("\n\n")
+        && (text.ends_with("\n\n") || text.ends_with("\r\n\r\n"))
     {
         return "";
     }
 
-    "\n"
+    if crlf { "\r\n" } else { "\n" }
 }
 
 // =============================================================================
@@ -528,6 +551,29 @@ fn ensure_trailing_newline<'a>(
     }
 }
 
+/// Remove one trailing `\r\n` or `\n` from `s`, if present.
+fn strip_trailing_newline(s: &mut String) {
+    if s.ends_with("\r\n") {
+        s.truncate(s.len() - 2);
+    } else if s.ends_with('\n') {
+        s.pop();
+    }
+}
+
+/// Convert every bare `\n` in `text` to `\r\n`, leaving existing `\r\n` alone.
+fn lf_to_crlf(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 16);
+    let mut prev = '\0';
+    for c in text.chars() {
+        if c == '\n' && prev != '\r' {
+            out.push('\r');
+        }
+        out.push(c);
+        prev = c;
+    }
+    out
+}
+
 /// Extract the byte range (start..end) from a Block's source_info.
 ///
 /// **Violates the accessor rule, and is latent for the same reason the
@@ -550,6 +596,22 @@ fn ensure_trailing_newline<'a>(
 fn block_source_span(block: &Block) -> Range<usize> {
     let si = block.source_info();
     si.start_offset()..si.end_offset()
+}
+
+/// Write a whole document to a string using the standard QMD writer.
+fn write_document_to_string(
+    doc: &Pandoc,
+) -> Result<String, Vec<quarto_error_reporting::DiagnosticMessage>> {
+    let mut buf = Vec::new();
+    qmd::write(doc, &mut buf)?;
+    String::from_utf8(buf).map_err(|e| {
+        vec![
+            quarto_error_reporting::DiagnosticMessageBuilder::error("UTF-8 error during write")
+                .with_code("Q-3-2")
+                .problem(format!("Writer produced invalid UTF-8: {}", e))
+                .build(),
+        ]
+    })
 }
 
 /// Write a single block to a string using the standard QMD writer.
@@ -655,6 +717,9 @@ fn config_map_entry_content_eq(a: &ConfigMapEntry, b: &ConfigMapEntry) -> bool {
 fn block_attrs_eq(a: &Block, b: &Block) -> bool {
     match (a, b) {
         (Block::Header(ha), Block::Header(hb)) => {
+            if ha.level != hb.level {
+                return false;
+            }
             let id_eq = if ha.attr_source.id.is_some() {
                 ha.attr.0 == hb.attr.0
             } else {
@@ -758,6 +823,7 @@ fn assemble_inline_splice(
         new_inlines,
         plan,
         target_file_id,
+        &mut Vec::new(),
     )?
     else {
         return Ok(None);
@@ -773,6 +839,11 @@ fn assemble_inline_splice(
 /// - UseAfter: writing the new inline to a string
 /// - RecurseIntoContainer: preserving delimiters, recursing into children
 ///
+/// `enclosing` holds the delimiters of the kept emphasis containers this run
+/// sits inside, outermost first. A new inline is written with them as its
+/// emphasis context, so it picks the delimiters the full writer would
+/// (GH #1268).
+///
 /// Returns `Ok(None)` when some kept inline or container boundary has no
 /// usable byte preimage in the target file — foreign provenance
 /// (include-spliced nodes), gappy Concats, or synthetic nodes. The caller
@@ -785,6 +856,7 @@ fn assemble_inline_content(
     new_inlines: &[Inline],
     plan: &InlineReconciliationPlan,
     target_file_id: FileId,
+    enclosing: &mut Vec<EmphasisStackFrame>,
 ) -> Result<Option<String>, Vec<quarto_error_reporting::DiagnosticMessage>> {
     let mut result = String::new();
 
@@ -823,7 +895,7 @@ fn assemble_inline_content(
                 result.push_str(text);
             }
             InlineAlignment::UseAfter(after_idx) => {
-                let text = write_inline_to_string(&new_inlines[*after_idx])?;
+                let text = write_inline_to_string_in_emphasis(&new_inlines[*after_idx], enclosing)?;
                 result.push_str(&text);
             }
             InlineAlignment::RecurseIntoContainer {
@@ -836,6 +908,7 @@ fn assemble_inline_content(
                     &new_inlines[*after_idx],
                     plan.inline_container_plans.get(&result_idx),
                     target_file_id,
+                    enclosing,
                 )?
                 else {
                     return Ok(None);
@@ -864,6 +937,7 @@ fn assemble_recursed_container(
     new_inline: &Inline,
     nested_plan: Option<&InlineReconciliationPlan>,
     target_file_id: FileId,
+    enclosing: &mut Vec<EmphasisStackFrame>,
 ) -> Result<Option<String>, Vec<quarto_error_reporting::DiagnosticMessage>> {
     let Some(orig_span) = orig_inline.source_info().preimage_in(target_file_id) else {
         return Ok(None);
@@ -916,15 +990,25 @@ fn assemble_recursed_container(
         return Ok(None);
     };
 
-    // Recursively assemble children
-    let Some(children_text) = assemble_inline_content(
+    // The children sit inside this container's original delimiters. When it
+    // is emphasis, record which delimiter the source used so new children
+    // avoid it (GH #1268).
+    let frame = kept_emphasis_frame(orig_inline, opening);
+    if let Some(frame) = &frame {
+        enclosing.push(frame.clone());
+    }
+    let children = assemble_inline_content(
         original_qmd,
         orig_children,
         new_children,
         plan,
         target_file_id,
-    )?
-    else {
+        enclosing,
+    );
+    if frame.is_some() {
+        enclosing.pop();
+    }
+    let Some(children_text) = children? else {
         return Ok(None);
     };
 
@@ -1043,8 +1127,41 @@ pub fn inline_source_span(inline: &Inline) -> Range<usize> {
 pub fn write_inline_to_string(
     inline: &Inline,
 ) -> Result<String, Vec<quarto_error_reporting::DiagnosticMessage>> {
+    write_inline_to_string_in_emphasis(inline, &[])
+}
+
+/// The emphasis frame for a kept `Emph`/`Strong` container, read from the
+/// delimiter its source actually opens with (`*`/`**` or `_`/`__`).
+///
+/// `None` for any other container, which adds no emphasis context — the same
+/// as the full writer, where only `Emph`/`Strong` push onto the stack.
+fn kept_emphasis_frame(container: &Inline, opening: &str) -> Option<EmphasisStackFrame> {
+    let is_strong = match container {
+        Inline::Emph(_) => false,
+        Inline::Strong(_) => true,
+        _ => return None,
+    };
+    let delimiter = match opening.as_bytes().first()? {
+        b'*' => EmphasisDelimiter::Asterisk,
+        b'_' => EmphasisDelimiter::Underscore,
+        _ => return None,
+    };
+    Some(EmphasisStackFrame {
+        delimiter,
+        is_strong,
+    })
+}
+
+/// Write a single inline that will sit inside the `enclosing` emphasis
+/// containers (outermost first), whose delimiters come from elsewhere.
+///
+/// Same newline contract as [`write_inline_to_string`].
+fn write_inline_to_string_in_emphasis(
+    inline: &Inline,
+    enclosing: &[EmphasisStackFrame],
+) -> Result<String, Vec<quarto_error_reporting::DiagnosticMessage>> {
     let mut buf = Vec::new();
-    qmd::write_single_inline(inline, &mut buf)?;
+    qmd::write_single_inline_in_emphasis(inline, enclosing, &mut buf)?;
     let result = String::from_utf8(buf).map_err(|e| {
         vec![
             quarto_error_reporting::DiagnosticMessageBuilder::error("UTF-8 error during write")
@@ -1156,9 +1273,14 @@ struct AuditUnit {
 ///
 /// # Attr ranges
 ///
-/// For each attr-bearing node the kv key/value `SourceInfo`s are checked
-/// for tightness (c), containment (b), and mutual disjointness (a),
-/// guarded by the alignment check (`kvs.len() == attributes.len()`).
+/// For each attr-bearing node the id, class and kv key/value `SourceInfo`s
+/// are checked for tightness (c), containment (b), and mutual disjointness
+/// (a), guarded by the alignment check (`kvs.len() == attributes.len()`
+/// and `classes.len() == attr_source.classes.len()`). Identical class
+/// ranges count as one unit: classes promoted from a `class="a b"` kv all
+/// point at the whole quoted value (bd-0vfgz2cl). Id and class auditing
+/// was added for bd-01hx04kh, after the GH #964 span defect went
+/// undetected in its `{.cls}` / `{#id}` forms.
 ///
 /// See `claude-notes/plans/2026-06-01-q2-preview-plan-7g-source-range-tiling.md`.
 pub fn audit_source_range_tiling(ast: &Pandoc, source: &str) -> Vec<TilingFinding> {
@@ -1642,31 +1764,51 @@ fn audit_attr_source(
         return;
     }
 
-    // Collect all kv source-info ranges that resolve, checking tightness and
-    // containment on each, then check mutual disjointness among them.
-    let mut kv_units: Vec<AuditUnit> = Vec::new();
-    for (key_src, val_src) in &attr_source.attributes {
-        for (label, opt_si) in [
-            ("attr-key", key_src as &Option<SourceInfo>),
-            ("attr-val", val_src),
-        ] {
-            let Some(si) = opt_si else { continue };
-            let Some(range) = si.preimage_in(target) else {
-                continue;
-            };
-            // `None`: an attr key/value must never retain boundary whitespace.
-            check_tightness(label, &range, src, None, findings);
-            if let Some(ref par) = parent_range {
-                check_containment(par, &range, label, findings);
-            }
-            kv_units.push(AuditUnit {
-                node_type: label,
-                range,
-                invocation_key: None,
-            });
+    // Collect every attr component's source range that resolves — id,
+    // classes, kv keys and values — checking tightness and containment on
+    // each, then check mutual disjointness among them.
+    let id_iter = attr_source.id.iter().map(|si| ("attr-id", si));
+    let class_iter = attr_source
+        .classes
+        .iter()
+        .flatten()
+        .map(|si| ("attr-class", si));
+    let kv_iter = attr_source
+        .attributes
+        .iter()
+        .flat_map(|(key_src, val_src)| {
+            key_src
+                .iter()
+                .map(|si| ("attr-key", si))
+                .chain(val_src.iter().map(|si| ("attr-val", si)))
+        });
+
+    let mut units: Vec<AuditUnit> = Vec::new();
+    for (label, si) in id_iter.chain(class_iter).chain(kv_iter) {
+        let Some(range) = si.preimage_in(target) else {
+            continue;
+        };
+        // `None`: an attr component must never retain boundary whitespace.
+        check_tightness(label, &range, src, None, findings);
+        if let Some(ref par) = parent_range {
+            check_containment(par, &range, label, findings);
         }
+        // Classes promoted from a `class="a b"` kv all point at the whole
+        // quoted value (bd-0vfgz2cl), so identical ranges are one unit, not
+        // an overlap.
+        if units
+            .iter()
+            .any(|u| u.node_type == label && u.range == range)
+        {
+            continue;
+        }
+        units.push(AuditUnit {
+            node_type: label,
+            range,
+            invocation_key: None,
+        });
     }
-    check_sibling_disjointness(&kv_units, findings);
+    check_sibling_disjointness(&units, findings);
 }
 
 // ─── Unit resolution (same-Invocation grouping + None-preimage census) ────────

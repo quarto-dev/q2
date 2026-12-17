@@ -26,6 +26,231 @@ second without rebuilding the page, so JavaScript state is preserved
 across edits. See the `--help` text for the flags that control the
 port, the browser, and live sharing.
 
+### Typst and LaTeX PDF documents
+
+A page whose format is `typst` or `pdf` (LaTeX) shows its PDF in the preview, in
+a pdf.js viewer, and recompiles it shortly after you stop typing. A
+compile that fails keeps the last good PDF on screen under an error
+banner. When you reached the page from another one,
+a **Back** button at the left of the viewer's toolbar returns to it. In a
+book project the preview shows the page you are on, not the whole book.
+
+A page that sets `output-ext` to something other than `pdf` (typst source,
+say) has no PDF to show, so it keeps the "no live preview" notice.
+
+For `format: typst`, the compile runs the `typst` on your `PATH`, and writes into
+`.quarto/preview-out/` under the project (git-ignored, swept at startup),
+so the project directory must be writable. A LaTeX PDF builds in place
+and needs a TeX distribution, not `typst`: see
+[Previewing TeX output](#tex-previews). This view has no **Download
+as** menu; that is part of the editor UI below.
+
+### Previewing TeX output {#tex-previews}
+
+A `format: pdf` or `format: beamer` document builds in place, like
+`q2 render`, and the preview serves the PDF from its output. It needs a
+TeX installation: see [Installing TeX](../formats/pdf/installing-tex.qmd).
+
+- Each edit rebuilds the whole document, one TeX build at a time. A second
+  request waits, and the pane shows that it is waiting for another build.
+- A superseding edit cancels the running build, but never a package
+  installation in progress.
+- A preview build has a deadline: 600 seconds for the whole compile. Set it
+  in whole seconds with the environment variable `QUARTO_PREVIEW_TEX_TIMEOUT`
+  in the host's environment, or `0` for none. An invalid value stops
+  `q2 preview` from starting.
+- The preview ignores `latex-output-dir` and `keep-tex`, and honors
+  `latex-clean: false`.
+- Edits to `.bib`, `.tex`, `.sty` and `.cls` files do not refresh viewer or
+  editor previews. Save the document or edit it to rebuild.
+- `--static` follows `q2 render`: it has no deadline, and it honors `keep-tex`
+  and `latex-output-dir`.
+
+The pane shows a failed build's diagnostics, with hints, and the warnings of
+a successful build. The editor UI's **Download as** menu has `latex` and
+`latex-pdf` entries, and a `latex` document has a read-only `.tex` view in
+the editor. The `--hub-url` mirror and the browser-only host cannot build a
+LaTeX PDF. For the build itself, see [PDF through LaTeX](../formats/pdf/index.qmd).
+
+### Render options in the live viewer
+
+`q2 preview --to FORMAT`, `-M KEY:VALUE` and `--profile NAME` work as
+for `q2 render` ([Render options](render-options.qmd)); for instance
+`q2 preview book/ --to typst` shows PDF panes. Notes:
+
+- They are refused with `--ui editor` (the editor has its own settings),
+  `--join` and `--no-project`.
+- `--to` and `-M` are applied to the page preview, the PDF pane and the
+  downloads. `-M` also reaches code execution: when the preview runs a
+  document's code (at startup, after an edit, or from **Re-execute**), the
+  run sees the `-M` values too, so `-M 'execute: {record: true}'` makes it
+  write the document's [execution record
+  copy](../authoring/execution-records.qmd) and `-M 'execute: {echo: false}'`
+  changes what the code produces. `--to` does not reach code execution.
+- `-M 'preview: {engine: auto}'` sets what the preview does when you save a
+  document. `auto` re-runs a document's code whenever it is out of date;
+  `manual` (the default) marks it out of date and waits for **Re-execute**;
+  `off` never runs code. It wins over `preview: engine:` in `_quarto.yml`, and
+  it is the only way to turn `auto` on for a single file with no project.
+  A value other than `auto`, `manual` or `off` is an error.
+- `-M book-scope:...` is ignored (a startup notice says so): the viewer
+  renders one page at a time, and the PDF pane always asks for the
+  chapter.
+- `--profile` works as `QUARTO_PROFILE` does: the PDF pane, downloads and
+  the server's project settings honor it, but the page you edit is
+  rendered in the browser from the synced project, which has no profile
+  files, so the html preview ignores it (a startup notice says so).
+- `--to typst` with a page that sets `output-ext: typ` passes the check
+  but has no live preview.
+- With `--share`, the `-M` values and `--to` are sent to every guest's
+  browser. Do not put secrets in `-M`.
+
+## The editor UI
+
+``` {.bash filename="Terminal"}
+q2 preview --ui editor    # the quarto-hub editor, served by q2
+```
+
+`--ui editor` serves the same editor as quarto-hub: a source editor
+next to the preview, with a **Download as** menu and an **Import**
+button. Everything the browser version of quarto-hub does in the
+browser, the editor UI asks `q2` to do with the pandoc and typst on
+your machine:
+
+- **Download as** produces Word (`.docx`), OpenDocument (`.odt`),
+  PowerPoint (`.pptx`), EPUB, Typst source (`.typ`) and PDF. The file
+  is rendered from what is in the editor, saved or not. Code-cell
+  output is included, Word comments and tracked changes carry the
+  author's name, and a notice says how many code cells were not
+  executed.
+- **Typst documents** (`format: typst`) show the PDF in the preview
+  pane and re-render it as you type. A render that fails keeps the last
+  good PDF on screen under an error banner.
+- **LaTeX documents** (`format: pdf` or `format: beamer`) behave the same
+  way, but each rebuild runs your TeX engine: see
+  [Previewing TeX output](#tex-previews).
+- **Books.** On a chapter of a book project, the Word, Typst source, PDF and
+  EPUB entries come in pairs: **Download book as** renders the whole
+  book into one file named for the book (`My-Book.pdf`), and **This
+  chapter only** renders just the page you are on. (OpenDocument and
+  PowerPoint have no whole-book output, so they always download the
+  page, and a TeX family format is never offered for a whole book.) A page that is not listed in the book's `chapters` downloads on
+  its own, with a notice (`Q-5-41`) saying why it is not the book.
+- **Import** reads docx, odt, rtf, epub and pptx files into a new
+  document, with its images stored next to it in `<name>_media/`. The
+  result is created in the editing session; it reaches your files on
+  disk only when you started `q2 preview` with `--allow-edit`, as for
+  any other edit. Images larger than 10 MB are not stored, as in
+  quarto-hub.
+
+These need `pandoc` on your `PATH`, and `typst` for Typst and PDF
+output. When one is missing, the preview pane or the download says so
+(`Q-20-1`, `Q-20-2`, `Q-21-1`) rather than offering nothing. Typst
+packages that `q2` does not carry (`@preview/...`, including the book
+template's) are fetched from the Typst package registry, so a first PDF
+of a document that uses one needs network access.
+
+The PDF you get here and the PDF quarto-hub makes in the browser are
+both correct but not byte-for-byte identical. quarto-hub compiles with
+a pinned Typst and a bundled font set; `q2 preview` uses the `typst`
+installed on your machine, your system fonts and real Typst packages.
+Line breaks and font fallbacks can differ between the two.
+
+The typst source download is the bare `.typ` file; images are not
+bundled with it.
+
+### What a book download does and does not include
+
+- Only the page open in the editor is rendered from its editor text.
+  Every other chapter is read from disk, so unsaved edits to those are
+  not in the download (and, without `--allow-edit`, edits made in the
+  editor are never on disk).
+- Pre-render and post-render scripts do not run, and the book's own
+  `output-ext` is ignored: **Typst source** is a `.typ` and **PDF** is a
+  `.pdf`, whatever the project says.
+- Code cells are not executed for a download. Output that was recorded
+  while you edited is included; a notice counts the cells that had none.
+  A chapter that `embed`s a cell from another chapter needs that cell's
+  executed output, so downloading *that book* whole can fail; the
+  chapter alone still downloads.
+- The project's own `_book/` directory and render manifests are not
+  touched.
+- One book download per project runs at a time. A second request while
+  one is running is answered "the preview server is busy"; try again when
+  the first finishes. A small book takes a second or two; a large one
+  can take much longer, and cancelling takes effect between chapters.
+
+### Sharing
+
+With `--share`, anyone holding the join string can ask the host to run
+renders, downloads and imports: those requests use the host's `pandoc`
+and `typst` and read the host's project, and an import uploads the file
+to the host (up to 25 MB), where it is converted by a sandboxed `pandoc`.
+A guest can also re-run the document's code, but only when `engine` is in
+`--records` and `preview.engine` is not `off` (see
+[Execution records](../authoring/execution-records.qmd)). With
+`preview.engine: auto` (from `_quarto.yml` or `-M`), a guest's edit to a
+document runs that document's code on your machine, and the preview prints a
+warning at startup. Treat the join string like a password, as the `--share`
+help says.
+
+Live-share hosts and guests must both run a q2 build with hybrid post-quantum
+key-exchange support. An older, classical-only q2 build cannot join or host an
+enforced session; the TLS handshake fails instead of falling back to classical
+key exchange.
+
+Custom relay or discovery infrastructure must support the `X25519MLKEM768`
+hybrid group. This protects key establishment; it does not provide
+post-quantum endpoint authentication.
+
+A guest's document runs TeX on the host, as the host's user. Live share is
+a full-trust mode, and the preview prints a `note:` at startup when a share
+is on and TeX is found.
+
+- The keys that choose or configure executables (`pdf-engine-opt`,
+  `pdf-engine-opts`, `latex-makeindex`, `latex-makeindex-opts`,
+  `latex-tlmgr-opts`, `latex-input-paths` and `latex-auto-install`) are
+  honored only from the host's `-M`. Each ignored guest value produces a
+  warning that names the key and its layer (the document, directory metadata
+  or the project file). `--ui editor` accepts `-M` only for these keys, and
+  the server applies them for every UI.
+- Automatic package installation is off by default in shared sessions. A guest
+  that needs a missing package gets the normal diagnostic plus a line saying
+  "Installation is off for shared previews. Ask the host to install the
+  packages, or to start the preview with `-M latex-auto-install:true`". Starting
+  a shared preview with `-M latex-auto-install:true` prints a `warning:`.
+- Guests can read any file the TeX process can read, and their builds write
+  intermediate and `\openout` files into the host's project directory.
+- `pdf-engine` is not restricted. A guest can choose `latexmk`, which reads a
+  `latexmkrc` from the project directory, and with `--allow-edit` a guest can
+  write one.
+- Remote images are downloaded for a guest, and `tectonic` downloads its own
+  bundle.
+- The `--hub-url` mirror renders in the browser, so it behaves like the
+  browser-only host and cannot produce a LaTeX PDF.
+
+### Outputs from an imported record
+
+`--records positron`, or a directory of Positron cache files, shows the outputs
+Positron saved for a document without starting a kernel or an engine. Those
+outputs appear in the viewer like any other cell output, but they are marked as
+generated: you cannot edit them in place, and a cell that holds them has no
+edit handle. Edit the code instead.
+
+When you change a cell's code, its saved output no longer belongs to the code,
+so the page is marked stale. The viewer shows its Re-execute control, and in
+the editor UI the status bar reads "Showing executed output · code changed".
+Re-execute runs the code only when `engine` is in `--records` and
+`preview.engine` is not `off`; otherwise the request is refused and the page
+says so. A cell that Positron never ran is shown as source, and that alone
+does not mark the page stale.
+
+Quarto finds the cache file from the document's location. If that fails, it
+falls back to the cache file that shares the most cells with the document. In
+a shared preview (`--share`) that fallback can serve the host's Positron
+outputs to guests, and it can pick the cache of a different document with
+similar cells, so check the outputs before you share them.
+
 ## Static preview
 
 ``` {.bash filename="Terminal"}
@@ -51,20 +276,42 @@ local port and opens the browser. It then watches your files:
 Each re-render is a real render: pre-render and post-render scripts
 run, and the output directory is what you would publish.
 
+### Typst and PDF
+
+`--static` also serves `format: typst` and `format: pdf` (LaTeX) output. The rendered `.pdf` opens
+in a pdf.js viewer rather than the browser's own PDF viewer, and the
+viewer reloads when a re-render finishes, keeping your page and zoom.
+For a book project, `--static` renders and serves the whole book, and a
+saved chapter rebuilds the whole book. The viewer needs `typst` on your
+`PATH` for Typst, and the TeX distribution for a LaTeX PDF, like the render itself. `--static` does not serve other non-HTML
+formats (`docx`, `pptx`, `epub`): they are refused once, before anything
+renders. A render that writes nothing shows its diagnostics in the
+browser instead of an empty page.
+
 ### Flags
 
 | Flag | Meaning |
 |---|---|
 | `--no-watch` | Render once and serve; never re-render |
 | `--no-navigate` | After a re-render, reload the current page instead of opening the page that changed |
-| `--to FORMAT` | The output format, as `q2 render --to`. Only `html` and `revealjs` can be served |
+| `--to FORMAT` | The output format, as `q2 render --to`. Only `html`, `revealjs`, `typst`, `pdf` and `beamer` can be served (`pdf` and `beamer` need `output-ext` unset or `pdf`) |
+| `-M KEY:VALUE` | Metadata for the whole session, as `q2 render -M` |
+| `--profile NAME` | The active profile(s), as `q2 render --profile` |
 | `--port N`, `--host H` | Where to listen. Default: a free port on `127.0.0.1` |
 | `--no-browser`, `--browser APP` | Do not open a browser, or open a specific one |
+
+`--to`, `-M` and `--profile` mean here what they mean for `q2 render`
+([Render options](render-options.qmd)). `-M book-scope:chapter` on a book
+exits with [`Q-5-47`](../../errors/project/Q-5-47.qmd), because the flag is
+fixed for the session and a whole book can never be one chapter.
 
 The live-session flags (`--share`, `--allow-edit`, `--ui`, `--join`)
 do not apply to static mode.
 
 ### Code execution
+
+`q2 preview --static -M 'preview: {engine: off}'` turns lazy execution off for one
+run, as `_quarto.yml` does below.
 
 A static preview does not execute every page's code up front: a site
 with many Jupyter or knitr pages would take a long time to start. Pages
@@ -79,7 +326,11 @@ preview:
   engine: off
 ```
 
-This is the same key the default preview uses.
+This is the same key the default preview uses. With it, no cell or engine code
+runs, and re-run requests from the editor or from a shared guest are refused; a
+`--records` source such as `cache` or `positron` can still supply saved
+outputs. The document's filters and shortcodes, and the project's pre-render
+scripts, still run.
 
 ### Defaults in `_quarto.yml`
 
@@ -99,3 +350,67 @@ project:
 
 The `timeout` and `serve` keys from Quarto 1 are not supported. They are
 reported once at startup and otherwise ignored.
+
+### Opening a page from another tool
+
+A script, an editor command or a terminal shortcut that holds the path
+of a source file can find the running static preview for it and the
+URL of that file's page.
+
+While it runs, a static preview writes `.quarto/preview/session.json`
+in the project directory (for a lone document, the document's
+directory) and removes it when it stops:
+
+``` {.json filename=".quarto/preview/session.json"}
+{
+  "version": 1,
+  "pid": 76486,
+  "host": "127.0.0.1",
+  "port": 64560,
+  "url": "http://127.0.0.1:64560/",
+  "root": "/home/me/site",
+  "format": null,
+  "pageLookup": "/__q2-preview/page"
+}
+```
+
+To find the preview for a file, look for this file in the file's
+directory and each directory above it. A preview that was killed leaves
+the file behind, so check that the `pid` is still running before you
+use it.
+
+Then ask the preview for the page, passing the file's absolute path:
+
+``` {.bash filename="Terminal"}
+curl 'http://127.0.0.1:64560/__q2-preview/page?path=/home/me/site/posts/one.qmd'
+# {"status":"rendered","path":"/posts/one.html"}
+```
+
+Add `&wait=true` for a file the preview has not rendered yet, such as
+one created after the preview started: the preview renders it first and
+answers when the render finishes. Without `wait`, such a file answers
+`no-page`. The other answers are `not-an-input` (the file can never be a
+page of this preview: it is outside the project, excluded from it, or
+not a document) and `render-failed`. A `--no-watch` preview never
+re-renders, so it answers `no-page` even with `wait`.
+
+| `status` | HTTP status |
+|---|---|
+| `rendered` | 200 |
+| `no-page`, `not-an-input` | 404 |
+| `render-failed` | 422 |
+
+A request that waits longer than 60 seconds is answered with 504, and
+the render continues, so asking again later finds the page.
+
+## Behind a proxy
+
+Both modes work behind a reverse proxy that serves the preview under a
+path prefix and strips the prefix before forwarding, as Posit Workbench,
+JupyterHub (`/user/<name>/proxy/<port>/`) and code-server
+(`/proxy/<port>/`) do. There is nothing to configure: the page makes
+every request relative to its own URL, so the requests stay under the
+prefix. Open the preview with the trailing slash (`/proxy/4321/`, not
+`/proxy/4321`).
+
+The editor UI (`--ui editor`) does not support a path prefix yet.

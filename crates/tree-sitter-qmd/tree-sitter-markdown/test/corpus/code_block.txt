@@ -80,3 +80,78 @@ print("hi")
           (block_continuation)
           (code_fence_content
             (block_continuation)))))
+================================================================================
+backticks inside a quoted attribute value (bd-f7fv29ky)
+================================================================================
+```{.python code-summary="How `x` is **made**"}
+code
+```
+--------------------------------------------------------------------------------
+(document
+  (section
+    (pandoc_code_block
+      (fenced_code_block_delimiter)
+      (attribute_specifier
+        (commonmark_specifier
+          (attribute_class)
+          (key_value_specifier
+            (key_value_key)
+            (key_value_value))))
+      (block_continuation)
+      (code_fence_content
+        (block_continuation)))))
+
+================================================================================
+closing brace inside a quoted value, trailing spaces (bd-f7fv29ky)
+================================================================================
+```{.x a="}`"}  
+code
+```
+--------------------------------------------------------------------------------
+(document
+  (section
+    (pandoc_code_block
+      (fenced_code_block_delimiter)
+      (attribute_specifier
+        (commonmark_specifier
+          (attribute_class)
+          (key_value_specifier
+            (key_value_key)
+            (key_value_value))))
+      (block_continuation)
+      (code_fence_content
+        (block_continuation)))))
+
+================================================================================
+backtick after the attribute block is not a fence (bd-f7fv29ky)
+================================================================================
+```{.x a="`"} `z`
+code
+```
+--------------------------------------------------------------------------------
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_code_span
+        (code_span_delimiter)
+        (content
+          (pandoc_soft_break)
+          (pandoc_soft_break))
+        (code_span_delimiter)))))
+
+================================================================================
+text after an attribute block with a backtick is not a fence (bd-f7fv29ky)
+================================================================================
+```{.x a="`"}y
+code
+```
+--------------------------------------------------------------------------------
+(document
+  (section
+    (pandoc_paragraph
+      (pandoc_code_span
+        (code_span_delimiter)
+        (content
+          (pandoc_soft_break)
+          (pandoc_soft_break))
+        (code_span_delimiter)))))

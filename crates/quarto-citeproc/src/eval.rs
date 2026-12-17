@@ -185,6 +185,10 @@ struct EvalContext<'a> {
     /// Variable access tracking for group suppression.
     /// A group/macro is suppressed if it calls variables but all are empty.
     var_count: VarCount,
+    /// Wrap the `DOI`, `PMCID`, `PMID` and `URL` variables in hyperlinks.
+    /// Set for a bibliography entry when the processor's
+    /// `link_bibliography` is on (Pandoc's `link-bibliography`).
+    link_identifiers: bool,
 }
 
 impl<'a> EvalContext<'a> {
@@ -211,6 +215,7 @@ impl<'a> EvalContext<'a> {
             positions: Vec::new(), // No positions in bibliography context
             year_suffix_rendered: Cell::new(false),
             var_count: VarCount::default(),
+            link_identifiers: false,
         }
     }
 
@@ -246,6 +251,7 @@ impl<'a> EvalContext<'a> {
             positions,
             year_suffix_rendered: Cell::new(false),
             var_count: VarCount::default(),
+            link_identifiers: false,
         }
     }
 
@@ -284,17 +290,20 @@ impl<'a> EvalContext<'a> {
     }
 
     /// Check if the current reference is in English.
-    /// Returns true if: language field is missing or starts with "en".
-    /// Returns false if: language field is present and doesn't start with "en".
+    ///
+    /// A reference's own `language` field decides. Without one, the
+    /// reference is taken to be in the document's locale (CSL 1.0.2,
+    /// "Text-case"; citeproc does the same), so a Dutch document does not
+    /// title-case its titles. That is the locale actually loaded: for an
+    /// unknown language (`lang: xx`) it is en-US, and titles are
+    /// title-cased, as in Pandoc.
     fn is_english_reference(&self) -> bool {
-        match &self.reference.language {
-            Some(lang) => {
-                let lang_lower = lang.to_lowercase();
-                lang_lower.starts_with("en")
-            }
-            // No language field means assume English (default behavior)
-            None => true,
-        }
+        let lang = self
+            .reference
+            .language
+            .as_deref()
+            .unwrap_or_else(|| self.processor.locales.default_locale());
+        is_english_lang(lang)
     }
 
     /// Get a term from the locale.
@@ -389,6 +398,40 @@ pub fn evaluate_citation_to_output_no_collapse(
     evaluate_citation_to_output_impl(processor, citation, false)
 }
 
+/// The output for a cited id with no reference: the item's prefix, then the
+/// id and a question mark in bold, as Pandoc's citeproc renders it
+/// (`(see **smith2020?**)`). The suffix and locator are dropped, again as
+/// in Pandoc. The citation's own layout affixes and delimiter still apply.
+///
+/// Warning about the id is the caller's job: only the caller knows where in
+/// the source the citation came from (issue #1111).
+fn unknown_item_output(item: &CitationItem) -> Output {
+    let mut parts = Vec::new();
+    if let Some(ref prefix) = item.prefix {
+        let parsed_prefix = crate::output::parse_csl_rich_text(prefix);
+        let prefix_with_sep = if prefix.ends_with(' ') || prefix.ends_with('\t') {
+            parsed_prefix
+        } else {
+            Output::sequence(vec![parsed_prefix, Output::literal(" ")])
+        };
+        parts.push(Output::tagged(Tag::Prefix, prefix_with_sep));
+    }
+    parts.push(Output::formatted(
+        Formatting {
+            font_weight: Some(quarto_csl::FontWeight::Bold),
+            ..Formatting::default()
+        },
+        vec![Output::literal(format!("{}?", item.id))],
+    ));
+    Output::tagged(
+        Tag::Item {
+            item_type: crate::output::CitationItemType::NormalCite,
+            item_id: item.id.clone(),
+        },
+        Output::sequence(parts),
+    )
+}
+
 /// Internal implementation that optionally applies collapse logic.
 fn evaluate_citation_to_output_impl(
     processor: &mut Processor,
@@ -404,9 +447,13 @@ fn evaluate_citation_to_output_impl(
     // Merge citation-level options with style-level options (citation takes precedence)
     let name_options = layout.name_options.merge(&style_name_options);
 
-    // Assign initial citation numbers for each item (based on citation order)
+    // Assign initial citation numbers for each item (based on citation order).
+    // An unknown id gets none, as in Pandoc: it renders as a bare marker
+    // (see `unknown_item_output`) and must not shift the numbers after it.
     for item in &citation.items {
-        processor.get_initial_citation_number(&item.id);
+        if processor.get_reference(&item.id).is_some() {
+            processor.get_initial_citation_number(&item.id);
+        }
     }
 
     // Sort citation items if sort keys are defined
@@ -419,7 +466,13 @@ fn evaluate_citation_to_output_impl(
                 (item, keys)
             })
             .collect();
-        items_with_keys.sort_by(|a, b| crate::types::compare_sort_keys(&a.1, &b.1));
+        // Unknown ids have no sort keys; they go last, as in Pandoc.
+        items_with_keys.sort_by(|a, b| {
+            let unknown = |id: &str| processor.get_reference(id).is_none();
+            unknown(&a.0.id)
+                .cmp(&unknown(&b.0.id))
+                .then_with(|| crate::types::compare_sort_keys(&a.1, &b.1))
+        });
         items_with_keys.into_iter().map(|(item, _)| item).collect()
     } else {
         citation.items.iter().collect()
@@ -444,13 +497,10 @@ fn evaluate_citation_to_output_impl(
     let mut item_outputs = Vec::new();
 
     for item in sorted_items {
-        let reference = processor
-            .get_reference(&item.id)
-            .ok_or_else(|| crate::Error::ReferenceNotFound {
-                id: item.id.clone(),
-                location: None,
-            })?
-            .clone();
+        let Some(reference) = processor.get_reference(&item.id).cloned() else {
+            item_outputs.push(unknown_item_output(item));
+            continue;
+        };
 
         // Use with_citation_item to include locator/label from citation item
         // names_delimiter: layout (citation) > style
@@ -466,6 +516,12 @@ fn evaluate_citation_to_output_impl(
             item,
         );
         let output = evaluate_layout(&mut ctx, &layout)?;
+        // `[-@key]` drops the author and keeps the rest: "(1984)".
+        let output = if item.suppress_author == Some(true) && item.author_only != Some(true) {
+            output.suppress_names()
+        } else {
+            output
+        };
 
         // Apply prefix/suffix from citation item
         // Prefixes/suffixes may contain CSL rich text (quotes, formatting)
@@ -576,7 +632,7 @@ fn evaluate_citation_to_output_impl(
                 Output::sequence(vec![
                     names_part,
                     Output::literal(" ("),
-                    rest_part,
+                    Output::tagged(Tag::InTextRest, rest_part),
                     Output::literal(")"),
                 ])
             }
@@ -1130,6 +1186,7 @@ pub fn evaluate_bibliography_entry_to_output(
         &name_options,
         names_delimiter.as_deref(),
     );
+    ctx.link_identifiers = ctx.processor.link_bibliography;
     let output = evaluate_layout(&mut ctx, &layout)?;
 
     // Apply second-field-align transformation if enabled
@@ -1343,8 +1400,15 @@ fn evaluate_element(
 ) -> Result<Output> {
     let formatting = ctx.effective_formatting(&element.formatting);
 
+    let mut formatting = formatting;
     let output = match &element.element_type {
-        ElementType::Text(text_el) => evaluate_text(ctx, text_el, &formatting)?,
+        ElementType::Text(text_el) => {
+            let output = evaluate_text(ctx, text_el, &formatting)?;
+            match identifier_variable(ctx, text_el) {
+                Some(name) if !output.is_null() => link_identifier(name, output, &mut formatting),
+                _ => output,
+            }
+        }
         ElementType::Names(names_el) => evaluate_names(ctx, names_el, &formatting)?,
         ElementType::Group(group_el) => evaluate_group(ctx, group_el, &formatting)?,
         ElementType::Choose(choose_el) => evaluate_choose(ctx, choose_el, inherited_delimiter)?,
@@ -1359,6 +1423,61 @@ fn evaluate_element(
     } else {
         Ok(Output::formatted(formatting, vec![output]))
     }
+}
+
+/// The identifier variable a text element renders, when this entry's
+/// identifiers are to be hyperlinked.
+fn identifier_variable<'t>(ctx: &EvalContext, text_el: &'t TextElement) -> Option<&'t str> {
+    if !ctx.link_identifiers {
+        return None;
+    }
+    match &text_el.source {
+        TextSource::Variable { name, .. }
+            if matches!(name.as_str(), "DOI" | "PMCID" | "PMID" | "URL") =>
+        {
+            Some(name.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// Wrap a rendered identifier (`DOI`, `PMCID`, `PMID` or `URL`) in a
+/// hyperlink to it, as Pandoc's citeproc does.
+///
+/// A style often writes the resolver itself as the element's prefix
+/// (`<text variable="DOI" prefix="https://doi.org/"/>`). The prefix then
+/// belongs to the link text, so it moves from `formatting` into the link:
+/// the entry reads `https://doi.org/10.1/x` and the whole of it is the
+/// link. A value that is already a URL links to itself.
+fn link_identifier(name: &str, output: Output, formatting: &mut Formatting) -> Output {
+    let value = output.render();
+    let value = value.trim();
+    if value.is_empty() {
+        return output;
+    }
+    let is_url = |s: &str| s.starts_with("http://") || s.starts_with("https://");
+    let base = match name {
+        "DOI" => "https://doi.org/",
+        "PMCID" => "https://www.ncbi.nlm.nih.gov/pmc/articles/",
+        "PMID" => "https://www.ncbi.nlm.nih.gov/pubmed/",
+        _ => "",
+    };
+    let url = if is_url(value) {
+        value.to_string()
+    } else if name == "URL" {
+        // Not a web address: leave it as text.
+        return output;
+    } else {
+        format!("{base}{value}")
+    };
+    let mut children = Vec::new();
+    if formatting.prefix.as_deref().is_some_and(is_url)
+        && let Some(prefix) = formatting.prefix.take()
+    {
+        children.push(Output::literal(prefix));
+    }
+    children.push(output);
+    Output::Linked { url, children }
 }
 
 /// Evaluate a text element.
@@ -3249,16 +3368,22 @@ fn is_plural_value(value: &str, variable: &str) -> bool {
 
 /// Count the number of separate number sequences in a string.
 /// For example: "101" = 1, "101-105" = 2, "1, 5, 10" = 3
+///
+/// A period between digits joins them: "3.1" is one section number, so
+/// `sec. 3.1` keeps its singular label, as in Pandoc.
 fn count_number_sequences(value: &str) -> usize {
     let mut count = 0;
     let mut in_number = false;
 
-    for c in value.chars() {
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
         if c.is_ascii_digit() {
             if !in_number {
                 count += 1;
                 in_number = true;
             }
+        } else if c == '.' && in_number && chars.peek().is_some_and(char::is_ascii_digit) {
+            // still inside the same number
         } else {
             in_number = false;
         }
@@ -3889,6 +4014,13 @@ fn format_month_or_season(
             Some(month.to_string())
         }
     }
+}
+
+/// Whether a language value counts as English for title-casing: it starts
+/// with "en", case-insensitively (unchanged from the reference-language
+/// check this replaced).
+fn is_english_lang(lang: &str) -> bool {
+    lang.to_lowercase().starts_with("en")
 }
 
 /// Format a day value according to the specified form.

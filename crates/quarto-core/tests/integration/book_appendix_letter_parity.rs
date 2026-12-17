@@ -128,7 +128,7 @@ fn sidebar_appendix_letters_match_the_compiled_typst_pdf_letters() {
 
     // Compiled half: the letters orange-book actually renders.
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,
@@ -200,7 +200,7 @@ fn unnumbered_appendix_chapter_in_single_file_typst() {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

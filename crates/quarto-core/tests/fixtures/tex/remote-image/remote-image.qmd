@@ -1,0 +1,5 @@
+---
+title: A remote image
+---
+
+![A remote image](https://raw.githubusercontent.com/quarto-dev/quarto-cli/v1.11.6/tests/docs/axe-scan/sites/findings/dot.png)

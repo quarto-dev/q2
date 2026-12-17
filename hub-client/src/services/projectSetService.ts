@@ -17,13 +17,18 @@
  */
 
 import { Repo } from '@automerge/automerge-repo';
-import type { DocHandle, DocumentId } from '@automerge/automerge-repo';
+import type { DocHandle, DocumentId, StorageAdapterInterface } from '@automerge/automerge-repo';
 import { from as automergeFrom, save as automergeSerialize } from '@automerge/automerge';
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket';
-import { repoStorageAdapter } from './ephemeralStorage';
+import {
+  LOCAL_EDITOR_SYNC_SERVER,
+  repositoryConnectionPolicy,
+} from './repositoryPolicy';
+import { resolveEditorRuntime } from './editorRuntime';
 import { resolveSyncServerUrl } from '../utils/routing';
 import { fetchAuthMe } from './authService';
 import { CollectionConnectError } from './collectionConnectError';
+import { flushRepoWithStorage } from '@quarto/quarto-sync-client';
 
 import type {
   ProjectSetDocument,
@@ -75,11 +80,16 @@ interface CollectionConnection {
   syncServer: string;
   handle: DocHandle<ProjectSetDocument>;
   cleanup: () => void;
+  server?: ServerConnection;
 }
 
 interface ServerConnection {
   repo: Repo;
-  wsAdapter: BrowserWebSocketClientAdapter;
+  storageAdapter: StorageAdapterInterface;
+  wsAdapter?: BrowserWebSocketClientAdapter;
+  syncServer: string;
+  network: 'websocket' | 'none';
+  url: string;
   /** Number of collection connections using this server. */
   refCount: number;
   /**
@@ -134,6 +144,17 @@ const connections = new Map<string, CollectionConnection>();
 let onProjectsChange: ProjectsChangeHandler | null = null;
 let onCollectionsChange: CollectionsChangeHandler | null = null;
 let onConnectionChange: ConnectionChangeHandler | null = null;
+let generation = 0;
+
+function operationCancelled(): Error {
+  const error = new Error('Project set operation was cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
+function assertGeneration(expected: number): void {
+  if (generation !== expected) throw operationCancelled();
+}
 
 // ============================================================================
 // Debug snapshot (quartoDebug.am, bd-q93tkglb)
@@ -321,31 +342,39 @@ function notifyChange(): void {
  * of connection order.
  */
 function acquireServer(syncServerUrl: string): ServerConnection {
-  const resolved = resolveSyncServerUrl(syncServerUrl);
+  const resolved = resolveEditorRuntime().kind === 'local-editor'
+    ? LOCAL_EDITOR_SYNC_SERVER
+    : resolveSyncServerUrl(syncServerUrl);
   let server = servers.get(resolved);
   if (!server) {
-    const wsAdapter = new BrowserWebSocketClientAdapter(resolved);
+    const policy = repositoryConnectionPolicy(syncServerUrl);
+    const storageAdapter = policy.storageAdapter;
+    const wsAdapter = policy.network === 'websocket'
+      ? new BrowserWebSocketClientAdapter(policy.resolvedSyncServer)
+      : undefined;
     const repo = new Repo({
-      network: [wsAdapter],
-      // Ephemeral storage mode (q2 preview embed build) keeps the
-      // document cache in memory — see ephemeralStorage.ts.
-      storage: repoStorageAdapter(),
+      network: wsAdapter ? [wsAdapter] : [],
+      storage: storageAdapter,
     });
     const conn: ServerConnection = {
       repo,
+      storageAdapter,
       wsAdapter,
+      syncServer: policy.syncServer,
+      network: policy.network,
+      url: policy.resolvedSyncServer,
       refCount: 0,
       connectedPeers: 0,
       whenConnected(timeoutMs: number): Promise<boolean> {
+        if (conn.network === 'none') return Promise.resolve(false);
         if (conn.connectedPeers > 0) return Promise.resolve(true);
         return new Promise((resolve) => {
-          let timer: ReturnType<typeof setTimeout>;
           const onPeer = () => {
             clearTimeout(timer);
             repo.networkSubsystem.off('peer', onPeer);
             resolve(true);
           };
-          timer = setTimeout(() => {
+          const timer = setTimeout(() => {
             repo.networkSubsystem.off('peer', onPeer);
             resolve(false);
           }, timeoutMs);
@@ -366,14 +395,12 @@ function acquireServer(syncServerUrl: string): ServerConnection {
   return server;
 }
 
-function releaseServer(syncServerUrl: string): void {
-  const resolved = resolveSyncServerUrl(syncServerUrl);
-  const server = servers.get(resolved);
-  if (!server) return;
+function releaseServer(server?: ServerConnection): void {
+  if (!server || servers.get(server.url) !== server) return;
   server.refCount--;
   if (server.refCount <= 0) {
-    server.wsAdapter.disconnect();
-    servers.delete(resolved);
+    server.wsAdapter?.disconnect();
+    servers.delete(server.url);
   }
 }
 
@@ -464,6 +491,7 @@ async function findCollectionDoc(
   server: ServerConnection,
   docId: DocumentId,
   tuning: Required<ConnectCollectionTuning>,
+  operationGeneration: number,
 ): Promise<DocHandle<ProjectSetDocument>> {
   let firstError: unknown;
   try {
@@ -473,12 +501,14 @@ async function findCollectionDoc(
   } catch (err) {
     firstError = err;
   }
-  if (!isRetriableFindError(firstError)) {
+  assertGeneration(operationGeneration);
+  if (server.network === 'none' || !isRetriableFindError(firstError)) {
     throw new CollectionConnectError('unknown', docId, firstError);
   }
 
   if (server.connectedPeers === 0) {
     const connected = await server.whenConnected(tuning.connectWaitMs);
+    assertGeneration(operationGeneration);
     if (!connected) {
       onConnectionChange?.(false);
       throw await classifyDisconnected(docId, firstError);
@@ -515,6 +545,15 @@ export async function connectCollection(
   pointer: CollectionPointerEntry,
   tuning?: ConnectCollectionTuning,
 ): Promise<CollectionSnapshot> {
+  return connectCollectionAtGeneration(pointer, tuning, generation);
+}
+
+async function connectCollectionAtGeneration(
+  pointer: CollectionPointerEntry,
+  tuning: ConnectCollectionTuning | undefined,
+  operationGeneration: number,
+): Promise<CollectionSnapshot> {
+  assertGeneration(operationGeneration);
   const existing = connections.get(pointer.projectSetDocId);
   if (existing) return snapshotOf(existing);
 
@@ -522,26 +561,31 @@ export async function connectCollection(
   const server = acquireServer(pointer.syncServer);
   try {
     const docId = pointer.projectSetDocId as DocumentId;
-    const handle = await findCollectionDoc(server, docId, resolvedTuning);
+    const handle = await findCollectionDoc(server, docId, resolvedTuning, operationGeneration);
+    assertGeneration(operationGeneration);
 
-    // Report connection state in the background: cache hits resolve
-    // before the websocket has finished connecting.
-    void server
-      .whenConnected(resolvedTuning.connectWaitMs)
-      .then((online) => onConnectionChange?.(online));
+    if (server.network === 'websocket') {
+      void server
+        .whenConnected(resolvedTuning.connectWaitMs)
+        .then((online) => {
+          if (generation === operationGeneration) onConnectionChange?.(online);
+        });
+    }
 
     const onChange = () => notifyChange();
     handle.on('change', onChange);
     const conn: CollectionConnection = {
       docId: pointer.projectSetDocId,
-      syncServer: pointer.syncServer,
+      syncServer: server.syncServer,
       handle,
       cleanup: () => handle.off('change', onChange),
+      server,
     };
     connections.set(conn.docId, conn);
     return snapshotOf(conn);
   } catch (err) {
-    releaseServer(pointer.syncServer);
+    releaseServer(server);
+    if (generation !== operationGeneration) throw operationCancelled();
     throw err;
   }
 }
@@ -554,15 +598,18 @@ export async function connectCollection(
 export async function connectCollections(
   pointers: CollectionPointerEntry[],
 ): Promise<{ connected: CollectionSnapshot[]; failed: Array<{ pointer: CollectionPointerEntry; error: string }> }> {
+  const operationGeneration = generation;
   const connected: CollectionSnapshot[] = [];
   const failed: Array<{ pointer: CollectionPointerEntry; error: string }> = [];
   for (const pointer of pointers) {
     try {
-      connected.push(await connectCollection(pointer));
+      connected.push(await connectCollectionAtGeneration(pointer, undefined, operationGeneration));
     } catch (err) {
+      if (generation !== operationGeneration) throw operationCancelled();
       failed.push({ pointer, error: err instanceof Error ? err.message : String(err) });
     }
   }
+  assertGeneration(operationGeneration);
   notifyChange();
   return { connected, failed };
 }
@@ -570,22 +617,34 @@ export async function connectCollections(
 /**
  * Create a new collection document on a sync server.
  *
+ * Local-first: the document is created in the repo's storage without
+ * waiting for the server, and syncs whenever a network adapter connects
+ * (immediately when online; after sign-in when the sync gate is closed;
+ * on reconnect when offline).
+ *
  * @returns The document ID of the new ProjectSetDocument.
- * @throws If the sync server is unreachable.
  */
 export async function createCollection(
   syncServerUrl: string,
   name?: string,
 ): Promise<string> {
+  return createCollectionAtGeneration(syncServerUrl, name, generation);
+}
+
+async function createCollectionAtGeneration(
+  syncServerUrl: string,
+  name: string | undefined,
+  operationGeneration: number,
+): Promise<string> {
+  assertGeneration(operationGeneration);
   const server = acquireServer(syncServerUrl);
-  // Creation requires the server so the document actually syncs.
-  if (!(await server.whenConnected(10000))) {
-    releaseServer(syncServerUrl);
-    throw new Error(
-      'Could not reach sync server. Please check your connection and try again.',
-    );
+  if (server.network === 'websocket') {
+    void server
+      .whenConnected(DEFAULT_CONNECT_TUNING.connectWaitMs)
+      .then((online) => {
+        if (generation === operationGeneration) onConnectionChange?.(online);
+      });
   }
-  onConnectionChange?.(true);
 
   const initial = {
     projects: {},
@@ -602,9 +661,10 @@ export async function createCollection(
   handle.on('change', onChange);
   const conn: CollectionConnection = {
     docId: handle.documentId,
-    syncServer: syncServerUrl,
+    syncServer: server.syncServer,
     handle,
     cleanup: () => handle.off('change', onChange),
+    server,
   };
   connections.set(conn.docId, conn);
   notifyChange();
@@ -619,22 +679,37 @@ export function disconnectCollection(collectionDocId: string): void {
   if (!conn) return;
   conn.cleanup();
   connections.delete(collectionDocId);
-  releaseServer(conn.syncServer);
+  releaseServer(conn.server);
   notifyChange();
+}
+
+async function teardown(): Promise<void> {
+  for (const conn of connections.values()) {
+    conn.cleanup();
+  }
+  connections.clear();
+  for (const server of servers.values()) {
+    server.wsAdapter?.disconnect();
+  }
+  servers.clear();
+}
+
+export async function flush(waitForStableHeads = false): Promise<void> {
+  const results = await Promise.allSettled(
+    [...servers.values()].map((server) =>
+      flushRepoWithStorage(server.repo, server.storageAdapter, waitForStableHeads),
+    ),
+  );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 /**
  * Disconnect everything (all collections, all servers).
  */
 export async function disconnect(): Promise<void> {
-  for (const conn of connections.values()) {
-    conn.cleanup();
-  }
-  connections.clear();
-  for (const server of servers.values()) {
-    server.wsAdapter.disconnect();
-  }
-  servers.clear();
+  generation++;
+  await teardown();
 }
 
 /**
@@ -784,8 +859,14 @@ export async function connect(
   syncServerUrl: string,
   projectSetDocId: string,
 ): Promise<ProjectSetEntry[]> {
-  await disconnect();
-  const snapshot = await connectCollection({ projectSetDocId, syncServer: syncServerUrl });
+  const operationGeneration = ++generation;
+  await teardown();
+  assertGeneration(operationGeneration);
+  const snapshot = await connectCollectionAtGeneration(
+    { projectSetDocId, syncServer: syncServerUrl },
+    undefined,
+    operationGeneration,
+  );
   return snapshot.entries;
 }
 
@@ -795,8 +876,10 @@ export async function connect(
  * @returns The document ID of the newly created ProjectSetDocument.
  */
 export async function createProjectSet(syncServerUrl: string): Promise<string> {
-  await disconnect();
-  return createCollection(syncServerUrl);
+  const operationGeneration = ++generation;
+  await teardown();
+  assertGeneration(operationGeneration);
+  return createCollectionAtGeneration(syncServerUrl, undefined, operationGeneration);
 }
 
 /**
@@ -944,6 +1027,7 @@ export function exportProjects(): ProjectSetEntry[] {
  * @internal For testing only.
  */
 export function _resetForTesting(): void {
+  generation++;
   for (const conn of connections.values()) conn.cleanup();
   connections.clear();
   servers.clear();

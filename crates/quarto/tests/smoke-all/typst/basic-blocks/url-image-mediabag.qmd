@@ -11,7 +11,7 @@ _quarto:
         # unlike Q1's relative path convention.
         - ['image\("/url-image-mediabag_files(/|\\\\)mediabag(/|\\\\)400']
         # Should NOT contain the raw URL - it must be extracted to mediabag
-        - ['https://placehold\.co/400']
+        - ['quarto-test\.invalid/400']
 ---
 
 # URL Image Test
@@ -20,4 +20,8 @@ This tests that URL images are correctly extracted to the mediabag
 when rendering to Typst format. The image below should be fetched
 from the URL and stored locally, not left as a raw URL.
 
-![Placeholder image from URL](https://placehold.co/400){alt="A 400x400 placeholder image"}
+The `.quarto-test.invalid` host is served from
+`tests/smoke-all-remote/` by the smoke-all runner's loopback proxy
+(see `tests/integration/smoke_all_remote.rs`), so this test needs no network.
+
+![Placeholder image from URL](http://placeholder.quarto-test.invalid/400){alt="A 400x400 placeholder image"}

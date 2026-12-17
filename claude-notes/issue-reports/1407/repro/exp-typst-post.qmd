@@ -1,0 +1,12 @@
+---
+title: "does post-quarto run for typst?"
+bibliography: refs.bib
+format:
+  typst:
+    keep-typ: true
+filters:
+  - path: cite-replace.lua
+    at: post-quarto
+---
+
+Cites @knuth84; mentions @cscheid.

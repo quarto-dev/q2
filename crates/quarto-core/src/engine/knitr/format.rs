@@ -61,6 +61,12 @@ pub struct KnitrFormatConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Value>,
 
+    /// True for a LaTeX-class output (`pdf`, `latex`, `beamer`; not `context`). Computed from
+    /// [`crate::tex_output_class`]; `execute.R`'s `is_pandoc_latex_output` reads it instead of
+    /// keeping its own list.
+    #[serde(default)]
+    pub latex_output: bool,
+
     /// Language/localization strings
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<HashMap<String, String>>,
@@ -251,6 +257,7 @@ impl KnitrFormatConfig {
             render: RenderConfig::default(),
             identifier: None,
             metadata: None,
+            latex_output: crate::tex_output_class::is_latex_class(output_format),
             language: None,
         }
     }
@@ -267,6 +274,7 @@ impl KnitrFormatConfig {
             render: RenderConfig::default(),
             identifier: None,
             metadata: None,
+            latex_output: crate::tex_output_class::is_latex_class(output_format),
             language: None,
         }
     }
@@ -430,6 +438,22 @@ fn flag_or_keyword(scope: &ConfigValue, key: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latex_output_follows_the_tex_output_class() {
+        for (format, want) in [
+            ("pdf", true),
+            ("latex", true),
+            ("beamer", true),
+            ("html", false),
+            ("context", false),
+        ] {
+            let json = serde_json::to_value(KnitrFormatConfig::with_defaults(format)).unwrap();
+            assert_eq!(json["latexOutput"], want, "{format}");
+            let json = serde_json::to_value(KnitrFormatConfig::new(format)).unwrap();
+            assert_eq!(json["latexOutput"], want, "new({format})");
+        }
+    }
 
     // === bd-nn2fou8h: document `execute:` scope overlay ===
 
@@ -690,5 +714,53 @@ mod tests {
         assert!(!json.contains("\"identifier\""));
         assert!(!json.contains("\"metadata\""));
         assert!(!json.contains("\"language\""));
+    }
+
+    /// EXR-4 Phase 0 audit: the `execute:` keys knitr reads, as a fact.
+    /// `overlay_document_scope` changes the config for exactly these fifteen
+    /// keys and for nothing else, so the knitr hash declaration (which
+    /// excludes nothing) over-invalidates on `execute-dir` and `params`
+    /// only. `ctx.format` is the other input (`with_defaults(&ctx.format)`
+    /// in `build_format_config`, `knitr/mod.rs`).
+    #[test]
+    fn exr4_audit_knitr_reads_exactly_these_execute_keys() {
+        let baseline = serde_json::to_value(ExecuteConfig::with_defaults()).unwrap();
+        let changes = |yaml: &str| serde_json::to_value(overlaid(yaml)).unwrap() != baseline;
+
+        let read = [
+            "fig-width: 3",
+            "fig-height: 3",
+            "fig-asp: 0.5",
+            "fig-dpi: 50",
+            "fig-format: jpeg",
+            "df-print: paged",
+            "eval: false",
+            "warning: false",
+            "error: true",
+            "include: false",
+            "enabled: false",
+            "debug: true",
+            "echo: false",
+            "output: false",
+            "cache: true",
+        ];
+        for yaml in read {
+            assert!(changes(yaml), "knitr should read `{yaml}`");
+        }
+
+        // Knitr's R code does not read these. `keep-md` is still honored: `KeepMdStage` reads it
+        // from the merged metadata, outside the knitr engine, and writes the kept file.
+        let not_read = [
+            "execute-dir: project",
+            "params: {a: 1}",
+            "freeze: true",
+            "keep-md: true",
+            "label: fig-x",
+            "fig-cap: A caption",
+            "some-unknown-key: 1",
+        ];
+        for yaml in not_read {
+            assert!(!changes(yaml), "knitr should not read `{yaml}`");
+        }
     }
 }

@@ -141,7 +141,7 @@ fn transform_block(
             // Then check if this div is a callout and convert it
             if let Some(callout_type) = extract_callout_type(&div.attr) {
                 let custom = convert_div_to_callout(div, &callout_type, registry, diagnostics);
-                *block = Block::Custom(custom);
+                *block = Block::Custom(Box::new(custom));
             }
         }
         Block::Table(table) => {
@@ -186,7 +186,7 @@ fn transform_block(
 /// Returns Some("warning") for a div with class "callout-warning", etc.
 /// Returns None if this is not a callout div.
 fn extract_callout_type(attr: &Attr) -> Option<String> {
-    let (_id, classes, _attrs) = attr;
+    let (_id, classes, _attrs) = &**attr;
 
     for class in classes {
         // Check for "callout-TYPE" pattern
@@ -310,7 +310,7 @@ fn convert_div_to_callout(
 
 /// Extract a key-value attribute from the Div's attr.
 fn extract_attr_value(attr: &Attr, key: &str) -> Option<String> {
-    let (_id, _classes, attrs) = attr;
+    let (_id, _classes, attrs) = &**attr;
     attrs.get(key).cloned()
 }
 
@@ -319,8 +319,10 @@ fn extract_attr_value(attr: &Attr, key: &str) -> Option<String> {
 ///
 /// Returns `None` when the attribute is absent, empty, or does not reduce
 /// to inline content — in each case the caller falls back to a leading
-/// heading. The `title=` key is deliberately left on `div.attr`; Q1 keeps
-/// it on the rendered div, and so do we.
+/// heading. The `title=` key stays on `div.attr` (and so on the Callout
+/// node, where filters can still read it); `CalloutResolveTransform`
+/// drops it from the rendered `.callout` div, as Q1 does since
+/// quarto-cli#15051 (GH #1600).
 fn title_from_attribute(
     attr: &Attr,
     attr_source: &AttrSourceInfo,
@@ -465,6 +467,7 @@ mod tests {
             vec![format!("callout-{}", callout_type)],
             hashlink::LinkedHashMap::new(),
         )
+            .into()
     }
 
     // ---------------------------------------------------------------
@@ -642,6 +645,50 @@ mod tests {
         assert_eq!(inlines_text(inlines), "Use renv today");
     }
 
+    /// The outer `.callout` div of the first resolved callout in `text`.
+    async fn resolved_outer_attr(text: &str) -> Attr {
+        let (mut ast, _diags, _ctx) = parse_and_transform(text).await;
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+        crate::transforms::CalloutResolveTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+        match ast.blocks.iter().find(|b| matches!(b, Block::Div(_))) {
+            Some(Block::Div(div)) => div.attr.clone(),
+            _ => panic!("expected a resolved callout Div; got {:?}", ast.blocks),
+        }
+    }
+
+    // GH #1600 / quarto-cli#15051: the `title=` option sets the callout's
+    // title; it must not leak onto the rendered div as an HTML `title`.
+    #[tokio::test]
+    async fn attribute_title_is_not_kept_on_the_rendered_div_with_id() {
+        let attr =
+            resolved_outer_attr("::: {#c1 .callout-note title=\"Titled\"}\nBody.\n:::\n").await;
+        assert_eq!(attr.0, "c1");
+        assert!(
+            attr.2.get("title").is_none(),
+            "title= leaked onto the .callout div: {attr:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn attribute_title_is_not_kept_on_the_rendered_div_with_other_attrs() {
+        let attr = resolved_outer_attr(
+            "::: {.callout-tip title=\"Plain\" data-foo=\"bar\"}\nBody.\n:::\n",
+        )
+        .await;
+        assert!(
+            attr.2.get("title").is_none(),
+            "title= leaked onto the .callout div: {attr:?}"
+        );
+        assert_eq!(attr.2.get("data-foo").map(String::as_str), Some("bar"));
+    }
+
     #[tokio::test]
     async fn empty_attribute_title_falls_back_to_heading() {
         let (ast, _diags, _ctx) =
@@ -813,22 +860,22 @@ mod tests {
 
     #[tokio::test]
     async fn test_extract_callout_type_unknown() {
-        let attr = (
+        let attr = Attr::from((
             String::new(),
             vec!["callout-unknown".to_string()],
             hashlink::LinkedHashMap::new(),
-        );
+        ));
         // Unknown callout types are not converted
         assert_eq!(extract_callout_type(&attr), None);
     }
 
     #[tokio::test]
     async fn test_extract_callout_type_not_callout() {
-        let attr = (
+        let attr = Attr::from((
             String::new(),
             vec!["panel-tabset".to_string()],
             hashlink::LinkedHashMap::new(),
-        );
+        ));
         assert_eq!(extract_callout_type(&attr), None);
     }
 
@@ -836,7 +883,7 @@ mod tests {
     async fn test_convert_simple_callout() {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
+            blocks: vec![Block::Div(Box::new(Div {
                 attr: callout_attr("warning"),
                 content: vec![Block::Paragraph(Paragraph {
                     content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
@@ -847,7 +894,7 @@ mod tests {
                 })],
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         };
 
         let project = make_test_project();
@@ -875,10 +922,10 @@ mod tests {
     async fn test_convert_callout_with_title() {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
+            blocks: vec![Block::Div(Box::new(Div {
                 attr: callout_attr("tip"),
                 content: vec![
-                    Block::Header(Header {
+                    Block::Header(Box::new(Header {
                         level: 2,
                         attr: empty_attr(),
                         content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
@@ -887,7 +934,7 @@ mod tests {
                         })],
                         source_info: dummy_source_info(),
                         attr_source: AttrSourceInfo::empty(),
-                    }),
+                    })),
                     Block::Paragraph(Paragraph {
                         content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
                             text: "Tip content".to_string(),
@@ -898,7 +945,7 @@ mod tests {
                 ],
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         };
 
         let project = make_test_project();
@@ -941,7 +988,7 @@ mod tests {
         let mut ast = Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
             blocks: vec![Block::BlockQuote(quarto_pandoc_types::block::BlockQuote {
-                content: vec![Block::Div(Div {
+                content: vec![Block::Div(Box::new(Div {
                     attr: callout_attr("note"),
                     content: vec![Block::Paragraph(Paragraph {
                         content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
@@ -952,7 +999,7 @@ mod tests {
                     })],
                     source_info: dummy_source_info(),
                     attr_source: AttrSourceInfo::empty(),
-                })],
+                }))],
                 source_info: dummy_source_info(),
             })],
         };
@@ -996,12 +1043,13 @@ mod tests {
 
         let mut ast = quarto_pandoc_types::pandoc::Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
+            blocks: vec![Block::Div(Box::new(Div {
                 attr: (
                     "nte-important".into(),
                     vec!["callout-note".into()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 content: vec![Block::Paragraph(Paragraph {
                     content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
                         text: "A note.".into(),
@@ -1011,7 +1059,7 @@ mod tests {
                 })],
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         };
 
         CalloutTransform::new()
@@ -1042,7 +1090,7 @@ mod tests {
 
         let mut ast = quarto_pandoc_types::pandoc::Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
+            blocks: vec![Block::Div(Box::new(Div {
                 attr: callout_attr("note"),
                 content: vec![Block::Paragraph(Paragraph {
                     content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
@@ -1053,7 +1101,7 @@ mod tests {
                 })],
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         };
 
         CalloutTransform::new()
@@ -1080,12 +1128,13 @@ mod tests {
 
         let mut ast = quarto_pandoc_types::pandoc::Pandoc {
             meta: quarto_pandoc_types::ConfigValue::default(),
-            blocks: vec![Block::Div(Div {
+            blocks: vec![Block::Div(Box::new(Div {
                 attr: (
                     "my-callout".into(),
                     vec!["callout-warning".into()],
                     hashlink::LinkedHashMap::new(),
-                ),
+                )
+                    .into(),
                 content: vec![Block::Paragraph(Paragraph {
                     content: vec![quarto_pandoc_types::inline::Inline::Str(Str {
                         text: "body".into(),
@@ -1095,7 +1144,7 @@ mod tests {
                 })],
                 source_info: dummy_source_info(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
         };
 
         CalloutTransform::new()

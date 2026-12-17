@@ -1,0 +1,550 @@
+{
+  "group": "margin-citations-layout",
+  "features": [
+    {
+      "deepwiki_no": 6,
+      "name": "Margin content (.column-margin, .aside)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified (.column-margin div, margin figure, captionless margin image; .aside alias unverified)",
+      "tests": [
+        {
+          "path": "tex/new/margin-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts the sidenotes and marginnote packages, the geometry line with marginparwidth, the exact marginnote wrapping of a .column-margin div (begin{footnotesize}...end{footnotesize}) and the marginfigure environment with its caption. Fails if any of those is absent. The single document mixes three features (6, 6b, 8), so one failure does not say which broke."
+        },
+        {
+          "path": "tex/new/pdf-margin-div-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Compiles the PDF and requires MARGINDIV to lie at least 5 pt right of BODYLINE, so it measures real margin placement rather than markup. Could false-pass only if the text were set in a wider text block, which the long BODYLINE line guards against."
+        },
+        {
+          "path": "tex/new/ported/captionless-margin-image.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Matches marginnote{begin{footnotesize}pandocbounded{includegraphics[keepaspectratio]{ for a captionless image, the exact Quarto 1 shape (ported from render-latex-output.test.ts). No must-not list, but the positive regex is specific."
+        },
+        {
+          "path": "tex/q1/2023/09/27/7041-d.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Four margin shapes (figure with ref, captionless image with offset, div with image, text-only div) must all produce marginfigure, and a must-not on the plain figure environment. The must-not regex uses the brace form so it does not match marginfigure. It cannot tell a missing margin text div from a present one, since only the figure env is asserted."
+        },
+        {
+          "path": "tex/q1/2023/09/27/7041-e.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Checks that the strings 10em and 30em and marginfigure appear (offset attribute) with a must-not on figure. The offset regexes are bare strings, not the marginfigure[offset] argument form, so a document where 10em appeared in any other place would pass."
+        },
+        {
+          "path": "tex/q1/2024/05/06/9593.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Must-match list is empty; only asserts the absence of two consecutive begin{footnotesize} (a nested-margin regression). Would pass if the .column-margin span were dropped from the output entirely, or if q2 emitted nothing for it."
+        },
+        {
+          "path": "tex/q1/2023/03/17/4867.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Only a must-not for the string geometry when a column-screen div is hidden by content-visible. It passes for any q2 that emits no geometry, including one that never emits geometry for columns; the positive half (geometry emitted when a wide column is visible) is covered only by margin-latex."
+        },
+        {
+          "path": "tex/q1/crossrefs/float/latex/latex-margin-figure.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Requires marginnote{begin{ for a captionless matplotlib figure in the margin (needs a jupyter engine, so it depends on the run: requires gate). The regex does not say what follows begin{, so footnotesize versus a figure environment is not distinguished."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail on this feature; nothing to judge. Pass results look genuine: both the markup checks and the PDF position checks pass.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2024/05/06/9582.qmd",
+          "formats": ["pdf"],
+          "portable": true,
+          "note": "Two margin figures and text-only margin divs interleaved with body text; has no assertions (render-only) but the input is a good regression fixture (issue 9582, placement of several margin items). Could be ported with marginfigure/marginnote regexes."
+        }
+      ],
+      "new_test_spec": "Gap: the .aside alias for LaTeX (Quarto 1 treats aside as column-margin in latex.lua isMarginEnv). Input: a div with class aside holding ASIDE_TEXT and an image with class aside and a caption. Must: marginnote{begin{footnotesize}\\s*ASIDE_TEXT; begin{marginfigure}; usepackage{marginnote}. Must-not: the literal word aside in the .tex; begin{figure}.",
+      "notes": "Overall strong for .column-margin; the one unverified variant is .aside. Also no test for shift/alignment attributes (Typst-only in Quarto 1) or for offset on a text-only div beyond 7041-d/e."
+    },
+    {
+      "deepwiki_no": "6b",
+      "name": "reference-location: margin (footnotes become sidenotes)",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified for plain footnotes; table-cell footnote known-missing via expect-fail twin",
+      "tests": [
+        {
+          "path": "tex/new/margin-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Asserts the exact sidenote form (sidenote{footnotesize MARGIN_NOTE_TEXT}) with a must-not on footnote{. Fails if q2 leaves footnotes in place."
+        },
+        {
+          "path": "tex/new/pdf-sidenote-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Compiles and requires the note text to be right of the body line by at least 5 pt, i.e. it really sits in the margin."
+        },
+        {
+          "path": "tex/new/footnotes-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "The control: without reference-location it requires plain footnote{...} for named and inline notes and a must-not on sidenote. Guards against sidenote leaking when the option is off."
+        },
+        {
+          "path": "tex/new/footnotes-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Holds the known gap (a table-cell note is written as footnotemark plus footnotetext, spec expects an inline footnote). This is about default footnotes, not margin notes."
+        },
+        {
+          "path": "tex/q1/2023/11/13/7534.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Multi-paragraph note under reference-location: margin; asserts text, endgraf, text in order. It does not assert that the wrapper is sidenote, so a plain footnote containing endgraf would pass (the margin-latex test covers the wrapper for a single-paragraph note)."
+        }
+      ],
+      "expect_fail_assessment": "The footnotes-latex-xfail reason (Pandoc 3.13 writes footnotemark plus footnotetext after the table) names a real behavior difference, but the reason says it is a Pandoc output shape, not a q2 bug; whether Quarto 1 on the same Pandoc matches is not stated in the doc. Plausibly legitimate but worth confirming it is a spec error (test expectation) rather than a q2 gap. No margin-mode twin exists for table-cell notes, which Quarto 1 post-processes (sideNoteLineProcessor) after the table.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/03/03/article-layout/table-endnotes-4324.qmd",
+          "formats": ["pdf"],
+          "portable": true,
+          "note": "reference-location: margin with notes inside table cells and a table with two named notes; render-only in Quarto 1 (no assertions). Port with sidenote assertions to cover the table-cell case that footnotes-latex-xfail flags."
+        }
+      ],
+      "new_test_spec": null,
+      "notes": "Good control/positive pair. Gap: sidenotes inside a table or a figure caption under margin mode (Quarto 1 has special caption-footnote handling; fixtures exist at crates/quarto-core/tests/fixtures/tex/fixup-margin/{table-footnote-float,caption-footnote}.qmd but I did not inspect their assertions)."
+    },
+    {
+      "deepwiki_no": 7,
+      "name": "Full-width and wide content (column-screen, column-page, *-inset, body-outset)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for column-page/column-screen on a figure and on a text div; table*, -left variants, inset/outset unverified",
+      "tests": [
+        {
+          "path": "tex/new/wide-columns-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Asserts figure* begin/end and the caption for a column-page-right figure, with must-not on the class names. Only one class, only a figure; no column-screen, no table*, no wide text div, no geometry check. A q2 that emitted figure* for every column class would pass."
+        },
+        {
+          "path": "tex/new/pdf-column-page-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Measures that a column-page text div extends at least 5 pt past the right edge of the normal text block in the PDF. Passing for the right reason: it needs real geometry, and Quarto 1 wraps the text div in figure* too."
+        },
+        {
+          "path": "tex/new/pdf-column-screen-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Same measurement with column-screen, requiring at least 20 pt overhang, so it also distinguishes screen from page only weakly (both just need to be wider)."
+        },
+        {
+          "path": "tex/q1/2023/03/17/4867.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Negative-only: no geometry when the column-screen div is not visible. See feature 6."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail on this feature. The compute-table-margin xfail touches margin tables, not wide.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/article-layout/tables/plain-table-full.qmd",
+          "formats": ["pdf"],
+          "portable": true,
+          "note": "A grid table with a caption and class column-page-right; Quarto 1 gives table*. Render-only (no assertions) but ports directly: assert begin{table*}."
+        },
+        {
+          "path": "tests/docs/smoke-all/2025/03/21/issue-12344.qmd",
+          "formats": ["pdf"],
+          "portable": true,
+          "note": "column-page-right with layout-ncol=2 holding code blocks; render-only regression for a crash. Ports with a figure*/minipage assertion."
+        }
+      ],
+      "new_test_spec": "Add table* and the non-wide variants. Input: a captioned markdown table with {.column-page-right} (tbl label), a figure with {.column-page-left}, a figure with {.column-body-outset}, and a figure with {.column-screen-inset}. Must: begin{table*}[\\s\\S]*end{table*}; begin{figure*} exactly once (for the screen/page-right figure only). Must-not: the column- class names; begin{figure*} around the -left figure (isStarEnv excludes -left); a marginfigure. In Quarto 1 latex.lua, isStarEnv matches ^column-screen and ^column-page except names ending in -left, so body-outset and the *-inset names give plain figure/table in LaTeX; a test should pin that they do not error and emit a normal figure.",
+      "notes": "In Quarto 1 the *-inset and body-outset classes have no LaTeX effect (only the Typst writer maps them), so absence of LaTeX tests for them is acceptable, but a pin that they leave no stray class text is cheap. Wide column on a plain text div becomes figure* in Quarto 1 (latexOtherEnv); the PDF tests do not check that markup."
+    },
+    {
+      "deepwiki_no": 8,
+      "name": "Margin figures and margin tables",
+      "coverage": "adequate",
+      "q2_status": "figures implemented-and-verified; margin tables with caption known-missing (margintable not emitted) via expect-fail; uncaptioned table in a margin div positioned correctly in the PDF",
+      "tests": [
+        {
+          "path": "tex/new/margin-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "marginfigure begin/end with the caption label. Strong for figures; no table."
+        },
+        {
+          "path": "tex/new/pdf-margin-figure-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF position test: MARGFIGCAP is at least 5 pt right of the body. Measures real placement of the caption text."
+        },
+        {
+          "path": "tex/new/pdf-margin-table-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Checks that a table cell in a column-margin div lands right of the body, but the table has no caption or label, so it exercises marginnote-wrapped content, not margintable. In Quarto 1 an uncaptioned table in a margin div is also a marginnote, so the pass is right, yet margintable (the float form) is untested here."
+        },
+        {
+          "path": "tex/q1/article-layout/tables/compute-table-margin.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "The real margintable test (begin{margintable}, longtable inside, end ordering, Table~ref{tbl-cars}). It is one document tagged for two causes, so a fix to margintable alone would still fail on the cross-reference spelling (bd-7sv0izmz) and hide the progress."
+        },
+        {
+          "path": "tex/q1/2023/09/27/7041-d.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Margin figures in several shapes; see feature 6."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate: Quarto 1 (latex.lua latexTableEnv) returns margintable for a margin class and wraps the table; q2 does not. The reason also names the hyperref cross-reference difference, which means the xfail covers two independent gaps. The knitr requirement (run: requires knitr) means this xfail may also be skipped on machines without R.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/article-layout/tables/tufte.qmd",
+          "formats": ["pdf", "html"],
+          "portable": false,
+          "note": "A full Tufte-style layout (margin figures, tables, citations) with run: ci: false and no assertions; useful only as a manual comparison."
+        }
+      ],
+      "new_test_spec": "Split compute-table-margin into a markdown-only twin without knitr, so the margintable gap is testable everywhere and independent of the hyperref cross-reference gap. Input: a pipe table with caption {#tbl-m .column-margin}. Must: begin{margintable}; begin{longtable}; caption{label{tbl-m}; end{longtable}[\\s\\S]*end{margintable}. Must-not: marginnote{ around the table (Quarto 1 skips marginnote when a table is present, quarto-post/latex.lua line 252).",
+      "notes": "Uncaptioned margin tables pass; captioned margin tables are the gap. No test combines a margin figure with a citation or a footnote in its caption (the fixtures directory has caption-footnote.qmd, not inspected)."
+    },
+    {
+      "deepwiki_no": 11,
+      "name": "Margin citations (citation-location: margin; citeproc/biblatex/natbib)",
+      "coverage": "adequate",
+      "q2_status": "natbib and biblatex implemented-unverified at the margin level (cite commands present, margin wrapper not asserted); citeproc margin known-missing via expect-fail twins",
+      "tests": [
+        {
+          "path": "tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Requires bibentry{key} for two keys and no unresolved ?quarto-cite: placeholder, plus PDF text for markers and author names. Does not assert marginnote/marginpar, the bibentry or marginfix packages, or nobibliography*; bibentry{...} inline in the body would pass, as would a bibliography printed at the end. The PDF regexes (Vindication, Borges) would also be satisfied by an end-of-document bibliography."
+        },
+        {
+          "path": "tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Requires fullcite{key} for two keys, no unresolved placeholder, and PDF markers. Same gap: nothing demonstrates the citation is in the margin rather than inline, and the biblatex package line is not asserted."
+        },
+        {
+          "path": "tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Empty must-match list; must-not only for the unresolved ?quarto-cite: placeholder; PDF text regexes. It passes today even though q2 ignores citation-location: margin under citeproc (the -xfail twin documents Q-28-9 and the citation staying inline), so it passes for the wrong reason: every assertion is satisfied by an ordinary inline citation with an end bibliography."
+        },
+        {
+          "path": "tex/new/citation-margin-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Latex-level twin: requires usepackage{marginnote} and marginpar{...Smith...}. This is the correct Quarto 1 shape: format-pdf.ts for citeproc pulls the rendered bibliography entry into a marginpar and suppresses the end bibliography."
+        },
+        {
+          "path": "tex/new/pdf-citation-margin-latex-xfail.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "PDF twin: the entry text Marginalia must appear and sit 5-150 pt right of CITE_MARKER. Fails now because the option is ignored."
+        },
+        {
+          "path": "tex/new/pdf-margin-position-latex.qmd",
+          "run_status": "pass",
+          "exercises": false,
+          "measures": "weak",
+          "assessment": "Does NOT exercise citation-location: the margin text is a hand-written raw marginnote in the document and marginnote is loaded by include-in-header. It tests the PDF position oracle and the marginnote package, not q2's margin-citation feature; a q2 with no margin-citation support passes. The lualatex and xelatex siblings (pdf-margin-position-lualatex-latex.qmd, pdf-margin-position-xelatex-latex.qmd) are the same shape and pass identically."
+        },
+        {
+          "path": "tex/q1/2024/05/06/9593.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "weak",
+          "assessment": "Combines reference-location and citation-location margin but has no must-match; only the nested-footnotesize negative."
+        }
+      ],
+      "expect_fail_assessment": "Both expect-fails are legitimate and well-scoped: Quarto 1 under citeproc takes each bibliography entry and places it in a margin (indexAndSuppressPandocBibliography then placePandocBibliographyEntries). The twin structure is good, but the matching Quarto 1 port (citation-margin-citeproc) still passes, which hides the gap from anyone reading only the ported list. Note the xfail requires marginpar while Quarto 1 source writes marginpar for body citations and marginnote for caption citations; that matches the regex only for the body case.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/article-layout/margin-citations/citation-margin-citeproc.qmd",
+          "formats": ["pdf"],
+          "portable": true,
+          "note": "Already ported; passes but is weak (see above). Strengthen it by adding the marginpar and no-end-bibliography assertions, or retag it so it is not read as passing coverage."
+        }
+      ],
+      "new_test_spec": "Strengthen the natbib/biblatex ports without new inputs: add must-match 'marginpar\\{\\\\begin\\{footnotesize\\}' and 'usepackage\\{marginnote\\}' and, for natbib, 'usepackage\\{bibentry\\}' and 'nobibliography\\*', for biblatex 'usepackage\\{biblatex\\}'; add must-not for a trailing 'begin{CSLReferences}' (citeproc) and for the printed bibliography heading. Add a case of a citation inside a figure caption and inside a table caption (Quarto 1 cites.lua handles both: citePlaceholderInlineWithProtection / marginCitePlaceholderWithProtection) expecting protect marginnote in the caption.",
+      "notes": "Fixtures at crates/quarto-core/tests/fixtures/tex/fixup-bibliography/{margin-natbib,margin-biblatex,margin-citeproc}*.qmd exist (plan 4.3); I did not inspect their assertions."
+    },
+    {
+      "deepwiki_no": 15,
+      "name": "Panel tabsets",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified (flattened to headings at the source level)",
+      "tests": [
+        {
+          "path": "tex/new/panel-tabset-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Three tabsets at three heading levels; each tab becomes a heading of the same level (subsubsection, subsection, paragraph) followed by its body in order, and the must-not list rules out HTML markup (panel-tabset, class=, ul). This matches Quarto 1 (render_quarto_tab keeps the tabset level; the 'level-4' wording of DeepWiki is inaccurate). Would fail if tabs were dropped, reordered or left as HTML."
+        },
+        {
+          "path": "tex/new/pdf-tabset-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Compiles and checks the vertical ordering heading, body, heading, body in the PDF. It would pass for plain sequential headings, which is the intended result."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail. No test of the Quarto 1 warning for a tabset with no tab headings.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2026/02/04/issue-13992-nested-tabset.qmd",
+          "formats": ["pdf", "html", "typst"],
+          "portable": true,
+          "note": "A tabset nested inside content-visible when-format=html; the pdf spec requires that its text does NOT appear. Not in tex/q1 (the survey lists the sibling 13992 documents but I did not find this one in the tex tier); ports directly to a latex must-not."
+        }
+      ],
+      "new_test_spec": null,
+      "notes": "Minor gaps: tabset containing a code cell or a figure, nested tabsets, and the empty-tabset warning."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Citations with citeproc in LaTeX/PDF (default cite-method)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified in the PDF; .tex shape checked loosely",
+      "tests": [
+        {
+          "path": "tex/new/pdf-citations-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "PDF text must contain the reference entry, the parenthetical (Smith 2020), narrative Smith (2020) and the References heading, which proves citeproc ran and resolved both citation styles. The .tex regex pair is loose ('citeproc|CSLReferences' and 'refs.bib|cite' where cite matches citeproc), so it adds little."
+        },
+        {
+          "path": "tex/q1/citations/citeproc-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Requires subsection{References} followed by begin{CSLReferences} followed by subsection{Appendix}, so the bibliography lands at the #refs div. The post-finalize lua also checks that the refs div survives to the Lua stage."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail on plain citeproc; only the margin variant (feature 11).",
+      "q1_candidates": [],
+      "new_test_spec": "Untested options (each needs a small doc with refs.bib): csl (a numeric style such as ieee.csl; must: bracketed numeric citations in the PDF), nocite (must: uncited entry in bibliography), suppress-bibliography (must-not: begin{CSLReferences}), link-citations: true (must: hyperlink{ref-smith2020} in the .tex), citation with locator and prefix ([see @smith2020, p. 4]; must: 'see Smith 2020, p. 4' in PDF), and lang-specific CSL punctuation. Quarto 1 has no dedicated smoke tests for these in LaTeX.",
+      "notes": "Fixtures exist at crates/quarto-core/tests/fixtures/tex/bibliography/{citeproc,table-citation}.qmd (not inspected)."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "natbib (cite-method: natbib)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for #refs placement and compile; cite command forms and package options unverified",
+      "tests": [
+        {
+          "path": "tex/q1/citations/natbib-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Requires subsection{References}, bibliography{ref.bib}, subsection{Appendix} in order, so the bibliography command is placed at the refs div (Quarto 1 natbibBibligraphyRefsDivProcessor). The pdf side uses noErrors only, which since D29 ignores LaTeX warnings, so an undefined citation or missing bbl (a warning) would not fail it. No assertion on usepackage{natbib}, on the citep/citet form of the citation, or on bibliographystyle."
+        },
+        {
+          "path": "tex/q1/article-layout/margin-citations/citation-margin-natbib.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Margin variant; see feature 11."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": "Input: cite-method: natbib, natbiboptions: [numbers], biblio-style: plainnat, bibliography: refs.bib, body 'Narrative @smith2020 and parenthetical [@smith2020]'. Must: 'usepackage\\[numbers\\]\\{natbib\\}' (or the Pandoc template's option form); 'citet\\{smith2020\\}'; 'citep\\{smith2020\\}'; 'bibliographystyle\\{plainnat\\}'; 'bibliography\\{refs\\.bib\\}'. Must-not: 'begin\\{CSLReferences\\}'; 'citeproc'. These come from the Pandoc latex template and Pandoc natbib writer that Quarto 1 uses unchanged.",
+      "notes": "Use of cite-method is exercised only through the two ports above."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "biblatex (cite-method: biblatex)",
+      "coverage": "adequate",
+      "q2_status": "implemented-and-verified for #refs placement and compile; cite command forms and options unverified",
+      "tests": [
+        {
+          "path": "tex/q1/citations/biblatex-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Requires subsection{References}, printbibliography[heading=none], subsection{Appendix} in order; checks Quarto 1's rewrite of the printbibliography command to the refs div. Same noErrors blind spot as natbib; no assertion on the biblatex package line, addbibresource, or autocite/textcite forms."
+        },
+        {
+          "path": "tex/q1/article-layout/margin-citations/citation-margin-biblatex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Margin variant; see feature 11."
+        }
+      ],
+      "expect_fail_assessment": "No expect-fail.",
+      "q1_candidates": [],
+      "new_test_spec": "Input: cite-method: biblatex, biblatexoptions: [style=authoryear], bibliography: refs.bib. Must: 'usepackage\\[[^\\]]*style=authoryear[^\\]]*\\]\\{biblatex\\}'; 'addbibresource\\{refs\\.bib\\}'; 'textcite\\{smith2020\\}'; 'autocite\\{smith2020\\}'; 'printbibliography'. Must-not: 'CSLReferences'. Verify the exact macros against a Quarto 1 render of the same document (not done here).",
+      "notes": "The PDF leg needs biber on the machine; whether it runs here is not recorded in docs.json."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Bibliography placement (#refs div) and refs/suppress options",
+      "coverage": "strong",
+      "q2_status": "implemented-and-verified for the three cite methods; refs-location is not a Quarto 1 option, no test applies",
+      "tests": [
+        {
+          "path": "tex/q1/citations/citeproc-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Ordered regex across References heading, CSLReferences and the next heading."
+        },
+        {
+          "path": "tex/q1/citations/natbib-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Ordered regex with bibliography{ref.bib}."
+        },
+        {
+          "path": "tex/q1/citations/biblatex-refs-position.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Ordered regex with printbibliography[heading=none]."
+        },
+        {
+          "path": "tex/book/crossref-bib/index.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Book-level single bibliography and cross-chapter refs; blocked by Q-5-33 (a book project cannot render to latex), so the bibliography part is untestable today. The sibling chapter files are skipped (no tests)."
+        },
+        {
+          "path": "tex/book/pdf-book/index.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Same cause, pdf format; also requires no unresolved Chapter ?? text."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate: both book documents are blocked by one named issue (bd-lpqbea8c), and the manifest records that Quarto 1 v1.11.9 was measured to pass them.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/12/04/7784 (refs.bib present)",
+          "formats": ["unknown"],
+          "portable": false,
+          "note": "A bibliography fixture directory I did not inspect; may contain a refs-placement case."
+        }
+      ],
+      "new_test_spec": "No Quarto 1 key named refs-location exists in v1.11.9 (git grep finds nothing). Untested neighbours: suppress-bibliography under citeproc (must-not begin{CSLReferences} and no References heading), and a document with no refs div (the bibliography should be appended at the end). Spec: bibliography: refs.bib, suppress-bibliography: true, cite [@smith2020]; must: smith-style author-year in text; must-not: CSLReferences, 'phantomsection.*label\\{refs\\}'.",
+      "notes": "The placement trio is the best-measured citation area."
+    },
+    {
+      "deepwiki_no": null,
+      "name": "Beamer output",
+      "coverage": "adequate",
+      "q2_status": "frames, sections, columns, notes, titlepage, number-sections, logooptions and when-format implemented-and-verified; format-variant syntax known-missing via expect-fail; themes, incremental lists, slide-level, aspectratio and column valign not tested",
+      "tests": [
+        {
+          "path": "tex/new/beamer-frames-latex.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Documentclass beamer, section, frame with title, itemize, fragile frame, columns[T] with 0.5 linewidth, notes, titlepage; must-not article class; PDF contains the slide text but not the speaker note. Broad and specific; a single doc, so a failure needs triage."
+        },
+        {
+          "path": "tex/q1/2023/09/22/beamer-numsec.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "adequate",
+          "assessment": "Matches '{1 Section}' and '{1.1 Subsection}'; checks number-sections reaches Beamer titles. Regexes are short strings that would also match other text containing those words."
+        },
+        {
+          "path": "tex/q1/2026/07/22/beamer-logooptions.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Exact logo{includegraphics[width=1cm]{logo.png}} with a must-not for the no-options form."
+        },
+        {
+          "path": "tex/q1/conditional-content/when-format.qmd",
+          "run_status": "pass",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "The beamer leg requires the BEAMER, LATEX and PDF visible texts and none of the other formats' texts; it checks that beamer matches latex/pdf/beamer when-format values."
+        },
+        {
+          "path": "tex/q1/2025/12/09/13775-beamer-variants.qmd",
+          "run_status": "expected-fail",
+          "exercises": true,
+          "measures": "strong",
+          "assessment": "Three format spellings (variant: -smart, beamer-smart, beamer+without); expected-fail for plan 2.2 (extension modifiers in a format string unsupported). All three legs are in one document, so a partial fix stays red."
+        }
+      ],
+      "expect_fail_assessment": "Legitimate: Quarto 1 applies Pandoc format extensions in the format key and the regex checks the smart-quote output. Consider splitting into three twins so each leg can turn green independently.",
+      "q1_candidates": [
+        {
+          "path": "tests/docs/smoke-all/2023/05/15/5536-codefilename-beamer.qmd",
+          "formats": ["beamer"],
+          "portable": true,
+          "note": "Code blocks with filename attributes in beamer; the spec is 'beamer: default' (render must succeed), so port as a no-error plus a frame regex."
+        },
+        {
+          "path": "tests/docs/smoke-all/2023/11/09/3650.qmd",
+          "formats": ["beamer"],
+          "portable": true,
+          "note": "classoption notheorems with a theorem div in beamer; render-only regression. Port with a must-not for a duplicate theorem definition error."
+        },
+        {
+          "path": "tests/docs/smoke-all/2025/05/19/issue-12775.qmd",
+          "formats": ["beamer"],
+          "portable": true,
+          "note": "layout=[48,48] columns with valign=bottom and top-baseline; render-only. Port with begin{column}[b] and [T] regexes."
+        }
+      ],
+      "new_test_spec": "Beamer options not covered: incremental lists, slide-level, theme, aspectratio, .nonincremental/.notes and pause. Input: format: beamer with incremental: true, slide-level: 2, theme: metropolis, aspectratio: 169, a bullet list, and '. . .'. Must: 'documentclass\\[[^\\]]*aspectratio=169[^\\]]*\\]\\{beamer\\}'; 'usetheme\\{metropolis\\}'; 'begin\\{itemize\\}\\[<\\+->\\]'; 'pause'. Must-not: 'documentclass.*\\{article\\}'.",
+      "notes": "Only 4 passing beamer documents; beamer is untested in the book and PDF-standard tiers. The ported when-format document tests the generic conditional content mechanism, not Beamer-specific output."
+    }
+  ],
+  "cross_cutting": [
+    "Ported Quarto 1 tests carry empty or negative-only predicates (citation-margin-citeproc, 9593, 4867); they pass without the feature working. citation-margin-citeproc passes while its xfail twin proves the feature is missing, so the ported-pass list overstates coverage. Tag such passes as 'weak' or add a positive marker.",
+    "pdf noErrors (replacing noErrorsOrWarnings because q2 prints LaTeX warnings on success, D29) cannot detect undefined citations, missing references or overfull boxes, so the natbib, biblatex and margin PDF legs prove only that the compile finished.",
+    "The pdf-margin-position trio (pdf, lualatex, xelatex) uses a hand-written raw marginnote, not citation-location; its feature label ('margin content (PDF)') reads as margin citations coverage but it measures only the position oracle and engine independence.",
+    "Position tests (ensurePdfTextPositions with rightOf byMin 5) are measurement-based and strong, but all rely on a long BODYLINE so that the text block reaches its edge; they cannot detect a margin item that is merely placed lower rather than aside, and the byMin is small.",
+    "The multi-cause expect-fail pattern (compute-table-margin: margintable plus hyperref cross reference; 13775 variants: three legs) means a partial fix stays red; per-cause twins would make progress visible.",
+    "Some Quarto 1 ports lose their engine dependency by tag (compute-table-margin needs knitr; latex-margin-figure needs jupyter); a skipped run looks like a pass in coverage counts.",
+    "DeepWiki's description of panel tabsets ('level-4 headings') does not match Quarto 1 source: the tab heading keeps the tabset's source level; q2's test asserts the source-level behavior, which is correct.",
+    "Footnotes inside tables and caption footnotes under reference-location: margin, and citations in captions, are exercised only by compile-golden fixtures (crates/quarto-core/tests/fixtures/tex/fixup-margin, fixup-bibliography), which I did not inspect, not by smoke-all assertions."
+  ]
+}

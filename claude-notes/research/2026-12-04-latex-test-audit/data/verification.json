@@ -1,0 +1,319 @@
+{
+ "date": "2026-12-04",
+ "method": "Fresh Sonnet checkers shown only the claim; false-pass claims proven by rendering a copy with the feature removed (target/debug/q2 render --to latex, TinyTeX 2025). Verdicts on 'none' features searched for any covering test; 'adequate' re-rated from scratch.",
+ "false_pass": [
+  {
+   "path": "tex/new/pdf-callouts-latex.qmd",
+   "verdict": "refuted",
+   "evidence": "Rendered orig and a copy with callout classes removed (::: {}) to latex. Orig matches all 3 regexes; mutant matches none (tcolorbox preamble is only emitted when callouts exist).",
+   "correction": "Assertions do detect a dropped callout box."
+  },
+  {
+   "path": "tex/q1/2026/02/04/issue-13992-nested-callout.qmd",
+   "verdict": "refuted",
+   "evidence": "Removed .callout-note class from the copy. Orig matches all 3 regexes; mutant keeps 'Nested callout visible' but 'tcolorbox' and 'quarto-callout-note' no longer match.",
+   "correction": "Preamble definitions are conditional on callouts being emitted, so tcolorbox/quarto-callout-note do detect the feature."
+  },
+  {
+   "path": "tex/q1/2024/06/10/9243-b.qmd",
+   "verdict": "corrected",
+   "evidence": "Removed both filename= attributes. Orig: Shaded, foo.py, bar.py match and tcolorbox absent. Mutant: Shaded matches, foo.py and bar.py do not match, so the test fails.",
+   "correction": "Filename text is required (orig emits \\caption{\\label{lst-1}\\texttt{foo.py} A caption.} inside codelisting), so a lost filename is caught. It is only weak in not checking that foo.py is inside the codelisting/caption or that references resolve; plain-text filename emission would pass."
+  },
+  {
+   "path": "tex/q1/crossrefs/float/latex/latex-listings-1.qmd",
+   "verdict": "confirmed",
+   "evidence": "Replaced the doc with a plain sql code block (no #lst id, no lst-cap, no @lst-customers). Mutant tex still matches Shaded. Orig has codelisting float, \\caption{\\label{lst-customers}Customers Query} and hyperref Listing~1 that the regex ignores.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/2026/10/05/issue-14982.qmd",
+   "verdict": "confirmed",
+   "evidence": "Rendered --to pdf (keep-tex) with number-sections true vs false: both .tex have identical \\section{Introduction}/\\subsection{First Hypothesis}/\\section{Conclusion} (only line 13 differs: secnumdepth 5 vs -\\maxdimen), so all 3 must-match regexes pass with numbering off. Also a no-H1 variant (# -> ##, ## -> ###) still emits \\section/\\subsection, so the positive shift branch is not exercised by this doc (shift -1 does happen in q2, but nothing asserts it).",
+   "correction": ""
+  },
+  {
+   "path": "tex/new/headings-latex.qmd",
+   "verdict": "confirmed",
+   "evidence": "Rendered original (number-sections:false) and with number-sections:true: .tex differ only at line 13 (secnumdepth -\\maxdimen vs 5); all 9 must-match and 2 must-not regexes give identical results (pass) on both. q2 does emit the setcounter off-state, but no assertion covers it.",
+   "correction": ""
+  },
+  {
+   "path": "tex/new/class-geometry-latex.qmd",
+   "verdict": "corrected",
+   "evidence": "Actual .tex has DIV=11, numbers=noendperiod, \\KOMAoption{captions}{tableheading}. Deleting those three lines from the .tex: all 7 must-match and the must-not still pass. So defaults are indeed unasserted.",
+   "correction": "Claim is right in substance, but the literal one-line \\documentclass[11pt,a4paper,oneside]{scrartcl} would FAIL (^\\s*a4paper needs its own line); the passing counterexample is the multi-line form with the default options removed."
+  },
+  {
+   "path": "tex/new/pdf-engines-fonts-latex.qmd",
+   "verdict": "confirmed",
+   "evidence": "Rendered --to latex with pdf-engine lualatex, pdflatex, xelatex: the three .tex outputs are byte-identical (diff empty). All must-match (unicode-math, setmainfont/sansfont/monofont) pass; must-not xeCJK and 'pdftex' do not match (file only has \\ifPDFTeX), so the latex predicates are engine-independent and vacuous for the engine. PDF-side predicate not run.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/2026/07/30/14741.qmd",
+   "verdict": "confirmed",
+   "evidence": "Rendered --to latex unmodified and with the include-in-header endfloat lines removed. All 3 must-match and all 3 must-not regexes give the same result in both (match / no match). No predicate mentions endfloat; the doc's own prose says the preamble is inert.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/2026/02/04/issue-13992-table.qmd",
+   "verdict": "confirmed",
+   "evidence": "Replaced the div/ID/caption with a bare pipe table plus '@tbl-mytypes'. The .tex has no caption, no label and no float wrapper (just a plain longtable; unresolved ref emits '{tbl-mytypes}'). 'Type 1','Item 1','tbl-mytypes' all still match. The original also matches (\\caption{...}\\label{tbl-mytypes}). Note: 'Type 2' and 'Item 2' are asserted too, but the same bare table satisfies them.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/crossrefs/float/empty-figure-content.qmd",
+   "verdict": "confirmed",
+   "evidence": "Removed the lua filter and the second (emptied) figure, leaving one normal figure. The .tex still has \\begin{figure}. The original also matches. Nothing asserts on fig-emptied or its reference. Only compile success and one \\begin{figure} are checked.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/2024/05/06/9593.qmd",
+   "verdict": "confirmed",
+   "evidence": "The must-match list is empty. Variants rendered: (a) original, where the text is in \\marginnote{\\begin{footnotesize}...}; (b) span turned into plain text with margin options removed; (c) body text removed entirely. The must-not regex (two footnotesize groups) finds nothing in any variant, so all pass.",
+   "correction": ""
+  },
+  {
+   "path": "tex/q1/article-layout/margin-citations/citation-margin-citeproc.qmd",
+   "verdict": "confirmed",
+   "evidence": "Removed 'citation-location: margin' and rendered --to latex. '?quarto-cite:' is absent (0 hits), same as the original. The ensurePdfRegexMatches markers/words also appear inline. Side finding: even the UNMODIFIED doc renders inline citations '(Anonymous 1738)' with no \\marginnote (the only 'marginnote' hit is the \\usepackage line), so citation-location: margin appears not to take effect in q2's latex output at present, and the test passes anyway.",
+   "correction": ""
+  },
+  {
+   "path": "tex/new/margin-latex.qmd",
+   "verdict": "corrected",
+   "evidence": "Unmodified: all 8 must-match match and \\footnote{ is absent. Added fig-cap-location: margin: output uses \\sidecaption{\\label{fig-mar}...} inside marginfigure, and the '\\caption{\\label{fig-mar}...}' regex FAILS. The doc has no sidecaption assertion, as claimed.",
+   "correction": "True that nothing asserts sidecaption or cap-location. But this is not a false pass for margin figures in general: the \\caption assertion pins the default caption form and catches a switch to \\sidecaption. A regression to non-margin figures, or a lost marginfigure, is also caught. The gap is only that the sidecaption variant is untested."
+  }
+ ],
+ "none": [
+  {
+   "feature": "theorems",
+   "verdict": "corrected",
+   "hits": [
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/crossrefs/theorem/proof-rendering.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": "format: pdf; .proof/.remark divs; asserts \\begin{proof}, \\begin{proof}[Of the main theorem], \\begin{remark}. Live (no expect-fail), needs LaTeX engine. Covers proof/remark only, not thm/lem/cor/prp/cnj/def/exm/exr/alg."
+    },
+    {
+     "path": "crates/quarto-core/tests/integration/{crossref_fixtures,book_theorem_crossref,pandoc_shim*,pandoc_goldens}.rs",
+     "exercises": true,
+     "measures": "no",
+     "note": "theorem tests are html/docx/typst, not LaTeX output"
+    }
+   ],
+   "correction": "No test covers numbered theorem-family envs (thm/lem/...) in LaTeX; proof and remark environments ARE covered live by proof-rendering.qmd."
+  },
+  {
+   "feature": "fig-align",
+   "verdict": "confirmed",
+   "hits": [
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/new/images-latex.qmd",
+     "exercises": true,
+     "measures": "masked-by-expect-fail",
+     "note": "fig-align=left present but no alignment regex; whole test expect-fail"
+    },
+    {
+     "path": "crates/quarto-core/tests/integration/knitr_corpus_runner.rs",
+     "exercises": true,
+     "measures": "no",
+     "note": "fig-align: center as chunk option in fig-pos route-agreement test; checks only fig-pos attrs"
+    }
+   ],
+   "correction": ""
+  },
+  {
+   "feature": "caption footnotes",
+   "verdict": "refuted",
+   "hits": [
+    {
+     "path": "crates/quarto-core/tests/fixtures/tex/fixup-margin/caption-footnote.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": "tex_goldens/fixup_margin.rs a_caption_footnote_is_lifted_below_the_figure: asserts \\footnotemark{} and \\footnotetext{CAPTION\\_NOTE\\_TEXT} after fixup, plus snapshot. Live."
+    },
+    {
+     "path": "crates/quarto-core/tests/fixtures/tex/fixup-margin/table-footnote-float.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": "table caption note; table_notes_use_pandocs_footnotemark_route (table, not figure)"
+    }
+   ],
+   "correction": "Covered at Rust golden tier (fixup-margin), not in smoke-all."
+  },
+  {
+   "feature": "wide columns",
+   "verdict": "corrected",
+   "hits": [
+    {
+     "path": "crates/quarto-core/tests/fixtures/tex/fixup-margin/wide-table.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": ".column-page-right table caption; test asserts only the quarto-tables-in-margin begin/end markers before fixup and a snapshot after; test comment says actual widening is not exercised (needs p{} column specs)"
+    }
+   ],
+   "correction": "Only column-page-right on a table has a weak marker/snapshot test; column-screen, column-page, *-inset, column-body-outset have no test, and the widening itself is untested end to end."
+  },
+  {
+   "feature": "panel tabsets",
+   "verdict": "confirmed",
+   "hits": [
+    {
+     "path": "crates/quarto-core/tests/integration/tabset_pipeline.rs, pandoc_profile_cut.rs, shortcode_all_contexts.rs, custom_node_schema_conformance.rs",
+     "exercises": true,
+     "measures": "no",
+     "note": "html/docx/other formats, not LaTeX output"
+    }
+   ],
+   "correction": ""
+  },
+  {
+   "feature": "Brand YAML for LaTeX",
+   "verdict": "confirmed",
+   "hits": [
+    {
+     "path": "crates/quarto-core/tests/integration/brand_render.rs",
+     "exercises": true,
+     "measures": "no",
+     "note": "no latex/pdf format referenced"
+    },
+    {
+     "path": "crates/quarto/tests/integration/use_brand.rs",
+     "exercises": true,
+     "measures": "no",
+     "note": "q2 use brand CLI; not LaTeX"
+    }
+   ],
+   "correction": ""
+  },
+  {
+   "feature": "ANSI colors",
+   "verdict": "corrected",
+   "hits": [
+    {
+     "path": "crates/quarto-core/src/presenter/ansi.rs and presenter/cell.rs ansi_tests",
+     "exercises": true,
+     "measures": "yes",
+     "note": "unit tests: ANSI escapes stripped from cell output text (format-independent; there is no ANSI-to-LaTeX colorization). Not a LaTeX-output test."
+    }
+   ],
+   "correction": "ANSI stripping is unit-tested at presenter level (format-agnostic); no test renders LaTeX with ANSI cell output, and no LaTeX colorization exists."
+  },
+  {
+   "feature": "executable cell output",
+   "verdict": "refuted",
+   "hits": [
+    {
+     "path": "crates/quarto-core/tests/integration/tex_goldens/knitr.rs (knitr-pdf.qmd, jupyter-pdf.qmd)",
+     "exercises": true,
+     "measures": "yes",
+     "note": "real knitr/jupyter cells (plots, kable, results: asis, animation, DataFrame) rendered to PDF; asserts PDF text, \\includegraphics .pdf, longtable, animate. Gated (compile, r-knitr/jupyter, network): skipped if gates closed."
+    },
+    {
+     "path": "crates/quarto-core/tests/integration/tex_goldens/knitr.rs captured_post_engine_markdown_renders_to_the_same_tex_shape",
+     "exercises": true,
+     "measures": "yes",
+     "note": "ungated, replays captured post-engine md to latex; asserts figure/table/raw output tex"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-longtable-fixup-no-cap-no-crossref.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": "knitr kable cell with echo:false -> asserts longtable* and longtable; requires knitr, live"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/crossrefs/float/latex/latex-margin-figure.qmd",
+     "exercises": true,
+     "measures": "yes",
+     "note": "jupyter python cell, echo:false, column:margin -> \\marginnote{\\begin{; requires jupyter, live"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/2023/11/02/7262.qmd",
+     "exercises": true,
+     "measures": "masked-by-expect-fail",
+     "note": "echo:false knitr layout"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/latex/table-captions-bottom.qmd",
+     "exercises": true,
+     "measures": "masked-by-expect-fail",
+     "note": "knitr cells"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/q1/2023/01/03/code-annote-latex.qmd",
+     "exercises": true,
+     "measures": "masked-by-expect-fail",
+     "note": "julia; expect-fail and requires julia"
+    }
+   ],
+   "correction": "Cell output rendering to LaTeX has live coverage when R/jupyter available (gated). echo=false is exercised incidentally; eval and output: options have no LaTeX-output test. Presenter unit tests cover options but at markdown level."
+  },
+  {
+   "feature": "fig-pos/fig-env",
+   "verdict": "corrected",
+   "hits": [
+    {
+     "path": "crates/quarto-core/src/presenter/cell.rs (fig_pos_defaults_to_h_for_the_latex_class..., ~L4380-4460)",
+     "exercises": true,
+     "measures": "yes",
+     "note": "unit tests: cell presenter emits {fig-pos='H'|'htbp'|'h'} in markdown for pdf/latex/beamer; markdown-level, not LaTeX output"
+    },
+    {
+     "path": "crates/quarto-core/tests/integration/knitr_corpus_runner.rs fig_pos_agrees_between_...",
+     "exercises": true,
+     "measures": "yes",
+     "note": "fig-pos attribute agreement between two routes, pdf target; markdown-level; skipped without R"
+    },
+    {
+     "path": "crates/quarto-core/tests/fixtures/tex/knitr/knitr-pdf.post-engine.md",
+     "exercises": true,
+     "measures": "no",
+     "note": "fig-pos=\"H\" on image but assertions do not check float placement"
+    },
+    {
+     "path": "crates/quarto/tests/smoke-all/tex/new/images-latex.qmd",
+     "exercises": false,
+     "measures": "masked-by-expect-fail",
+     "note": "default figure[H] only, expect-fail"
+    }
+   ],
+   "correction": "fig-pos attribute generation (cell options -> markdown attr) is tested; no test checks that fig-pos/fig-env/tbl-pos produce the right float placement/environment in LaTeX output. fig-env and tbl-pos: no test at all."
+  }
+ ],
+ "adequate": [
+  {
+   "feature": "Syntax highlighting coverage",
+   "rating": "weak",
+   "justification": "The only passing test (highlight-github-pdf) asserts \\newenvironment{Shaded}{}{} and \\begin{Shaded}, which q2 emits for any highlighting style. The vim-dark and idiomatic/listings tests, and tex/new/code-listings-package-latex and code-blocks-latex, carry real feature markers but are all expect-fail, so they do not yet gate anything. Nothing passing proves a style or idiomatic is applied.",
+   "evidence": "Rendering highlight-github-pdf with syntax-highlighting: arrow gives a .tex byte-identical to github (diff empty), so the regexes pass without the feature. syntax-highlighting: none also still emits Shaded/KeywordTok. The idiomatic render emits fancyvrb/Shaded and no lstlisting, so that test only passes as xfail."
+  },
+  {
+   "feature": "Margin citations natbib/biblatex",
+   "rating": "adequate",
+   "justification": "Asserts \\bibentry{key} (natbib) or \\fullcite{key} (biblatex) for two keys, plus must-not on leftover ?quarto-cite: placeholders. \\bibentry/\\fullcite only appear via the margin feature, so a broken feature would fail. It does not assert the \\marginpar{footnotesize} wrapper, the multi-key cite group, or the citeproc variant (a separate test exists).",
+   "evidence": "Render shows \\citep{k}\\marginpar{\\begin{footnotesize}\\bibentry{k}...}; a broken implementation emitting only \\citep would fail the \\bibentry regex. The regexes are insensitive to marginpar being replaced by another wrapper."
+  },
+  {
+   "feature": "Code annotations (circled numbers)",
+   "rating": "strong",
+   "justification": "8206 asserts \\item[\\circled{N}] list items and \\NormalTok{\\circled{N}} in the code for N=1,2. 7568 adds \\circled{1..3} and comment handling (CommentTok), and code-annote-latex covers N up to 11 (xfail, needs Julia). The markers occur only if annotation processing works. Gaps: the none-highlighting case is expect-fail, and there is no must-not.",
+   "evidence": "Render emits \\NormalTok{\\circled{1}} at lines 224-225 and \\item[\\circled{1}] at line 232; without annotations the code lines would have no \\circled."
+  },
+  {
+   "feature": "Math/equation labels",
+   "rating": "strong",
+   "justification": "equations-alt asserts the exact \\begin{equation}\\protect\\phantomsection\\label{eq-...} for 7 labeled equations, including whitespace and quote variants in alt. math-latex adds inline \\(..\\), the body and must-not \\$\\$, but is expect-fail on the Equation~\\ref prefix. Label markup is distinctive. The alt text and xref text are not asserted for latex (xref only in the xfail).",
+   "evidence": "Removing {#eq-int} from math-latex leaves 1 eq-int occurrence in the .tex (the @eq-int reference) and no \\begin{equation}...\\label{eq-int}, so the label regex would fail."
+  },
+  {
+   "feature": "Code block border/background (code-block-bg, code-block-border-left)",
+   "rating": "adequate",
+   "justification": "Only issue-14017 covers it, with an exact tcolorbox option string for bare code-block-bg: true; it does fail if the feature is removed. It does not cover colored bg (colback=codebgcolor), code-block-border-left (borderline west) or the shadecolor definitions, and has no must-not.",
+   "evidence": "With code-block-bg line removed, 0 matches for the asserted string. With code-block-bg: '#eeeeee' and code-block-border-left set, the output has a different tcolorbox option string (borderline west={3pt}..., colback={codebgcolor}) that the test never checks."
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+---
+title: Includes
+format:
+  latex:
+    include-in-header:
+      - text: !str |
+          \usepackage{INHEADER_PKG}
+    include-before-body:
+      - text: !str |
+          \INBEFORE_MARK
+    include-after-body:
+      - text: !str |
+          \INAFTER_MARK
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\usepackage\{INHEADER_PKG\}'
+        - []
+---
+
+Body.

@@ -1,0 +1,18 @@
+---
+title: ANSI colors
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\begin\{Highlighting\}\s*\\textcolor\{black\}\{\}\\textcolor\{QuartoInternalColor1\}\{red\}'
+          - '\\definecolor\{QuartoInternalColor1\}\{rgb\}'
+        -
+          - '\x1b'
+          - '\[31m'
+---
+
+```
+[31mred[0m plain
+```

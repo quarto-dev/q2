@@ -47,6 +47,16 @@ export interface ModalDialogProps {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+interface DialogRecord {
+  dialog: HTMLElement | null;
+  restoreTo: Element | null;
+  invoker: Element | null;
+  parent: DialogRecord | null;
+}
+
+// Replacement dialogs inherit the original trigger; nested dialogs restore their invoker.
+const dialogStack: DialogRecord[] = [];
+
 export default function ModalDialog({
   title,
   onClose,
@@ -58,13 +68,57 @@ export default function ModalDialog({
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Capture the element focused when the dialog opens and return focus
-  // to it when the dialog closes (unmounts). The capture must happen
-  // during render, not in an effect: an autoFocus child takes focus
-  // during commit, before effects run, and would otherwise be captured
-  // as the restore target (and it's detached by unmount, so focus would
-  // be lost to <body>).
-  const restoreFocusTo = useRef<Element | null>(null);
+  const [focusRestore] = useState<Omit<DialogRecord, 'dialog'>>(() => {
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    const parentDialog = active?.closest('.qh-dialog');
+    const parent = dialogStack.find((entry) => entry.dialog === parentDialog) ?? null;
+    return {
+      restoreTo: parent?.restoreTo ?? active,
+      invoker: active,
+      parent,
+    };
+  });
+  const recordRef = useRef<DialogRecord | null>(null);
+
+  const setDialogRef = useCallback((element: HTMLDivElement | null) => {
+    dialogRef.current = element;
+    let record = recordRef.current;
+    if (element !== null) {
+      if (record === null) {
+        record = { dialog: null, ...focusRestore };
+        recordRef.current = record;
+      }
+      record.dialog = element;
+      if (!dialogStack.includes(record)) dialogStack.push(record);
+      return;
+    }
+    if (record === null) return;
+    const index = dialogStack.indexOf(record);
+    const wasTop = index === dialogStack.length - 1;
+    if (index >= 0) dialogStack.splice(index, 1);
+    record.dialog = null;
+    const restoreTo = record.restoreTo;
+    queueMicrotask(() => {
+      if (record.dialog?.isConnected) return;
+      const top = dialogStack.at(-1);
+      if (top) {
+        if (wasTop && !top.dialog?.contains(document.activeElement)) {
+          let source: DialogRecord | null = record;
+          while (source !== null) {
+            const candidate = source.invoker;
+            if (candidate instanceof HTMLElement && candidate.isConnected && top.dialog?.contains(candidate)) {
+              candidate.focus();
+              break;
+            }
+            source = source.parent;
+          }
+          if (source === null) top.dialog?.focus();
+        }
+        return;
+      }
+      if (wasTop && restoreTo instanceof HTMLElement && restoreTo.isConnected) restoreTo.focus();
+    });
+  }, [focusRestore]);
 
   // Resolved on first commit from a hidden marker rendered in place (the
   // dialog itself only exists once the target is known).
@@ -72,33 +126,23 @@ export default function ModalDialog({
   const anchorRef = useCallback((el: HTMLSpanElement | null) => {
     if (!el) return;
     setPortalTarget(
-      (el.closest('.editor-container, .projects-home, .dev-gallery-page') as HTMLElement | null) ??
+      (el.closest('.qh-scope, .editor-container, .projects-home, .dev-gallery-page') as HTMLElement | null) ??
         document.body
     );
   }, []);
-  if (restoreFocusTo.current === null && typeof document !== 'undefined') {
-    restoreFocusTo.current = document.activeElement;
-  }
+
   useEffect(() => {
-    const restoreTo = restoreFocusTo.current;
-    return () => {
-      if (!(restoreTo instanceof HTMLElement) || !restoreTo.isConnected) {
-        return;
-      }
-      // Defer past the commit: StrictMode's mount-time double-effect runs
-      // this cleanup while the dialog stays in the DOM (and the autoFocus
-      // child has just taken focus) — restoring there would steal focus
-      // straight back. A real unmount removes the dialog, so by microtask
-      // time the ref is detached and the restore fires only then.
-      queueMicrotask(() => {
-        if (dialogRef.current?.isConnected) return;
-        restoreTo.focus();
-      });
-    };
-  }, []);
+    if (!portalTarget) return;
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const firstFocusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    (firstFocusable ?? dialog).focus();
+  }, [portalTarget]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
       onClose();
       return;
     }
@@ -135,9 +179,10 @@ export default function ModalDialog({
     <div className="qh-dialog-backdrop" onClick={onClose}>
       <div
         {...dialogProps}
-        ref={dialogRef}
-        className={`qh-dialog${className ? ` ${className}` : ''}`}
+        ref={setDialogRef}
+        className={`qh-dialog qh-scope${className ? ` ${className}` : ''}`}
         role="dialog"
+        tabIndex={dialogProps?.tabIndex ?? -1}
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}

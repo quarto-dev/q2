@@ -4,8 +4,10 @@ title: Other output formats
 
 ## Overview
 
-Beyond the formats with their own guides (`html`, `revealjs`, `epub`,
-`typst`, `latex`), Quarto 2 can render your document to every document
+Beyond the formats with their own guides ([`html`](../html/themes.qmd),
+`revealjs`, [`epub`](../epub/index.qmd), [`typst`](../typst/index.qmd),
+[`latex`](../latex/index.qmd), [`pdf`](../pdf/index.qmd),
+[`beamer`](../beamer/index.qmd) and [`context`](../context/index.qmd)), Quarto 2 can render your document to every document
 format [Pandoc](https://pandoc.org) can write — word processor files,
 markdown flavors, wiki markup, slide shows, XML dialects, and plain
 text. (`docx`, `pptx`, `epub`, and `typst` also go through Pandoc; they
@@ -15,7 +17,7 @@ Rendering to these formats requires a `pandoc` binary. Quarto does not
 bundle one — install it from
 [pandoc.org](https://pandoc.org/installing.html) and make sure it's on
 your `PATH`, or point the `QUARTO_PANDOC` environment variable at
-wherever it lives. Quarto requires `pandoc` 3.11 or newer.
+wherever it lives. Quarto requires `pandoc` 3.13 or newer.
 
 A few Pandoc writers are deliberately not exposed: the bibliography
 exporters (`bibtex`, `biblatex`, `csljson`) and `opml` discard the

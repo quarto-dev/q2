@@ -9,6 +9,7 @@ import { useScrollSync } from '../../hooks/useScrollSync';
 import { useSelectionSync } from '../../hooks/useSelectionSync';
 import { PreviewErrorOverlay } from '@quarto/preview-renderer/overlays/PreviewErrorOverlay';
 import { usePreference } from '../../hooks/usePreference';
+import { perfNow, perfSegment } from '../../utils/perfCounters';
 import MorphIframe, { type MorphIframeHandle } from '@quarto/preview-renderer/iframe/MorphIframe';
 import { ErrorView } from '@quarto/preview-renderer/overlays/PreviewStaticInfoViews';
 
@@ -51,8 +52,9 @@ interface PreviewProps {
   editorRef: React.RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
   editorReady: boolean;
   editorHasFocusRef: React.RefObject<boolean>;
+  onExplicitEditorNavigation?: () => void;
   onFileChange: (file: FileEntry, anchor?: string) => void;
-  onOpenNewFileDialog: (initialFilename: string) => void;
+  onOpenNewFileDialog?: (initialFilename: string) => void;
   onDiagnosticsChange: (diagnostics: Diagnostic[]) => void;
   /**
    * Path → recorded engine capture sidecar entry (bd-uy4uygha). The active
@@ -153,6 +155,15 @@ async function doRender(
       };
     }
   } catch (err) {
+    // bd-r8iqmg2f: a render a newer edit superseded while it was still
+    // queued never runs; it settles with a RenderSupersededError
+    // rejection. Rethrow so the caller can drop it silently — folding it
+    // into an error result here would flash the error overlay on every
+    // superseded keystroke. Name-matched (not instanceof) so partial
+    // vi.mock('@quarto/preview-runtime') doubles cannot break the check.
+    if (err instanceof Error && err.name === 'RenderSupersededError') {
+      throw err;
+    }
     const errorMsg =
       err instanceof Error ? err.message : JSON.stringify(err, null, 2);
 
@@ -174,6 +185,7 @@ export default function Preview({
   editorRef,
   editorReady,
   editorHasFocusRef,
+  onExplicitEditorNavigation,
   onFileChange,
   onOpenNewFileDialog,
   onDiagnosticsChange,
@@ -243,7 +255,7 @@ export default function Preview({
         // Non-existent file - open create dialog with pre-filled name
         // Strip leading slash for the dialog
         const filename = targetPath.startsWith('/') ? targetPath.slice(1) : targetPath;
-        onOpenNewFileDialog(filename);
+        onOpenNewFileDialog?.(filename);
       }
     },
     [files, onFileChange, onOpenNewFileDialog]
@@ -260,6 +272,7 @@ export default function Preview({
     },
     enabled: scrollSyncEnabled && editorReady,
     editorHasFocusRef,
+    onExplicitEditorNavigation,
   });
 
   // Selection synchronization between preview and editor. Threads
@@ -299,7 +312,18 @@ export default function Preview({
     // any user-defined tree-sitter grammars under `_quarto/grammars/*`.
     // The discovery step is pure + cache-backed so this is ~free when
     // grammars haven't changed since the last render.
-    const result = await doRender(documentPath, projectFilePaths, captureBytes);
+    let result: RenderResult;
+    try {
+      result = await doRender(documentPath, projectFilePaths, captureBytes);
+    } catch (err) {
+      // A render superseded while queued (bd-r8iqmg2f) reports via a
+      // tagged rejection; the superseding render owns the state machine,
+      // so drop silently.
+      if (err instanceof Error && err.name === 'RenderSupersededError') {
+        return;
+      }
+      throw err;
+    }
     if (qmdContent !== lastContentRef.current) return;
 
     // Update diagnostics
@@ -365,6 +389,7 @@ export default function Preview({
   // effect without us doing any change detection ourselves. The
   // 20ms debounce inside `updatePreview` absorbs burst edits.
   useEffect(() => {
+    const fxT0 = perfNow();
     const filePath = currentFile?.path;
 
     // PreviewRouter filters non-QMD files, so filePath should always be valid here
@@ -375,13 +400,16 @@ export default function Preview({
     // Pass document path as-is from Automerge (e.g., "index.qmd" or "docs/index.qmd").
     // The WASM layer will use VFS path normalization to resolve relative paths correctly.
     updatePreview(content, filePath);
+    perfSegment('effect.preview-rerender', fxT0);
   }, [content, fileContents, updatePreview, currentFile?.path]);
 
   // Reset preview state when file changes
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(currentFile?.path);
+  if (previousPath !== currentFile?.path) {
+    setPreviousPath(currentFile?.path);
     setPreviewState('START');
     setCurrentError(null);
-  }, [currentFile?.path]);
+  }
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
@@ -397,6 +425,7 @@ export default function Preview({
             html={renderedHtml}
             currentFilePath={currentFile?.path ?? ''}
             projectFilePaths={projectFilePaths}
+            allowCreateDocument={onOpenNewFileDialog !== undefined}
             onNavigateToDocument={handleNavigateToDocument}
             onScroll={handlePreviewScroll}
             onClick={handlePreviewClick}

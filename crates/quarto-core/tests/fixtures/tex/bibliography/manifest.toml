@@ -1,0 +1,26 @@
+# Fixtures of the `bibliography` topic (plan 6.3b). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "biblatex.qmd"
+gates = ["compile"]
+plan = "6.3b"
+[[fixture]]
+path = "natbib.qmd"
+gates = ["compile"]
+plan = "6.3b"
+[[fixture]]
+path = "citeproc.qmd"
+gates = ["compile"]
+plan = "6.3b"
+[[fixture]]
+path = "refs-div-natbib.qmd"
+gates = []
+plan = "6.3b"
+[[fixture]]
+path = "refs-div-biblatex.qmd"
+gates = []
+plan = "6.3b"
+[[fixture]]
+path = "table-citation.qmd"
+gates = []
+plan = "6.3b"

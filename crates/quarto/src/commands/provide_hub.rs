@@ -49,6 +49,8 @@ pub struct ProvideHubArgs {
     /// hub** (`q2 hub`), which ignores the bearer entirely. Never needed
     /// against quarto-hub.com.
     pub token: Option<String>,
+    /// `-M/--metadata` arguments, unparsed, as `q2 render -M` (F8-D9).
+    pub metadata: Vec<String>,
 }
 
 const DEFAULT_SERVER_WS: &str = "wss://quarto-hub.com/ws";
@@ -93,8 +95,13 @@ async fn run(args: ProvideHubArgs) -> Result<()> {
     let server_ws_url = url::Url::parse(&server_ws)
         .with_context(|| format!("invalid hub server URL: {server_ws}"))?;
 
-    // Validate mode/args before connecting so mistakes fail fast.
+    // Validate mode/args before connecting so mistakes fail fast. A
+    // malformed `-M` fails here, before any network.
     validate_mode(args.watch, &args.file)?;
+    // Resolved and checked before any network, like `validate_mode`.
+    let overlay = quarto_core::metadata_flag::overlay_from_metadata_flags(&args.metadata)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let record_sources = resolve_record_sources(&args.metadata)?;
 
     // Build the consent gate up front. `--dangerously-accept-requests` opts out
     // of the prompt entirely; otherwise we prompt interactively, and if there
@@ -135,7 +142,18 @@ async fn run(args: ProvideHubArgs) -> Result<()> {
     // The beacon's actorId is the samod peer id (stable for this process);
     // Phase 5 swaps in the per-project actor id from /auth/actor.
     let self_actor_id = repo.peer_id().to_string();
-    let provider = Provider::new(repo, index, self_actor_id, consent, None);
+    let provider = Provider::new_with_records(
+        repo,
+        index,
+        self_actor_id,
+        consent,
+        None,
+        overlay,
+        record_sources,
+        quarto_core::engine::capture_files::record_writing_enabled(
+            quarto_core::engine::capture_files::WriterSurface::Provider,
+        ),
+    );
 
     if args.watch {
         run_watch(&provider).await;
@@ -156,6 +174,29 @@ fn validate_mode(watch: bool, file: &Option<String>) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The host's record source list: `-M 'execute: {record-sources: ...}'`, else `engine`. It is the
+/// ceiling a hub document's own `execute: record-sources` may only reorder or narrow. `cache` and
+/// directories are not available here (ignored with an info line); an unknown entry fails at
+/// start-up.
+fn resolve_record_sources(metadata: &[String]) -> Result<quarto_core::record::RecordSources> {
+    use quarto_core::record::{CommandSources, host_record_sources};
+    let parsed = quarto_core::metadata_flag::parse_metadata_flags(metadata)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let cwd = std::env::current_dir().context("reading the working directory")?;
+    let resolved = host_record_sources(
+        parsed.as_ref(),
+        &cwd,
+        &cwd,
+        &quarto_system_runtime::NativeRuntime::new(),
+        &CommandSources::PROVIDE_HUB,
+    )
+    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    for note in &resolved.notes {
+        eprintln!("info: {}", note.text);
+    }
+    Ok(resolved.sources)
 }
 
 /// The consent gate to use, decided purely from flags + TTY state (no I/O, so
@@ -247,6 +288,31 @@ async fn run_watch(provider: &Arc<Provider>) {
 mod tests {
     use super::*;
 
+    fn args(metadata: &[&str]) -> ProvideHubArgs {
+        ProvideHubArgs {
+            project: "someid".to_string(),
+            file: Some("doc.qmd".to_string()),
+            // Unreachable on purpose: a test that connects would hang or fail
+            // differently from the error asserted below.
+            server: Some("ws://127.0.0.1:1".to_string()),
+            watch: false,
+            dangerously_accept_requests: true,
+            token: Some("t".to_string()),
+            metadata: metadata.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// F8-D9: a malformed `-M` fails before any network.
+    #[test]
+    fn a_malformed_metadata_flag_fails_before_connecting() {
+        let err = execute(args(&["no-separator"])).unwrap_err().to_string();
+        assert!(err.contains("no-separator"), "{err}");
+        assert!(
+            !err.contains("joining the hub"),
+            "must not have connected: {err}"
+        );
+    }
+
     #[test]
     fn parses_a_share_url() {
         assert_eq!(
@@ -310,5 +376,34 @@ mod tests {
                 allow_accept_all: true
             }
         );
+    }
+
+    #[test]
+    fn record_sources_default_to_engine_only() {
+        let got = resolve_record_sources(&[]).unwrap();
+        assert_eq!(got, quarto_core::record::RecordSources::provider_default());
+    }
+
+    #[test]
+    fn record_sources_read_the_metadata_flag() {
+        use quarto_core::record::RecordSource as S;
+        let m = ["execute:{record-sources: 'q2,positron,engine'}".to_string()];
+        let got = resolve_record_sources(&m).unwrap();
+        assert_eq!(got.as_slice(), [S::Q2, S::Positron, S::Engine]);
+    }
+
+    #[test]
+    fn record_sources_cache_and_directories_are_ignored_here() {
+        use quarto_core::record::RecordSource as S;
+        let m = ["execute:{record-sources: 'cache,./recs,engine'}".to_string()];
+        let got = resolve_record_sources(&m).unwrap();
+        assert_eq!(got.as_slice(), [S::Engine]);
+    }
+
+    #[test]
+    fn record_sources_unknown_entry_is_a_startup_error() {
+        let m = ["execute:{record-sources: bogus}".to_string()];
+        let err = resolve_record_sources(&m).unwrap_err();
+        assert!(err.to_string().contains("bogus"), "{err}");
     }
 }

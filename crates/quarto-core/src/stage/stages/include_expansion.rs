@@ -774,8 +774,10 @@ fn resolve_include_target(base_dir: &Path, project_dir: &Path, raw: &str) -> Pat
         // Normalize separators before anchoring so a Windows-authored
         // `\a\b.qmd` behaves identically everywhere.
         let normalized = raw.replace('\\', "/");
+        // lint:allow(config-path-base) — markdown space: an include target is relative to the including file, by the shortcode's own contract (bd-udrn0q47), not a YAML-declared path
         project_dir.join(normalized.trim_start_matches('/'))
     } else {
+        // lint:allow(config-path-base) — same: `base_dir` is the including file's directory, the contract's base
         base_dir.join(raw)
     }
 }
@@ -929,13 +931,13 @@ mod tests {
 
     fn make_include_paragraph(path: &str) -> Block {
         Block::Paragraph(Paragraph {
-            content: vec![Inline::Shortcode(Shortcode {
+            content: vec![Inline::Shortcode(Box::new(Shortcode {
                 is_escaped: false,
                 name: "include".to_string(),
                 positional_args: vec![ShortcodeArg::String(path.to_string())],
                 keyword_args: hashlink::LinkedHashMap::new(),
                 source_info: SourceInfo::original(FileId(0), 0, 30),
-            })],
+            }))],
             source_info: SourceInfo::original(FileId(0), 0, 30),
         })
     }
@@ -995,13 +997,13 @@ mod tests {
     #[test]
     fn extract_include_path_non_include_shortcode() {
         let block = Block::Paragraph(Paragraph {
-            content: vec![Inline::Shortcode(Shortcode {
+            content: vec![Inline::Shortcode(Box::new(Shortcode {
                 is_escaped: false,
                 name: "meta".to_string(),
                 positional_args: vec![ShortcodeArg::String("title".to_string())],
                 keyword_args: hashlink::LinkedHashMap::new(),
                 source_info: SourceInfo::for_test(),
-            })],
+            }))],
             source_info: SourceInfo::for_test(),
         });
         assert_eq!(extract_include_path(&block), None);
@@ -1016,13 +1018,13 @@ mod tests {
                     text: "some text ".to_string(),
                     source_info: SourceInfo::for_test(),
                 }),
-                Inline::Shortcode(Shortcode {
+                Inline::Shortcode(Box::new(Shortcode {
                     is_escaped: false,
                     name: "include".to_string(),
                     positional_args: vec![ShortcodeArg::String("file.qmd".to_string())],
                     keyword_args: hashlink::LinkedHashMap::new(),
                     source_info: SourceInfo::for_test(),
-                }),
+                })),
             ],
             source_info: SourceInfo::for_test(),
         });
@@ -1056,16 +1058,17 @@ mod tests {
         for (k, v) in kvs {
             attrs.insert(k.to_string(), v.to_string());
         }
-        Block::CodeBlock(quarto_pandoc_types::block::CodeBlock {
+        Block::CodeBlock(Box::new(quarto_pandoc_types::block::CodeBlock {
             attr: (
                 String::new(),
                 classes.iter().map(|c| c.to_string()).collect(),
                 attrs,
-            ),
+            )
+                .into(),
             text: text.to_string(),
             source_info: SourceInfo::for_test(),
             attr_source: quarto_pandoc_types::attr::AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Recognize on one line, for the strictness tests.
@@ -1306,7 +1309,7 @@ mod tests {
                 _template: &str,
             ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::TempDir> {
                 Ok(quarto_system_runtime::TempDir::new(PathBuf::from(
-                    "/tmp/test",
+                    "/nonexistent/q2-mock-temp-dir",
                 )))
             }
             fn exec_pipe(
@@ -1436,6 +1439,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         }
     }
 
@@ -1707,10 +1711,10 @@ mod tests {
         assert_eq!(doc.ast.blocks.len(), original_block_count);
     }
 
-    /// Trips the parser: bare apostrophe after a plural noun reads as
-    /// an unmatched closing smart quote (Q-2-10).
+    /// Trips the parser: a stray quote mark with whitespace on both
+    /// sides opens a quote that never closes (Q-2-10).
     const UNPARSEABLE_QMD: &str =
-        "This line mentions the groups' Unique IDs instead of their names.\n";
+        "This line mentions the groups ' Unique IDs instead of their names.\n";
 
     fn has_include_shortcode_block(blocks: &[Block]) -> bool {
         blocks.iter().any(|b| extract_include_path(b).is_some())

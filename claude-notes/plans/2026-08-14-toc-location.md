@@ -2,7 +2,7 @@
 title: 'toc-location option (left/right/body); unlocks banner toc-left class (bd-e2kpwy7n)'
 date: 2026-08-14
 description: 'Adds a `toc-location` option that places the table of contents on the left or in the body, porting the Quarto 1 left-sidebar layouts for both standalone pages and websites.'
-status: done  # Implemented 2026-08-14 on branch `braid/bd-e2kpwy7n-toc-location` (phases 0-4 complete; full `cargo xtask verify` passed 2026-08-14, all 14 steps including hub/WASM legs). Awaiting push approval.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in PR #534 (left/right/body toc-location; follow-ups bd-jclcm0in, bd-tqijrhsu)
 braid:
   strand: bd-e2kpwy7n
   priority: P2

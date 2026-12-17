@@ -1,0 +1,17 @@
+---
+title: Callouts with figures
+---
+
+::: {.callout-note}
+## A note with a figure
+
+A callout body with a figure.
+
+![A figure inside a callout](fig.png){#fig-in-callout}
+:::
+
+::: {.callout-warning}
+## A warning
+
+See @fig-in-callout.
+:::

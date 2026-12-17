@@ -70,7 +70,7 @@ fn render(fmt: &str) -> (TempDir, PathBuf, PathBuf) {
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let mut project = ProjectContext::discover(&dir, runtime.as_ref()).unwrap();
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string(fmt).unwrap();
+    let format = Format::resolve(fmt, &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline =
         ProjectPipeline::new(&mut project, project_type, format, fmt, &options, runtime);
@@ -116,7 +116,11 @@ fn typst_book_subdir_chapter_images_resolve() {
 fn epub_book_subdir_chapter_images_are_packaged() {
     let (_temp, _dir, out) = render("epub");
     let mut zip = ZipArchive::new(std::io::Cursor::new(std::fs::read(&out).unwrap())).unwrap();
-    let names: Vec<String> = zip.file_names().map(String::from).collect();
+    let names: Vec<String> = zip
+        .file_names()
+        .map(|n| n.expect("zip entry name should decode"))
+        .map(String::from)
+        .collect();
     let media = names.iter().filter(|n| n.contains("media/")).count();
     // Four distinct images, all with the same pixel content, so the
     // packaged count is what matters: none may be silently dropped.

@@ -64,6 +64,16 @@ pub struct CrossrefIndex {
     /// component of a section path is rendered.
     #[serde(default = "default_max_heading")]
     pub max_heading: u32,
+
+    /// The sequential chapter count of the first numbered appendix chapter,
+    /// set only on a merged book document (plan 2.1). The merge restarts
+    /// appendix numbering at 1 while `Order.section[0]` keeps counting
+    /// chapters sequentially (Decision D11), so the appendix letter is
+    /// `section[0] - appendix_start + 1`. `None` until the first numbered
+    /// appendix chapter, and always `None` for a seeded standalone chapter,
+    /// whose `section[0]` is already appendix-local.
+    #[serde(default)]
+    pub appendix_start: Option<u32>,
 }
 
 /// Q1's non-chapters cap (options.lua: `crossref.maxHeading = 7`).
@@ -82,6 +92,7 @@ impl CrossrefIndex {
             headings: Vec::new(),
             promised_ids: Vec::new(),
             max_heading: default_max_heading(),
+            appendix_start: None,
         }
     }
 
@@ -122,6 +133,15 @@ pub struct CrossrefEntry {
     /// Whether this target appears under an appendix section. The exact
     /// semantics are format- and project-specific; this is a raw flag.
     pub in_appendix: bool,
+
+    /// The chapter component of this target's display number (`"2"`, or the
+    /// appendix letter `"A"`): the live chapter, `order.section[0]`, as text.
+    /// `None` when no numbered chapter precedes the target, when
+    /// `crossref.chapters` is off, and for a seeded standalone chapter (whose
+    /// display number comes from the seed). Kept out of the wire shape;
+    /// plan 2.2 carries it to the Lua shim in the `order` table.
+    #[serde(skip)]
+    pub chapter: Option<String>,
 
     /// Source location of the original target in the authored document, kept
     /// so diagnostics (duplicate ids, unresolved refs) can point at it.
@@ -220,6 +240,7 @@ mod tests {
             },
             caption: None,
             in_appendix: false,
+            chapter: None,
             source_info: dummy_source_info(),
         };
         assert!(idx.insert(entry.clone()).is_none());
@@ -239,6 +260,7 @@ mod tests {
             },
             caption: None,
             in_appendix: false,
+            chapter: None,
             source_info: SourceInfo::original(FileId(0), src_offset, src_offset),
         };
         assert!(idx.insert(entry(10)).is_none());
@@ -260,6 +282,7 @@ mod tests {
             },
             caption: None,
             in_appendix: false,
+            chapter: None,
             source_info: dummy_source_info(),
         });
         idx.sections = vec![1, 2];

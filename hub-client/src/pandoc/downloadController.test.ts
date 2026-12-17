@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PandocRequest, ShareTree } from '@quarto/pandoc-host';
-import { DownloadController, PROGRESS_THROTTLE_MS, type DownloadDeps, type DownloadFormat, type RequestEnvelope } from './downloadController';
+import { DownloadController, PROGRESS_THROTTLE_MS, type DownloadDeps, type DownloadFormat, type DownloadStatus, type RequestEnvelope } from './downloadController';
+import { liveText, workingText } from './downloadText';
+import type { TexStatus } from '@quarto/preview-runtime/texProgress';
 import type { RunOptions, RunOutcome } from './pandocRunner';
+import type { NativeRenderOutcome } from './nativeRender';
 import type { TypstJob, TypstRunOutcome } from '../typst/typstRunner';
 
 const DOCX: DownloadFormat = { key: 'docx', label: 'Word', extension: 'docx', mime: 'application/docx' };
@@ -232,13 +235,192 @@ describe('DownloadController', () => {
   });
 
   it('uses the native executor when one is given, with the editor text', async () => {
-    const native = vi.fn(async () => ({ kind: 'ok' as const, blob: new Blob(['x']), fileName: 'server.docx', warnings: [{ kind: 'warning', title: 'w' }] }));
+    const native = vi.fn(async () => ({ kind: 'ok' as const, blob: new Blob(['x']), fileName: 'server.docx', warnings: [{ kind: 'warning', title: 'w' }], unexecutedCells: 2 }));
     const save = vi.fn();
     const controller = new DownloadController({ native, save });
     await controller.start({ path: 'a.qmd', format: DOCX, content: '# hi' });
     expect(native).toHaveBeenCalledWith({ path: 'a.qmd', format: 'docx', content: '# hi' }, expect.anything());
     expect(save).toHaveBeenCalledWith(expect.any(Blob), 'server.docx');
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'done' });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'done', unexecutedCells: 2 });
+  });
+
+  it('native forwards the click book-scope metadata, and a superseded or busy outcome is dropped or shown respectively', async () => {
+    const save = vi.fn();
+    const native = vi.fn(async (): Promise<NativeRenderOutcome> => ({ kind: 'superseded' }));
+    const controller = new DownloadController({ native, save });
+    await controller.start({ path: 'a.qmd', format: DOCX, content: '', metadata: { 'book-scope': 'chapter' } });
+    expect(native).toHaveBeenCalledWith({ path: 'a.qmd', format: 'docx', content: '', metadata: { 'book-scope': 'chapter' } }, expect.anything());
+    expect(save).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'working' });
+    native.mockResolvedValueOnce({ kind: 'busy' });
+    await controller.start({ path: 'a.qmd', format: DOCX, content: '' });
+    // Busy is a visible notice, unlike superseded (which stays silent in `working`).
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', state: 'native-error', message: expect.stringContaining('busy') });
+  });
+
+  it('a whole-book native download is named by the server and reports the book; a chapter or page is not a book', async () => {
+    const EPUB: DownloadFormat = { key: 'epub', label: 'EPUB', extension: 'epub', mime: 'application/epub+zip' };
+    const save = vi.fn();
+    const native = vi.fn(async (): Promise<NativeRenderOutcome> => ({
+      kind: 'ok', blob: new Blob(['x']), fileName: 'Small-Book.epub', warnings: [], unexecutedCells: 0, book: { chapters: 3 },
+    }));
+    const controller = new DownloadController({ native, save });
+    await controller.start({ path: 'one.qmd', format: EPUB, content: '', metadata: { 'book-scope': 'book' } });
+    expect(native).toHaveBeenCalledWith({ path: 'one.qmd', format: 'epub', content: '', metadata: { 'book-scope': 'book' } }, expect.anything());
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), 'Small-Book.epub');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'done', book: { chapters: 3 } });
+    native.mockResolvedValueOnce({ kind: 'ok', blob: new Blob(['x']), fileName: 'one.epub', warnings: [], unexecutedCells: 0 });
+    await controller.start({ path: 'one.qmd', format: EPUB, content: '', metadata: { 'book-scope': 'chapter' } });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'done', fileName: 'one.epub', book: undefined });
+  });
+
+  it('a page outside the book downloads standalone and its Q-5-41 notice is among the warnings', async () => {
+    const EPUB: DownloadFormat = { key: 'epub', label: 'EPUB', extension: 'epub', mime: 'application/epub+zip' };
+    const save = vi.fn();
+    const notice = { kind: 'info', code: 'Q-5-41', title: 'not a chapter of the book; downloaded on its own' };
+    const native = vi.fn(async (): Promise<NativeRenderOutcome> => ({ kind: 'ok', blob: new Blob(['x']), fileName: 'other.epub', warnings: [notice], unexecutedCells: 0 }));
+    const controller = new DownloadController({ native, save });
+    await controller.start({ path: 'other.qmd', format: EPUB, content: '', metadata: { 'book-scope': 'book' } });
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), 'other.epub');
+    const status = controller.getSnapshot();
+    expect(status).toMatchObject({ phase: 'done', book: undefined });
+    expect(status.phase === 'done' && status.warnings.map((w) => w.code)).toContain('Q-5-41');
+  });
+
+  it('native pdf controller hands bytes to onPdf and does not save', async () => {
+    const PDF: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+    const save = vi.fn();
+    const onPdf = vi.fn();
+    const native = vi.fn(async (): Promise<NativeRenderOutcome> => ({ kind: 'ok', blob: new Blob([new Uint8Array([37, 80])]), fileName: '', warnings: [], unexecutedCells: 1 }));
+    const controller = new DownloadController({ native, save, onPdf, overlap: true });
+    await controller.start({ path: 'a.qmd', format: PDF, content: 'x', metadata: { 'book-scope': 'chapter' } });
+    expect(save).not.toHaveBeenCalled();
+    expect(onPdf).toHaveBeenCalledTimes(1);
+    expect(Array.from(onPdf.mock.calls[0][0] as Uint8Array)).toEqual([37, 80]);
+    expect(onPdf.mock.calls[0][1]).toMatchObject({ path: 'a.qmd', fileName: 'a.pdf', seq: 1 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'done', unexecutedCells: 1 });
+  });
+
+  it('native pdf overlap: an older run that finishes after a newer one was shown is dropped', async () => {
+    const PDF: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+    const first = deferred<NativeRenderOutcome>();
+    const ok = (b: number): NativeRenderOutcome => ({ kind: 'ok', blob: new Blob([new Uint8Array([b])]), fileName: '', warnings: [], unexecutedCells: 0 });
+    const native = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(ok(2));
+    const onPdf = vi.fn();
+    const controller = new DownloadController({ native, save: vi.fn(), onPdf, overlap: true });
+    const older = controller.start({ path: 'a.qmd', format: PDF, content: 'v1' });
+    await controller.start({ path: 'a.qmd', format: PDF, content: 'v2' });
+    first.resolve(ok(1));
+    await older;
+    expect(onPdf).toHaveBeenCalledTimes(1);
+    expect(Array.from(onPdf.mock.calls[0][0] as Uint8Array)).toEqual([2]);
+  });
+
+  describe('TeX PDF progress (plan 8.7)', () => {
+    const TEX: DownloadFormat = { key: 'latex-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+    const ok = (): NativeRenderOutcome => ({ kind: 'ok', blob: new Blob([new Uint8Array([1])]), fileName: '', warnings: [], unexecutedCells: 0 });
+
+    function pollSetup(native: DownloadDeps['native']) {
+      const stop = vi.fn();
+      let push!: (s: TexStatus) => void;
+      const pollStatus = vi.fn((_path: string, onStatus: (s: TexStatus) => void) => {
+        push = onStatus;
+        return stop;
+      });
+      const controller = new DownloadController({ native, pollStatus, save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      return { controller, pollStatus, stop, push: (s: TexStatus) => push(s) };
+    }
+
+    it('the working status takes its progress from the poll, and workingText shows it', async () => {
+      const gate = deferred<NativeRenderOutcome>();
+      const { controller, pollStatus, push } = pollSetup(vi.fn(() => gate.promise));
+      const run = controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(pollStatus).toHaveBeenCalledWith('a.qmd', expect.any(Function));
+      const working = () => controller.getSnapshot() as Extract<DownloadStatus, { phase: 'working' }>;
+      expect(workingText(working())).toBe('Rendering PDF…');
+      push({ state: 'queued', reason: 'other-build' });
+      expect(working().progress).toEqual({ state: 'queued', reason: 'other-build' });
+      expect(workingText(working())).toBe('Waiting for another TeX build to finish…');
+      expect(liveText(working())).toBe('Waiting for another TeX build to finish…');
+      push({ state: 'running', progress: { event: 'installing_package', name: 'booktabs', index: 1, of: 3 } });
+      expect(workingText(working())).toBe('Installing the TeX package booktabs (1 of 3)…');
+      push({ state: 'running' });
+      expect(workingText(working())).toBe('Rendering PDF…');
+      gate.resolve(ok());
+      await run;
+    });
+
+    it('stops the poll when the render ends, fails, or is cancelled', async () => {
+      const a = pollSetup(vi.fn(async () => ok()));
+      await a.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(a.stop).toHaveBeenCalledTimes(1);
+
+      const b = pollSetup(vi.fn(async (): Promise<NativeRenderOutcome> => ({ kind: 'failed', diagnostics: [] })));
+      await b.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(b.stop).toHaveBeenCalledTimes(1);
+
+      const c = pollSetup(
+        vi.fn(async (_r: unknown, opts: { signal: AbortSignal }): Promise<NativeRenderOutcome> => {
+          await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+          return { kind: 'superseded' };
+        }),
+      );
+      const run = c.controller.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      c.controller.cancel();
+      await run;
+      expect(c.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('a superseded run (409) stops its poll, and an older run cannot write progress over a newer one', async () => {
+      const first = deferred<NativeRenderOutcome>();
+      const second = deferred<NativeRenderOutcome>();
+      const pushes: Array<(s: TexStatus) => void> = [];
+      const stops = [vi.fn(), vi.fn()];
+      const pollStatus = vi.fn((_p: string, onStatus: (s: TexStatus) => void) => {
+        pushes.push(onStatus);
+        return stops[pushes.length - 1];
+      });
+      const native = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      const controller = new DownloadController({ native, pollStatus, save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      const older = controller.start({ path: 'a.qmd', format: TEX, content: 'v1' });
+      const newer = controller.start({ path: 'a.qmd', format: TEX, content: 'v2' });
+      pushes[0]({ state: 'running', progress: { event: 'running_engine', run: 1 } });
+      expect((controller.getSnapshot() as { progress?: TexStatus }).progress).toBeUndefined();
+      pushes[1]({ state: 'running', progress: { event: 'running_engine', run: 2 } });
+      expect((controller.getSnapshot() as { progress?: TexStatus }).progress).toMatchObject({ progress: { run: 2 } });
+      first.resolve({ kind: 'superseded' });
+      await older;
+      expect(stops[0]).toHaveBeenCalledTimes(1);
+      expect(stops[1]).not.toHaveBeenCalled();
+      second.resolve(ok());
+      await newer;
+      expect(stops[1]).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not poll for a typst PDF or for a controller without a poller', async () => {
+      const TYPST: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+      const { controller, pollStatus } = pollSetup(vi.fn(async () => ok()));
+      await controller.start({ path: 'a.qmd', format: TYPST, content: 'x' });
+      expect(pollStatus).not.toHaveBeenCalled();
+      const bare = new DownloadController({ native: vi.fn(async () => ok()), save: vi.fn(), onPdf: vi.fn(), overlap: true });
+      await bare.start({ path: 'a.qmd', format: TEX, content: 'x' });
+      expect(bare.getSnapshot()).toMatchObject({ phase: 'done' });
+    });
+  });
+
+  it('an aborted native run rejects through renderNatively and ends silently', async () => {
+    const PDF: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
+    const native = vi.fn(async (_r: unknown, opts: { signal: AbortSignal }): Promise<NativeRenderOutcome> => {
+      await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      return { kind: 'superseded' };
+    });
+    const onPdf = vi.fn();
+    const controller = new DownloadController({ native, save: vi.fn(), onPdf, overlap: true });
+    const run = controller.start({ path: 'a.qmd', format: PDF, content: 'v1' });
+    controller.cancel();
+    await run;
+    expect(onPdf).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).not.toMatchObject({ phase: 'failed' });
   });
 
   it('native 422 shows the diagnostics and downloads nothing', async () => {
@@ -472,31 +654,45 @@ describe('DownloadController: whole-book downloads (R9)', () => {
       request: { stage_name: 'pandoc', json_path: '/x.json', output_path: '/project/_book/My Book.epub' } as unknown as PandocRequest,
     });
 
-  it('an ordinary start calls buildRequest exactly as before (no scope, no extra argument)', async () => {
+  it('an ordinary start calls buildRequest exactly as before (no metadata, no extra argument)', async () => {
     const { controller, buildRequest } = setup();
     await controller.start({ path: 'a.qmd', format: DOCX });
     expect(buildRequest.mock.calls[0]).toHaveLength(4);
   });
 
-  it('a book start passes scope auto, the fetched captures and a progress callback as the sixth argument', async () => {
+  it('a book start passes book-scope book, the fetched captures and a progress callback as the sixth argument', async () => {
     const fetchCaptures = vi.fn(async () => ({ byPath: { 'one.qmd': new Uint8Array([1]) }, failed: [] as string[] }));
     const buildRequest = vi.fn(async () => bookEnvelope());
     const { controller } = setup({ buildRequest, fetchCaptures });
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto', captureDocIds: { 'one.qmd': 'doc-1' } });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' }, captureDocIds: { 'one.qmd': 'doc-1' } });
     expect(fetchCaptures).toHaveBeenCalledWith({ 'one.qmd': 'doc-1' }, expect.any(AbortSignal));
     const call = buildRequest.mock.calls[0] as unknown[];
     expect(call).toHaveLength(6);
     expect(call[4]).toBeUndefined();
-    expect(call[5]).toMatchObject({ scope: 'auto', capturesByPath: { 'one.qmd': new Uint8Array([1]) }, onProgress: expect.any(Function) });
+    expect(call[5]).toMatchObject({ metadata: { 'book-scope': 'book' }, capturesByPath: { 'one.qmd': new Uint8Array([1]) }, onProgress: expect.any(Function) });
   });
 
-  it('"this chapter only" passes scope chapter and fetches no book captures', async () => {
+  it('a stale book click comes back as the page alone: no whole-book name, the Q-5-41 notice once in the warnings', async () => {
+    const notice = { kind: 'info', title: 'This page is not part of the book, so only this page was downloaded', code: 'Q-5-41' };
+    const buildRequest = vi.fn(async () => ({ ...bookEnvelope('none' as 'chapter', 3), diagnostics: [notice] }));
+    const { controller, save } = setup({ buildRequest });
+    await controller.start({ path: 'notes.qmd', format: EPUB, metadata: { 'book-scope': 'book' } });
+    expect(save.mock.calls[0][1]).toBe('notes.epub');
+    const s = controller.getSnapshot();
+    expect(s.phase).toBe('done');
+    if (s.phase === 'done') {
+      expect(s.book).toBeUndefined();
+      expect(s.warnings.filter((w) => w.code === 'Q-5-41')).toHaveLength(1);
+    }
+  });
+
+  it('"this chapter only" passes book-scope chapter and fetches no book captures', async () => {
     const fetchCaptures = vi.fn();
     const buildRequest = vi.fn(async () => bookEnvelope('chapter', 1));
     const { controller } = setup({ buildRequest, fetchCaptures });
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'chapter', captureDocIds: { 'one.qmd': 'doc-1' } });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'chapter' }, captureDocIds: { 'one.qmd': 'doc-1' } });
     expect(fetchCaptures).not.toHaveBeenCalled();
-    expect((buildRequest.mock.calls[0] as unknown[])[5]).toEqual({ scope: 'chapter' });
+    expect((buildRequest.mock.calls[0] as unknown[])[5]).toEqual({ metadata: { 'book-scope': 'chapter' } });
   });
 
   it('a chapter-alone start with a captureDocId fetches that capture and passes it as captureGzJson', async () => {
@@ -504,12 +700,12 @@ describe('DownloadController: whole-book downloads (R9)', () => {
     const fetchCaptures = vi.fn(async () => ({ byPath: { 'one.qmd': bytes }, failed: [] as string[] }));
     const buildRequest = vi.fn(async () => bookEnvelope('chapter', 1));
     const { controller } = setup({ buildRequest, fetchCaptures });
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'chapter', captureDocId: 'doc-1' });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'chapter' }, captureDocId: 'doc-1' });
     expect(fetchCaptures).toHaveBeenCalledWith({ 'one.qmd': 'doc-1' }, expect.any(AbortSignal));
-    expect((buildRequest.mock.calls[0] as unknown[])[5]).toEqual({ scope: 'chapter', captureGzJson: bytes });
+    expect((buildRequest.mock.calls[0] as unknown[])[5]).toEqual({ metadata: { 'book-scope': 'chapter' }, captureGzJson: bytes });
   });
 
-  it('an unscoped start (the preview) with a captureDocId passes captureGzJson without a scope', async () => {
+  it('an unscoped start (the preview) with a captureDocId passes captureGzJson without metadata', async () => {
     const bytes = new Uint8Array([7]);
     const fetchCaptures = vi.fn(async () => ({ byPath: { 'a.qmd': bytes }, failed: [] as string[] }));
     const { controller, buildRequest } = setup({ fetchCaptures });
@@ -531,7 +727,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
     const fetchCaptures = vi.fn(async () => ({ byPath: {}, failed: [] as string[] }));
     const buildRequest = vi.fn(async () => bookEnvelope());
     const { controller } = setup({ buildRequest, fetchCaptures });
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto', captureDocId: 'doc-1' });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' }, captureDocId: 'doc-1' });
     expect(fetchCaptures).not.toHaveBeenCalled();
   });
 
@@ -542,10 +738,10 @@ describe('DownloadController: whole-book downloads (R9)', () => {
       buildRequest,
       typst: { runner: { run: vi.fn(), listFonts }, assets: () => ({ vendoredPackages: [], fonts: [] }), datePrelude: () => '' } as unknown as DownloadDeps['typst'],
     });
-    await controller.start({ path: 'one.qmd', format: { ...DOCX, key: 'typst-pdf', extension: 'pdf' }, scope: 'auto' });
+    await controller.start({ path: 'one.qmd', format: { ...DOCX, key: 'typst-pdf', extension: 'pdf' }, metadata: { 'book-scope': 'book' } });
     const call = buildRequest.mock.calls[0] as unknown[];
     expect(call[4]).toEqual(['Lato']);
-    expect(call[5]).toMatchObject({ scope: 'auto' });
+    expect(call[5]).toMatchObject({ metadata: { 'book-scope': 'book' } });
   });
 
   it('shows "chapter i of N" while rendering, then the book summary; the file is named after the book', async () => {
@@ -562,7 +758,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
     const s = setup({ buildRequest });
     const { controller } = s;
     live.controller = controller;
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto' });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' } });
     expect(seen).toMatchObject([
       { phase: 'working', stage: 'chapter', chapter: { index: 1, total: 3, file: 'index.qmd' } },
       { phase: 'working', stage: 'chapter', chapter: { index: 2, total: 3, file: 'one.qmd' } },
@@ -574,7 +770,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
   it('a chapter-scope result is named after the active document and carries no book summary', async () => {
     const buildRequest = vi.fn(async () => bookEnvelope('chapter', 1));
     const { controller, save } = setup({ buildRequest });
-    await controller.start({ path: 'dir/one.qmd', format: EPUB, scope: 'chapter' });
+    await controller.start({ path: 'dir/one.qmd', format: EPUB, metadata: { 'book-scope': 'chapter' } });
     expect(save.mock.calls[0][1]).toBe('one.epub');
     const s = controller.getSnapshot();
     expect(s.phase === 'done' && s.book).toBeFalsy();
@@ -583,7 +779,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
   it('a chapter whose capture could not be fetched renders as source, with a note on the finished download', async () => {
     const fetchCaptures = vi.fn(async () => ({ byPath: {}, failed: ['one.qmd', 'two.qmd'] }));
     const { controller } = setup({ buildRequest: vi.fn(async () => bookEnvelope()), fetchCaptures });
-    await controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto', captureDocIds: { 'one.qmd': 'a', 'two.qmd': 'b' } });
+    await controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' }, captureDocIds: { 'one.qmd': 'a', 'two.qmd': 'b' } });
     const s = controller.getSnapshot();
     expect(s.phase).toBe('done');
     if (s.phase === 'done') expect(s.notices.join(' ')).toMatch(/2 chapters/);
@@ -594,7 +790,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
     const fetchCaptures = vi.fn(() => gate.promise);
     const buildRequest = vi.fn(async () => bookEnvelope());
     const { controller, save } = setup({ buildRequest, fetchCaptures });
-    const p = controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto', captureDocIds: { 'one.qmd': 'a' } });
+    const p = controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' }, captureDocIds: { 'one.qmd': 'a' } });
     await Promise.resolve();
     controller.cancel();
     gate.resolve({ byPath: {}, failed: [] });
@@ -612,7 +808,7 @@ describe('DownloadController: whole-book downloads (R9)', () => {
       return gate.promise;
     });
     const { controller } = setup({ buildRequest: buildRequest as unknown as DownloadDeps['buildRequest'] });
-    const first = controller.start({ path: 'one.qmd', format: EPUB, scope: 'auto' });
+    const first = controller.start({ path: 'one.qmd', format: EPUB, metadata: { 'book-scope': 'book' } });
     await Promise.resolve();
     const stale = extra;
     void controller.start({ path: 'one.qmd', format: DOCX });

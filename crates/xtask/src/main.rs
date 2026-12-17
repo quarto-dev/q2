@@ -9,19 +9,26 @@
 //! - `dev-setup`: Install required development tools (cargo-nextest, wasm-bindgen-cli)
 //! - `lint`: Run custom lint checks on the codebase
 //! - `create-worktree`: Create git worktree with CLAUDE.local.md context stub
+//! - `check-feature-sets`: `cargo check` pampa under every no-default feature set its consumers use
 //! - `braid-snapshot`: Write a backup-only `braid export` to `.braid/snapshot.jsonl`
 //! - `pandoc-check`: Check local pandoc against the pampa oracle tests
 //! - `render-corpus-diff`: Dev-only byte-identity corpus capture/diff harness
+//! - `capture-dashboard-goldens`: Dev-only capture of Quarto 1 dashboard skeletons for the dashboard corpus
 //! - `test`: Run workspace tests with platform-appropriate crate exclusions
 //! - `ts-test`: Regenerate, build, and test a tree-sitter grammar with a per-checkout grammar cache
 //! - `verify`: Run full project verification (build + tests for Rust and hub-client)
+//! - `check-noop-rebuild`: Fail if a second `cargo build --bin q2` recompiles anything
 //! - `build-all`: Fresh-clone build orchestration (npm install + hub-client + Rust workspace)
 //! - `build-trace-viewer`: Build just the trace-viewer SPA
 //! - `build-hub-client-embed`: Build the hub-client editor bundle for `q2 preview --ui editor`
 //! - `build-hub-mcp-bundle`: Build the self-contained hub MCP server bundle
-//! - `build-engine-host-bundle`: Build the committed engine-host-deno.js bundle
-//! - `build-agents-docs`: Stage the docs-site llms.txt artifacts for `q2 docs llms`
+//! - `build-engine-host-bundle`: Build the committed engine-host-node.mjs bundle
+//! - `build-ts-bundle`: Build the committed ts-bundle.mjs driver for `q2 call build-ts-extension`
+//! - `vendor-react`: Rebuild the vendored React ES modules under `resources/js/react/`
+//! - `vendored outdated`: Ask each vendored asset's upstream (per `resources/vendored.toml`) what is newer
+//! - `build-agents-docs`: Stage the rendered docs site for `q2 docs llms` and `q2 docs serve`
 //! - `stage-doc-examples`: Render `examples/manifest.yml` projects into `docs/examples/`
+//! - `seed-target`: Clone a seed checkout's `target/` into another checkout
 //! - `pull-extension-subtree`: Sync vendored extension subtrees under `resources/extension-subtrees/`
 
 mod braid_snapshot;
@@ -32,24 +39,37 @@ mod build_hub_client_embed;
 mod build_hub_mcp_bundle;
 mod build_q2_preview_spa;
 mod build_trace_viewer;
+mod build_ts_bundle;
+mod capture_dashboard_goldens;
 mod capture_import_recordings;
 mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
+mod check_feature_sets;
+mod check_noop_rebuild;
+mod check_skip_ledger;
 mod create_worktree;
 mod dev_setup;
+mod docs_offline_check;
 mod gen_math_spec;
 mod lint;
 mod node_version;
 mod pandoc_check;
 mod pull_extension_subtree;
 mod render_corpus_diff;
+mod seed_target;
+mod setup_tex_install;
+mod setup_tex_verify;
 mod stage_doc_examples;
 mod switch_task;
 mod test;
+mod tex_sandbox;
+mod tex_tools;
 mod tree_sitter;
 mod treesitter_crlf;
 mod ts_packages;
 mod util;
+mod vendor_react;
+mod vendored;
 mod verify;
 
 use anyhow::Result;
@@ -62,6 +82,24 @@ use clap::{Parser, Subcommand};
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Subcommand)]
+enum VendoredAction {
+    /// Query every `track` asset's upstream and report what is newer.
+    /// Needs the network (curl, git); keeps git history caches under
+    /// `target/vendored-cache/`.
+    Outdated {
+        /// Emit JSON (groups + one report per asset) instead of a table.
+        #[arg(long)]
+        json: bool,
+        /// Only survey this asset id.
+        #[arg(long)]
+        id: Option<String>,
+        /// Only survey assets in this group.
+        #[arg(long)]
+        group: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -111,6 +149,20 @@ enum Command {
     CreateWorktree {
         #[command(flatten)]
         args: create_worktree::Args,
+    },
+
+    /// Check pampa under every feature set a consumer builds it with after
+    /// turning its defaults off.
+    ///
+    /// The sets are derived from the consumers' manifests (via `cargo
+    /// metadata --no-deps`), so the out-of-workspace wasm crates' sets are
+    /// compiled natively on every PR instead of first in the nightly/release
+    /// wasm build (bd-yt3x1gwk). Also runs as part of `cargo xtask verify`.
+    CheckFeatureSets {
+        /// Cargo profile for the checks (CI passes `ci`, Clippy's profile,
+        /// to reuse its artifacts).
+        #[arg(long)]
+        profile: Option<String>,
     },
 
     /// Write a backup-only `braid export` snapshot to `.braid/snapshot.jsonl`.
@@ -195,7 +247,8 @@ enum Command {
     ///    (fails early; override with Q2_ALLOW_NODE_MISMATCH=1 for experiments)
     /// 1. Run custom lint checks (cargo xtask lint), hub-client lint:css, clippy
     /// 2. Check Rust formatting (cargo fmt --check)
-    /// 3. Build all Rust crates (cargo build --workspace, with -D warnings)
+    /// 3. Build all Rust crates (cargo build --workspace, with -D warnings),
+    ///    then check pampa's consumer feature sets
     /// 4. Test tree-sitter grammars (tree-sitter test)
     /// 5. Run all Rust tests (cargo nextest run --workspace, with -D warnings)
     /// 6. Build ts-packages workspaces + quarto-hub-mcp smoke check
@@ -252,10 +305,15 @@ enum Command {
         #[arg(long)]
         skip_hub_mcp_tests: bool,
 
-        /// Skip the hub-client CSS lint (npm run lint:css). Independent of
-        /// --skip-hub-build: it runs in step 1 with the other fail-fast lints.
+        /// Skip the hub-client CSS and embed-contract lints. Independent of
+        /// --skip-hub-build: they run in step 1 with the other fail-fast lints.
         #[arg(long)]
         skip_css_lint: bool,
+
+        /// Skip the quarto2 PyPI packaging tests (python3 -m unittest over
+        /// packaging/pypi/tests). They run in step 1 with the fail-fast lints.
+        #[arg(long)]
+        skip_pypi_tests: bool,
 
         /// Skip the strict claude-notes render (q2 render --strict
         /// claude-notes) that runs right after the Rust build. Also skipped
@@ -263,7 +321,13 @@ enum Command {
         #[arg(long)]
         skip_claude_notes_render: bool,
 
-        /// Include hub-client e2e tests (slower, requires browser).
+        /// Skip the check of pampa under its consumers' no-default feature
+        /// sets (cargo xtask check-feature-sets) that runs right after the
+        /// Rust build. Also skipped by --skip-rust-build.
+        #[arg(long)]
+        skip_feature_sets: bool,
+
+        /// Include hub-client and static local-editor e2e tests (slower, requires browsers).
         #[arg(long)]
         e2e: bool,
 
@@ -294,6 +358,25 @@ enum Command {
     /// result as a committed insta snapshot. Never invoked from `cargo
     /// xtask verify` or CI.
     CapturePandocGoldens {},
+
+    /// Dev-only capture of Quarto 1 dashboard skeletons for the dashboard
+    /// compatibility corpus (`crates/quarto-core/tests/fixtures/dashboard-goldens/`,
+    /// plan `2026-11-03-dashboard-format-port.md`, Phase 0).
+    ///
+    /// Renders each manifest fixture with `q1_golden = true` using a Quarto 1
+    /// `quarto`, extracts its dashboard skeleton with `quarto-output-extract`,
+    /// and writes `goldens/<name>.q1.skeleton` plus `goldens/q1-provenance.txt`.
+    /// Fixtures need R and Python where they say so; a fixture that fails to
+    /// render is reported, not fatal. Never invoked from `cargo xtask verify`
+    /// or CI.
+    CaptureDashboardGoldens {
+        /// The Quarto 1 binary to render with.
+        #[arg(long, default_value = "quarto")]
+        quarto: String,
+        /// Only capture fixtures whose manifest path contains this substring.
+        #[arg(long)]
+        only: Option<String>,
+    },
 
     /// Dev-only capture of the exact inputs of real native pandoc runs
     /// (pandoc.wasm epic, phase R0): renders each recording fixture to docx,
@@ -349,7 +432,97 @@ enum Command {
     /// `docs/examples/<entry>/`, where the docs `.embed-example-iframe`
     /// placeholders point. The staged output is generated and gitignored —
     /// regenerate with this command; never commit it. See bd-z1smhvuo.
-    StageDocExamples {},
+    StageDocExamples {
+        /// Build and render with the release-profile `q2`.
+        #[arg(long)]
+        release: bool,
+    },
+
+    /// Clone a seed checkout's `target/` into another checkout.
+    ///
+    /// Copies `target/` from a checkout that was built from scratch (the seed) using copy-on-write
+    /// file clones, and aligns source mtimes with the seed, so
+    /// the next build recompiles only what differs from the seed or embeds
+    /// files from outside its own package.
+    /// Needs APFS or a reflink-capable Linux filesystem (bd-brei3r4s).
+    SeedTarget {
+        /// The seed checkout to clone from.
+        #[arg(long, env = seed_target::SEED_ENV, value_name = "PATH")]
+        from: Option<std::path::PathBuf>,
+
+        /// The checkout to seed; defaults to the current one. Running this
+        /// from the seed with `--to` seeds a checkout before its first
+        /// build, so nothing has to be replaced.
+        #[arg(long, value_name = "PATH")]
+        to: Option<std::path::PathBuf>,
+
+        /// Delete the destination's existing build trees first.
+        #[arg(long)]
+        replace: bool,
+
+        /// Copy in full where a copy-on-write clone is not possible.
+        #[arg(long)]
+        allow_copy: bool,
+    },
+
+    /// Fail if a test skipped itself for a reason the allowlist does not permit.
+    ///
+    /// Reads the skip ledger that tests append to (`QUARTO_SKIP_LEDGER`) and
+    /// fails on any `gate=<id>` line whose id is not in the allowlist. CI runs
+    /// it after nextest.
+    CheckSkipLedger {
+        /// The ledger file (`QUARTO_SKIP_LEDGER`); a missing file is an empty ledger.
+        ledger: std::path::PathBuf,
+
+        /// An allowlist of gates whose skips are permitted. Repeat it to combine several;
+        /// the gates of every list are allowed.
+        #[arg(long, default_value = check_skip_ledger::DEFAULT_ALLOWLIST)]
+        allowlist: Vec<std::path::PathBuf>,
+    },
+
+    /// Build a disposable copy of the TeX tree for the tests that install or
+    /// remove packages, and optionally run them against it.
+    ///
+    /// With no arguments after `--`: create a copy and print `TINYTEX_DIR=` and
+    /// `TINYTEX_SANDBOX_NONCE=` lines to export. With arguments: create a copy,
+    /// run `cargo nextest run <args>` against it with `QUARTO_REQUIRE_SANDBOX=1`,
+    /// and delete it. See `dev-docs/tex.md`.
+    TexSandbox {
+        /// Leave the copy after a failing run (a passing run always deletes it).
+        #[arg(long)]
+        keep: bool,
+
+        /// Delete stale copies (a crash, or a copy that was never deleted).
+        #[arg(long)]
+        clean: bool,
+
+        /// Arguments for `cargo nextest run`.
+        #[arg(last = true)]
+        nextest_args: Vec<String>,
+    },
+
+    /// Fail if a second `cargo build --bin q2` recompiles anything.
+    ///
+    /// Guards against build scripts that are always stale (for example,
+    /// ones watching a path that does not exist), which turn every
+    /// `cargo run --bin q2` into a rebuild (bd-7xlph6ki). `cargo xtask
+    /// verify` runs this after its workspace build; CI runs it with
+    /// `--tests --profile ci`.
+    CheckNoopRebuild {
+        /// Cargo profile to build with (e.g. `ci`); defaults to `dev`.
+        #[arg(long)]
+        profile: Option<String>,
+
+        /// Check the test targets nextest builds instead of `--bin q2`.
+        #[arg(long)]
+        tests: bool,
+
+        /// `RUSTFLAGS` for both builds. Pass it here rather than in the
+        /// environment so the xtask itself is not rebuilt with them; it
+        /// must match the build that came before (CI: `-D warnings`).
+        #[arg(long, allow_hyphen_values = true)]
+        rustflags: Option<String>,
+    },
 
     /// Build just the trace-viewer SPA.
     ///
@@ -380,15 +553,21 @@ enum Command {
         table: Option<std::path::PathBuf>,
     },
 
-    /// Stage the docs-site llms.txt artifacts for `q2 docs llms`.
+    /// Stage the rendered docs site for `q2 docs llms` / `q2 docs serve`.
     ///
-    /// Renders `docs/` and copies the llms-txt output (index, per-page
-    /// `.md` companions, llms-full.txt) into `agents-docs-dist/`, which
-    /// is generated and gitignored — regenerate with this command; never
-    /// commit it. The tree is picked up on the next `cargo build --bin
-    /// q2` (via `include_dir!`); without it the binary embeds a
-    /// placeholder. See bd-hwop1zii.
-    BuildAgentsDocs {},
+    /// Renders `docs/` and copies the whole site (HTML, assets, and the
+    /// llms-txt output) plus the llms ledger into `agents-docs-dist/`,
+    /// failing if the site would need network access for its content.
+    /// The tree is generated and gitignored — regenerate with this
+    /// command; never commit it. It is picked up on the next `cargo
+    /// build --bin q2` (archived by the quarto crate's build.rs);
+    /// without it the binary embeds a placeholder. See bd-hwop1zii,
+    /// bd-x248xpyh.
+    BuildAgentsDocs {
+        /// Build and render with the release-profile `q2`.
+        #[arg(long)]
+        release: bool,
+    },
 
     /// Build just the q2-preview SPA.
     ///
@@ -413,14 +592,37 @@ enum Command {
     /// quarto-hub-mcp / quarto-sync-client / quarto-automerge-schema.
     BuildHubMcpBundle {},
 
-    /// Build the committed engine-host-deno.js bundle (Plan 1b).
+    /// Rebuild the vendored React ES modules under `resources/js/react/`
+    /// from the workspace `node_modules` (bd-react-components-a8flgldm).
+    /// Runs `build.mjs` then `check.mjs` (jsdom smoke). The files are
+    /// committed and version-pinned by the Rust test suite; run this
+    /// after bumping `react` / `react-dom`.
+    VendorReact {},
+
+    /// Vendored third-party assets registered in `resources/vendored.toml`
+    /// (bd-xm7l). The registry itself is checked offline by `lint`.
+    Vendored {
+        #[command(subcommand)]
+        action: VendoredAction,
+    },
+
+    /// Build the committed engine-host-node.mjs bundle (Plan 1b).
     ///
-    /// Produces `ts-packages/quarto-engine-host-deno/dist/engine-host-deno.js`
-    /// (esbuild, ESM, Deno-ready) — the artifact `quarto-core` embeds via
+    /// Produces `ts-packages/quarto-engine-host-node/dist/engine-host-node.mjs`
+    /// (esbuild, ESM, node24) — the artifact `quarto-core` embeds via
     /// `include_str!` in `engine/ts_process.rs`. A plain `cargo build`
-    /// does NOT refresh it; run this after changing `quarto-engine-host-deno`,
+    /// does NOT refresh it; run this after changing `quarto-engine-host-node`,
     /// `@quarto/api`, or `@quarto/types` sources.
     BuildEngineHostBundle {},
+
+    /// Build the committed ts-bundle driver (`q2 call build-ts-extension`).
+    ///
+    /// Produces `ts-packages/quarto-ts-bundle/dist/ts-bundle.mjs` (rollup +
+    /// plugins + wasm in one ESM file) — the artifact `quarto-core` embeds via
+    /// `include_str!` in `extension/build.rs` and pipes to `node -`. A plain
+    /// `cargo build` does NOT refresh it; run this after changing
+    /// `quarto-ts-bundle`.
+    BuildTsBundle {},
 
     /// Fresh-clone build orchestration.
     ///
@@ -433,8 +635,9 @@ enum Command {
     /// 4. trace-viewer build (if present; Phase 4.3+)
     /// 5. q2-preview-spa build (if present; q2-preview Phase A.4)
     /// 6. hub MCP bundle (q2-mcp embed artifact; bd-81cfshmw)
-    /// 7. engine-host-deno bundle (quarto-core embed artifact; Plan 1b)
-    /// 8. cargo build --workspace
+    /// 7. engine-host-node bundle (quarto-core embed artifact; Plan 1b)
+    /// 8. ts-bundle driver (quarto-core embed artifact for build-ts-extension)
+    /// 9. cargo build --workspace
     BuildAll {
         /// Skip `npm install`.
         #[arg(long)]
@@ -460,9 +663,13 @@ enum Command {
         #[arg(long)]
         skip_hub_mcp_bundle: bool,
 
-        /// Skip the engine-host-deno bundle build.
+        /// Skip the engine-host-node bundle build.
         #[arg(long)]
         skip_engine_host_bundle: bool,
+
+        /// Skip the ts-bundle driver build.
+        #[arg(long)]
+        skip_ts_bundle: bool,
 
         /// Skip the Rust workspace build.
         #[arg(long)]
@@ -490,6 +697,7 @@ fn main() -> Result<()> {
         }
         Command::CreateWorktree { args } => create_worktree::run(args),
         Command::BraidSnapshot {} => braid_snapshot::run(),
+        Command::CheckFeatureSets { profile } => check_feature_sets::run(profile.as_deref()),
         Command::SwitchTask {
             beads_id,
             from,
@@ -535,7 +743,9 @@ fn main() -> Result<()> {
             skip_q2_preview_spa_build,
             skip_hub_mcp_tests,
             skip_css_lint,
+            skip_pypi_tests,
             skip_claude_notes_render,
+            skip_feature_sets,
             e2e,
             no_deny_warnings,
         } => {
@@ -553,7 +763,9 @@ fn main() -> Result<()> {
                 skip_q2_preview_spa_build,
                 skip_hub_mcp_tests,
                 skip_css_lint,
+                skip_pypi_tests,
                 skip_claude_notes_render,
+                skip_feature_sets,
                 include_e2e: e2e,
                 no_deny_warnings,
             };
@@ -561,6 +773,9 @@ fn main() -> Result<()> {
         }
         Command::PandocCheck {} => pandoc_check::run(),
         Command::CapturePandocGoldens {} => capture_pandoc_goldens::run(),
+        Command::CaptureDashboardGoldens { quarto, only } => {
+            capture_dashboard_goldens::run(&capture_dashboard_goldens::Options { quarto, only })
+        }
         Command::CapturePandocRecordings {} => capture_pandoc_recordings::run(),
         Command::CaptureImportRecordings { action } => {
             capture_import_recordings::run(matches!(action, Some(CaptureImportAction::Generate)))
@@ -568,8 +783,36 @@ fn main() -> Result<()> {
         Command::RenderCorpusDiff { base, corpus, keep } => {
             render_corpus_diff::run(render_corpus_diff::Args { base, corpus, keep })
         }
-        Command::BuildAgentsDocs {} => build_agents_docs::run(),
-        Command::StageDocExamples {} => stage_doc_examples::run(),
+        Command::BuildAgentsDocs { release } => build_agents_docs::run(release),
+        Command::StageDocExamples { release } => stage_doc_examples::run(release),
+        Command::SeedTarget {
+            from,
+            to,
+            replace,
+            allow_copy,
+        } => seed_target::run(seed_target::Args {
+            from,
+            to,
+            replace,
+            allow_copy,
+        }),
+        Command::CheckNoopRebuild {
+            profile,
+            tests,
+            rustflags,
+        } => check_noop_rebuild::run(profile.as_deref(), tests, rustflags.as_deref()),
+        Command::CheckSkipLedger { ledger, allowlist } => {
+            check_skip_ledger::run(&ledger, &allowlist)
+        }
+        Command::TexSandbox {
+            keep,
+            clean,
+            nextest_args,
+        } => tex_sandbox::run(tex_sandbox::Args {
+            keep,
+            clean,
+            nextest_args,
+        }),
         Command::BuildTraceViewer {} => build_trace_viewer::run(),
         Command::PullExtensionSubtree { name, table } => {
             pull_extension_subtree::run(pull_extension_subtree::Args { name, table })
@@ -577,7 +820,12 @@ fn main() -> Result<()> {
         Command::BuildQ2PreviewSpa {} => build_q2_preview_spa::run(),
         Command::BuildHubClientEmbed {} => build_hub_client_embed::run(),
         Command::BuildHubMcpBundle {} => build_hub_mcp_bundle::run(),
+        Command::VendorReact {} => vendor_react::run(),
+        Command::Vendored {
+            action: VendoredAction::Outdated { json, id, group },
+        } => vendored::outdated::run(vendored::outdated::Args { json, id, group }),
         Command::BuildEngineHostBundle {} => build_engine_host_bundle::run(),
+        Command::BuildTsBundle {} => build_ts_bundle::run(),
         Command::BuildAll {
             skip_npm_install,
             skip_ts_packages_build,
@@ -586,6 +834,7 @@ fn main() -> Result<()> {
             skip_q2_preview_spa_build,
             skip_hub_mcp_bundle,
             skip_engine_host_bundle,
+            skip_ts_bundle,
             skip_rust_build,
             skip_agents_docs,
             release,
@@ -599,6 +848,7 @@ fn main() -> Result<()> {
                 skip_q2_preview_spa_build,
                 skip_hub_mcp_bundle,
                 skip_engine_host_bundle,
+                skip_ts_bundle,
                 skip_rust_build,
                 release,
             };

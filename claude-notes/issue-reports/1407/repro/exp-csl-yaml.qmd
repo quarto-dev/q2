@@ -1,0 +1,6 @@
+---
+title: "CSL YAML bibliography"
+bibliography: refs.yaml
+---
+
+Cites @yamlref.

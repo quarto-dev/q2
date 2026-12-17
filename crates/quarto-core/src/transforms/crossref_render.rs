@@ -38,7 +38,7 @@
 //! a format-specific pipeline.
 
 use quarto_pandoc_types::attr::{Attr, AttrSourceInfo, TargetSourceInfo};
-use quarto_pandoc_types::block::{Block, Blocks, Div, Figure, Header};
+use quarto_pandoc_types::block::{Block, Blocks, Div, Figure, Header, Paragraph, Plain};
 use quarto_pandoc_types::caption::Caption;
 use quarto_pandoc_types::custom::{CustomNode, Slot};
 use quarto_pandoc_types::inline::{Inline, Inlines, Link, Space, Span, Str};
@@ -95,6 +95,7 @@ impl AstTransform for CrossrefRenderTransform {
             .unwrap_or(false);
         let max_heading = ctx.crossref_index.as_ref().map_or(7, |i| i.max_heading);
         let mut fs = FloatState {
+            meta: ast.meta.clone(),
             html_float_dom: ctx.format.identifier.is_html_based(),
             used_ids: collect_document_ids(&ast.blocks),
             chapters,
@@ -102,8 +103,93 @@ impl AstTransform for CrossrefRenderTransform {
             chapter_seed: ctx.chapter_seed,
         };
         render_blocks(&mut ast.blocks, terms.as_ref(), &mut fs);
+        // Revealjs is left out: `reveal-auto-stretch` runs after this pass
+        // and reads a slide's lone image as a bare paragraph, which a
+        // figure wrapper would hide from it.
+        if fs.html_float_dom && !crate::format::is_revealjs_target(&ctx.format.target_format) {
+            wrap_aligned_lone_images(&mut ast.blocks);
+        }
         Ok(())
     }
+}
+
+/// Q1 `render_html_fixups` (`quarto-post/html.lua`, `Para`): a paragraph
+/// whose only inline is an image, or a link (e.g. a lightbox) around
+/// only an image, is wrapped in a figure when that image is aligned.
+/// Without the wrapper an uncaptioned `![](x.png){fig-align="center"}`
+/// stays inline and the alignment has no effect.
+///
+/// The shape matches a standalone captioned figure's,
+/// `Div(.quarto-figure .quarto-figure-<align>) > Figure`, except that the
+/// image keeps its paragraph (Q1's `<figure><p><img></p></figure>`) and
+/// there is no caption. The theme's `.quarto-figure-<align> > figure > p`
+/// rules do the aligning.
+///
+/// Runs after floats are rendered, so a float's image has already
+/// given up its `fig-align` to the float's own wrapper.
+fn wrap_aligned_lone_images(blocks: &mut Blocks) {
+    crate::ast_walk::for_each_block_list_mut(blocks, &mut |list| {
+        for block in list.iter_mut() {
+            let Block::Paragraph(p) = block else {
+                continue;
+            };
+            let Some(classes) = take_lone_image_alignment(&mut p.content) else {
+                continue;
+            };
+            let source_info = p.source_info.clone();
+            let para = std::mem::replace(
+                block,
+                Block::Plain(Plain {
+                    content: Vec::new(),
+                    source_info: source_info.clone(),
+                }),
+            );
+            let figure = Block::Figure(Box::new(Figure {
+                attr: (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
+                caption: Caption {
+                    short: None,
+                    long: None,
+                    source_info: source_info.clone(),
+                },
+                content: vec![para],
+                source_info: source_info.clone(),
+                attr_source: AttrSourceInfo::empty(),
+            }));
+            *block = Block::Div(Box::new(Div {
+                attr: (String::new(), classes, hashlink::LinkedHashMap::new()).into(),
+                content: vec![figure],
+                source_info,
+                attr_source: AttrSourceInfo::empty(),
+            }));
+        }
+    });
+}
+
+/// The wrapper classes for a paragraph that is a lone, aligned image —
+/// Q1's `needs_forward_align` / `forward_align`. `fig-align` becomes
+/// `quarto-figure quarto-figure-<align>` and is stripped from the image;
+/// `quarto-figure*` classes already on the image are copied over as well.
+/// `None` when the paragraph is not that shape or the image is not aligned.
+fn take_lone_image_alignment(content: &mut Inlines) -> Option<Vec<String>> {
+    let img = match content.as_mut_slice() {
+        [Inline::Image(img)] => img,
+        [Inline::Link(link)] => match link.content.as_mut_slice() {
+            [Inline::Image(img)] => img,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let mut classes = Vec::new();
+    if let Some(align) = img.attr.2.remove("fig-align") {
+        classes.push("quarto-figure".to_string());
+        classes.push(format!("quarto-figure-{align}"));
+    }
+    for c in &img.attr.1 {
+        if c.starts_with("quarto-figure") && !classes.contains(c) {
+            classes.push(c.clone());
+        }
+    }
+    (!classes.is_empty()).then_some(classes)
 }
 
 fn render_blocks(blocks: &mut Blocks, terms: Option<&LanguageTerms>, fs: &mut FloatState) {
@@ -178,7 +264,7 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
             let replacement = render_theorem(take_custom_node(node), fs);
             *block = replacement;
         } else if node.type_name == PROOF {
-            let replacement = render_proof(take_custom_node(node), terms);
+            let replacement = render_proof(take_custom_node(node), terms, fs);
             *block = replacement;
         }
     }
@@ -196,16 +282,16 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
         if needs_wrap {
             let Block::Figure(f) = std::mem::replace(
                 block,
-                Block::Div(Div {
-                    attr: (String::new(), Vec::new(), hashlink::LinkedHashMap::new()),
+                Block::Div(Box::new(Div {
+                    attr: (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
                     content: Vec::new(),
                     source_info: SourceInfo::generated(quarto_source_map::By::unknown()),
                     attr_source: AttrSourceInfo::empty(),
-                }),
+                })),
             ) else {
                 unreachable!("guarded by needs_wrap");
             };
-            *block = wrap_standalone_figure(f);
+            *block = wrap_standalone_figure(*f);
         }
     }
 }
@@ -215,46 +301,34 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
 /// `number-sections`/`number-depth`) gets that number prepended as
 /// `Span(Str(number), class="header-section-number")` + Space — inert
 /// wherever the kv wasn't stashed. A level-1 heading in an appendix
-/// chapter gets Q1's "Appendix A —" shape instead of a bare number
-/// (`appendix-title`/`appendix-delim` crossref options; hardcoded English
-/// defaults, no crossref-option indirection per the plan).
+/// chapter gets Q1's "Appendix A —" shape instead of a bare number; the
+/// wording (`crossref.appendix-title`/`appendix-delim`, else the `apx`
+/// term, else English) is built by `docx_heading_numbers::appendix_prefix`.
 fn inject_header_number(h: &mut Header, terms: Option<&LanguageTerms>, fs: &FloatState) {
     let Some(number) = h.attr.2.get("number").cloned() else {
         return;
     };
     let source_info = h.source_info.clone();
-    let number_span = Inline::Span(Span {
+    let number_span = Inline::Span(Box::new(Span {
         attr: (
             String::new(),
             vec!["header-section-number".to_string()],
             hashlink::LinkedHashMap::new(),
-        ),
+        )
+            .into(),
         content: vec![Inline::Str(Str {
             text: number,
             source_info: source_info.clone(),
         })],
         source_info: source_info.clone(),
         attr_source: AttrSourceInfo::empty(),
-    });
-    let mut prefix = if h.level == 1 && fs.chapter_seed.as_ref().is_some_and(|s| s.is_appendix) {
-        let title = terms
-            .and_then(|t| t.crossref_prefix("apx"))
-            .map_or_else(|| "Appendix".to_string(), str::to_string);
-        vec![
-            Inline::Str(Str {
-                text: title,
-                source_info: source_info.clone(),
-            }),
-            Inline::Space(Space {
-                source_info: source_info.clone(),
-            }),
-            number_span,
-            Inline::Str(Str {
-                text: " —".to_string(),
-                source_info: source_info.clone(),
-            }),
-            Inline::Space(Space { source_info }),
-        ]
+    }));
+    // The appendix state is per heading: a seeded standalone chapter has it
+    // on its seed, a merged book on the heading's own stamp (plan 2.1).
+    let appendix = fs.chapter_seed.as_ref().is_some_and(|s| s.is_appendix)
+        || h.attr.2.contains_key("quarto-book-item-appendix");
+    let mut prefix = if h.level == 1 && appendix {
+        super::docx_heading_numbers::appendix_prefix(&fs.meta, terms, number_span, &source_info)
     } else {
         vec![number_span, Inline::Space(Space { source_info })]
     };
@@ -275,6 +349,24 @@ fn wrap_standalone_figure(mut f: Figure) -> Block {
         ),
         None => ("center".to_string(), None, Vec::new()),
     };
+    // Q1 `htmlImageFigure` puts the image in a Para (`<figure><p><img>`);
+    // the theme's `.quarto-figure-<align> > figure > p` rule aligns it
+    // (GH #1500). A captioned `![cap](img)` arrives as a lone Plain.
+    if let [Block::Plain(p)] = f.content.as_mut_slice()
+        && match p.content.as_slice() {
+            [Inline::Image(_)] => true,
+            [Inline::Link(l)] => matches!(l.content.as_slice(), [Inline::Image(_)]),
+            _ => false,
+        }
+    {
+        let Block::Plain(p) = f.content.remove(0) else {
+            unreachable!("matched above");
+        };
+        f.content.push(Block::Paragraph(Paragraph {
+            content: p.content,
+            source_info: p.source_info,
+        }));
+    }
     let id = std::mem::take(&mut f.attr.0);
     let mut classes = vec![
         "quarto-figure".to_string(),
@@ -290,12 +382,12 @@ fn wrap_standalone_figure(mut f: Figure) -> Block {
         kvs.insert("style".to_string(), style);
     }
     let source_info = f.source_info.clone();
-    Block::Div(Div {
-        attr: (id, classes, kvs),
-        content: vec![Block::Figure(f)],
+    Block::Div(Box::new(Div {
+        attr: (id, classes, kvs).into(),
+        content: vec![Block::Figure(Box::new(f))],
         source_info,
         attr_source: AttrSourceInfo::empty(),
-    })
+    }))
 }
 
 /// Swap out a `CustomNode` in place with a placeholder, returning the
@@ -307,7 +399,7 @@ fn take_custom_node(node: &mut CustomNode) -> CustomNode {
         node,
         CustomNode::new(
             "_placeholder",
-            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()),
+            (String::new(), Vec::new(), hashlink::LinkedHashMap::new()).into(),
             node.source_info.clone(),
         ),
     )
@@ -360,6 +452,9 @@ fn render_inline(inline: &mut Inline, terms: Option<&LanguageTerms>, fs: &mut Fl
 
 /// Traversal state for float rendering (bd-hcp8m3ve).
 struct FloatState {
+    /// The document metadata, for the appendix wording options
+    /// (`crossref.appendix-title`/`appendix-delim`).
+    meta: quarto_pandoc_types::ConfigValue,
     /// HTML-family output → emit the Q1-verbatim float DOM shape
     /// (see `claude-notes/designs/float-layout-class-taxonomy.md`).
     html_float_dom: bool,
@@ -383,31 +478,67 @@ struct FloatState {
     chapter_seed: Option<crate::render::ChapterSeed>,
 }
 
-/// Compose a crossref *display* number from the flat per-type counter and
-/// the per-file chapter seed (book-projects P4).
+/// `crossref.chapters` from document metadata (default off).
+pub(crate) fn crossref_chapters(meta: &quarto_pandoc_types::ConfigValue) -> bool {
+    meta.get("crossref")
+        .and_then(|c| c.get("chapters"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// Read the entry's [`Order`] back from a node's `plain_data.order`
+/// (written by `CrossrefIndexTransform`); `None` when the node was never
+/// indexed (for example a duplicate id).
+pub(crate) fn plain_order(plain_data: &serde_json::Value) -> Option<crate::crossref::index::Order> {
+    let order = plain_data.get("order")?;
+    let n = u32::try_from(order.get("order")?.as_u64()?).ok()?;
+    let section = order
+        .get("section")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(crate::crossref::index::Order { section, order: n })
+}
+
+/// Compose a crossref *display* number from an entry's [`Order`].
 ///
-/// `None` → today's exact bare `"{order}"` (non-book renders, byte-for-byte);
-/// `Some(seed)` → `"{chapter}.{order}"`, with the chapter component a letter
-/// when the seed is an appendix seed — the same letter conversion the
-/// `@sec-` presentation path uses
-/// ([`format_chapter_index`], Q1's `formatChapterIndex`).
+/// Without chapter numbering (`chapters` off and no seed) this is the bare
+/// per-type counter. With it, the number is `{chapter}.{order}`, where the
+/// chapter is the *live* chapter, `order.section[0]`: each numbered level-1
+/// heading advances it and (in `CrossrefIndexTransform`) restarts the
+/// counters, as Quarto 1 does (`crossref/format.lua`, `sections.lua`).
 ///
-/// This is the display-side half of chapter-local numbering: the counter
-/// (`order.order`) keeps counting flat across the whole chapter file; only
-/// the *presented* number is chapter-scoped. Matches Q1, where the Lua
-/// `order` counter is flat and `file.bookItemNumber` supplies the chapter
-/// prefix at display time.
+/// A [`ChapterSeed`](crate::render::ChapterSeed) implies chapters mode and
+/// supplies the chapter number for the part of a chapter file that precedes
+/// its first numbered heading: the index starts a non-lifted chapter `n` at
+/// `sections = [n - 1]`, so `section[0] == n - 1` means "before the
+/// chapter's own heading" and prints `n`. `section[0] == 0` is Quarto 1's
+/// "no chapter" (`format.lua:144-145`): bare order without a seed, the
+/// seed's chapter with one. An appendix seed prints chapter letters.
 pub(crate) fn format_crossref_number(
-    order: u32,
+    order: &crate::crossref::index::Order,
+    chapters: bool,
     chapter_seed: Option<&crate::render::ChapterSeed>,
 ) -> String {
-    match chapter_seed {
-        None => order.to_string(),
-        Some(seed) => format!(
-            "{}.{order}",
-            format_chapter_index(seed.chapter_number, seed.is_appendix)
-        ),
+    if !chapters && chapter_seed.is_none() {
+        return order.order.to_string();
     }
+    let live = order.section.first().copied().unwrap_or(0);
+    let chapter = match chapter_seed {
+        Some(seed) if live == 0 || live + 1 == seed.chapter_number => seed.chapter_number,
+        _ if live == 0 => return order.order.to_string(),
+        _ => live,
+    };
+    let appendix = chapter_seed.is_some_and(|s| s.is_appendix);
+    format!(
+        "{}.{}",
+        format_chapter_index(chapter, appendix, None),
+        order.order
+    )
 }
 
 /// Collect every element id in the document (block and inline attrs).
@@ -533,7 +664,8 @@ struct HarvestedFigureAttrs {
 
 /// Find the float's first image (not descending into tables — Q1 #7727)
 /// and harvest alignment/style/forwardable classes from it, stripping
-/// `fig-align` and `style` from the image itself.
+/// `fig-align` and `style` from the image itself. A mermaid code block
+/// met first counts as the image, for its `fig-align` only.
 fn harvest_figure_attrs(blocks: &mut Blocks) -> Option<HarvestedFigureAttrs> {
     fn from_image(img: &mut quarto_pandoc_types::inline::Image) -> HarvestedFigureAttrs {
         let align = img.attr.2.remove("fig-align");
@@ -568,6 +700,18 @@ fn harvest_figure_attrs(blocks: &mut Blocks) -> Option<HarvestedFigureAttrs> {
     for block in blocks {
         match block {
             Block::Table(_) => continue,
+            // A mermaid diagram carries its cell's `fig-align` as a code
+            // block attribute (`codeblock_shorthand`, bd-2pmjmjmj) — the
+            // diagram's stand-in for an image's own `fig-align`.
+            // A Graphviz (`dot`) diagram carries it the same way
+            // (bd-ijlapt70).
+            Block::CodeBlock(cb) if cb.attr.1.iter().any(|c| c == "mermaid" || c == "dot") => {
+                return Some(HarvestedFigureAttrs {
+                    align: cb.attr.2.remove("fig-align"),
+                    style: None,
+                    forwarded_classes: Vec::new(),
+                });
+            }
             Block::Paragraph(p) => {
                 if let Some(h) = scan_inlines(&mut p.content) {
                     return Some(h);
@@ -642,12 +786,7 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
 
@@ -670,7 +809,9 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
     let numbered_caption = prefix_caption(
         caption_long.clone(),
         &kind,
-        number.map(|n| format_crossref_number(n, fs.chapter_seed.as_ref())),
+        number
+            .as_ref()
+            .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref())),
     );
 
     // Only genuine float kinds get the Q1 float DOM. FloatRefTarget nodes
@@ -724,13 +865,14 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
             None => ("center".to_string(), None, Vec::new()),
         };
 
-        // Caption location: attr-level `cap-location` / `<ref>-cap-location`
-        // (metadata-level configuration lands with the cap-location feature).
-        let (_id0, mut user_classes, mut user_kvs) = node.attr;
+        // Caption location: attr-level `cap-location` / `<ref>-cap-location`,
+        // else Q1's per-category default (metadata-level configuration lands
+        // with the cap-location feature).
+        let (_id0, mut user_classes, mut user_kvs) = node.attr.into_tuple();
         let caption_location = user_kvs
             .remove("cap-location")
             .or_else(|| user_kvs.remove(&format!("{ref_type}-cap-location")))
-            .unwrap_or_else(|| "bottom".to_string());
+            .unwrap_or_else(|| default_caption_location(&ref_type).to_string());
 
         // Listings hard-code left alignment and a `listing` class (Q1 #9724).
         let is_listing = ref_type == "lst";
@@ -746,7 +888,10 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         // every other float caption (the sugar transform's slot contract),
         // so the writer emits bare inlines inside <figcaption>.
         let final_caption = if is_uncaptioned {
-            let label = match number {
+            let label = match number
+                .as_ref()
+                .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref()))
+            {
                 // `\u{a0}` between kind and number, matching Q1's
                 // titlePrefix (`nbspString()` before the number).
                 Some(n) => format!("{kind}\u{a0}{n}"),
@@ -767,12 +912,12 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         let mut wrapper_kvs: hashlink::LinkedHashMap<String, String> =
             hashlink::LinkedHashMap::new();
         wrapper_kvs.insert("aria-describedby".to_string(), caption_id.clone());
-        let content_wrapper = Block::Div(Div {
-            attr: (String::new(), Vec::new(), wrapper_kvs),
+        let content_wrapper = Block::Div(Box::new(Div {
+            attr: (String::new(), Vec::new(), wrapper_kvs).into(),
             content,
             source_info: source_info.clone(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
 
         // Inner <figure>: quarto-float + quarto-float-<ref>, and the
         // data-qf-* kvs both writers use to synthesize the <figcaption>.
@@ -786,7 +931,7 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         if is_uncaptioned {
             fig_kvs.insert("data-qf-uncaptioned".to_string(), "1".to_string());
         }
-        let figure = Block::Figure(Figure {
+        let figure = Block::Figure(Box::new(Figure {
             attr: (
                 String::new(),
                 vec![
@@ -794,7 +939,8 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
                     format!("quarto-float-{ref_type}"),
                 ],
                 fig_kvs,
-            ),
+            )
+                .into(),
             caption: Caption {
                 short: caption_short,
                 long: Some(final_caption),
@@ -803,7 +949,7 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
             content: vec![content_wrapper],
             source_info: source_info.clone(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
 
         // Outer div: user classes + the Q1 taxonomy + forwarded classes.
         user_classes.extend([
@@ -819,18 +965,18 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
         if let Some(style) = style {
             user_kvs.insert("style".to_string(), style);
         }
-        return Block::Div(Div {
-            attr: (identifier, user_classes, user_kvs),
+        return Block::Div(Box::new(Div {
+            attr: (identifier, user_classes, user_kvs).into(),
             content: vec![figure],
             source_info,
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
     }
 
     if ref_type == "fig" {
         // Prefer Pandoc's native Figure so the HTML writer emits
         // `<figure><figcaption>...</figcaption></figure>` with the id.
-        Block::Figure(Figure {
+        Block::Figure(Box::new(Figure {
             attr: node.attr,
             caption: Caption {
                 short: caption_short,
@@ -840,7 +986,7 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
             content,
             source_info,
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     } else {
         // Div wrapper: content + numbered-caption paragraph.
         let mut body = content;
@@ -848,12 +994,12 @@ fn render_float_ref_target(node: CustomNode, fs: &mut FloatState) -> Block {
             body.extend(numbered_caption);
         }
         let _ = identifier; // id is on node.attr already
-        Block::Div(Div {
+        Block::Div(Box::new(Div {
             attr: node.attr,
             content: body,
             source_info,
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 }
 
@@ -898,12 +1044,7 @@ fn render_theorem(node: CustomNode, fs: &FloatState) -> Block {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
     let mut attr = node.attr;
@@ -930,7 +1071,9 @@ fn render_theorem(node: CustomNode, fs: &FloatState) -> Block {
 
     let label = theorem_label_inlines(
         &kind,
-        number.map(|n| format_crossref_number(n, fs.chapter_seed.as_ref())),
+        number
+            .as_ref()
+            .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref())),
         title.as_deref(),
         source_info.clone(),
     );
@@ -941,12 +1084,12 @@ fn render_theorem(node: CustomNode, fs: &FloatState) -> Block {
     let content = ensure_leading_paragraph_nbsp(content, source_info.clone());
     let body = prepend_theorem_label(content, label, source_info.clone());
 
-    Block::Div(Div {
+    Block::Div(Box::new(Div {
         attr,
         content: body,
         source_info,
         attr_source: AttrSourceInfo::empty(),
-    })
+    }))
 }
 
 /// Map a theorem ref-type prefix to its Q1 env name (which doubles as
@@ -1048,16 +1191,17 @@ fn theorem_label_inlines(
         content: strong_content,
         source_info: source_info.clone(),
     });
-    let span = Inline::Span(Span {
+    let span = Inline::Span(Box::new(Span {
         attr: (
             String::new(),
             vec!["theorem-title".to_string()],
             hashlink::LinkedHashMap::new(),
-        ),
+        )
+            .into(),
         content: vec![strong],
         source_info: source_info.clone(),
         attr_source: AttrSourceInfo::empty(),
-    });
+    }));
 
     vec![
         span,
@@ -1089,29 +1233,56 @@ fn prepend_theorem_label(mut content: Blocks, label: Inlines, source_info: Sourc
     }
 }
 
-/// Convert a Proof custom node into a `Div` with an italicized
-/// "Proof." prefix (or the user's title).
-///
-/// Shape:
+/// Convert a Proof custom node (a proof, remark or solution) into Q1's
+/// HTML shape (`customnodes/proof.lua`, the non-LaTeX/Typst/JATS branch):
 ///
 /// ```html
-/// <div class="proof">
-///   <p><em>Proof.</em> First body...</p>
+/// <div id="rem-a" class="proof remark">
+///   <p><span class="proof-title"><em>Remark 1</em> (Name). </span>First body...</p>
 ///   <p>Second body...</p>
 /// </div>
 /// ```
 ///
-/// Proofs never carry a number. The id (if any) flows through on the
-/// Div's `id` attribute so anchor links still work.
-fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
+/// The label word is the `environment-<type>-title` term ("Proof" →
+/// "Demostración", …). The number appears only on a block the indexer
+/// numbered (a `rem-`/`sol-` id); ` (Name)` only with a title. When the
+/// body does not start with a non-empty paragraph the label gets a
+/// paragraph of its own, as in Q1. The id (if any) stays on the Div so
+/// anchor links work.
+fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>, fs: &FloatState) -> Block {
     let source_info = node.source_info.clone();
+    let str_ = |text: &str| {
+        Inline::Str(Str {
+            text: text.to_string(),
+            source_info: source_info.clone(),
+        })
+    };
+    let space = || {
+        Inline::Space(Space {
+            source_info: source_info.clone(),
+        })
+    };
+
+    let proof_type = node
+        .plain_data
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("proof")
+        .to_string();
+    let number = plain_order(&node.plain_data)
+        .map(|o| format_crossref_number(&o, fs.chapters, fs.chapter_seed.as_ref()));
+
+    // Classes: the author's, then `proof`, then the type (Q1 inserts
+    // `proof` for remarks/solutions and the type's own name for all).
     let mut attr = node.attr;
-    if !attr.1.iter().any(|c| c == "proof") {
-        attr.1.push("proof".to_string());
+    attr.1.retain(|c| c != "proof" && *c != proof_type);
+    attr.1.push("proof".to_string());
+    if proof_type != "proof" {
+        attr.1.push(proof_type.clone());
     }
 
     let mut slots = node.slots;
-    let content: Blocks = match slots.remove("content") {
+    let mut content: Blocks = match slots.remove("content") {
         Some(Slot::Blocks(bs)) => bs,
         _ => Vec::new(),
     };
@@ -1120,48 +1291,58 @@ fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
         _ => None,
     };
 
-    // Build the italic label: "*Proof.* " or "*Custom title.* ".
-    let mut em_content: Inlines = match title {
-        Some(t) => {
-            let mut inlines = t;
-            inlines.push(Inline::Str(Str {
-                text: ".".to_string(),
-                source_info: source_info.clone(),
-            }));
-            inlines
-        }
-        None => {
-            // `environment-proof-title` term ("Proof" → "Demostración", …);
-            // the trailing period matches Q1's proof label shape.
-            let proof_title = terms
-                .and_then(|t| t.get("environment-proof-title"))
-                .unwrap_or("Proof");
-            vec![Inline::Str(Str {
-                text: format!("{proof_title}."),
-                source_info: source_info.clone(),
-            })]
-        }
-    };
-    // Make the label italic via Emph.
-    let label: Inlines = vec![
-        Inline::Emph(quarto_pandoc_types::inline::Emph {
-            content: std::mem::take(&mut em_content),
-            source_info: source_info.clone(),
-        }),
-        Inline::Str(Str {
-            text: " ".to_string(),
-            source_info: source_info.clone(),
-        }),
-    ];
+    let env_title = terms
+        .and_then(|t| t.get(&format!("environment-{proof_type}-title")))
+        .unwrap_or(crate::transforms::proof::english_label(&proof_type))
+        .to_string();
+    let mut em_content = vec![str_(&env_title)];
+    if let Some(n) = number {
+        em_content.push(space());
+        em_content.push(str_(&n));
+    }
+    let mut span_content = vec![Inline::Emph(quarto_pandoc_types::inline::Emph {
+        content: em_content,
+        source_info: source_info.clone(),
+    })];
+    if let Some(t) = title {
+        span_content.push(space());
+        span_content.push(str_("("));
+        span_content.extend(t);
+        span_content.push(str_(")"));
+    }
+    span_content.push(str_("."));
+    span_content.push(space());
+    let label = Inline::Span(Box::new(Span {
+        attr: (
+            String::new(),
+            vec!["proof-title".to_string()],
+            hashlink::LinkedHashMap::new(),
+        )
+            .into(),
+        content: span_content,
+        source_info: source_info.clone(),
+        attr_source: AttrSourceInfo::empty(),
+    }));
 
-    let body = prepend_theorem_label(content, label, source_info.clone());
+    match content.first_mut() {
+        Some(Block::Paragraph(first)) if !first.content.is_empty() => {
+            first.content.insert(0, label);
+        }
+        _ => content.insert(
+            0,
+            Block::Paragraph(quarto_pandoc_types::block::Paragraph {
+                content: vec![label],
+                source_info: source_info.clone(),
+            }),
+        ),
+    }
 
-    Block::Div(Div {
+    Block::Div(Box::new(Div {
         attr,
-        content: body,
+        content,
         source_info,
         attr_source: AttrSourceInfo::empty(),
-    })
+    }))
 }
 
 /// Convert an Equation custom node into a `Span(id=...)` containing the
@@ -1184,19 +1365,14 @@ fn render_proof(node: CustomNode, terms: Option<&LanguageTerms>) -> Block {
 /// The Span wrapper carries the id for anchor linking from `@eq-xxx`
 /// references.
 fn render_equation(node: CustomNode, fs: &FloatState) -> Inline {
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
 
     let source_info = node.source_info.clone();
     let mut attr = node.attr.clone();
-    if let Some(n) = number {
+    if let Some(order) = &number {
         attr.2.insert(
             EQ_NUMBER_ATTR.to_string(),
-            format_crossref_number(n, fs.chapter_seed.as_ref()),
+            format_crossref_number(order, fs.chapters, fs.chapter_seed.as_ref()),
         );
     }
 
@@ -1208,17 +1384,18 @@ fn render_equation(node: CustomNode, fs: &FloatState) -> Inline {
         _ => vec![],
     };
 
-    Inline::Span(Span {
+    Inline::Span(Box::new(Span {
         attr,
         content,
         source_info,
         attr_source: AttrSourceInfo::empty(),
-    })
+    }))
 }
 
 /// Convert a CrossrefResolvedRef custom node into a `Link` inline.
 ///
-/// Link text is `"<Kind> <N>"` when the ref is resolved, or the literal
+/// Link text is `"<Kind> <N>"` when the ref is resolved (with the cite's
+/// own prefix in place of the kind for `[Fig. @fig-a]`), or the literal
 /// `"?id?"` (wrapped visibly) for unresolved refs so the failure is
 /// obvious in the rendered document.
 fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &FloatState) -> Inline {
@@ -1252,12 +1429,7 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
         .get("resolved")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let number = node
-        .plain_data
-        .get("order")
-        .and_then(|v| v.get("order"))
-        .and_then(|v| v.as_u64())
-        .map(|n| n as u32);
+    let number = plain_order(&node.plain_data);
     // Cross-chapter patch (book-projects P5): `resolved_number` was already
     // composed at aggregation time from the *owning* chapter's raw order +
     // seed; `format_crossref_number` here would wrongly apply the
@@ -1282,8 +1454,8 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
     // stay together. Matches Q1's `ref:extend({nbspString()})` in
     // `refs.lua`. Applies uniformly to all crossref categories (Theorem,
     // Figure, Table, Equation, …) — Q1 does the same.
-    let text = if resolved {
-        if ref_type == "sec" {
+    let content: Inlines = if resolved {
+        let (label, num) = if ref_type == "sec" {
             // `sec` numbers are the target's *section path*, not the
             // per-type counter (Q1 refs.lua + format.lua; book-projects P0).
             // The cross-chapter patch rewrites `order`/`in_appendix` to the
@@ -1291,26 +1463,61 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
             // unchanged for cross-chapter targets.
             sec_ref_text(&node, &kind, terms, fs)
         } else if let Some(num) = resolved_number {
-            format!("{kind}\u{a0}{num}")
+            (kind, Some(num))
         } else {
-            match number {
-                Some(n) => {
-                    format!(
-                        "{kind}\u{a0}{}",
-                        format_crossref_number(n, fs.chapter_seed.as_ref())
-                    )
-                }
-                None => kind.clone(),
+            let num = number
+                .as_ref()
+                .map(|o| format_crossref_number(o, fs.chapters, fs.chapter_seed.as_ref()));
+            (kind, num)
+        };
+        // `@Fig-a`: capitalize the prefix's first letter (Q1 format.lua's
+        // `refPrefix(type, upper)`; GH #1319). Matters for lowercase
+        // prefixes such as `fig-prefix: fig.`.
+        let label_upper = node
+            .plain_data
+            .get("label_upper")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let label = if label_upper {
+            uppercase_first_char(&label)
+        } else {
+            label
+        };
+        // `[Fig. @fig-a]`: the citation's own prefix replaces the label
+        // entirely (Q1 refs.lua's `cite.prefix` branch, mirrored by the
+        // pandoc shim's `route_crossref_resolved_ref`). It is kept as
+        // inlines so markup in the prefix survives (GH #1318).
+        let cite_prefix = match node.slots.get("cite_prefix") {
+            Some(Slot::Inlines(is)) if !is.is_empty() => Some(is.clone()),
+            _ => None,
+        };
+        let str_inline = |text: String| {
+            Inline::Str(Str {
+                text,
+                source_info: source_info.clone(),
+            })
+        };
+        // `[-@fig-a]` (suppress-author): the number alone. Q1 refs.lua
+        // checks the cite prefix first, then `cite.mode ~= SuppressAuthor`
+        // before adding the label (bd-tlmq086u).
+        let suppress_label =
+            node.plain_data.get("cite_mode").and_then(|v| v.as_str()) == Some("suppress_author");
+        match (cite_prefix, num) {
+            (Some(mut prefix), Some(num)) => {
+                prefix.push(str_inline(format!("\u{a0}{num}")));
+                prefix
             }
+            (Some(prefix), None) => prefix,
+            (None, Some(num)) if suppress_label => vec![str_inline(num)],
+            (None, Some(num)) => vec![str_inline(format!("{label}\u{a0}{num}"))],
+            (None, None) => vec![str_inline(label)],
         }
     } else {
-        format!("?{identifier}?")
+        vec![Inline::Str(Str {
+            text: format!("?{identifier}?"),
+            source_info: source_info.clone(),
+        })]
     };
-
-    let content: Inlines = vec![Inline::Str(Str {
-        text,
-        source_info: source_info.clone(),
-    })];
     let target = (
         target_href.unwrap_or_else(|| format!("#{identifier}")),
         String::new(),
@@ -1327,19 +1534,29 @@ fn render_resolved_ref(node: CustomNode, terms: Option<&LanguageTerms>, fs: &Flo
         classes.push("quarto-unresolved-ref".to_string());
     }
 
-    Inline::Link(Link {
-        attr: (String::new(), classes, hashlink::LinkedHashMap::new()),
+    Inline::Link(Box::new(Link {
+        attr: (String::new(), classes, hashlink::LinkedHashMap::new()).into(),
         content,
         target,
         source_info,
         attr_source: AttrSourceInfo::empty(),
         target_source: TargetSourceInfo::empty(),
-    })
+    }))
 }
 
-/// Build the link text for a resolved `sec` ref: "Section 1.2" by default,
-/// "Chapter N" / "Appendix A" for a chapter-level heading under
-/// `crossref.chapters` (Q1 refs.lua's `isChapterRef` prefix swap; the
+/// Uppercase the first character of a crossref prefix.
+fn uppercase_first_char(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Build the label and number for a resolved `sec` ref, returned as
+/// `(label, number)` so a cite prefix can replace the label: "Section 1.2"
+/// by default, "Chapter N" / "Appendix A" for a chapter-level heading
+/// under `crossref.chapters` (Q1 refs.lua's `isChapterRef` prefix swap; the
 /// number itself is Q1's `sectionNumber`, ported as
 /// [`format_section_number`]).
 ///
@@ -1352,7 +1569,7 @@ fn sec_ref_text(
     kind: &str,
     terms: Option<&LanguageTerms>,
     fs: &FloatState,
-) -> String {
+) -> (String, Option<String>) {
     let section: Vec<u32> = node
         .plain_data
         .get("order")
@@ -1365,7 +1582,7 @@ fn sec_ref_text(
         })
         .unwrap_or_default();
     if section.is_empty() {
-        return kind.to_string();
+        return (kind.to_string(), None);
     }
     let in_appendix = node
         .plain_data
@@ -1388,11 +1605,23 @@ fn sec_ref_text(
     } else {
         kind.to_string()
     };
-    let num = format_section_number(&section, fs.max_heading, in_appendix);
-    if num.is_empty() {
-        kind
-    } else {
-        format!("{kind}\u{a0}{num}")
+    let appendix_start = node
+        .plain_data
+        .get("appendix_start")
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok());
+    let num = format_section_number(&section, fs.max_heading, in_appendix, appendix_start);
+    (kind, (!num.is_empty()).then_some(num))
+}
+
+/// Q1's default caption location for a float category, used when the float
+/// sets no `cap-location` attribute: tables and listings put the caption on
+/// top, figures and custom float types below (`categories.all` in
+/// `quarto-cli/src/resources/filters/mainstateinit.lua`).
+fn default_caption_location(ref_type: &str) -> &'static str {
+    match ref_type {
+        "tbl" | "lst" => "top",
+        _ => "bottom",
     }
 }
 
@@ -1485,13 +1714,14 @@ mod tests {
     }
 
     fn attr_id(id: &str) -> Attr {
-        (id.to_string(), Vec::new(), LinkedHashMap::new())
+        (id.to_string(), Vec::new(), LinkedHashMap::new()).into()
     }
 
     /// A default `FloatState` for direct unit tests of the walk's leaf
     /// renderers (`render_equation` etc.) — no seed, non-chapter config.
     fn float_state_for_tests() -> FloatState {
         FloatState {
+            meta: quarto_pandoc_types::ConfigValue::default(),
             html_float_dom: true,
             used_ids: Default::default(),
             chapters: false,
@@ -1515,20 +1745,20 @@ mod tests {
     }
 
     fn fig_div(id: &str, cap: &str) -> Block {
-        Block::Div(Div {
+        Block::Div(Box::new(Div {
             attr: attr_id(id),
             content: vec![
-                Block::CodeBlock(CodeBlock {
-                    attr: (String::new(), vec!["python".into()], LinkedHashMap::new()),
+                Block::CodeBlock(Box::new(CodeBlock {
+                    attr: (String::new(), vec!["python".into()], LinkedHashMap::new()).into(),
                     text: "x=1".into(),
                     source_info: si(),
                     attr_source: AttrSourceInfo::empty(),
-                }),
+                })),
                 para(cap),
             ],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     async fn run_full(blocks: Vec<Block>) -> Pandoc {
@@ -1587,7 +1817,7 @@ mod tests {
     }
 
     fn cite(id: &str) -> Inline {
-        Inline::Cite(Cite {
+        Inline::Cite(Box::new(Cite {
             citations: vec![Citation {
                 id: id.to_string(),
                 prefix: vec![],
@@ -1599,17 +1829,32 @@ mod tests {
             }],
             content: vec![str_inline(&format!("@{}", id))],
             source_info: si(),
-        })
+        }))
     }
 
     fn header(level: usize, id: &str, text: &str) -> Block {
-        Block::Header(quarto_pandoc_types::block::Header {
+        Block::Header(Box::new(quarto_pandoc_types::block::Header {
             level,
             attr: attr_id(id),
             content: vec![str_inline(text)],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
+    }
+
+    fn header_with_class(level: usize, id: &str, class: &str, text: &str) -> Block {
+        Block::Header(Box::new(quarto_pandoc_types::block::Header {
+            level,
+            attr: (
+                id.to_string(),
+                vec![class.to_string()],
+                LinkedHashMap::new(),
+            )
+                .into(),
+            content: vec![str_inline(text)],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
     }
 
     /// `crossref: {chapters: <v>}` document metadata.
@@ -1729,8 +1974,8 @@ mod tests {
     #[tokio::test]
     async fn table_target_renders_to_div_with_prefixed_caption() {
         use quarto_pandoc_types::table::{Table, TableBody, TableFoot, TableHead};
-        let table = Block::Table(Table {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let table = Block::Table(Box::new(Table {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             caption: Caption {
                 short: None,
                 long: None,
@@ -1738,13 +1983,13 @@ mod tests {
             },
             colspec: vec![],
             head: TableHead {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             bodies: vec![TableBody {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rowhead_columns: 0,
                 head: vec![],
                 body: vec![],
@@ -1752,20 +1997,20 @@ mod tests {
                 attr_source: AttrSourceInfo::empty(),
             }],
             foot: TableFoot {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
-        let blocks = vec![Block::Div(Div {
+        }));
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("tbl-one"),
             content: vec![table, para("Table caption")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         // bd-hcp8m3ve: table floats are figure-wrapped now; the table lives
         // in the aria wrapper and the caption is a real Figure caption with
@@ -1868,15 +2113,15 @@ mod tests {
         // Q1 reads `fig-align` from the contained Image and strips it.
         let mut img_attr: LinkedHashMap<String, String> = LinkedHashMap::new();
         img_attr.insert("fig-align".to_string(), "left".to_string());
-        let img = Inline::Image(quarto_pandoc_types::inline::Image {
-            attr: (String::new(), Vec::new(), img_attr),
+        let img = Inline::Image(Box::new(quarto_pandoc_types::inline::Image {
+            attr: (String::new(), Vec::new(), img_attr).into(),
             content: vec![],
             target: ("img.png".to_string(), String::new()),
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        });
-        let blocks = vec![Block::Div(Div {
+        }));
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("fig-a"),
             content: vec![
                 Block::Paragraph(Paragraph {
@@ -1887,7 +2132,7 @@ mod tests {
             ],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         let (outer, fig) = float_shape(&ast.blocks[0]);
         assert_classes(&outer.attr, &["quarto-figure-left"], "outer div");
@@ -1922,10 +2167,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mermaid_fig_align_attribute_drives_alignment_class() {
+        // bd-2pmjmjmj: a diagram cell's `fig-align` arrives as an
+        // attribute on the mermaid code block, and is harvested like an
+        // image's.
+        let mut cb_attr: LinkedHashMap<String, String> = LinkedHashMap::new();
+        cb_attr.insert("fig-align".to_string(), "right".to_string());
+        let blocks = vec![Block::Div(Box::new(Div {
+            attr: attr_id("fig-d"),
+            content: vec![
+                Block::CodeBlock(Box::new(quarto_pandoc_types::block::CodeBlock {
+                    attr: (String::new(), vec!["mermaid".to_string()], cb_attr).into(),
+                    text: "flowchart LR".to_string(),
+                    source_info: si(),
+                    attr_source: AttrSourceInfo::empty(),
+                })),
+                para("Cap"),
+            ],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))];
+        let ast = run_full(blocks).await;
+        let (outer, fig) = float_shape(&ast.blocks[0]);
+        assert_classes(&outer.attr, &["quarto-figure-right"], "outer div");
+        assert!(
+            !outer.attr.1.iter().any(|c| c == "quarto-figure-center"),
+            "got {:?}",
+            outer.attr.1
+        );
+        let Block::Div(content_div) = &fig.content[0] else {
+            panic!("expected content div; got {:?}", fig.content[0])
+        };
+        let Block::CodeBlock(cb) = &content_div.content[0] else {
+            panic!("expected the diagram; got {:?}", content_div.content[0])
+        };
+        assert!(
+            !cb.attr.2.contains_key("fig-align"),
+            "a harvested fig-align must leave the code block: {:?}",
+            cb.attr.2
+        );
+    }
+
+    #[tokio::test]
     async fn table_target_renders_q1_float_shape() {
         use quarto_pandoc_types::table::{Table, TableBody, TableFoot, TableHead};
-        let table = Block::Table(Table {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let table = Block::Table(Box::new(Table {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             caption: Caption {
                 short: None,
                 long: None,
@@ -1933,13 +2220,13 @@ mod tests {
             },
             colspec: vec![],
             head: TableHead {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             bodies: vec![TableBody {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rowhead_columns: 0,
                 head: vec![],
                 body: vec![],
@@ -1947,20 +2234,20 @@ mod tests {
                 attr_source: AttrSourceInfo::empty(),
             }],
             foot: TableFoot {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
-        let blocks = vec![Block::Div(Div {
+        }));
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("tbl-one"),
             content: vec![table, para("Table caption")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         let (outer, fig) = float_shape(&ast.blocks[0]);
         assert_eq!(outer.attr.0, "tbl-one");
@@ -1969,6 +2256,14 @@ mod tests {
         assert_eq!(
             fig.attr.2.get("data-qf-ref-type").map(String::as_str),
             Some("tbl")
+        );
+        // GH #1030: table captions default to the top, as in Q1.
+        assert_eq!(
+            fig.attr
+                .2
+                .get("data-qf-caption-location")
+                .map(String::as_str),
+            Some("top")
         );
         // The table itself lives inside the aria wrapper.
         let Block::Div(content_div) = &fig.content[0] else {
@@ -1982,6 +2277,17 @@ mod tests {
             panic!()
         };
         assert_eq!(s.text, "Table\u{a0}1: ");
+    }
+
+    /// GH #1030: with no `cap-location` attribute, the caption location
+    /// follows Q1's per-category default (`mainstateinit.lua`): tables and
+    /// listings on top, everything else (figures, custom float types) below.
+    #[test]
+    fn default_caption_location_matches_q1_categories() {
+        assert_eq!(default_caption_location("fig"), "bottom");
+        assert_eq!(default_caption_location("tbl"), "top");
+        assert_eq!(default_caption_location("lst"), "top");
+        assert_eq!(default_caption_location("vid"), "bottom");
     }
 
     /// bd-4m2n6qf1: when a table float's caption comes from the Table's own
@@ -2001,8 +2307,8 @@ mod tests {
     #[tokio::test]
     async fn table_float_clears_the_tables_own_caption() {
         use quarto_pandoc_types::table::{Table, TableBody, TableFoot, TableHead};
-        let table = Block::Table(Table {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let table = Block::Table(Box::new(Table {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             caption: Caption {
                 short: None,
                 long: Some(vec![para("Cap")]),
@@ -2010,13 +2316,13 @@ mod tests {
             },
             colspec: vec![],
             head: TableHead {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             bodies: vec![TableBody {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rowhead_columns: 0,
                 head: vec![],
                 body: vec![],
@@ -2024,20 +2330,20 @@ mod tests {
                 attr_source: AttrSourceInfo::empty(),
             }],
             foot: TableFoot {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
-        let blocks = vec![Block::Div(Div {
+        }));
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("tbl-one"),
             content: vec![table],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         let (_outer, fig) = float_shape(&ast.blocks[0]);
 
@@ -2069,16 +2375,16 @@ mod tests {
         // a native Figure with no id — is wrapped in
         // `Div(.quarto-figure .quarto-figure-<align>)`, with the figure's id
         // (when present) moving to the wrapper, Q1's `renderHtmlFigure`.
-        let img = Inline::Image(quarto_pandoc_types::inline::Image {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let img = Inline::Image(Box::new(quarto_pandoc_types::inline::Image {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             content: vec![],
             target: ("img.png".to_string(), String::new()),
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        });
-        let figure = Block::Figure(Figure {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        }));
+        let figure = Block::Figure(Box::new(Figure {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             caption: Caption {
                 short: None,
                 long: Some(vec![para("A caption")]),
@@ -2090,7 +2396,7 @@ mod tests {
             })],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let ast = run_full(vec![figure]).await;
         let Block::Div(outer) = &ast.blocks[0] else {
             panic!("expected wrapper Div, got {:?}", ast.blocks[0]);
@@ -2117,6 +2423,17 @@ mod tests {
             !f.attr.2.keys().any(|k| k.starts_with("data-qf-")),
             "no float kvs on a standalone figure"
         );
+        // GH #1500: the lone image sits in a Para (`<figure><p><img>`), as
+        // in Q1's `htmlImageFigure`, so the theme's
+        // `.quarto-figure-<align> > figure > p` rule aligns it.
+        assert!(
+            matches!(
+                f.content.as_slice(),
+                [Block::Paragraph(p)] if matches!(p.content.as_slice(), [Inline::Image(_)])
+            ),
+            "the figure's lone image should be wrapped in a Para: {:?}",
+            f.content
+        );
     }
 
     #[tokio::test]
@@ -2130,16 +2447,17 @@ mod tests {
         // pass-through, after the kitchen-sink fixture caught sections being
         // swallowed into `quarto-float-sec` figures. They now hold for the
         // stronger reason that the misclassification never happens.)
-        let blocks = vec![Block::Div(Div {
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: (
                 "sec-x".to_string(),
                 vec!["section".to_string()],
                 LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             content: vec![para("Section body text")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         let Block::Div(d) = &ast.blocks[0] else {
             panic!("expected section Div, got {:?}", ast.blocks[0]);
@@ -2165,12 +2483,12 @@ mod tests {
     async fn caption_id_collides_with_user_id_and_disambiguates() {
         // A user-authored element already owns "fig-1-caption": the generated
         // figcaption id must disambiguate (this replaces Q1's uuid suffix).
-        let user_div = Block::Div(Div {
+        let user_div = Block::Div(Box::new(Div {
             attr: attr_id("fig-1-caption"),
             content: vec![para("mine")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let ast = run_full(vec![fig_div("fig-1", "Cap"), user_div]).await;
         let (_outer, fig) = float_shape(&ast.blocks[0]);
         assert_eq!(
@@ -2194,17 +2512,17 @@ mod tests {
     async fn uncaptioned_float_gets_uncaptioned_kv_and_label_caption() {
         // Q1: an uncaptioned float's figcaption holds just the label and the
         // figcaption gains `quarto-uncaptioned` (via the kv here).
-        let blocks = vec![Block::Div(Div {
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("fig-bare"),
-            content: vec![Block::CodeBlock(CodeBlock {
-                attr: (String::new(), vec!["python".into()], LinkedHashMap::new()),
+            content: vec![Block::CodeBlock(Box::new(CodeBlock {
+                attr: (String::new(), vec!["python".into()], LinkedHashMap::new()).into(),
                 text: "x=1".into(),
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         let (_outer, fig) = float_shape(&ast.blocks[0]);
         assert_eq!(
@@ -2247,6 +2565,87 @@ mod tests {
             !link.attr.1.contains(&"quarto-unresolved-ref".to_string()),
             "resolved ref should not carry quarto-unresolved-ref"
         );
+    }
+
+    /// `[Fig. @fig-a]`: the citation's own prefix replaces the kind
+    /// ("Figure"), joined to the number by a non-breaking space, as Q1's
+    /// refs.lua and the pandoc shim do (GH #1318).
+    #[tokio::test]
+    async fn resolved_ref_uses_cite_prefix_in_place_of_kind() {
+        let Inline::Cite(mut c) = cite("fig-a") else {
+            unreachable!()
+        };
+        c.citations[0].prefix = vec![
+            str_inline("Fig."),
+            Inline::Emph(quarto_pandoc_types::inline::Emph {
+                content: vec![str_inline("x")],
+                source_info: si(),
+            }),
+        ];
+        let blocks = vec![
+            fig_div("fig-a", "Cap"),
+            Block::Paragraph(Paragraph {
+                content: vec![str_inline("See "), Inline::Cite(c)],
+                source_info: si(),
+            }),
+        ];
+        let ast = run_full(blocks).await;
+        let Block::Paragraph(p) = &ast.blocks[1] else {
+            panic!();
+        };
+        let Inline::Link(link) = &p.content[1] else {
+            panic!("expected Link, got {:?}", p.content[1]);
+        };
+        assert_eq!(link.target.0, "#fig-a");
+        assert_eq!(link.content.len(), 3, "{:?}", link.content);
+        let Inline::Str(s) = &link.content[0] else {
+            panic!();
+        };
+        assert_eq!(s.text, "Fig.");
+        // Inline markup in the prefix survives.
+        assert!(matches!(link.content[1], Inline::Emph(_)));
+        let Inline::Str(s) = &link.content[2] else {
+            panic!();
+        };
+        assert_eq!(s.text, "\u{a0}1");
+    }
+
+    /// `[-@fig-a]` renders the number alone; a cite prefix still wins over
+    /// suppress-author, as in Q1 refs.lua (bd-tlmq086u).
+    #[tokio::test]
+    async fn suppress_author_ref_renders_number_only() {
+        let link_text = |prefix: Option<&'static str>| async move {
+            let Inline::Cite(mut c) = cite("fig-a") else {
+                unreachable!()
+            };
+            c.citations[0].mode = CitationMode::SuppressAuthor;
+            if let Some(p) = prefix {
+                c.citations[0].prefix = vec![str_inline(p)];
+            }
+            let ast = run_full(vec![
+                fig_div("fig-a", "Cap"),
+                Block::Paragraph(Paragraph {
+                    content: vec![Inline::Cite(c)],
+                    source_info: si(),
+                }),
+            ])
+            .await;
+            let Block::Paragraph(p) = &ast.blocks[1] else {
+                panic!();
+            };
+            let Inline::Link(link) = &p.content[0] else {
+                panic!("expected Link, got {:?}", p.content[0]);
+            };
+            link.content
+                .iter()
+                .map(|i| match i {
+                    Inline::Str(s) => s.text.clone(),
+                    _ => "?".into(),
+                })
+                .collect::<String>()
+        };
+        assert_eq!(link_text(None).await, "1");
+        assert_eq!(link_text(Some("Fig.")).await, "Fig.\u{a0}1");
     }
 
     #[tokio::test]
@@ -2304,6 +2703,7 @@ mod tests {
             order: crate::crossref::index::Order { section, order },
             caption: None,
             in_appendix,
+            chapter: None,
             source_info: si(),
         }
     }
@@ -2319,7 +2719,7 @@ mod tests {
             "resolved": false,
             "label_upper": false,
         });
-        Inline::Custom(node)
+        Inline::Custom(Box::new(node))
     }
 
     /// The real P5 unit path for one cross-chapter ref: aggregate the
@@ -2383,7 +2783,7 @@ mod tests {
         let Inline::Link(link) = &p.content[0] else {
             panic!("expected Link, got {:?}", p.content[0]);
         };
-        link.clone()
+        *link.clone()
     }
 
     #[tokio::test]
@@ -2486,6 +2886,52 @@ mod tests {
     // Q1 ports (crossref/refs.lua + format.lua): a `sec` ref renders its
     // *section path* (not a per-type counter) as the number; a chapter-level
     // heading under `crossref.chapters: true` takes the ch/apx prefix.
+
+    #[tokio::test]
+    async fn capitalized_ref_resolves_and_links_to_lowercase_target() {
+        // GH #1319: `@Fig-a` is the same crossref as `@fig-a`.
+        let ast = run_full(vec![
+            fig_div("fig-a", "Cap"),
+            Block::Paragraph(Paragraph {
+                content: vec![cite("Fig-a"), str_inline(" shows it.")],
+                source_info: si(),
+            }),
+        ])
+        .await;
+        let Block::Paragraph(p) = &ast.blocks[1] else {
+            panic!();
+        };
+        assert_eq!(ref_link_text(&p.content, 0), "Figure\u{a0}1");
+        let Inline::Link(link) = &p.content[0] else {
+            panic!();
+        };
+        assert_eq!(link.target.0, "#fig-a");
+        assert!(!link.attr.1.contains(&"quarto-unresolved-ref".to_string()));
+    }
+
+    #[test]
+    fn label_upper_capitalizes_prefix() {
+        // `fig-prefix: fig.` + `@Fig-a` renders "Fig. 1" (Q1 refPrefix's
+        // `upper` branch); without `label_upper` the prefix is unchanged.
+        let render = |label_upper: bool| {
+            let mut node = CustomNode::new(CROSSREF_RESOLVED_REF, Attr::default(), si());
+            node.plain_data = serde_json::json!({
+                "identifier": "fig-a",
+                "ref_type": "fig",
+                "kind": "fig.",
+                "resolved": true,
+                "label_upper": label_upper,
+                "order": { "section": [], "order": 1 },
+            });
+            let Inline::Link(link) = render_resolved_ref(node, None, &float_state_for_tests())
+            else {
+                panic!();
+            };
+            ref_link_text(&[Inline::Link(link)], 0)
+        };
+        assert_eq!(render(true), "Fig.\u{a0}1");
+        assert_eq!(render(false), "fig.\u{a0}1");
+    }
 
     #[tokio::test]
     async fn sec_ref_on_level_2_heading_resolves_to_section_number() {
@@ -2875,19 +3321,200 @@ mod tests {
         assert_eq!(ref_link_text(&rp.content, 1), "Figure\u{a0}C.1");
     }
 
+    // ── Plan 1.1: live chapter display + per-chapter reset ──────────
+
+    /// The caption prefix text (`"Figure\u{a0}2.1: "`) of a rendered float.
+    fn caption_prefix(block: &Block) -> String {
+        let (_outer, f) = float_shape(block);
+        let long = f.caption.long.as_ref().unwrap();
+        let Block::Plain(p) = &long[0] else { panic!() };
+        let Inline::Str(s) = &p.content[0] else {
+            panic!()
+        };
+        s.text.clone()
+    }
+
+    fn ref_paragraph(id: &str) -> Block {
+        Block::Paragraph(Paragraph {
+            content: vec![str_inline("see "), cite(id)],
+            source_info: si(),
+        })
+    }
+
+    #[tokio::test]
+    async fn seeded_chapter_second_h1_advances_chapter_and_restarts_counters() {
+        // (a) A second numbered H1 inside a chapter-2 file is chapter 3:
+        // its first figure is 3.1, and the reference agrees.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-two", "Two"),
+                fig_div("fig-a", "a"),
+                fig_div("fig-a2", "a2"),
+                header(1, "sec-three", "Three"),
+                fig_div("fig-b", "b"),
+                ref_paragraph("fig-b"),
+            ],
+            number_sections_meta(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 2,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}2.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[2]), "Figure\u{a0}2.2: ");
+        assert_eq!(caption_prefix(&ast.blocks[4]), "Figure\u{a0}3.1: ");
+        let Block::Paragraph(p) = &ast.blocks[5] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Figure\u{a0}3.1");
+    }
+
+    #[tokio::test]
+    async fn seeded_float_before_first_heading_uses_seed_chapter_number() {
+        // (c) The index starts a non-lifted chapter n at sections = [n-1];
+        // a float before the chapter's H1 must show n, not n-1.
+        for n in [1u32, 2, 4] {
+            let ast = run_full_opts(
+                vec![fig_div("fig-pre", "pre"), ref_paragraph("fig-pre")],
+                quarto_pandoc_types::ConfigValue::default(),
+                Some(crate::render::ChapterSeed {
+                    chapter_number: n,
+                    is_appendix: false,
+                }),
+            )
+            .await;
+            assert_eq!(
+                caption_prefix(&ast.blocks[0]),
+                format!("Figure\u{a0}{n}.1: ")
+            );
+            let Block::Paragraph(p) = &ast.blocks[1] else {
+                panic!()
+            };
+            assert_eq!(ref_link_text(&p.content, 1), format!("Figure\u{a0}{n}.1"));
+        }
+    }
+
+    #[tokio::test]
+    async fn seeded_unnumbered_h1_then_h2_falls_back_to_seed_chapter() {
+        // (c) `section[0] == 0` is Quarto 1's "no chapter" case; with a
+        // seed the chapter number is the seed's, never `0.1`.
+        let ast = run_full_opts(
+            vec![
+                header_with_class(1, "sec-u", "unnumbered", "U"),
+                header(2, "sec-s", "S"),
+                fig_div("fig-x", "x"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 1,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        let text = caption_prefix(&ast.blocks[2]);
+        assert!(!text.contains("0."), "got {text:?}");
+        assert_eq!(text, "Figure\u{a0}1.1: ");
+    }
+
+    #[tokio::test]
+    async fn seeded_appendix_second_h1_shows_next_letter() {
+        // (d) Appendix seed 1 = A; its second H1 is B.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-a", "A"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-b", "B"),
+                fig_div("fig-b", "b"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 1,
+                is_appendix: true,
+            }),
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}A.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}B.1: ");
+    }
+
+    #[tokio::test]
+    async fn seeded_sec_reference_after_second_h1_is_unchanged() {
+        // (e) `sec` references compose from the section path, not the
+        // per-type counter, and are unaffected by the reset.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-two", "Two"),
+                header(1, "sec-three", "Three"),
+                header(2, "sec-sub", "Sub"),
+                ref_paragraph("sec-sub"),
+            ],
+            number_sections_meta(),
+            Some(crate::render::ChapterSeed {
+                chapter_number: 2,
+                is_appendix: false,
+            }),
+        )
+        .await;
+        let Block::Paragraph(p) = &ast.blocks[3] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Section\u{a0}3.1");
+    }
+
+    #[tokio::test]
+    async fn chapters_mode_single_document_shows_live_chapter() {
+        // D15: no seed, `crossref.chapters: true`.
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-two", "Two"),
+                fig_div("fig-b", "b"),
+                ref_paragraph("fig-b"),
+            ],
+            meta_with_chapters(true),
+            None,
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}1.1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}2.1: ");
+        let Block::Paragraph(p) = &ast.blocks[4] else {
+            panic!()
+        };
+        assert_eq!(ref_link_text(&p.content, 1), "Figure\u{a0}2.1");
+    }
+
+    #[tokio::test]
+    async fn non_chapters_single_document_keeps_bare_numbers() {
+        let ast = run_full_opts(
+            vec![
+                header(1, "sec-one", "One"),
+                fig_div("fig-a", "a"),
+                header(1, "sec-two", "Two"),
+                fig_div("fig-b", "b"),
+            ],
+            quarto_pandoc_types::ConfigValue::default(),
+            None,
+        )
+        .await;
+        assert_eq!(caption_prefix(&ast.blocks[1]), "Figure\u{a0}1: ");
+        assert_eq!(caption_prefix(&ast.blocks[3]), "Figure\u{a0}2: ");
+    }
+
     #[tokio::test]
     async fn float_ref_target_with_no_caption_renders_figure_with_empty_caption() {
-        let blocks = vec![Block::Div(Div {
+        let blocks = vec![Block::Div(Box::new(Div {
             attr: attr_id("fig-bare"),
-            content: vec![Block::CodeBlock(CodeBlock {
-                attr: (String::new(), vec!["python".into()], LinkedHashMap::new()),
+            content: vec![Block::CodeBlock(Box::new(CodeBlock {
+                attr: (String::new(), vec!["python".into()], LinkedHashMap::new()).into(),
                 text: "x=1".into(),
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let ast = run_full(blocks).await;
         // HTML float shape (bd-hcp8m3ve): outer div carries the id; the
         // uncaptioned float still gets a label-only caption + the
@@ -2959,12 +3586,12 @@ mod tests {
         // bd-n3sark9b: a caption whose first block carries no inlines
         // (e.g. a CodeBlock) must not silently lose its prefix. Insert a
         // label-only Plain in front, mirroring `prepend_theorem_label`.
-        let cap = vec![Block::CodeBlock(CodeBlock {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let cap = vec![Block::CodeBlock(Box::new(CodeBlock {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             text: "x".into(),
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })];
+        }))];
         let out = prefix_caption(cap, "Figure", Some("3".to_string()));
         assert_eq!(out.len(), 2);
         let Block::Plain(p) = &out[0] else {
@@ -2981,15 +3608,15 @@ mod tests {
     /// A native `Figure` with a crossref id and a `[Plain[...]]` caption —
     /// what `![cap](img){#fig-x}` parses to.
     fn native_figure_with_plain_caption(id: &str, cap: &str) -> Block {
-        let img = Inline::Image(quarto_pandoc_types::inline::Image {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let img = Inline::Image(Box::new(quarto_pandoc_types::inline::Image {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             content: vec![],
             target: ("img.png".to_string(), String::new()),
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
             target_source: TargetSourceInfo::empty(),
-        });
-        Block::Figure(Figure {
+        }));
+        Block::Figure(Box::new(Figure {
             attr: attr_id(id),
             caption: Caption {
                 short: None,
@@ -3005,7 +3632,7 @@ mod tests {
             })],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// First caption block's inlines, whichever of Plain / Paragraph it is.
@@ -3046,8 +3673,8 @@ mod tests {
         // bd-n3sark9b: `Div(#tbl-x) > Table` where the Table's own caption
         // is `[Plain[...]]` (Pandoc's convention, and what the
         // `: cap {#tbl-x}` form desugars to).
-        let table = Block::Table(quarto_pandoc_types::table::Table {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+        let table = Block::Table(Box::new(quarto_pandoc_types::table::Table {
+            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             caption: Caption {
                 short: None,
                 long: Some(vec![Block::Plain(quarto_pandoc_types::block::Plain {
@@ -3058,27 +3685,27 @@ mod tests {
             },
             colspec: vec![],
             head: quarto_pandoc_types::table::TableHead {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             bodies: vec![],
             foot: quarto_pandoc_types::table::TableFoot {
-                attr: (String::new(), Vec::new(), LinkedHashMap::new()),
+                attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
                 rows: vec![],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
             },
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
-        let div = Block::Div(Div {
+        }));
+        let div = Block::Div(Box::new(Div {
             attr: attr_id("tbl-nums"),
             content: vec![table],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let ast = run_full(vec![div]).await;
         let (outer, f) = float_shape(&ast.blocks[0]);
         assert_eq!(outer.attr.0, "tbl-nums");
@@ -3100,13 +3727,13 @@ mod tests {
         // untouched (it's not one of our two types).
         let mut callout = CustomNode::new(
             "Callout",
-            (String::new(), Vec::new(), LinkedHashMap::new()),
+            (String::new(), Vec::new(), LinkedHashMap::new()).into(),
             si(),
         );
         callout
             .slots
             .insert("content".into(), Slot::Blocks(vec![para("inside")]));
-        let mut block = Block::Custom(callout);
+        let mut block = Block::Custom(Box::new(callout));
         let mut fs = float_state_for_tests();
         render_block(&mut block, None, &mut fs);
         match block {
@@ -3121,12 +3748,12 @@ mod tests {
         if let Some(t) = title {
             kvs.insert("name".into(), t.to_string());
         }
-        Block::Div(Div {
-            attr: (id.into(), vec!["theorem".into()], kvs),
+        Block::Div(Box::new(Div {
+            attr: (id.into(), vec!["theorem".into()], kvs).into(),
             content: vec![para(body)],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
     }
 
     /// Pull the `Strong` out of the theorem-title `Span` at
@@ -3225,12 +3852,12 @@ mod tests {
     async fn theorem_counters_independent_from_lemmas() {
         let t1 = theorem_div("thm-a", None, "a");
         let t2 = theorem_div("thm-b", None, "b");
-        let lemma_div = Block::Div(Div {
-            attr: ("lem-c".into(), vec!["lemma".into()], LinkedHashMap::new()),
+        let lemma_div = Block::Div(Box::new(Div {
+            attr: ("lem-c".into(), vec!["lemma".into()], LinkedHashMap::new()).into(),
             content: vec![para("c")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let ast = run_full(vec![t1, t2, lemma_div]).await;
         let strong_text = |block: &Block| -> String {
             let strong = theorem_label_strong(block);
@@ -3252,12 +3879,12 @@ mod tests {
 
     #[tokio::test]
     async fn unnumbered_theorem_renders_without_number() {
-        let div = Block::Div(Div {
-            attr: (String::new(), vec!["theorem".into()], LinkedHashMap::new()),
+        let div = Block::Div(Box::new(Div {
+            attr: (String::new(), vec!["theorem".into()], LinkedHashMap::new()).into(),
             content: vec![para("unnumbered")],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        });
+        }));
         let ast = run_full(vec![div]).await;
         let strong = theorem_label_strong(&ast.blocks[0]);
         let Inline::Str(label) = &strong.content[0] else {
@@ -3291,61 +3918,310 @@ mod tests {
         assert_eq!(s.text, "Theorem\u{a0}1");
     }
 
-    fn proof_div(title: Option<&str>, body: &str) -> Block {
+    fn proof_like_div(id: &str, class: &str, title: Option<&str>, body: &str) -> Block {
         let mut kvs = LinkedHashMap::new();
         if let Some(t) = title {
             kvs.insert("name".into(), t.to_string());
         }
-        Block::Div(Div {
-            attr: (String::new(), vec!["proof".into()], kvs),
+        let classes = if class.is_empty() {
+            vec![]
+        } else {
+            vec![class.to_string()]
+        };
+        Block::Div(Box::new(Div {
+            attr: (id.to_string(), classes, kvs).into(),
             content: vec![para(body)],
             source_info: si(),
             attr_source: AttrSourceInfo::empty(),
-        })
+        }))
+    }
+
+    fn proof_div(title: Option<&str>, body: &str) -> Block {
+        proof_like_div("", "proof", title, body)
+    }
+
+    /// Flatten inlines to text (`Space` → " ", `Emph` marked as `*..*`).
+    fn proof_label_text(inlines: &[Inline]) -> String {
+        inlines
+            .iter()
+            .map(|i| match i {
+                Inline::Str(st) => st.text.clone(),
+                Inline::Space(_) => " ".into(),
+                Inline::Emph(e) => format!("*{}*", proof_label_text(&e.content)),
+                _ => "?".into(),
+            })
+            .collect()
+    }
+
+    /// The rendered Div's classes and its `span.proof-title` text (Q1's
+    /// `customnodes/proof.lua` HTML shape).
+    fn rendered_proof(block: &Block) -> (Vec<String>, String) {
+        let Block::Div(div) = block else {
+            panic!("expected Div, got {block:?}");
+        };
+        let Block::Paragraph(p) = &div.content[0] else {
+            panic!("expected Paragraph, got {:?}", div.content[0])
+        };
+        let Inline::Span(span) = &p.content[0] else {
+            panic!("expected Span, got {:?}", p.content[0])
+        };
+        assert_eq!(span.attr.1, vec!["proof-title".to_string()]);
+        (div.attr.1.clone(), proof_label_text(&span.content))
     }
 
     #[tokio::test]
     async fn proof_renders_with_italic_label() {
         let ast = run_full(vec![proof_div(None, "body text")]).await;
-        let Block::Div(div) = &ast.blocks[0] else {
-            panic!("expected Div, got {:?}", ast.blocks[0]);
-        };
-        assert!(div.attr.1.iter().any(|c| c == "proof"));
-        let Block::Paragraph(p) = &div.content[0] else {
-            panic!()
-        };
-        // First inline should be Emph("Proof."), then Space " ", then body.
-        let Inline::Emph(em) = &p.content[0] else {
-            panic!("expected Emph, got {:?}", p.content[0])
-        };
-        let Inline::Str(s) = &em.content[0] else {
-            panic!()
-        };
-        assert_eq!(s.text, "Proof.");
+        let (classes, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(classes, vec!["proof"]);
+        assert_eq!(label, "*Proof*. ");
     }
 
+    /// Q1 keeps the word "Proof" and puts the title in parentheses.
     #[tokio::test]
     async fn proof_with_custom_title_renders_italic() {
         let ast = run_full(vec![proof_div(Some("of Theorem 1"), "...")]).await;
-        let Block::Div(div) = &ast.blocks[0] else {
+        let (_, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(label, "*Proof* (of Theorem 1). ");
+    }
+
+    /// bd-igafiaxw: remarks and solutions get Q1's label and classes; only
+    /// `rem-`/`sol-` ids are numbered, per type.
+    #[tokio::test]
+    async fn remark_and_solution_labels_and_numbers() {
+        let ast = run_full(vec![
+            proof_like_div("rem-a", "remark", None, "a"),
+            proof_like_div("", "remark", None, "b"),
+            proof_like_div("sol-c", "", Some("Name"), "c"),
+            proof_like_div("rem-d", "", None, "d"),
+        ])
+        .await;
+        let got: Vec<(Vec<String>, String)> = ast.blocks.iter().map(rendered_proof).collect();
+        let classes = || vec!["proof".to_string(), "remark".to_string()];
+        assert_eq!(
+            got,
+            vec![
+                (classes(), "*Remark 1*. ".to_string()),
+                (classes(), "*Remark*. ".to_string()),
+                (
+                    vec!["proof".to_string(), "solution".to_string()],
+                    "*Solution 1* (Name). ".to_string()
+                ),
+                (classes(), "*Remark 2*. ".to_string()),
+            ]
+        );
+    }
+
+    /// A body that doesn't start with a paragraph gets the label in a
+    /// paragraph of its own, as in Q1.
+    #[tokio::test]
+    async fn proof_label_gets_own_paragraph_before_non_paragraph_body() {
+        let mut div = proof_like_div("rem-a", "remark", None, "x");
+        let Block::Div(d) = &mut div else { panic!() };
+        d.content = vec![Block::HorizontalRule(
+            quarto_pandoc_types::block::HorizontalRule { source_info: si() },
+        )];
+        let ast = run_full(vec![div]).await;
+        let (_, label) = rendered_proof(&ast.blocks[0]);
+        assert_eq!(label, "*Remark 1*. ");
+        let Block::Div(out) = &ast.blocks[0] else {
             panic!()
         };
-        let Block::Paragraph(p) = &div.content[0] else {
+        let Block::Paragraph(p) = &out.content[0] else {
             panic!()
         };
-        let Inline::Emph(em) = &p.content[0] else {
-            panic!()
+        assert_eq!(p.content.len(), 1);
+        assert!(matches!(out.content[1], Block::HorizontalRule(_)));
+    }
+
+    // === Uncaptioned aligned images (Q1 `render_html_fixups` `Para`) ===
+
+    fn image_with(kvs: &[(&str, &str)], classes: &[&str]) -> Inline {
+        let mut attr: LinkedHashMap<String, String> = LinkedHashMap::new();
+        for (k, v) in kvs {
+            attr.insert(k.to_string(), v.to_string());
+        }
+        Inline::Image(Box::new(quarto_pandoc_types::inline::Image {
+            attr: (
+                String::new(),
+                classes.iter().map(|c| c.to_string()).collect(),
+                attr,
+            )
+                .into(),
+            content: vec![],
+            target: ("img.png".to_string(), String::new()),
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+            target_source: TargetSourceInfo::empty(),
+        }))
+    }
+
+    fn link_around(inner: Inline) -> Inline {
+        Inline::Link(Box::new(Link {
+            attr: (
+                String::new(),
+                vec!["lightbox".to_string()],
+                LinkedHashMap::new(),
+            )
+                .into(),
+            content: vec![inner],
+            target: ("img.png".to_string(), String::new()),
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+            target_source: TargetSourceInfo::empty(),
+        }))
+    }
+
+    fn para_of(content: Vec<Inline>) -> Block {
+        Block::Paragraph(Paragraph {
+            content,
+            source_info: si(),
+        })
+    }
+
+    /// The `Div > Figure > Paragraph > image` shape, or a panic naming
+    /// what was found instead. Returns the wrapper and the paragraph.
+    fn aligned_figure_shape(block: &Block) -> (&Div, &Paragraph) {
+        let Block::Div(outer) = block else {
+            panic!("expected a wrapper Div, got {block:?}");
         };
-        // Should be "of Theorem 1" + ".".
-        let parts: Vec<String> = em
-            .content
+        let [Block::Figure(fig)] = outer.content.as_slice() else {
+            panic!("expected a lone Figure in the wrapper: {:?}", outer.content);
+        };
+        assert!(
+            fig.caption.long.is_none() && fig.caption.short.is_none(),
+            "the figure has no caption: {:?}",
+            fig.caption
+        );
+        let [Block::Paragraph(p)] = fig.content.as_slice() else {
+            panic!(
+                "expected the image's paragraph inside the figure: {:?}",
+                fig.content
+            );
+        };
+        (outer, p)
+    }
+
+    fn lone_image(p: &Paragraph) -> &quarto_pandoc_types::inline::Image {
+        match p.content.as_slice() {
+            [Inline::Image(img)] => img,
+            [Inline::Link(l)] => match l.content.as_slice() {
+                [Inline::Image(img)] => img,
+                other => panic!("expected a lone image in the link: {other:?}"),
+            },
+            other => panic!("expected a lone image: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn uncaptioned_fig_align_image_is_wrapped_in_aligned_figure() {
+        let blocks = vec![para_of(vec![image_with(
+            &[("fig-align", "center"), ("width", "80%")],
+            &[],
+        )])];
+        let ast = run_full(blocks).await;
+        let (outer, p) = aligned_figure_shape(&ast.blocks[0]);
+        assert_eq!(outer.attr.1, vec!["quarto-figure", "quarto-figure-center"]);
+        let img = lone_image(p);
+        assert!(
+            !img.attr.2.contains_key("fig-align"),
+            "fig-align is consumed: {:?}",
+            img.attr.2
+        );
+        assert_eq!(img.attr.2.get("width").map(String::as_str), Some("80%"));
+    }
+
+    #[test]
+    fn linked_image_with_fig_align_is_wrapped() {
+        // A lightbox puts a link around the image before crossref-render.
+        let mut blocks = vec![para_of(vec![link_around(image_with(
+            &[("fig-align", "right")],
+            &[],
+        ))])];
+        wrap_aligned_lone_images(&mut blocks);
+        let (outer, p) = aligned_figure_shape(&blocks[0]);
+        assert_eq!(outer.attr.1, vec!["quarto-figure", "quarto-figure-right"]);
+        assert!(matches!(p.content.as_slice(), [Inline::Link(_)]));
+    }
+
+    #[test]
+    fn quarto_figure_class_on_image_is_forwarded() {
+        // Q1's `needs_forward_align` also fires on a `quarto-figure*` class.
+        let mut blocks = vec![para_of(vec![image_with(&[], &["quarto-figure-left"])])];
+        wrap_aligned_lone_images(&mut blocks);
+        let (outer, p) = aligned_figure_shape(&blocks[0]);
+        assert_eq!(outer.attr.1, vec!["quarto-figure-left"]);
+        assert_eq!(lone_image(p).attr.1, vec!["quarto-figure-left"]);
+    }
+
+    #[test]
+    fn images_that_are_not_lone_or_not_aligned_are_left_alone() {
+        let text = Inline::Str(Str {
+            text: "Inline".to_string(),
+            source_info: si(),
+        });
+        let mut blocks = vec![
+            // No alignment.
+            para_of(vec![image_with(&[("width", "80%")], &[])]),
+            // Aligned, but sharing the paragraph with text.
+            para_of(vec![text, image_with(&[("fig-align", "center")], &[])]),
+        ];
+        let before = blocks.clone();
+        wrap_aligned_lone_images(&mut blocks);
+        assert_eq!(blocks, before);
+    }
+
+    #[test]
+    fn nested_lone_aligned_image_is_wrapped() {
+        let mut blocks = vec![Block::Div(Box::new(Div {
+            attr: attr_id(""),
+            content: vec![para_of(vec![image_with(&[("fig-align", "center")], &[])])],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))];
+        wrap_aligned_lone_images(&mut blocks);
+        let Block::Div(d) = &blocks[0] else {
+            unreachable!()
+        };
+        aligned_figure_shape(&d.content[0]);
+    }
+
+    #[tokio::test]
+    async fn captioned_fig_align_float_is_not_double_wrapped() {
+        // The float takes the image's fig-align for its own wrapper first,
+        // so the image's paragraph inside it stays a paragraph.
+        let blocks = vec![Block::Div(Box::new(Div {
+            attr: attr_id("fig-a"),
+            content: vec![
+                para_of(vec![image_with(&[("fig-align", "left")], &[])]),
+                para("Cap"),
+            ],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))];
+        let ast = run_full(blocks).await;
+        let (outer, _) = float_shape(&ast.blocks[0]);
+        assert_classes(&outer.attr, &["quarto-figure-left"], "outer div");
+        let wrappers = count_aligned_wrappers(&ast.blocks);
+        assert_eq!(
+            wrappers, 1,
+            "only the float's own wrapper: {:?}",
+            ast.blocks
+        );
+    }
+
+    fn count_aligned_wrappers(blocks: &Blocks) -> usize {
+        blocks
             .iter()
-            .map(|i| match i {
-                Inline::Str(st) => st.text.clone(),
-                _ => "?".into(),
+            .map(|b| match b {
+                Block::Div(d) => {
+                    usize::from(d.attr.1.iter().any(|c| c.starts_with("quarto-figure-")))
+                        + count_aligned_wrappers(&d.content)
+                }
+                Block::Figure(f) => count_aligned_wrappers(&f.content),
+                _ => 0,
             })
-            .collect();
-        assert_eq!(parts, vec!["of Theorem 1", "."]);
+            .sum()
     }
 
     // === Equation rendering tests ===
@@ -3354,21 +4230,22 @@ mod tests {
 
     fn eq_para(id: &str, math_text: &str) -> Block {
         Block::Paragraph(Paragraph {
-            content: vec![Inline::Span(Span {
+            content: vec![Inline::Span(Box::new(Span {
                 attr: (
                     id.to_string(),
                     vec!["quarto-math-with-attribute".to_string()],
                     LinkedHashMap::new(),
-                ),
-                content: vec![Inline::Math(Math {
+                )
+                    .into(),
+                content: vec![Inline::Math(Box::new(Math {
                     math_type: MathType::DisplayMath,
                     text: math_text.to_string(),
                     source_info: si(),
                     text_source: None,
-                })],
+                }))],
                 source_info: si(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
             source_info: si(),
         })
     }
@@ -3409,12 +4286,12 @@ mod tests {
         let mut slots = LinkedHashMap::new();
         slots.insert(
             "content".to_string(),
-            Slot::Inlines(vec![Inline::Math(Math {
+            Slot::Inlines(vec![Inline::Math(Box::new(Math {
                 math_type: MathType::DisplayMath,
                 text: "x".to_string(),
                 source_info: si(),
                 text_source: None,
-            })]),
+            }))]),
         );
         let node = CustomNode {
             type_name: EQUATION.to_string(),
@@ -3424,7 +4301,8 @@ mod tests {
                 "eq-plain".to_string(),
                 vec!["quarto-math-with-attribute".to_string()],
                 LinkedHashMap::new(),
-            ),
+            )
+                .into(),
             source_info: si(),
         };
         let Inline::Span(span) = render_equation(node, &float_state_for_tests()) else {
@@ -3445,21 +4323,22 @@ mod tests {
         let node = SourceInfo::original(FileId(0), 0, 12);
         let text = SourceInfo::original(FileId(0), 2, 10);
         let block = Block::Paragraph(Paragraph {
-            content: vec![Inline::Span(Span {
+            content: vec![Inline::Span(Box::new(Span {
                 attr: (
                     "eq-einstein".to_string(),
                     vec!["quarto-math-with-attribute".to_string()],
                     LinkedHashMap::new(),
-                ),
-                content: vec![Inline::Math(Math {
+                )
+                    .into(),
+                content: vec![Inline::Math(Box::new(Math {
                     math_type: MathType::DisplayMath,
                     text: "e = mc^2".to_string(),
                     source_info: node.clone(),
                     text_source: Some(text.clone()),
-                })],
+                }))],
                 source_info: node.clone(),
                 attr_source: AttrSourceInfo::empty(),
-            })],
+            }))],
             source_info: node,
         });
         let ast = run_full(vec![block]).await;

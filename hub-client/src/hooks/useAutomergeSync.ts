@@ -25,11 +25,12 @@
  * are being applied to Monaco, preventing infinite feedback loops.
  */
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import type * as Monaco from 'monaco-editor';
 import type { FileEntry } from '@quarto/preview-renderer/types/project';
 import {
   getFileContent,
+  isWasmReady,
   setImmediateFileChangeCallback,
   vfsAddFile,
   type EditorContentChange,
@@ -38,14 +39,37 @@ import { diffToMonacoEdits } from '../utils/diffToMonacoEdits';
 import { diffToEditorChanges } from '@quarto/preview-runtime';
 import { registerEditorTextProvider } from '../services/editorDebugRegistry';
 import { getBranchText, applyBranchEdits } from '../services/branchService';
+import { perfNow, perfSegment, perfMark } from '../utils/perfCounters';
+
+/**
+ * A document the editor can bind to instead of the preview runtime's
+ * synced project: something that holds the text, reports changes made
+ * elsewhere, and takes the editor's edits as splices. The canvas demo
+ * binds the editor to an Automerge doc handle this way.
+ */
+export interface DocumentSource {
+  /** The current text, or null while it is not available. */
+  getText(): string | null;
+  /** Called with the full new text whenever the document changes elsewhere; returns the unsubscribe. */
+  subscribe(listener: (text: string) => void): () => void;
+  /** Apply the editor's edits to the document. */
+  applyChanges(changes: EditorContentChange[]): void;
+}
 
 interface UseAutomergeSyncOptions {
   /** Current file being edited (null if none selected) */
   currentFile: FileEntry | null;
   /** Map of file paths to content — triggers reconciliation on change */
   fileContents: Map<string, string>;
-  /** Callback to propagate local Monaco changes to Automerge splices */
-  onContentOperations: (path: string, changes: EditorContentChange[]) => void;
+  /** Callback to propagate local Monaco changes to Automerge splices (the runtime path). */
+  onContentOperations?: (path: string, changes: EditorContentChange[]) => void;
+  /**
+   * The document to bind to, instead of the runtime's project file at
+   * `currentFile.path`. Text, remote changes and local edits then all go
+   * through it, and the VFS is the host's to keep (the hook only writes
+   * it on the runtime path).
+   */
+  source?: DocumentSource;
   /** Ref from useReplayMode — gates sync when replay is active */
   replayActiveRef: React.RefObject<boolean>;
   /** Whether replay mode is active (for effect dependency arrays) */
@@ -54,13 +78,19 @@ interface UseAutomergeSyncOptions {
    *  When non-null, Monaco is bound to the branch doc (branchService)
    *  instead of the synced main doc. */
   activeBranchId?: string | null;
+  /**
+   * Called synchronously with every `content` update (the hook's own and
+   * `setContent` calls), in the same batch as the state change. Lets a
+   * parent that mirrors `content` stay one commit ahead of an effect.
+   */
+  onContentChange?: (content: string) => void;
 }
 
 interface UseAutomergeSyncResult {
   /** Current content string for preview rendering */
   content: string;
   /** Direct setter — used by file-switching and replay code */
-  setContent: React.Dispatch<React.SetStateAction<string>>;
+  setContent: (content: string) => void;
   /** True while applying remote edits to Monaco (prevents echo).
    *  Also used by replay code when applying replay edits. */
   applyingRemoteRef: React.MutableRefObject<boolean>;
@@ -79,8 +109,27 @@ export function useAutomergeSync({
   replayActiveRef,
   replayIsActive,
   activeBranchId = null,
+  onContentChange,
+  source,
 }: UseAutomergeSyncOptions): UseAutomergeSyncResult {
-  const [content, setContent] = useState<string>('');
+  // The latest source, for the stable callbacks below.
+  const sourceRef = useRef(source);
+  useLayoutEffect(() => {
+    sourceRef.current = source;
+  }, [source]);
+  const replayActiveRefRef = useRef(replayActiveRef);
+  useLayoutEffect(() => {
+    replayActiveRefRef.current = replayActiveRef;
+  }, [replayActiveRef]);
+  const [content, setContentState] = useState<string>('');
+  const onContentChangeRef = useRef(onContentChange);
+  useLayoutEffect(() => {
+    onContentChangeRef.current = onContentChange;
+  });
+  const setContent = useCallback((next: string) => {
+    setContentState(next);
+    onContentChangeRef.current?.(next);
+  }, []);
   const applyingRemoteRef = useRef(false);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
 
@@ -98,11 +147,11 @@ export function useAutomergeSync({
   // Keep a ref to currentFile so the stable handleEditorChange callback
   // always reads the latest value without needing it as a dependency.
   const currentFileRef = useRef(currentFile);
-  currentFileRef.current = currentFile;
-
-  // Same for the active local branch (branch docs bypass the sync client).
   const activeBranchIdRef = useRef(activeBranchId);
-  activeBranchIdRef.current = activeBranchId;
+  useLayoutEffect(() => {
+    currentFileRef.current = currentFile;
+    activeBranchIdRef.current = activeBranchId;
+  }, [currentFile, activeBranchId]);
 
   const onEditorMount = useCallback((editor: Monaco.editor.IStandaloneCodeEditor) => {
     editorRef.current = editor;
@@ -152,7 +201,7 @@ export function useAutomergeSync({
 
     const handleImmediateSync = (path: string, newContent: string) => {
       if (path !== currentFile.path) return;
-      if (replayActiveRef.current) return;
+      if (replayActiveRefRef.current.current) return;
       // On a local branch, Monaco shows the branch doc; ignore main-doc
       // updates (they'll reconcile on switch-back or via CRDT merge).
       if (activeBranchIdRef.current !== null) return;
@@ -189,7 +238,12 @@ export function useAutomergeSync({
       }
     };
 
-    setImmediateFileChangeCallback(handleImmediateSync);
+    // Remote changes come from the bound source when there is one, else
+    // from the runtime's synchronous file-change callback.
+    const path = currentFile.path;
+    const unsubscribe = source !== undefined
+      ? source.subscribe((text) => handleImmediateSync(path, text))
+      : (setImmediateFileChangeCallback(handleImmediateSync), () => setImmediateFileChangeCallback(null));
     document.addEventListener('visibilitychange', onVisibilityChange);
     // `focus` is a belt-and-braces for documented cases where
     // `visibilitychange` doesn't fire on a tab becoming active
@@ -200,7 +254,7 @@ export function useAutomergeSync({
     window.addEventListener('focus', flushPendingRemote);
 
     return () => {
-      setImmediateFileChangeCallback(null);
+      unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', flushPendingRemote);
       // Discard any pending content on unmount or file switch; the
@@ -209,7 +263,7 @@ export function useAutomergeSync({
       // old file catch up from source rather than from a stale diff.
       pendingRemoteContentRef.current = null;
     };
-  }, [currentFile, replayIsActive]);
+  }, [currentFile, replayIsActive, setContent, source]);
 
   // ── Reconciliation on mount / file switch / editor mount ─────────────
   //
@@ -219,19 +273,33 @@ export function useAutomergeSync({
   // closure value) and reconciles Monaco. For ongoing remote edits this
   // is usually a no-op since the real-time callback above already handled it.
   useEffect(() => {
-    if (!currentFile) return;
-    if (replayIsActive) return;
+    const fxT0 = perfNow();
+    if (!currentFile) {
+      perfMark('effect.automerge-reconcile.early-out');
+      return;
+    }
+    if (replayIsActive) {
+      perfMark('effect.automerge-reconcile.early-out');
+      return;
+    }
 
     // On a local branch, reconcile from the branch doc instead of main.
+    const readT0 = perfNow();
     const automergeContent = activeBranchId !== null
       ? getBranchText(currentFile.path, activeBranchId)
-      : getFileContent(currentFile.path);
-    if (automergeContent === null) return;
+      : source !== undefined ? source.getText() : getFileContent(currentFile.path);
+    if (automergeContent === null) {
+      perfMark('effect.automerge-reconcile.early-out');
+      return;
+    }
+    const readT1 = perfNow();
 
     // Keep the VFS in step with whatever the editor displays, so the
     // preview renders the same state (covers branch switches in both
     // directions — the sync client only maintains the VFS for main edits).
-    vfsAddFile(currentFile.path, automergeContent);
+    // Not for a bound source: its host owns the VFS.
+    if (source === undefined && isWasmReady()) vfsAddFile(currentFile.path, automergeContent);
+    const vfsT1 = perfNow();
 
     const model = editorRef.current?.getModel();
     const monacoContent = model?.getValue();
@@ -239,6 +307,9 @@ export function useAutomergeSync({
     // If Monaco isn't ready yet, just sync React state for preview
     if (monacoContent === undefined) {
       setContent(automergeContent);
+      perfSegment('effect.automerge-reconcile.read', readT0, readT1);
+      perfSegment('effect.automerge-reconcile.vfs', readT1, vfsT1);
+      perfSegment('effect.automerge-reconcile', fxT0);
       return;
     }
 
@@ -250,16 +321,21 @@ export function useAutomergeSync({
         applyingRemoteRef.current = false;
       }
     }
+    const monacoT1 = perfNow();
 
     setContent(automergeContent);
-  }, [currentFile, fileContents, replayIsActive, editorMountGen, activeBranchId]);
+    perfSegment('effect.automerge-reconcile.read', readT0, readT1);
+    perfSegment('effect.automerge-reconcile.vfs', readT1, vfsT1);
+    perfSegment('effect.automerge-reconcile.monaco', vfsT1, monacoT1);
+    perfSegment('effect.automerge-reconcile', fxT0);
+  }, [currentFile, fileContents, replayIsActive, editorMountGen, activeBranchId, setContent, source]);
 
   // ── Monaco → Automerge ───────────────────────────────────────────────
   //
   // Stable callback: uses refs so the identity never changes, preventing
   // @monaco-editor/react from re-subscribing its listener every render.
   const handleEditorChange = useCallback((value: string | undefined, event: Monaco.editor.IModelContentChangedEvent) => {
-    if (replayActiveRef.current) return;
+    if (replayActiveRefRef.current.current) return;
     if (applyingRemoteRef.current) return;
 
     if (value !== undefined && currentFileRef.current) {
@@ -272,11 +348,13 @@ export function useAutomergeSync({
         // client does this in onFileChanged.
         applyBranchEdits(currentFileRef.current.path, branchId, event.changes);
         vfsAddFile(currentFileRef.current.path, value);
+      } else if (sourceRef.current !== undefined) {
+        sourceRef.current.applyChanges(event.changes);
       } else {
-        onContentOperations(currentFileRef.current.path, event.changes);
+        onContentOperations?.(currentFileRef.current.path, event.changes);
       }
     }
-  }, [onContentOperations]);
+  }, [onContentOperations, setContent]);
 
   // ── AST rewrite ────────────────────────────────────────────────────────
   //
@@ -295,10 +373,11 @@ export function useAutomergeSync({
     // a preview interaction can't silently write to main. (Prototype scope.)
     if (activeBranchIdRef.current !== null) return;
 
-    const oldContent = getFileContent(currentFile.path) ?? '';
+    const oldContent = (source !== undefined ? source.getText() : getFileContent(currentFile.path)) ?? '';
     const changes = diffToEditorChanges(oldContent, newContent);
     if (changes.length > 0) {
-      onContentOperations(currentFile.path, changes);
+      if (source !== undefined) source.applyChanges(changes);
+      else onContentOperations?.(currentFile.path, changes);
       // onContentOperations fires setImmediateFileChangeCallback synchronously;
       // handleImmediateSync updates Monaco (if mounted) and calls setContent.
     }
@@ -317,7 +396,7 @@ export function useAutomergeSync({
         applyingRemoteRef.current = false;
       }
     }
-  }, [currentFile, onContentOperations]);
+  }, [currentFile, onContentOperations, setContent, source]);
 
   return {
     content,

@@ -2,6 +2,7 @@
 title: 'Render failures with no attribution (bd-render-failure-unattributed-yxe0v7th)'
 date: 2026-08-24
 description: 'Stops render failures from going unattributed by keeping engine-output parse errors bound to their own source context and adding the failing page''s path to render summary lines that do not name it.'
+status: done  # verified 2026-12-15 against main 8a1eeafc2: landed in 0a8b82a40 (failure_attribution_line in crates/quarto/src/commands/render.rs; engine-output span binding in engine_execution.rs; tests in crates/quarto/tests/integration/render_cli_e2e.rs)
 braid:
   strand: bd-render-failure-unattributed-yxe0v7th
   priority: P1

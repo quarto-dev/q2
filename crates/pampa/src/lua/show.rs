@@ -121,24 +121,11 @@ fn show_col_width(w: &ColWidth) -> String {
 }
 
 fn show_list_number_style(s: &ListNumberStyle) -> &'static str {
-    match s {
-        ListNumberStyle::Default => "DefaultStyle",
-        ListNumberStyle::Example => "Example",
-        ListNumberStyle::Decimal => "Decimal",
-        ListNumberStyle::LowerRoman => "LowerRoman",
-        ListNumberStyle::UpperRoman => "UpperRoman",
-        ListNumberStyle::LowerAlpha => "LowerAlpha",
-        ListNumberStyle::UpperAlpha => "UpperAlpha",
-    }
+    s.pandoc_name()
 }
 
 fn show_list_number_delim(d: &ListNumberDelim) -> &'static str {
-    match d {
-        ListNumberDelim::Default => "DefaultDelim",
-        ListNumberDelim::Period => "Period",
-        ListNumberDelim::OneParen => "OneParen",
-        ListNumberDelim::TwoParens => "TwoParens",
-    }
+    d.pandoc_name()
 }
 
 /// `(3,Decimal,Period)`
@@ -421,9 +408,9 @@ mod tests {
     fn show_attr_matches_pandoc() {
         let mut kvs = LinkedHashMap::new();
         kvs.insert("k".to_string(), "v".to_string());
-        let attr: Attr = ("i".to_string(), vec!["c".to_string()], kvs);
+        let attr: Attr = ("i".to_string(), vec!["c".to_string()], kvs).into();
         assert_eq!(show_attr(&attr), r#"("i",["c"],[("k","v")])"#);
-        let empty: Attr = (String::new(), vec![], LinkedHashMap::new());
+        let empty: Attr = (String::new(), vec![], LinkedHashMap::new()).into();
         assert_eq!(show_attr(&empty), r#"("",[],[])"#);
     }
 

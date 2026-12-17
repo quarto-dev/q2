@@ -4,6 +4,7 @@
 //! relays, pkarr, or DNS in CI. The n0-preset production path is covered
 //! by the phase's mandatory recorded end-to-end run instead.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use quarto_p2p::{EndpointPreset, TunnelClient, TunnelClientConfig, TunnelHostConfig};
@@ -49,20 +50,30 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
         axum::serve(listener, app).await.expect("axum serve");
     });
 
-    let mut announced: Vec<String> = Vec::new();
+    let announced = Arc::new(Mutex::new(Vec::<String>::new()));
+    let output = announced.clone();
     let session = tokio::time::timeout(
         STEP_TIMEOUT,
-        start_share_session(hermetic_host_cfg(), "127.0.0.1", port, false, |banner| {
-            announced.push(banner.to_string())
-        }),
+        start_share_session(
+            hermetic_host_cfg(),
+            "127.0.0.1",
+            port,
+            false,
+            true,
+            move |message| output.lock().unwrap().push(message.to_string()),
+        ),
     )
     .await
     .expect("start_share_session should not hang")
     .expect("share session starts");
 
     // Banner delivered exactly once, via the callback.
-    assert_eq!(announced.len(), 1, "banner must be announced exactly once");
-    let banner = &announced[0];
+    assert_eq!(
+        announced.lock().unwrap().len(),
+        1,
+        "banner must be announced exactly once"
+    );
+    let banner = announced.lock().unwrap()[0].clone();
     let join_string = session.ticket.to_string();
     assert!(join_string.starts_with("q2preview"));
 
@@ -77,6 +88,12 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
     assert!(
         banner.trim_end().ends_with(&join_string),
         "nothing may follow the join line; got banner:\n{banner}"
+    );
+    // The banner carries its own blank-line padding, so the CLI prints
+    // every announcement verbatim and guest event lines stay unpadded.
+    assert!(
+        banner.starts_with('\n') && banner.ends_with('\n'),
+        "banner must be padded by a blank line on each side:\n{banner:?}"
     );
 
     // Hermetic endpoints have no relay addr → the banner must carry the
@@ -98,6 +115,7 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
         TunnelClient::bind(
             TunnelClientConfig {
                 preset: EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             session.ticket.clone(),
             "127.0.0.1:0".parse().unwrap(),
@@ -121,6 +139,17 @@ async fn share_glue_tunnels_to_preview_port_and_announces_join_string() {
 
     client.shutdown().await.expect("client shutdown");
     session.shutdown().await.expect("session shutdown");
+
+    let output = announced.lock().unwrap();
+    let joined = output
+        .iter()
+        .position(|line| line == "● Guest 1 joined (1 connected)")
+        .expect("joined line was not reported");
+    let left = output
+        .iter()
+        .position(|line| line == "○ Guest 1 left (0 connected)")
+        .expect("left line was not drained during shutdown");
+    assert!(joined < left, "joined and left lines are out of order");
 }
 
 /// The share task is gated on the server's ready signal: the tunnel's
@@ -150,6 +179,7 @@ async fn share_task_waits_for_server_ready_gate() {
             "127.0.0.1".to_string(),
             port,
             false,
+            true,
             ready_rx,
             move |banner| announced.lock().unwrap().push(banner.to_string()),
         )
@@ -181,6 +211,7 @@ async fn share_task_waits_for_server_ready_gate() {
         TunnelClient::bind(
             TunnelClientConfig {
                 preset: EndpointPreset::HermeticLoopback,
+                ..Default::default()
             },
             session.ticket.clone(),
             "127.0.0.1:0".parse().unwrap(),
@@ -216,6 +247,7 @@ async fn share_task_exits_quietly_when_server_dies_before_ready() {
             "127.0.0.1".to_string(),
             1, // never dialed: the gate drops before the tunnel starts
             false,
+            true,
             ready_rx,
             move |banner| announced.lock().unwrap().push(banner.to_string()),
         )
@@ -238,7 +270,7 @@ async fn share_task_exits_quietly_when_server_dies_before_ready() {
 /// `--allow-edit` sessions must warn about disk writes.
 #[test]
 fn banner_states_capabilities_per_allow_edit() {
-    let read_only = format_share_banner("q2previewexample", false, true);
+    let read_only = format_share_banner("q2previewexample", false, true, true);
     assert!(
         read_only.contains("VIEW") && read_only.contains("RE-RUN"),
         "banner must state the view + re-run capability:\n{read_only}"
@@ -248,24 +280,41 @@ fn banner_states_capabilities_per_allow_edit() {
         "read-only banner must not claim edit capability:\n{read_only}"
     );
 
-    let editable = format_share_banner("q2previewexample", true, true);
+    let editable = format_share_banner("q2previewexample", true, true, true);
     assert!(
         editable.contains("EDIT") && editable.contains("--allow-edit"),
         "--allow-edit banner must warn that guests can edit files on this machine:\n{editable}"
     );
 }
 
+/// A session that cannot re-execute (`engine` absent from `execute: record-sources`, or `preview.engine: off`)
+/// must not tell the host that guests can RE-RUN code.
+#[test]
+fn banner_does_not_claim_re_run_when_the_engine_cannot_run() {
+    for allow_edit in [false, true] {
+        let banner = format_share_banner("q2previewexample", allow_edit, true, false);
+        assert!(
+            !banner.contains("RE-RUN"),
+            "no engine, no re-run claim (allow_edit={allow_edit}):\n{banner}"
+        );
+        assert!(
+            banner.contains("VIEW") && banner.contains("cannot re-run"),
+            "the banner says guests cannot re-run:\n{banner}"
+        );
+    }
+}
+
 /// Relay reachability: when the endpoint never came online, the banner
 /// says so (guests on other networks won't be able to join).
 #[test]
 fn banner_warns_when_relay_unreachable() {
-    let no_relay = format_share_banner("q2previewexample", false, false);
+    let no_relay = format_share_banner("q2previewexample", false, false, true);
     assert!(
         no_relay.contains("direct/LAN"),
         "no-relay banner must warn about direct/LAN-only reachability:\n{no_relay}"
     );
 
-    let with_relay = format_share_banner("q2previewexample", false, true);
+    let with_relay = format_share_banner("q2previewexample", false, true, true);
     assert!(
         !with_relay.contains("direct/LAN"),
         "relay-reachable banner must not carry the LAN-only warning:\n{with_relay}"
@@ -276,7 +325,7 @@ fn banner_warns_when_relay_unreachable() {
 #[test]
 fn banner_join_line_is_always_last() {
     for (allow_edit, relay) in [(false, true), (true, true), (false, false), (true, false)] {
-        let banner = format_share_banner("q2previewexample", allow_edit, relay);
+        let banner = format_share_banner("q2previewexample", allow_edit, relay, true);
         assert!(
             banner
                 .trim_end()

@@ -38,7 +38,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { useAuthProvider } from '../auth/AuthProvider';
+import { useAuthProvider } from '../auth/authProviderContext';
 import type { AuthState } from '../services/authService';
 import { fetchAuthMe, logout as serverLogout } from '../services/authService';
 

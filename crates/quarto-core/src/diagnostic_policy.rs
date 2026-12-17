@@ -36,22 +36,45 @@
 //! `Q-2-49` (a lone bare `[text]`, whose brackets q2 deletes) is the
 //! diagnostic this mechanism was built to unblock.
 //!
+//! # Which scopes silence a diagnostic
+//!
+//! A diagnostic is silenced when any scope it belongs to turns its code
+//! off: the project, the document being rendered when it was collected,
+//! or the file its location points into. [`ScopedPolicies`] is that rule
+//! (bd-i72u0l3v, GH #1436). Precedence *within* a scope (project →
+//! directory → document) is whatever the metadata merge decides — no
+//! separate precedence rules.
+//!
 //! # Where it applies
 //!
-//! Resolution happens in `MetadataMergeStage`, so precedence
-//! (project → directory → document) is whatever the metadata merge already
-//! decided — no separate precedence rules. Application happens in
-//! [`crate::pipeline::run_pipeline`], the one point every per-document
-//! diagnostic passes through on its way to *any* frontend, so suppression
-//! works identically under `quarto render`, `q2 preview`, and hub-client.
+//! In two places, which never disagree because the second is a superset
+//! of the first:
 //!
-//! Because application happens inside the render, it necessarily precedes
-//! `--strict`'s warnings-to-errors promotion at the CLI summary boundary
+//! - [`crate::pipeline::run_pipeline`] applies the document's merged
+//!   policy (resolved by `MetadataMergeStage`) to everything the
+//!   document's pipeline collected. It is the only application for hosts
+//!   that run a pipeline without the project orchestrator (the WASM
+//!   single-document render, `get-config`, Pass 1).
+//! - `finish_project_diagnostics` in `project/orchestrator.rs` applies
+//!   [`ScopedPolicies`] to **every** diagnostic of a project render, at
+//!   the one point all of them have been gathered: per-document outputs,
+//!   Pass-1 and Pass-2 failures, dry-run diagnostics and project-scoped
+//!   diagnostics. This is what reaches a warning added to a document's
+//!   diagnostics after its pipeline returned (`Q-5-6`), and what lets a
+//!   `_metadata.yml` govern warnings located in its directory.
+//!
+//! Both happen inside the render, so both precede `--strict`'s
+//! warnings-to-errors promotion at the CLI summary boundary
 //! (`ProjectRenderSummary::promote_warnings_to_errors`). A suppressed
 //! warning therefore stays suppressed under `--strict` rather than
 //! reappearing as an error, which is the intended ordering: suppression is
 //! the author's statement about *what counts as a problem*; strict mode is
 //! a statement about *what to do with problems*.
+//!
+//! The config diagnostics `q2 render` and `q2 preview` print before the
+//! render starts (`config_diagnostics`, Q-5-11, Q-5-18) are filtered by
+//! the project policy at those print sites
+//! ([`DiagnosticPolicy::for_project`]).
 //!
 //! # Deliberate limits
 //!
@@ -62,18 +85,23 @@
 //!   25–30 warnings in the tree are still built with a bare
 //!   `DiagnosticMessage::warning(...)` and no `.with_code(...)`; those are
 //!   invisible to any code-keyed policy. `bd-m2w7a` tracks the backfill.
-//! - **Project-*scoped* diagnostics are out of reach in v1.**
-//!   `ProjectRenderSummary::project_diagnostics` and the config-diagnostic
-//!   `eprintln!` path in `quarto render` do not flow through
-//!   `run_pipeline`. Note this is *not* the same as "suppression written
-//!   in `_quarto.yml` doesn't work" — that works, because project config
-//!   is the first layer of the per-document metadata merge.
+//! - **A diagnostic with no location and no rendering document is
+//!   governed by the project config only.** A document's front matter
+//!   cannot silence a warning that is about the project (Q-5-53).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use hashlink::LinkedHashMap;
+use quarto_config::MergedConfig;
 use quarto_error_reporting::{DiagnosticKind, DiagnosticMessage, DiagnosticMessageBuilder};
-use quarto_pandoc_types::{ConfigValue, ConfigValueKind};
-use quarto_source_map::SourceInfo;
+use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind, MergeOp};
+use quarto_source_map::{FileId, SourceContext, SourceInfo};
+use quarto_system_runtime::SystemRuntime;
 use yaml_rust2::Yaml;
+
+use crate::metadata_layers::{DocumentLayer, LayerInputs, collect_metadata_layers};
+use crate::project::{ProjectConfig, ProjectContext};
 
 /// The metadata key a policy is read from.
 const METADATA_KEY: &str = "diagnostics";
@@ -171,6 +199,18 @@ impl DiagnosticPolicy {
         (Self { entries }, diagnostics)
     }
 
+    /// The policy the project config declares (`_quarto.yml`, with
+    /// profiles and `_quarto.yml.local` merged in). Empty when the
+    /// project has no config. Malformed entries are not reported here:
+    /// every document's metadata merge already reports them (Q-5-27).
+    pub fn for_project(config: &ProjectConfig) -> Self {
+        config
+            .metadata
+            .as_ref()
+            .map(|metadata| Self::from_metadata(metadata).0)
+            .unwrap_or_default()
+    }
+
     /// Drop every suppressed diagnostic from `diagnostics`, in place.
     ///
     /// Errors are retained regardless of policy.
@@ -194,6 +234,195 @@ impl DiagnosticPolicy {
             Some(PolicyLevel::Off)
         )
     }
+}
+
+/// The policies of every scope a diagnostic can belong to, resolved on
+/// demand (bd-i72u0l3v, GH #1436).
+///
+/// A diagnostic is silenced when **any** of these scopes turns its code
+/// off:
+///
+/// 1. the **project** (`_quarto.yml`, profiles included) — always;
+/// 2. the **document being rendered** when the diagnostic was collected,
+///    if there is one;
+/// 3. the **file the diagnostic's location points into**, if the location
+///    resolves to one.
+///
+/// A file's scope is the project config, then the `_metadata.yml` chain
+/// of the file's directory, then — when the file is a document — its own
+/// front matter. So a diagnostic located in `_quarto.yml` is governed by
+/// the project, one located in a `_metadata.yml` by that directory, and
+/// one located in a document (or a file a document includes) by that
+/// file.
+///
+/// Scope 3 alone would be the whole rule if every diagnostic carried a
+/// location, but many do not; scopes 1 and 2 are what make every coded
+/// warning suppressible from *somewhere*. The union also makes this a
+/// strict superset of the per-document policy `run_pipeline` applies, so
+/// applying both never disagrees.
+///
+/// A file's policy is read from the metadata layers
+/// ([`collect_metadata_layers`]) reduced to the `diagnostics` key, and
+/// cached. Nothing is read from disk unless a coded warning survives the
+/// project policy. A policy nested under a format
+/// (`format: html: diagnostics:`) is not visible here; the in-pipeline
+/// application still honors it for the document's own pipeline.
+pub struct ScopedPolicies<'a> {
+    project: &'a ProjectContext,
+    runtime: &'a dyn SystemRuntime,
+    project_policy: DiagnosticPolicy,
+    by_file: HashMap<PathBuf, DiagnosticPolicy>,
+}
+
+impl<'a> ScopedPolicies<'a> {
+    pub fn new(project: &'a ProjectContext, runtime: &'a dyn SystemRuntime) -> Self {
+        Self {
+            project,
+            runtime,
+            project_policy: DiagnosticPolicy::for_project(&project.config),
+            by_file: HashMap::new(),
+        }
+    }
+
+    /// Drop every silenced diagnostic from `diagnostics`, in place.
+    ///
+    /// `rendering` is the document whose render collected them (`None`
+    /// for project-scoped diagnostics). `source_context` is the context
+    /// their locations resolve in; without one only scopes 1 and 2 apply.
+    pub fn apply(
+        &mut self,
+        diagnostics: &mut Vec<DiagnosticMessage>,
+        rendering: Option<&Path>,
+        source_context: Option<&SourceContext>,
+    ) {
+        let mut kept = Vec::with_capacity(diagnostics.len());
+        for diagnostic in diagnostics.drain(..) {
+            if !self.suppresses(&diagnostic, rendering, source_context) {
+                kept.push(diagnostic);
+            }
+        }
+        *diagnostics = kept;
+    }
+
+    fn suppresses(
+        &mut self,
+        diagnostic: &DiagnosticMessage,
+        rendering: Option<&Path>,
+        source_context: Option<&SourceContext>,
+    ) -> bool {
+        // The cheap exits first: an error or an uncoded diagnostic is
+        // beyond any policy, so no scope needs resolving for it.
+        if diagnostic.kind == DiagnosticKind::Error || diagnostic.code.is_none() {
+            return false;
+        }
+        if self.project_policy.suppresses(diagnostic) {
+            return true;
+        }
+        if let Some(rendering) = rendering
+            && self.for_file(rendering).suppresses(diagnostic)
+        {
+            return true;
+        }
+        if let Some(located) = location_file(diagnostic, source_context)
+            && self.for_file(&located).suppresses(diagnostic)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// The policy of the scope `file` belongs to.
+    fn for_file(&mut self, file: &Path) -> &DiagnosticPolicy {
+        let key = self
+            .runtime
+            .canonicalize(file)
+            .unwrap_or_else(|_| file.to_path_buf());
+        if !self.by_file.contains_key(&key) {
+            let policy = self.resolve_file(&key);
+            self.by_file.insert(key.clone(), policy);
+        }
+        &self.by_file[&key]
+    }
+
+    fn resolve_file(&self, file: &Path) -> DiagnosticPolicy {
+        // Only a document has front matter. Anything else (a
+        // `_metadata.yml`, a filter, a stylesheet) contributes no layer
+        // of its own and is governed by its directory.
+        let content = if is_document(file) {
+            self.runtime.file_read_string(file).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let layers = collect_metadata_layers(&LayerInputs {
+            project: self.project,
+            document_path: file,
+            document_dir: file
+                .parent()
+                .map_or_else(|| self.project.dir.clone(), Path::to_path_buf),
+            document: DocumentLayer::Content(&content),
+            extensions: None,
+            target_format: None,
+            is_book: false,
+            runtime: self.runtime,
+        });
+
+        // Merge only the `diagnostics` key, with the real merge, so
+        // precedence between layers is what it is for every other key.
+        let reduced: Vec<ConfigValue> = layers
+            .iter()
+            .filter_map(|layer| layer.config.get(METADATA_KEY))
+            .map(|section| ConfigValue {
+                value: ConfigValueKind::Map(vec![ConfigMapEntry {
+                    key: METADATA_KEY.to_string(),
+                    key_source: section.source_info.clone(),
+                    value: section.clone(),
+                }]),
+                source_info: section.source_info.clone(),
+                merge_op: MergeOp::default(),
+            })
+            .collect();
+        if reduced.is_empty() {
+            return DiagnosticPolicy::default();
+        }
+        match MergedConfig::new(reduced.iter().collect()).materialize() {
+            Ok(merged) => DiagnosticPolicy::from_metadata(&merged).0,
+            // Unmergeable layers: fall back to the layers one by one,
+            // later layers overriding earlier ones per code.
+            Err(_) => {
+                let mut policy = DiagnosticPolicy::default();
+                for layer in &reduced {
+                    policy
+                        .entries
+                        .extend(DiagnosticPolicy::from_metadata(layer).0.entries);
+                }
+                policy
+            }
+        }
+    }
+}
+
+/// The file `diagnostic`'s location points into, when it has a location,
+/// the location resolves to a single file, and that file has a rooted
+/// path (an in-memory `<anonymous>` document does not).
+fn location_file(
+    diagnostic: &DiagnosticMessage,
+    source_context: Option<&SourceContext>,
+) -> Option<PathBuf> {
+    let (file_id, _, _) = diagnostic.location.as_ref()?.resolve_byte_range()?;
+    let file = source_context?.get_file(FileId(file_id))?;
+    let path = Path::new(&file.path);
+    quarto_util::is_rooted(path).then(|| path.to_path_buf())
+}
+
+/// Whether `file` is a document, i.e. can carry front matter.
+fn is_document(file: &Path) -> bool {
+    file.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["qmd", "md", "rmd", "markdown"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
 }
 
 /// Parse one `diagnostics.<CODE>` value: either the short form (`off`) or
@@ -405,6 +634,42 @@ mod tests {
         assert!(policy.is_empty());
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code.as_deref(), Some(CODE_INVALID_ENTRY));
+    }
+
+    fn located_warning(file: FileId) -> DiagnosticMessage {
+        let mut diagnostic = warning("Q-5-6");
+        diagnostic.location = Some(SourceInfo::original(file, 0, 5));
+        diagnostic
+    }
+
+    #[test]
+    fn only_documents_contribute_front_matter() {
+        assert!(is_document(Path::new("/p/a.qmd")));
+        assert!(is_document(Path::new("/p/a.Rmd")));
+        assert!(!is_document(Path::new("/p/_metadata.yml")));
+        assert!(!is_document(Path::new("/p/filter.lua")));
+        assert!(!is_document(Path::new("/p/README")));
+    }
+
+    #[test]
+    fn location_file_resolves_the_file_a_span_points_into() {
+        let mut context = SourceContext::new();
+        let rooted = Path::new("/").join("p").join("sub").join("_part.qmd");
+        let id = context.add_file(rooted.display().to_string(), Some("hello".into()));
+        let located = located_warning(id);
+        assert_eq!(location_file(&located, Some(&context)), Some(rooted));
+        // No context to resolve in, or no location at all: no file.
+        assert_eq!(location_file(&located, None), None);
+        assert_eq!(location_file(&warning("Q-5-6"), Some(&context)), None);
+    }
+
+    /// An in-memory document has no directory to take a scope from.
+    #[test]
+    fn location_file_ignores_an_unrooted_path() {
+        let mut context = SourceContext::new();
+        let id = context.add_file("<anonymous>".into(), Some("hello".into()));
+        let located = located_warning(id);
+        assert_eq!(location_file(&located, Some(&context)), None);
     }
 
     /// One bad entry must not discard the good ones alongside it.

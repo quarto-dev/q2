@@ -10,7 +10,7 @@ regular `resources/extensions/` bundle — mirroring Quarto 1's
 
 Two real subtrees are registered: **orange-book** (book-projects P2 item
 80, the default Typst book extension, subtreed from `quarto-ext/orange-book`)
-and **julia-engine**, subtreed from the `q2-static-declarations` branch of
+and **julia-engine**, subtreed from the `q2/node-port` branch of
 `gordonwoodhull/quarto-julia-engine` (the parent epic's Step 4,
 `claude-notes/plans/2026-09-03-julia-engine-static-declarations-epic.md`).
 The `synth-echo` fake (`crates/quarto-core/tests/fixtures/extension-subtrees/synth-echo/`,
@@ -37,7 +37,7 @@ remains the hermetic test fixture.
                name: "julia-engine".to_string(),
                prefix: "resources/extension-subtrees/julia-engine".to_string(),
                remote_url: "https://github.com/gordonwoodhull/quarto-julia-engine.git".to_string(),
-               remote_branch: "q2-static-declarations".to_string(),
+               remote_branch: "q2/node-port".to_string(),
            },
            // ... new rows here
        ]
@@ -54,7 +54,7 @@ remains the hermetic test fixture.
 
    **Running from a linked worktree (`.worktrees/<name>/`): set
    `QUARTO_SUBTREE_ROOT`.** `subtree_root()`'s default falls back to
-   `create_worktree::repo_root()`, which resolves to the *main* checkout
+   `create_worktree::main_checkout_root()`, which resolves to the *main* checkout
    (`git rev-parse --git-common-dir`'s parent) — not the worktree the
    command is invoked from. Without the override, `git subtree add`
    silently targets the main checkout's working tree and fails with

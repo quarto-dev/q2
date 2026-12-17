@@ -1,0 +1,15 @@
+q2 HEAD 1b9e26a02: render --output-dir _output
+_site exists: no
+_output
+_output/favicon.svg
+_output/index.html
+_output/posts
+_output/posts/p1.html
+_output/robots.txt
+_output/site_libs
+_output/site_libs/anchor
+_output/site_libs/bootstrap
+_output/site_libs/quarto
+_output/site_libs/quarto-nav
+_output/site_libs/quarto-search
+_output/sitemap.xml

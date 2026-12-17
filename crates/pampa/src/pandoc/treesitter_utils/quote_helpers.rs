@@ -98,20 +98,20 @@ pub fn process_quoted(
         }
     }
 
-    let quoted_inline = Inline::Quoted(Quoted {
+    let quoted_inline = Inline::Quoted(Box::new(Quoted {
         quote_type,
         content: content_inlines,
         source_info: tight_source_info_for_node(node, context),
-    });
+    }));
 
     // Build result with injected Space nodes as needed
     let mut result = Vec::new();
 
     if let Some(space_range) = leading_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }
@@ -120,9 +120,9 @@ pub fn process_quoted(
 
     if let Some(space_range) = trailing_space_range {
         result.push(Inline::Space(Space {
-            source_info: quarto_source_map::SourceInfo::from_range(
-                context.current_file_id(),
-                space_range,
+            source_info: crate::pandoc::location::range_to_source_info_with_context(
+                &space_range,
+                context,
             ),
         }));
     }

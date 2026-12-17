@@ -1,0 +1,16 @@
+---
+title: Author shapes
+author: Solo Person
+format:
+  beamer:
+    keep-tex: true
+_quarto:
+  tests:
+    beamer:
+      ensureLatexFileRegexMatches:
+        -
+          - 'pdfauthor=\{Solo Person\}'
+        - []
+---
+
+Body.

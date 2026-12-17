@@ -78,7 +78,7 @@ use crate::trace_event;
 /// **Version contract:** must match the SCSS-side Bootstrap version
 /// (see `resources/scss/README.md`). Bump the two together.
 pub(crate) const BOOTSTRAP_JS: &[u8] =
-    include_bytes!("../../../../../resources/js/bootstrap/bootstrap.bundle.min.js");
+    quarto_resources::JS_BOOTSTRAP_BOOTSTRAP_BUNDLE_MIN_JS.as_bytes();
 
 /// Filename used for the on-disk JS asset and as the leaf of the
 /// artifact path.
@@ -242,6 +242,7 @@ mod tests {
             warnings: vec![],
             recorded_includes: Vec::new(),
             derived_listing: Default::default(),
+            authored_meta: None,
         })
     }
 
@@ -394,7 +395,7 @@ mod tests {
             Ok(PathBuf::from("/"))
         }
         fn temp_dir(&self, _template: &str) -> quarto_system_runtime::RuntimeResult<TempDir> {
-            Ok(TempDir::new(PathBuf::from("/tmp/test")))
+            Ok(TempDir::new(PathBuf::from("/nonexistent/q2-mock-temp-dir")))
         }
         fn exec_pipe(
             &self,

@@ -1,0 +1,44 @@
+---
+title: "TeX Engine Not Found"
+description: "The TeX engine that `pdf-engine` names could not be found, so the PDF cannot be built."
+code: Q-28-4
+subsystem: tex
+status: complete
+since: "99.9.9"
+categories:
+  - tex
+---
+
+# `Q-28-4` — TeX Engine Not Found
+
+> The TeX engine that `pdf-engine` names could not be found, so the PDF cannot be built.
+
+## What this means
+
+The `pdf-engine` option names the program that turns your document into a PDF, such as `lualatex` or `xelatex`. Quarto looked for that program and could not find it, so it stops before the build starts.
+
+## Why this happens
+
+- The TeX distribution is installed, but its `bin` directory is not on your `PATH` and is not in a location Quarto searches.
+- The distribution does not include the engine. A minimal installation can omit `xelatex` or `lualatex`.
+- The `pdf-engine` value names a program that is not installed.
+- The engine is `tectonic`, which TinyTeX doesn't include. Quarto looks for it on your `PATH`, then in the `bin` directory of the TinyTeX it found (under `TINYTEX_DIR` or in the standard location). Setting `latex-tinytex: false` skips the TinyTeX directory.
+
+## How to fix
+
+Install a TeX distribution that provides the engine, or choose an engine that is installed:
+
+```yaml
+format:
+  pdf:
+    pdf-engine: pdflatex
+```
+
+For `tectonic`, install it from [tectonic-typesetting.github.io](https://tectonic-typesetting.github.io) and put it on your `PATH`.
+
+The [TeX installation guide](../../guides/formats/pdf/installing-tex.qmd) explains how to install TinyTeX.
+
+## Related errors
+
+- [`Q-28-5`](Q-28-5.qmd): no TeX installation was found at all.
+- [`Q-28-6`](Q-28-6.qmd): the engine ran and reported an error.

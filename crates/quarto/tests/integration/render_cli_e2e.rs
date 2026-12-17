@@ -456,7 +456,7 @@ fn pass1_failure_triggers_non_zero_exit() {
     // Q-2-10 quote-mark error: unescaped apostrophe after a space.
     write_file(
         &project.join("about.qmd"),
-        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages' titles within the next render\n",
+        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages ' titles within the next render\n",
     );
 
     let out = run_q2(&project, &[]);
@@ -786,29 +786,27 @@ fn output_via_other_windows_spelling_of_input_refuses_and_preserves_source() {
 }
 
 /// bd-6d2wj4zp S3: single-file format detection reads `.md` front
-/// matter exactly like `.qmd`. Pinned via the non-native bail-out:
-/// a `.md` declaring `format: pdf` must get the same early "not yet
-/// supported" refusal a `.qmd` gets — before the fix it rendered
-/// HTML bytes into a `p.pdf` file.
+/// matter exactly like `.qmd`. Pinned through a format that is not HTML: a `.md` declaring
+/// `format: context` (until plan 7.3 the early "not yet supported" refusal; before the original
+/// fix it rendered HTML bytes into a `p.pdf` file) must write ConTeXt source, not HTML.
 #[test]
-fn md_with_non_native_format_gets_early_refusal_like_qmd() {
+fn md_front_matter_format_is_read_like_qmd() {
     let temp = TempDir::new().unwrap();
     let dir = canonical(temp.path());
     write_file(
         &dir.join("doc.md"),
-        "---\ntitle: T\nformat: pdf\n---\n\nhi\n",
+        "---\ntitle: T\nformat: context\n---\n\nhi\n",
     );
 
     let out = run_q2(&dir, &["doc.md"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !out.status.success(),
-        "expected refusal for non-native format; stderr: {stderr}",
+        out.status.success(),
+        "a .md declaring `format: context` must render like a .qmd; stderr: {stderr}",
     );
-    assert!(
-        stderr.contains("not yet supported"),
-        "expected the same early bail-out a .qmd gets; got stderr: {stderr}",
-    );
+    let tex = std::fs::read_to_string(dir.join("doc.tex")).expect("doc.tex is written");
+    assert!(tex.contains("\\starttext"), "not ConTeXt:\n{tex}");
+    assert!(!dir.join("doc.html").exists(), "must not write HTML");
     assert!(
         !dir.join("doc.pdf").exists(),
         "must not write a fake .pdf output"
@@ -1120,7 +1118,7 @@ fn render_preserves_source_image_and_copies_to_site() {
 // ====================================================================
 
 /// `true` when `Rscript` is on PATH.
-fn rscript_available() -> bool {
+pub(crate) fn rscript_available() -> bool {
     Command::new("Rscript")
         .arg("--version")
         .output()
@@ -1130,7 +1128,7 @@ fn rscript_available() -> bool {
 /// `true` when the R `knitr` package is installed. Checked separately
 /// from [`rscript_available`] — `KnitrEngine::is_available()` only looks
 /// for the binary, not the package.
-fn knitr_r_package_available() -> bool {
+pub(crate) fn knitr_r_package_available() -> bool {
     Command::new("Rscript")
         .args([
             "-e",
@@ -1157,7 +1155,7 @@ fn knitr_r_package_available() -> bool {
 #[test]
 fn engine_output_parse_failure_names_the_qmd() {
     if !rscript_available() || !knitr_r_package_available() {
-        eprintln!("skipping: R toolchain with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "skipping: R toolchain with knitr not available");
         return;
     }
 
@@ -1202,7 +1200,7 @@ fn engine_output_parse_failure_names_the_qmd() {
 #[test]
 fn engine_execution_failure_names_the_qmd() {
     if !rscript_available() || !knitr_r_package_available() {
-        eprintln!("skipping: R toolchain with knitr not available");
+        quarto_test::skip_allowed("r-knitr", "skipping: R toolchain with knitr not available");
         return;
     }
 

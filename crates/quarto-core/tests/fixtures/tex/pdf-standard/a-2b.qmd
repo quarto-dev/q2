@@ -1,0 +1,7 @@
+---
+title: PDF standard
+lang: en
+pdf-standard: [a-2b, ua-2, bogus]
+---
+
+A document that requests PDF/A-2b and PDF/UA-2.

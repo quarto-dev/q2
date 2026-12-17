@@ -10,7 +10,7 @@ interface Q2SandboxedPreviewIframeProps {
   astJson: string;
   currentFilePath: string;
   onNavigateToDocument?: (path: string, anchor: string | null) => void;
-  setAst: (newAst: any) => void;
+  setAst: (newAst: unknown) => void;
   customComponentsCode?: Record<string, string>;
   /**
    * Three-way theme fingerprint, same semantics as `Q2PreviewIframe`:
@@ -22,13 +22,14 @@ interface Q2SandboxedPreviewIframeProps {
    *  - `undefined`: render failed or pre-first-render. Skip the post
    *    entirely so the iframe keeps its last-good styling.
    *
-   * Unlike `Q2PreviewIframe`, the CSS travels as **text**, not a blob
+   * As in `Q2PreviewIframe`, the CSS travels as **text**, not a blob
    * URL: blob URLs are scoped to the origin that minted them, so the
    * cross-origin sandboxed iframe could never fetch a parent-minted
    * one. The iframe mints its own blob URL from the text.
    */
   themeFingerprint?: string | null;
   projectFilePaths?: readonly string[];
+  allowCreateDocument?: boolean;
   pendingAnchor?: string | null;
   pendingAnchorEpoch?: number;
   renderedContent?: string;
@@ -59,12 +60,12 @@ interface Q2SandboxedPreviewIframeProps {
   onAstRendered?: () => void;
 }
 
-// The sandboxed preview is served from a separate origin (GitHub Pages) so the
-// iframe gets real cross-origin isolation; see
+// The sandboxed preview is served from a separate origin (GitHub Pages, via the
+// quarto-dev/q2-sandbox repo) so the iframe gets real cross-origin isolation; see
 // .github/workflows/github-pages.md. Set
 // VITE_Q2_SANDBOXED_PREVIEW_URL to override (e.g.
 // 'q2-sandboxed-preview/index.html' for the same-origin copy in public/).
-const Q2_SANDBOXED_PREVIEW_URL = import.meta.env.VITE_Q2_SANDBOXED_PREVIEW_URL || 'https://quarto-dev.github.io/q2/';
+const Q2_SANDBOXED_PREVIEW_URL = import.meta.env.VITE_Q2_SANDBOXED_PREVIEW_URL || 'https://quarto-dev.github.io/q2-sandbox/';
 
 /**
  * The sandbox origin, derived from the (possibly relative) iframe URL —
@@ -102,6 +103,7 @@ export function Q2SandboxedPreviewIframe({
   customComponentsCode,
   themeFingerprint,
   projectFilePaths,
+  allowCreateDocument = true,
   pendingAnchor,
   pendingAnchorEpoch,
   renderedContent,
@@ -154,6 +156,7 @@ export function Q2SandboxedPreviewIframe({
       // postMessage the parent, and a forged SET_AST would otherwise
       // reach the document state. `event.source` cannot be spoofed.
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin !== sandboxTargetOrigin()) return;
       if (event.data.type === 'IFRAME_READY') {
         lastSentThemeFingerprintRef.current = undefined;
         lastSentSlideRef.current = undefined;
@@ -277,6 +280,7 @@ export function Q2SandboxedPreviewIframe({
           currentFilePath,
           assetManifest,
           projectFilePaths,
+          allowCreateDocument,
           pendingAnchor,
           pendingAnchorEpoch,
           renderedContent,
@@ -297,6 +301,7 @@ export function Q2SandboxedPreviewIframe({
     currentFilePath,
     assetManifest,
     projectFilePaths,
+    allowCreateDocument,
     pendingAnchor,
     pendingAnchorEpoch,
     renderedContent,

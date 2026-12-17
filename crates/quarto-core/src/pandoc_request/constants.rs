@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-const RAW: &str = include_str!("../../../../resources/pandoc-wasm.json");
+const RAW: &str = quarto_resources::PANDOC_WASM_JSON;
 
 /// The mount size limits (the host enforces the same numbers).
 #[derive(Debug, Clone, Copy, Deserialize)]

@@ -168,6 +168,10 @@ function spySyncClientFactory(): SyncClientCallSpy {
         },
       ) as unknown as SyncClient['createNewProject'],
       disconnect: vi.fn().mockResolvedValue(undefined) as unknown as SyncClient['disconnect'],
+      // PresenceTracker (CAP-8) scans handles on attach; the fake holds none.
+      getFilePaths: () => [],
+      getFileHandle: () => null,
+      getIndexHandle: () => null,
     };
     return stub as SyncClient;
   };
@@ -653,6 +657,10 @@ function capturingSyncClientFactory() {
         return [];
       }) as unknown as SyncClient['connect'],
       disconnect: vi.fn().mockResolvedValue(undefined) as unknown as SyncClient['disconnect'],
+      // PresenceTracker (CAP-8) scans handles on attach; the fake holds none.
+      getFilePaths: () => [],
+      getFileHandle: () => null,
+      getIndexHandle: () => null,
     };
     return stub as SyncClient;
   };
@@ -1014,8 +1022,32 @@ describe('author-ID fetch', () => {
     await mgr.connect('idx-1');
 
     const authorCall = fetchSpy.calls[1]!;
-    expect(authorCall.url).toBe('https://hub.example.com/auth/author?project=idx-1');
+    // bd-evxckg64: the HMAC's canonical project input is the bare id —
+    // the hub strips an `automerge:` prefix server-side, and the SPA's
+    // create path resolves bare, so hub-mcp sends the id as given.
+    expect(authorCall.url).toBe(
+      'https://hub.example.com/auth/author?project=idx-1',
+    );
     expect(authorCall.headers.Authorization).toBe('Bearer initial-id-token');
+    expect(sync.connectCalls[0]!.authorId).toBe(AUTHOR_ID);
+  });
+
+  it('passes an already-prefixed project id through verbatim', async () => {
+    const auth = seededAuth();
+    const fetchSpy = scriptedFetch([200, AUTHOR_200]);
+    const sync = spySyncClientFactory();
+    const mgr = new ConnectionManager({
+      serverUrl: 'wss://hub.example.com/ws',
+      credentialStore: auth.store,
+      refreshManager: auth.refresh,
+      fetch: fetchSpy.fetch,
+      syncClientFactory: sync.factory,
+    });
+    await mgr.connect('automerge:idx-2');
+
+    expect(fetchSpy.calls[1]!.url).toBe(
+      'https://hub.example.com/auth/author?project=automerge%3Aidx-2',
+    );
     expect(sync.connectCalls[0]!.authorId).toBe(AUTHOR_ID);
   });
 
@@ -1032,8 +1064,12 @@ describe('author-ID fetch', () => {
     });
     await mgr.connect('idx-1');
 
-    expect(fetchSpy.calls[1]!.url).toBe('https://hub.example.com/auth/author?project=idx-1');
-    expect(fetchSpy.calls[2]!.url).toBe('https://hub.example.com/auth/actor?project=idx-1');
+    expect(fetchSpy.calls[1]!.url).toBe(
+      'https://hub.example.com/auth/author?project=idx-1',
+    );
+    expect(fetchSpy.calls[2]!.url).toBe(
+      'https://hub.example.com/auth/actor?project=idx-1',
+    );
     expect(fetchSpy.calls[2]!.headers.Authorization).toBe('Bearer initial-id-token');
     expect(sync.connectCalls[0]!.authorId).toBe(AUTHOR_ID);
   });
@@ -1086,7 +1122,9 @@ describe('author-ID fetch', () => {
     const resolver = sync.createCalls[0]!.resolveAuthorId;
     expect(resolver).toBeDefined();
     await expect(resolver!('idx-new')).resolves.toBe(AUTHOR_ID);
-    expect(fetchSpy.calls[1]!.url).toBe('https://hub.example.com/auth/author?project=idx-new');
+    expect(fetchSpy.calls[1]!.url).toBe(
+      'https://hub.example.com/auth/author?project=idx-new',
+    );
     expect(fetchSpy.calls[1]!.headers.Authorization).toBe('Bearer initial-id-token');
   });
 });

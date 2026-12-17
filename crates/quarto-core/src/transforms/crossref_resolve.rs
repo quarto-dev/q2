@@ -31,10 +31,10 @@
 //! - `@Fig-foo` → crossref, same as `@fig-foo` (the id is lowercased
 //!   before the registry lookup — see [`classify_cite`]); the original
 //!   case is preserved separately as `plain_data.label_upper` (Q1's
-//!   `refs.lua:31` capitalization signal). The crossref *index*, however,
-//!   is keyed by the target's authored (lowercase) identifier, so an
-//!   uppercase-led reference to a lowercase target still comes back
-//!   unresolved — see [`classify_cite`]'s doc comment.
+//!   `refs.lua:31` capitalization signal). The index lookup and the
+//!   node's `identifier` use the id with its first character lowercased
+//!   (Q1's `refs.lua:32`), so `@Fig-foo` resolves against `#fig-foo` and
+//!   renders with a capitalized prefix ("Figure 1"; GH #1319).
 //!
 //! ## Unresolved refs
 //!
@@ -53,6 +53,7 @@ use quarto_pandoc_types::pandoc::Pandoc;
 use serde_json::json;
 
 use crate::Result;
+use crate::crossref::section_number::format_section_number;
 use crate::crossref::{
     CROSSREF_RESOLVED_REF, CrossrefIndex, RefTypeDef, RefTypeRegistry, RefTypeSource,
 };
@@ -240,8 +241,28 @@ fn resolve_inline(
     if let Inline::Cite(cite) = inline
         && let Some(replacement) = classify_cite(cite, reg, index, chapter_seed, diags)
     {
-        *inline = Inline::Custom(replacement);
+        *inline = Inline::Custom(Box::new(replacement));
     }
+}
+
+/// How every "unresolved crossref" warning starts; see
+/// [`is_unresolved_crossref_warning`].
+const UNRESOLVED_CROSSREF_PREFIX: &str = "unresolved crossref `@";
+
+/// The warning for a crossref whose target was not found.
+pub(crate) fn unresolved_crossref_warning(id: &str) -> DiagnosticMessage {
+    DiagnosticMessage::warning(format!(
+        "{UNRESOLVED_CROSSREF_PREFIX}{id}`: no target with this identifier was found."
+    ))
+}
+
+/// Whether `diagnostic` is an [`unresolved_crossref_warning`].
+///
+/// A multi-file HTML book uses this to drop the warnings a chapter's own
+/// pass raises: that pass sees only the chapter's own targets, and the
+/// book-wide pass that follows warns again for what is still unresolved.
+pub(crate) fn is_unresolved_crossref_warning(diagnostic: &DiagnosticMessage) -> bool {
+    diagnostic.code.is_none() && diagnostic.title.starts_with(UNRESOLVED_CROSSREF_PREFIX)
 }
 
 /// If `cite`'s first citation is classified as a crossref, produce the
@@ -249,12 +270,10 @@ fn resolve_inline(
 /// and unresolved crossrefs.
 ///
 /// Classification lowercases the id before the registry lookup (so
-/// `@Fig-alpha` and `@fig-alpha` classify identically), but the index
-/// lookup below still uses the *raw* id. Targets are indexed under their
-/// authored (lowercase) identifier, so an uppercase-led reference against
-/// a lowercase-authored target classifies as a crossref yet still comes
-/// back `resolved: false` — `build_resolved_ref` is called regardless, so
-/// the unresolved node still carries the correct `label_upper`.
+/// `@Fig-alpha` and `@fig-alpha` classify identically). The index lookup
+/// lowercases only the id's first character, as Q1's `refs.lua:32` does:
+/// `@Fig-alpha` resolves to `#fig-alpha`, and the capitalization survives
+/// as `label_upper` (GH #1319).
 fn classify_cite(
     cite: &Cite,
     reg: &RefTypeRegistry,
@@ -310,26 +329,38 @@ fn classify_cite(
     // Ensure the resolved reference carries the empty suffix expected
     // (we keep the suffix if present as a literal hint; renderers might
     // emit it).
-    let (resolved, entry_kind_override) = match index.and_then(|idx| idx.get(&first.id)) {
+    // Q1's `refs.lua:32`: `text.lower(cite.id:sub(1,1)) .. cite.id:sub(2)`.
+    // Only the first character is lowered; `@Fig-Alpha` looks up `fig-Alpha`.
+    let id = lowercase_first_char(&first.id);
+    let (resolved, entry_kind_override) = match index.and_then(|idx| idx.get(&id)) {
         Some(entry) => (true, Some(entry)),
         None => (false, None),
     };
 
     if !resolved {
-        diags.push(DiagnosticMessage::warning(format!(
-            "unresolved crossref `@{id}`: no target with this identifier was found.",
-            id = first.id,
-        )));
+        diags.push(unresolved_crossref_warning(&first.id));
     }
 
     Some(build_resolved_ref(
-        &first.id,
+        &id,
         def,
         resolved,
         entry_kind_override,
         chapter_seed,
+        index.map_or(7, |idx| idx.max_heading),
+        index.and_then(|idx| idx.appendix_start),
         cite,
     ))
+}
+
+/// Lowercase the first character of a crossref id (ASCII only, like Q1's
+/// byte-wise `cite.id:sub(1,1)`).
+fn lowercase_first_char(id: &str) -> String {
+    let mut chars = id.chars();
+    match chars.next() {
+        Some(c) => c.to_ascii_lowercase().to_string() + chars.as_str(),
+        None => String::new(),
+    }
 }
 
 /// Construct the canonical `CustomNode("CrossrefResolvedRef")` inline.
@@ -346,20 +377,28 @@ fn classify_cite(
 /// still-structured node, not flattened HTML) but always runs this
 /// Crossref-phase transform — without this, a chapter-seeded preview
 /// would show a flat, unscoped number for every non-`sec` crossref kind.
-/// `sec` targets are untouched: their raw `order.section` is already
-/// chapter-scoped by `CrossrefIndexTransform`'s seed offset (P0), so no
-/// extra composition is needed or performed here.
+/// `sec` targets always get a `resolved_number`, seeded or not (plan 1.3):
+/// their raw `order.section` is already chapter-scoped by
+/// `CrossrefIndexTransform`'s seed offset (P0), and
+/// [`format_section_number`] applies the index's `max_heading` and the
+/// entry's appendix flag.
 fn build_resolved_ref(
     identifier: &str,
     def: &RefTypeDef,
     resolved: bool,
     entry: Option<&crate::crossref::CrossrefEntry>,
     chapter_seed: Option<&ChapterSeed>,
+    max_heading: u32,
+    appendix_start: Option<u32>,
     original: &Cite,
 ) -> CustomNode {
     use hashlink::LinkedHashMap;
     let attr = (String::new(), Vec::new(), LinkedHashMap::new());
-    let mut node = CustomNode::new(CROSSREF_RESOLVED_REF, attr, original.source_info.clone());
+    let mut node = CustomNode::new(
+        CROSSREF_RESOLVED_REF,
+        attr.into(),
+        original.source_info.clone(),
+    );
     let mut data = serde_json::Map::new();
     data.insert("identifier".into(), json!(identifier));
     data.insert("ref_type".into(), json!(def.ref_type));
@@ -390,36 +429,58 @@ fn build_resolved_ref(
     );
     // Q1's `refs.lua:31`: `not not string.match(cite.id, "^[A-Z]")` — true
     // iff the *original* (non-lowercased) id starts with an ASCII
-    // uppercase letter, independent of the lowercased id used above only
-    // for the registry lookup.
+    // uppercase letter. `identifier` has its first character lowercased
+    // already, so read the case from the cite itself.
     data.insert(
         "label_upper".into(),
         json!(
-            identifier
+            original.citations[0]
+                .id
                 .chars()
                 .next()
                 .is_some_and(|c| c.is_ascii_uppercase())
         ),
     );
     if let Some(e) = entry {
-        data.insert(
-            "order".into(),
-            json!({ "section": e.order.section, "order": e.order.order }),
-        );
+        let mut order = json!({ "section": e.order.section, "order": e.order.order });
+        if let Some(chapter) = &e.chapter {
+            // Plan 2.2 (D13): the chapter component the Lua shim composes
+            // with `order` (absent outside a chapters-mode merged book).
+            order["chapter"] = json!(chapter);
+        }
+        data.insert("order".into(), order);
         // The render side needs the per-file appendix flag for `sec`
         // presentation (letter-formatted numbers, "Appendix" prefix) —
         // book-projects P0.
         data.insert("in_appendix".into(), json!(e.in_appendix));
-        // book-projects P8: compose the chapter-scoped display number now,
-        // for `q2 preview`'s benefit (see this function's doc comment).
-        // `sec` numbers need no composition — the section path is already
+        if let Some(start) = appendix_start {
+            // A merged book's appendix letters are offset by the first
+            // appendix chapter's sequential count (plan 2.1).
+            data.insert("appendix_start".into(), json!(start));
+        }
+        // `sec` references always carry the number Rust composed (plan
+        // 1.3, D13): the docx shim cannot recompute it, because Q1's
+        // `sectionNumber` depends on `crossref.maxHeading`, which is not
+        // yet set when the shim runs. The section path is already
         // chapter-scoped by CrossrefIndexTransform's seed offset.
-        if e.ref_type != "sec"
-            && let Some(seed) = chapter_seed
-        {
+        //
+        // book-projects P8: other kinds compose the chapter-scoped number
+        // now, for `q2 preview`'s benefit (see this function's doc
+        // comment), and only under a seed.
+        if e.ref_type == "sec" {
             data.insert(
                 "resolved_number".into(),
-                json!(format_crossref_number(e.order.order, Some(seed))),
+                json!(format_section_number(
+                    &e.order.section,
+                    max_heading,
+                    e.in_appendix,
+                    appendix_start
+                )),
+            );
+        } else if let Some(seed) = chapter_seed {
+            data.insert(
+                "resolved_number".into(),
+                json!(format_crossref_number(&e.order, true, Some(seed))),
             );
         }
     }
@@ -462,11 +523,11 @@ mod tests {
     }
 
     fn _attr_id(id: &str) -> Attr {
-        (id.to_string(), Vec::new(), LinkedHashMap::new())
+        (id.to_string(), Vec::new(), LinkedHashMap::new()).into()
     }
 
     fn make_cite(id: &str) -> Inline {
-        Inline::Cite(Cite {
+        Inline::Cite(Box::new(Cite {
             citations: vec![Citation {
                 id: id.to_string(),
                 prefix: vec![],
@@ -481,7 +542,7 @@ mod tests {
                 source_info: si(),
             })],
             source_info: si(),
-        })
+        }))
     }
 
     fn make_multi_cite(ids: &[&str]) -> Inline {
@@ -497,11 +558,11 @@ mod tests {
                 id_source: None,
             })
             .collect();
-        Inline::Cite(Cite {
+        Inline::Cite(Box::new(Cite {
             citations,
             content: vec![],
             source_info: si(),
-        })
+        }))
     }
 
     fn make_index_with(ids: &[(&str, &str)]) -> CrossrefIndex {
@@ -517,6 +578,7 @@ mod tests {
                 },
                 caption: None,
                 in_appendix: false,
+                chapter: None,
                 source_info: si(),
             });
         }
@@ -587,6 +649,7 @@ mod tests {
             },
             caption: None,
             in_appendix: true,
+            chapter: None,
             source_info: si(),
         });
         let mut inline = make_cite("sec-app");
@@ -665,6 +728,38 @@ mod tests {
     }
 
     #[test]
+    fn capitalized_cite_resolves_to_lowercase_target() {
+        // GH #1319: `@Fig-a` is the same crossref as `@fig-a`, with a
+        // capitalized prefix (Q1 refs.lua:31-32).
+        let reg = RefTypeRegistry::builtin();
+        let idx = make_index_with(&[("fig-a", "fig")]);
+        let mut inline = make_cite("Fig-a");
+        let diags = resolve(&mut inline, &reg, Some(&idx));
+        assert!(diags.is_empty(), "{diags:?}");
+        let Inline::Custom(node) = inline else {
+            panic!();
+        };
+        assert_eq!(node.plain_data["identifier"], "fig-a");
+        assert_eq!(node.plain_data["resolved"], true);
+        assert_eq!(node.plain_data["label_upper"], true);
+    }
+
+    #[test]
+    fn capitalized_cite_lowercases_only_first_char() {
+        // Q1 lowers only the first character: `@Fig-A` looks up `fig-A`.
+        let reg = RefTypeRegistry::builtin();
+        let idx = make_index_with(&[("fig-A", "fig")]);
+        let mut inline = make_cite("Fig-A");
+        let diags = resolve(&mut inline, &reg, Some(&idx));
+        assert!(diags.is_empty(), "{diags:?}");
+        let Inline::Custom(node) = inline else {
+            panic!();
+        };
+        assert_eq!(node.plain_data["identifier"], "fig-A");
+        assert_eq!(node.plain_data["resolved"], true);
+    }
+
+    #[test]
     fn test_multi_crossref_drop_is_diagnosed() {
         // T8.1 (flag branch): `[@fig-a; @fig-b; @fig-c]`, all same ref-type.
         // Exactly one diagnostic is emitted, and it names every dropped id.
@@ -719,14 +814,13 @@ mod tests {
     }
 
     #[test]
-    fn local_sec_resolution_gets_no_composed_number() {
-        // `sec` targets need no composition: CrossrefIndexTransform already
-        // offsets the raw section path by the seed (book-projects P0), so
-        // the render side reads `order.section` directly. Composing a
-        // `resolved_number` here too would be redundant, not just useless
-        // (the display code takes a different branch entirely for `sec`).
+    fn local_sec_resolution_composes_number_under_seed() {
+        // `sec` targets compose `resolved_number` too (plan 1.3, D13). The
+        // section path is already chapter-scoped by the seed offset, and
+        // chapters mode forces `max_heading` 1, so the top component shows.
         let reg = RefTypeRegistry::builtin();
-        let idx = make_index_with(&[("sec-intro", "sec")]);
+        let mut idx = make_sec_index(&[("sec-intro", vec![2, 1], false)]);
+        idx.max_heading = 1;
         let mut inline = make_cite("sec-intro");
         let seed = ChapterSeed {
             chapter_number: 2,
@@ -734,19 +828,104 @@ mod tests {
         };
         let diags = resolve_with_seed(&mut inline, &reg, Some(&idx), Some(&seed));
         assert!(diags.is_empty());
-        assert!(
-            plain_data(&inline).get("resolved_number").is_none(),
-            "sec resolution must not gain a composed number: {:?}",
-            plain_data(&inline)
-        );
+        assert_eq!(plain_data(&inline)["resolved_number"], "2.1");
+    }
+
+    fn make_sec_index(entries: &[(&str, Vec<u32>, bool)]) -> CrossrefIndex {
+        let mut idx = CrossrefIndex::new(FileId(0));
+        for (id, section, in_appendix) in entries {
+            idx.insert(CrossrefEntry {
+                identifier: (*id).to_string(),
+                ref_type: "sec".to_string(),
+                parent: None,
+                order: Order {
+                    section: section.clone(),
+                    order: 0,
+                },
+                caption: None,
+                in_appendix: *in_appendix,
+                chapter: None,
+                source_info: si(),
+            });
+        }
+        idx
     }
 
     #[test]
-    fn local_resolution_without_seed_gets_no_composed_number() {
+    fn sec_resolved_number_without_seed_level_one_target() {
+        // Single document, `max_heading` 7 (H1 present, no chapters mode).
+        // Q1 reads `Section 1`; the number must not drop `section[0]`.
+        let reg = RefTypeRegistry::builtin();
+        // An H1-led document has `max_heading` 1 (the index builder's
+        // pre-scan); the 7 default would drop the top component.
+        let mut idx = make_sec_index(&[("sec-a", vec![1], false)]);
+        idx.max_heading = 1;
+        let mut inline = make_cite("sec-a");
+        let diags = resolve(&mut inline, &reg, Some(&idx));
+        assert!(diags.is_empty());
+        assert_eq!(plain_data(&inline)["resolved_number"], "1");
+    }
+
+    #[test]
+    fn sec_resolved_number_without_seed_level_two_target() {
+        let reg = RefTypeRegistry::builtin();
+        let mut idx = make_sec_index(&[("sec-c", vec![2, 1], false)]);
+        idx.max_heading = 1;
+        let mut inline = make_cite("sec-c");
+        let diags = resolve(&mut inline, &reg, Some(&idx));
+        assert!(diags.is_empty());
+        assert_eq!(plain_data(&inline)["resolved_number"], "2.1");
+    }
+
+    #[test]
+    fn sec_resolved_number_carries_appendix_letter() {
+        // An appendix entry in chapters mode formats its top component as
+        // a letter (`A`, `A.1`); the words come from the shim.
+        let reg = RefTypeRegistry::builtin();
+        let mut idx = make_sec_index(&[("sec-top", vec![1], true), ("sec-sub", vec![1, 1], true)]);
+        idx.max_heading = 1;
+        let mut top = make_cite("sec-top");
+        let mut sub = make_cite("sec-sub");
+        resolve(&mut top, &reg, Some(&idx));
+        resolve(&mut sub, &reg, Some(&idx));
+        assert_eq!(plain_data(&top)["resolved_number"], "A");
+        assert_eq!(plain_data(&sub)["resolved_number"], "A.1");
+    }
+
+    #[test]
+    fn sec_resolved_number_offsets_appendix_letter_by_appendix_start() {
+        // A merged book keeps counting chapters sequentially, so the first
+        // appendix chapter is `section[0] == 5` and must read `A`; a second
+        // appendix chapter reads `B` (plan 2.1).
+        let reg = RefTypeRegistry::builtin();
+        let mut idx = make_sec_index(&[
+            ("sec-top", vec![5], true),
+            ("sec-sub", vec![5, 1], true),
+            ("sec-next", vec![6], true),
+            ("sec-main", vec![4, 2], false),
+        ]);
+        idx.max_heading = 1;
+        idx.appendix_start = Some(5);
+        let num = |id: &str| {
+            let mut inline = make_cite(id);
+            resolve(&mut inline, &reg, Some(&idx));
+            plain_data(&inline)["resolved_number"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(num("sec-top"), "A");
+        assert_eq!(num("sec-sub"), "A.1");
+        assert_eq!(num("sec-next"), "B");
+        assert_eq!(num("sec-main"), "4.2");
+    }
+
+    #[test]
+    fn local_float_resolution_without_seed_gets_no_composed_number() {
         // Non-book (or single-document) renders pass no ChapterSeed at
-        // all — this pins today's exact behavior for that case, so the
-        // new composition never fires for a document that was never
-        // chapter-seeded.
+        // all — float references stay uncomposed for such a document
+        // (plans 1.1 and 2.2 own floats). `sec` references differ: they
+        // always compose (plan 1.3).
         let reg = RefTypeRegistry::builtin();
         let idx = make_index_with(&[("fig-foo", "fig")]);
         let mut inline = make_cite("fig-foo");

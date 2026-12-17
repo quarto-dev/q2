@@ -24,6 +24,19 @@ use crate::error::{Error, Result};
 /// The hub will check this version on startup and can perform migrations.
 pub const CURRENT_HUB_VERSION: u32 = 1;
 
+/// The upstream project recorded in `hub.json` (see
+/// [`HubStorageConfig::upstream`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredUpstream {
+    /// `ws://` or `wss://` URL of the upstream sync endpoint.
+    pub url: String,
+    /// The upstream project's index document id, bare.
+    pub index_document_id: String,
+    /// How to dial it again.
+    #[serde(flatten)]
+    pub record: crate::upstream::UpstreamRecord,
+}
+
 /// Hub configuration stored in `hub.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HubStorageConfig {
@@ -47,6 +60,12 @@ pub struct HubStorageConfig {
     /// These are persisted so the hub reconnects to the same peers on restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peers: Vec<String>,
+
+    /// The upstream project this directory syncs with (`q2 hub
+    /// --upstream`), recorded once the directory first attached to it.
+    /// Never holds a token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<StoredUpstream>,
 
     /// Server secret for HMAC actor ID derivation (hex-encoded 32 bytes).
     /// Auto-generated on first run, used to compute per-project actor IDs:
@@ -89,6 +108,7 @@ impl HubStorageConfig {
             last_started_at: None,
             index_document_id: None,
             peers: Vec::new(),
+            upstream: None,
             server_secret: None,
             session_secret: None,
             previous_session_secret: None,
@@ -645,6 +665,18 @@ impl StorageManager {
     /// to mint/verify hub session cookies; never reuse for actor IDs.
     pub fn session_secret(&self) -> &[u8; 32] {
         &self.session_secret
+    }
+
+    /// Returns the recorded upstream project, if this directory has
+    /// attached to one.
+    pub fn upstream(&self) -> Option<&StoredUpstream> {
+        self.config.upstream.as_ref()
+    }
+
+    /// Record and persist the upstream project.
+    pub fn set_upstream(&mut self, upstream: StoredUpstream) -> Result<()> {
+        self.config.upstream = Some(upstream);
+        self.config.save(&self.hub_dir)
     }
 
     /// Returns the configured peer URLs.

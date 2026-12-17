@@ -14,7 +14,10 @@ cargo xtask capture-import-recordings            # run native pandoc over source
 ```
 
 Unix only; needs the pinned native pandoc on `PATH` (the version in
-`resources/pandoc-wasm.json`). Both run with `SOURCE_DATE_EPOCH=1700000000` and are
+`resources/pandoc-wasm.json`). Like `capture-pandoc-recordings`, this is a dev-only step that
+`cargo xtask verify` and CI never run, and it shares that command's Unix path and relocation
+assumptions. Tests that read the recordings run on every platform; on Windows, regenerate them
+from macOS or Linux (the command exits with an error there). Both run with `SOURCE_DATE_EPOCH=1700000000` and are
 byte-identical on re-run. Capture reads only the checked-in `source.<ext>`; it never
 deletes, lists or hashes `expected.qmd`, which P3 adds to each fixture directory.
 
@@ -102,6 +105,6 @@ Each fixture except `corrupt-docx` (which has no `pandoc.json`) has an `expected
 - **Regenerate** after an intended change: `Q2_UPDATE_IMPORT_EXPECTED=1 cargo nextest run -p
   quarto-core -E 'binary(integration) & test(import_finish)'`, then review the diff.
 - **`writer-bugs-docx` does not re-read.** Its definition list has a two-paragraph definition, which
-  the qmd writer indents four spaces and the reader rejects (Q-2-35). That is the definition-list
+  the qmd writer indents four spaces and the reader rejects (Q-2-59). That is the definition-list
   limit of the epic's I18 correction, left out of P2; `import_read.rs` pins it
   (`KNOWN_UNREREADABLE`) so a writer fix surfaces there.

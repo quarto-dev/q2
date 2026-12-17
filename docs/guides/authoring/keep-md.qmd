@@ -1,0 +1,55 @@
+---
+title: "Keeping the Markdown"
+summary: Save the document as it looks after your code has run
+---
+
+## Overview
+
+When a document has code cells, Quarto runs the code and puts the results back into the document before it writes the output. The option `keep-md` saves that document to a file so that you can read it. Use it to see what the engines produced, or to capture a document as a test fixture.
+
+```yaml
+---
+title: "My analysis"
+execute:
+  keep-md: true
+---
+```
+
+You can also write `keep-md: true` at the top level of the front matter, in `_quarto.yml`, or in `_metadata.yml`. The command-line flag `--debug` turns the option on for every format, and it keeps the TeX files too.
+
+## Where the file goes
+
+Quarto writes `<name>.<format>.md` beside the source file, where `<format>` is the base format of the render:
+
+| Render | Kept file |
+|---|---|
+| `analysis.qmd` to HTML | `analysis.html.md` |
+| `analysis.qmd` to PDF | `analysis.pdf.md` |
+| `analysis.qmd` to a custom format built on HTML | `analysis.html.md` |
+
+The `output-dir` of a project and the `--output` option do not move the file. Two formats with the same base format write the same file, and the second render replaces the first.
+
+Quarto writes no file when:
+
+- the source is already named `<name>.<format>.md`;
+- the source is a Jupyter notebook (`.ipynb`), because Quarto shows the stored outputs and runs nothing;
+- the render is a preview;
+- the execution policy excluded the document from execution, as in `q2 preview --static`; Quarto warns in this case, because a file of unrun cells would mislead you;
+- the conventional file name is the output file of the same render; Quarto warns and writes nothing.
+
+If Quarto cannot write the file, it warns and finishes the render.
+
+## What the file contains
+
+The file is a QMD serialization of the document as it leaves the engines, not the byte-for-byte text that Quarto 1 writes. It has these properties:
+
+- The front matter holds the merged metadata: the project, the directory, the document, and any `-M` options. It is not a copy of what you wrote.
+- Included files are expanded.
+- Executable cells appear as divs with their labels, and the `#|` options that Quarto consumed are gone. Searching for `#| label:` finds nothing.
+- Custom nodes, such as the ones some extensions create, are omitted.
+
+## Cleaning up
+
+Quarto never deletes a kept file, even when you turn `keep-md` off. Quarto 1 removes it in that case. Delete old files yourself.
+
+When a project renders `.md` files with a pattern such as `render: ["**/*.qmd", "**/*.md"]`, Quarto does not treat a kept file as a source. A file named `<name>.<format>.md` is skipped when `<name>.qmd` or `<name>.md` is also a source of the project. A lone `notes.html.md` is still rendered.

@@ -12,14 +12,24 @@
 // writing. Any changes to these transforms must consider the incremental writer
 // (writers::incremental), which relies on the safe-rewrite-boundary assumption.
 //
+// Two of the three transforms below, plus the implicit-figure conversion in
+// `postprocess()`'s paragraph handler, are the *structural desugaring set*: shape
+// rewrites that an author can also produce by constructing nodes, and that every
+// non-reader AST entry point (lmd cell results, `pandoc.read(…, "json")`, pampa's
+// `--from json`, document import) is promised. The per-node rewrites live in
+// `pandoc::desugar` (`desugar_div`, `implicit_figure`) and are shared with this
+// pass; the reusable traversal is `pandoc::desugar::desugar_blocks`. Everything
+// else in `postprocess()` is concrete-syntax clean-up that only makes sense on
+// reader output. See dev-docs/syntax-notes.md § Structural desugaring contract.
+//
 // Transform          | Read (desugar)                      | Write (sugar)                        | Sugared form uses
 //                    |                                     |                                      | indentation boundaries?
 // -------------------|-------------------------------------|--------------------------------------|------------------------
 // list-table         | Div(.list-table) → Table            | Table → Div(.list-table) or pipe     | Yes (BulletList inside div)
 //                    | transform_list_table_div()          | write_table() / write_list_table()   |
 // -------------------|-------------------------------------|--------------------------------------|------------------------
-// definition-list    | Div(.definition-list) →             | DefinitionList → term/definition     | No (but always fully
-//                    | DefinitionList                      | syntax                               | rewritten regardless)
+// definition-list    | Div(.definition-list) →             | DefinitionList →                     | Yes (BulletList inside div)
+//                    | DefinitionList                      | Div(.definition-list)                |
 //                    | transform_definition_list_div()     | write_definitionlist()               |
 // -------------------|-------------------------------------|--------------------------------------|------------------------
 //
@@ -36,10 +46,11 @@ use crate::filter_context::FilterContext;
 use crate::filters::{
     Filter, FilterReturn::FilterResult, FilterReturn::Unchanged, topdown_traverse,
 };
+use crate::pandoc::desugar::{desugar_div, implicit_figure};
 use crate::pandoc::location::empty_source_info;
 use crate::pandoc::{
-    Attr, Block, Blocks, Caption, DefinitionList, Div, Figure, Inline, Inlines, Pandoc, Paragraph,
-    Plain, Space, Span, Str, Superscript, is_empty_attr,
+    Attr, Block, Blocks, Caption, DefinitionList, Div, Inline, Inlines, Pandoc, Paragraph, Plain,
+    Space, Span, Str, Superscript, is_empty_attr,
 };
 use crate::utils::autoid;
 use crate::utils::diagnostic_collector::DiagnosticCollector;
@@ -70,41 +81,103 @@ pub enum ListTableValidation {
 /// Validate that a div has the structure required for a list-table.
 ///
 /// Valid structure:
-/// - Div must have "list-table" class
+/// - Div must have the "list-table" or "list-table-body" class
 /// - Div must contain at least one block, with the last block being a BulletList
 /// - Blocks before the BulletList (if any) form the caption
 /// - The outer BulletList represents rows
-/// - Each row item must contain exactly one block which is a BulletList (the cells)
+/// - Each row item must contain exactly one block which is a BulletList (the cells),
+///   optionally preceded by a block holding only an empty Span (the row's
+///   attributes; see [`row_attr_span`])
+/// - Or the block is a table, which starts a new table body (GH #1334; see
+///   [`is_table_body_row`]): a nested list-table div, itself valid and
+///   without bodies of its own, or a Table. A body can't have a caption,
+///   bodies of its own or a foot.
 ///
 /// Returns:
 /// - `Valid` if the div can be transformed to a Table
 /// - `NotListTable` if the div doesn't have the list-table class
 /// - `Invalid` with reason and location if the structure is malformed
-fn validate_list_table_div(div: &Div) -> ListTableValidation {
-    // Check if div has "list-table" class
-    if !div.attr.1.contains(&"list-table".to_string()) {
+pub(crate) fn validate_list_table_div(div: &Div) -> ListTableValidation {
+    if !is_list_table_div(div) {
         return ListTableValidation::NotListTable;
     }
+    match validate_list_table_structure(div, false) {
+        Ok(()) => ListTableValidation::Valid,
+        Err((reason, location)) => ListTableValidation::Invalid { reason, location },
+    }
+}
 
+/// The class that makes a div a list-table.
+const LIST_TABLE_CLASS: &str = "list-table";
+
+/// A list-table whose `header-rows` defaults to 0. As a row of a
+/// list-table it is one of the table's bodies; on its own it is a table
+/// (pandoc-ext/list-table, GH #1334).
+const LIST_TABLE_BODY_CLASS: &str = "list-table-body";
+
+fn is_list_table_div(div: &Div) -> bool {
+    div.attr
+        .1
+        .iter()
+        .any(|c| c == LIST_TABLE_CLASS || c == LIST_TABLE_BODY_CLASS)
+}
+
+/// A list-table row that is itself a table starts a new table body
+/// (pandoc-ext/list-table: "If a list row is a table […], its rows become
+/// a new table body", GH #1334). The table is a nested list-table div or a
+/// table the reader already built (a pipe or grid table).
+fn is_table_body_row(block: &Block) -> bool {
+    match block {
+        Block::Table(_) => true,
+        Block::Div(div) => is_list_table_div(div),
+        _ => false,
+    }
+}
+
+/// Split a list-table row into its row-attribute block (GH #1336), if it
+/// has one, and the rest: the cell list, or a table body.
+fn split_row_attr(row_blocks: &[Block]) -> (Option<&Block>, &[Block]) {
+    match row_blocks {
+        [first, rest @ ..] if !rest.is_empty() && row_attr_span(first).is_some() => {
+            (Some(first), rest)
+        }
+        _ => (None, row_blocks),
+    }
+}
+
+/// A non-negative count attribute of a list-table div (`header-rows`,
+/// `header-cols`, `footer-rows`), if it is set and parses.
+fn list_table_count(div: &Div, key: &str) -> Option<usize> {
+    div.attr.2.get(key).and_then(|v| v.parse().ok())
+}
+
+/// The structure check of [`validate_list_table_div`]. `nested` is set
+/// for a list-table that is a body of another one, which can't have
+/// bodies of its own.
+fn validate_list_table_structure(div: &Div, nested: bool) -> Result<(), (String, SourceInfo)> {
     // Must contain at least one block
     if div.content.is_empty() {
-        return ListTableValidation::Invalid {
-            reason: "list-table div must contain at least one bullet list".to_string(),
-            location: div.source_info.clone(),
-        };
+        return Err((
+            "list-table div must contain at least one bullet list".to_string(),
+            div.source_info.clone(),
+        ));
     }
 
     // Last block must be a BulletList (the rows)
     let last_block = div.content.last().unwrap();
     let Block::BulletList(rows_list) = last_block else {
-        return ListTableValidation::Invalid {
-            reason: "list-table div's last block must be a bullet list (the rows)".to_string(),
-            location: last_block.source_info().clone(),
-        };
+        return Err((
+            "list-table div's last block must be a bullet list (the rows)".to_string(),
+            last_block.source_info().clone(),
+        ));
     };
 
-    // Each row item must contain exactly one block which is a BulletList (the cells)
+    // Each row item must contain exactly one block: a BulletList (the
+    // cells) or a table (a new body).
     for (row_idx, row_blocks) in rows_list.content.iter().enumerate() {
+        let row = row_idx + 1;
+        // A leading row-attribute span is not part of the cells (GH #1336).
+        let (_, row_blocks) = split_row_attr(row_blocks);
         // Each row should have exactly one block
         if row_blocks.len() != 1 {
             let location = if row_blocks.is_empty() {
@@ -112,29 +185,170 @@ fn validate_list_table_div(div: &Div) -> ListTableValidation {
             } else {
                 row_blocks[0].source_info().clone()
             };
-            return ListTableValidation::Invalid {
-                reason: format!(
-                    "row {} in list-table must contain exactly one bullet list (the cells), found {} blocks",
-                    row_idx + 1,
+            return Err((
+                format!(
+                    "row {} in list-table must contain exactly one bullet list (the cells) or one table (a table body), found {} blocks",
+                    row,
                     row_blocks.len()
                 ),
                 location,
-            };
+            ));
         }
 
-        // That one block must be a BulletList (the cells)
-        let Block::BulletList(_cells_list) = &row_blocks[0] else {
-            return ListTableValidation::Invalid {
-                reason: format!(
-                    "row {} in list-table must contain a bullet list of cells",
-                    row_idx + 1
+        let block = &row_blocks[0];
+        if is_table_body_row(block) {
+            if nested {
+                return Err((
+                    format!(
+                        "row {} is a table inside a table body; table bodies can't contain other table bodies",
+                        row
+                    ),
+                    block.source_info().clone(),
+                ));
+            }
+            validate_table_body_row(block, row)?;
+            continue;
+        }
+
+        // Otherwise the block must be a BulletList (the cells)
+        let Block::BulletList(_cells_list) = block else {
+            return Err((
+                format!(
+                    "row {} in list-table must contain a bullet list of cells, or a table",
+                    row
                 ),
-                location: row_blocks[0].source_info().clone(),
-            };
+                block.source_info().clone(),
+            ));
         };
     }
 
-    ListTableValidation::Valid
+    Ok(())
+}
+
+/// Check a list-table row that is a table body. As in
+/// pandoc-ext/list-table, a body can't have a caption or bodies of its
+/// own; it can't have a foot either, since only the table has one.
+fn validate_table_body_row(block: &Block, row: usize) -> Result<(), (String, SourceInfo)> {
+    let caption_error = |location: SourceInfo| {
+        Err((
+            format!(
+                "the table body in row {} has a caption; table bodies can't have captions",
+                row
+            ),
+            location,
+        ))
+    };
+    let foot_error = |location: SourceInfo| {
+        Err((
+            format!(
+                "the table body in row {} has foot rows; only the whole table can have a foot",
+                row
+            ),
+            location,
+        ))
+    };
+    match block {
+        Block::Div(div) => {
+            validate_list_table_structure(div, true)?;
+            if div.content.len() > 1 {
+                return caption_error(div.content[0].source_info().clone());
+            }
+            if list_table_count(div, "footer-rows").unwrap_or(0) > 0 {
+                return foot_error(div.source_info.clone());
+            }
+        }
+        Block::Table(table) => {
+            let has_caption = table.caption.long.as_ref().is_some_and(|b| !b.is_empty())
+                || table.caption.short.as_ref().is_some_and(|i| !i.is_empty());
+            if has_caption {
+                return caption_error(table.source_info.clone());
+            }
+            if table.bodies.len() > 1 {
+                return Err((
+                    format!(
+                        "the table in row {} has several bodies; table bodies can't contain other table bodies",
+                        row
+                    ),
+                    table.source_info.clone(),
+                ));
+            }
+            if !table.foot.rows.is_empty() {
+                return foot_error(table.source_info.clone());
+            }
+        }
+        _ => unreachable!("checked by is_table_body_row"),
+    }
+    Ok(())
+}
+
+/// An option on a list-table's table body that has no effect (GH
+/// #1334): a row-attribute span before the body, or `aligns`/`widths` on
+/// a nested list-table, since columns belong to the whole table.
+pub(crate) struct IgnoredTableBodyOption {
+    pub location: SourceInfo,
+    pub problem: String,
+    pub hint: String,
+}
+
+/// Find the [`IgnoredTableBodyOption`]s of a valid list-table div.
+pub(crate) fn find_ignored_table_body_options(div: &Div) -> Vec<IgnoredTableBodyOption> {
+    let mut found = Vec::new();
+    let Some(Block::BulletList(rows)) = div.content.last() else {
+        return found;
+    };
+    for row_blocks in &rows.content {
+        let (attr_block, rest) = split_row_attr(row_blocks);
+        let [body] = rest else { continue };
+        if !is_table_body_row(body) {
+            continue;
+        }
+        if let Some(attr_block) = attr_block {
+            found.push(IgnoredTableBodyOption {
+                location: attr_block.source_info().clone(),
+                problem: "This row is a table body, so the attributes before it are ignored."
+                    .to_string(),
+                hint: "Put the attributes on the table body: `::: {.list-table-body ...}`?"
+                    .to_string(),
+            });
+        }
+        let Block::Div(body_div) = body else { continue };
+        for (idx, (key, _)) in body_div.attr.2.iter().enumerate() {
+            if key != "aligns" && key != "widths" {
+                continue;
+            }
+            let location = body_div
+                .attr_source
+                .attributes
+                .get(idx)
+                .and_then(|(k, _)| k.clone())
+                .unwrap_or_else(|| body_div.source_info.clone());
+            found.push(IgnoredTableBodyOption {
+                location,
+                problem: format!(
+                    "`{key}` on a table body is ignored: columns belong to the whole table."
+                ),
+                hint: format!("Set `{key}` on the outer `.list-table` div?"),
+            });
+        }
+    }
+    found
+}
+
+/// The row-attribute span of a list-table row, if `block` is one.
+///
+/// pandoc-ext/list-table: "If the first block element of a table row
+/// contains (only) an empty Span, it is removed and its attributes are
+/// transferred to the table row." (GH #1336)
+fn row_attr_span(block: &Block) -> Option<&Span> {
+    let inlines = match block {
+        Block::Plain(plain) => &plain.content,
+        Block::Paragraph(para) => &para.content,
+        _ => return None,
+    };
+    match inlines.as_slice() {
+        [Inline::Span(span)] if span.content.is_empty() => Some(span),
+        _ => None,
+    }
 }
 
 /// Parse alignment string ("l,c,r,d") into a vector of Alignment
@@ -184,6 +398,12 @@ struct CellAttrs {
     colspan: usize,
     rowspan: usize,
     alignment: Alignment,
+    /// The span's id, classes and other key-value pairs, which go on the
+    /// cell's own attr (bd-ujmhufrf), as pandoc-ext/list-table does: "its
+    /// attributes are transferred to the cell". `colspan`, `rowspan` and
+    /// `align` are consumed into the fields above instead.
+    attr: Attr,
+    attr_source: AttrSourceInfo,
 }
 
 /// Extract cell attributes from the first inline of the first block if it's an empty span.
@@ -193,104 +413,139 @@ fn extract_cell_attrs(blocks: &mut Blocks) -> CellAttrs {
         colspan: 1,
         rowspan: 1,
         alignment: Alignment::Default,
+        attr: empty_table_attr(),
+        attr_source: empty_attr_source(),
     };
 
-    if blocks.is_empty() {
-        return attrs;
-    }
-
-    // Check if first block has inline content with an empty span at the start
-    let first_inline_is_empty_span = match &blocks[0] {
-        Block::Plain(plain) => {
-            if let Some(Inline::Span(span)) = plain.content.first() {
-                span.content.is_empty()
-            } else {
-                false
-            }
-        }
-        Block::Paragraph(para) => {
-            if let Some(Inline::Span(span)) = para.content.first() {
-                span.content.is_empty()
-            } else {
-                false
-            }
-        }
-        _ => false,
+    let content = match blocks.first_mut() {
+        Some(Block::Plain(plain)) => &mut plain.content,
+        Some(Block::Paragraph(para)) => &mut para.content,
+        _ => return attrs,
     };
-
-    if !first_inline_is_empty_span {
+    if !matches!(content.first(), Some(Inline::Span(span)) if span.content.is_empty()) {
         return attrs;
     }
-
-    // Extract attributes from the span and remove it
-    match &mut blocks[0] {
-        Block::Plain(plain) => {
-            if let Some(Inline::Span(span)) = plain.content.first() {
-                // Extract attributes
-                for (key, value) in &span.attr.2 {
-                    match key.as_str() {
-                        "colspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.colspan = v.max(1);
-                            }
-                        }
-                        "rowspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.rowspan = v.max(1);
-                            }
-                        }
-                        "align" => {
-                            attrs.alignment = char_to_alignment(value);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // Remove the empty span
-            plain.content.remove(0);
-            // Also remove any leading space that might follow the span
-            if let Some(Inline::Space(_)) = plain.content.first() {
-                plain.content.remove(0);
-            }
-        }
-        Block::Paragraph(para) => {
-            if let Some(Inline::Span(span)) = para.content.first() {
-                // Extract attributes
-                for (key, value) in &span.attr.2 {
-                    match key.as_str() {
-                        "colspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.colspan = v.max(1);
-                            }
-                        }
-                        "rowspan" => {
-                            if let Ok(v) = value.parse::<usize>() {
-                                attrs.rowspan = v.max(1);
-                            }
-                        }
-                        "align" => {
-                            attrs.alignment = char_to_alignment(value);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // Remove the empty span
-            para.content.remove(0);
-            // Also remove any leading space that might follow the span
-            if let Some(Inline::Space(_)) = para.content.first() {
-                para.content.remove(0);
-            }
-        }
-        _ => {}
+    let Inline::Span(span) = content.remove(0) else {
+        unreachable!("checked above");
+    };
+    // Also remove any leading space that might follow the span
+    if let Some(Inline::Space(_)) = content.first() {
+        content.remove(0);
     }
 
+    // Split the span's kvs into the reserved ones and the ones the cell
+    // keeps, filtering the source sidecar in step so it stays positionally
+    // aligned with the attr (a short sidecar is padded with `None`).
+    let (id, classes, kvs) = span.attr.into_tuple();
+    let source = span.attr_source.into_parts();
+    let kv_sources = source
+        .attributes
+        .into_iter()
+        .chain(std::iter::repeat((None, None)));
+    let mut cell_kvs: LinkedHashMap<String, String> = LinkedHashMap::new();
+    let mut cell_kv_sources = Vec::new();
+    for ((key, value), kv_source) in kvs.into_iter().zip(kv_sources) {
+        match key.as_str() {
+            "colspan" => {
+                if let Ok(v) = value.parse::<usize>() {
+                    attrs.colspan = v.max(1);
+                }
+            }
+            "rowspan" => {
+                if let Ok(v) = value.parse::<usize>() {
+                    attrs.rowspan = v.max(1);
+                }
+            }
+            "align" => {
+                attrs.alignment = char_to_alignment(&value);
+            }
+            _ => {
+                cell_kvs.insert(key, value);
+                cell_kv_sources.push(kv_source);
+            }
+        }
+    }
+    let class_sources: Vec<Option<SourceInfo>> = source
+        .classes
+        .into_iter()
+        .chain(std::iter::repeat(None))
+        .take(classes.len())
+        .collect();
+    attrs.attr = (id, classes, cell_kvs).into();
+    attrs.attr_source = AttrSourceInfo::new(source.id, class_sources, cell_kv_sources);
     attrs
+}
+
+/// A list-table cell that starts with a *non-empty* span carrying
+/// `colspan`/`rowspan` (`[text]{colspan=2}`). `extract_cell_attrs` only
+/// reads an empty span (`[]{colspan=2} text`), so the attributes stay on
+/// an ordinary span and the cell is not merged (GH #1338).
+pub(crate) struct MisplacedCellSpanAttrs {
+    /// The span's location.
+    pub location: SourceInfo,
+    /// The span's `colspan`/`rowspan` attributes, as `key=value` pairs.
+    pub attrs: String,
+    /// The span's content as plain text.
+    pub text: String,
+}
+
+/// Find the cells of a valid list-table div that hit
+/// [`MisplacedCellSpanAttrs`], including in its table bodies (GH #1334),
+/// which the table's own transform consumes. List-tables inside cells are
+/// not searched; the desugaring traversal reaches them on its own.
+pub(crate) fn find_misplaced_cell_span_attrs(div: &Div) -> Vec<MisplacedCellSpanAttrs> {
+    let mut found = Vec::new();
+    collect_misplaced_cell_span_attrs(div, &mut found);
+    found
+}
+
+fn collect_misplaced_cell_span_attrs(div: &Div, found: &mut Vec<MisplacedCellSpanAttrs>) {
+    let Some(Block::BulletList(rows)) = div.content.last() else {
+        return;
+    };
+    let mut cells: Vec<&Blocks> = Vec::new();
+    for row in &rows.content {
+        match split_row_attr(row).1 {
+            [Block::BulletList(row_cells)] => cells.extend(row_cells.content.iter()),
+            [Block::Div(body)] if is_list_table_div(body) => {
+                collect_misplaced_cell_span_attrs(body, found)
+            }
+            _ => {}
+        }
+    }
+    for cell in cells {
+        let first_inline = match cell.first() {
+            Some(Block::Plain(plain)) => plain.content.first(),
+            Some(Block::Paragraph(para)) => para.content.first(),
+            _ => None,
+        };
+        let Some(Inline::Span(span)) = first_inline else {
+            continue;
+        };
+        if span.content.is_empty() {
+            continue;
+        }
+        let attrs: Vec<String> = span
+            .attr
+            .2
+            .iter()
+            .filter(|(k, _)| k.as_str() == "colspan" || k.as_str() == "rowspan")
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        if attrs.is_empty() {
+            continue;
+        }
+        found.push(MisplacedCellSpanAttrs {
+            location: span.source_info.clone(),
+            attrs: attrs.join(" "),
+            text: quarto_pandoc_types::config_value::inlines_to_plain_text(&span.content),
+        });
+    }
 }
 
 /// Create an empty Attr
 fn empty_table_attr() -> Attr {
-    (String::new(), Vec::new(), LinkedHashMap::new())
+    (String::new(), Vec::new(), LinkedHashMap::new()).into()
 }
 
 /// Compute a tight hull `SourceInfo` spanning from `first.start` to `last.end`.
@@ -385,40 +640,151 @@ fn with_synthesized_leading_class(mut attr_source: AttrSourceInfo) -> AttrSource
 /// Transform a valid list-table div into a Table block.
 ///
 /// PRECONDITION: div must pass validate_list_table_div() check with Valid result.
-fn transform_list_table_div(div: Div) -> Block {
+pub(crate) fn transform_list_table_div(div: Div) -> Block {
+    Block::Table(Box::new(build_list_table(div)))
+}
+
+/// A table body as [`build_list_table`] collects it, before `header-rows`
+/// and `footer-rows` take their rows off the first and last body.
+struct PendingBody {
+    attr: Attr,
+    attr_source: AttrSourceInfo,
+    /// The body's own `header-cols`; `None` takes the table's.
+    rowhead_columns: Option<usize>,
+    /// Intermediate head rows (`TableBody.head`).
+    head: Vec<Row>,
+    rows: Vec<Row>,
+    /// The nested table this body came from; `None` for the rows before
+    /// the first nested table, which use the table's own source.
+    source_info: Option<SourceInfo>,
+}
+
+impl PendingBody {
+    fn rows_before_first_nested_table() -> Self {
+        PendingBody {
+            attr: empty_table_attr(),
+            attr_source: empty_attr_source(),
+            rowhead_columns: None,
+            head: Vec::new(),
+            rows: Vec::new(),
+            source_info: None,
+        }
+    }
+
+    /// The body that a list-table row holding a table starts (GH #1334).
+    /// Its attributes are the nested table's. Its intermediate head is
+    /// the nested table's head, which pandoc-ext/list-table drops instead;
+    /// for a nested `.list-table-body` that is its `header-rows` (default
+    /// 0), for a pipe table its header row.
+    fn from_nested_table(block: Block) -> Self {
+        match block {
+            Block::Div(div) => {
+                let rowhead_columns = list_table_count(&div, "header-cols");
+                let source_info = div.source_info.clone();
+                let table = build_list_table(*div);
+                PendingBody {
+                    attr: table.attr,
+                    attr_source: table.attr_source,
+                    rowhead_columns,
+                    head: table.head.rows,
+                    rows: table.bodies.into_iter().flat_map(|b| b.body).collect(),
+                    source_info: Some(source_info),
+                }
+            }
+            Block::Table(table) => {
+                let table = *table;
+                let mut head = table.head.rows;
+                let mut rows = Vec::new();
+                for body in table.bodies {
+                    head.extend(body.head);
+                    rows.extend(body.body);
+                }
+                PendingBody {
+                    attr: table.attr,
+                    attr_source: table.attr_source,
+                    rowhead_columns: None,
+                    head,
+                    rows,
+                    source_info: Some(table.source_info),
+                }
+            }
+            _ => unreachable!("checked by is_table_body_row"),
+        }
+    }
+}
+
+/// Build the Table of a valid list-table div.
+fn build_list_table(div: Div) -> Table {
     let source_info = div.source_info.clone();
 
-    // Extract attributes from div (LinkedHashMap iteration returns (&String, &String))
-    //
     // bd-fyb4z: default `header-rows` to 1 (not 0) so a bare list-table
     // promotes its first row to `<thead>`, matching Quarto 1. Explicit
-    // `header-rows="0"` opts back into the no-header behavior.
-    let header_rows: usize = div
-        .attr
-        .2
-        .get("header-rows")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1);
+    // `header-rows="0"` opts back into the no-header behavior. A
+    // `.list-table-body` defaults to 0, as in pandoc-ext/list-table
+    // (GH #1334).
+    let default_header_rows = if div.attr.1.iter().any(|c| c == LIST_TABLE_CLASS) {
+        1
+    } else {
+        0
+    };
+    let header_rows = list_table_count(&div, "header-rows").unwrap_or(default_header_rows);
+
+    // GH #1335: `header-cols` (default 0) makes the first N columns of
+    // the body row heads, as in pandoc-ext/list-table. Unlike there, it
+    // applies to every body, not just the first (GH #1334); a nested
+    // body can set its own.
+    let header_cols = list_table_count(&div, "header-cols").unwrap_or(0);
+
+    // bd-j3azqw1a: `footer-rows` (default 0, a q2 extension; the
+    // pandoc-ext/list-table filter has none) makes the last N rows the
+    // table foot.
+    let footer_rows = list_table_count(&div, "footer-rows").unwrap_or(0);
 
     let aligns_str = div.attr.2.get("aligns").map(|v| v.as_str());
     let widths_str = div.attr.2.get("widths").map(|v| v.as_str());
 
-    // Build table attr from div attr, excluding list-table specific attributes
+    // Build table attr from div attr, excluding list-table specific
+    // attributes. The AttrSourceInfo sidecar is filtered in step so its
+    // `classes`/`attributes` stay positionally aligned with the attr
+    // (bd-nq3ed2im); a short or empty sidecar is padded with `None`.
     let table_id = div.attr.0.clone();
-    let table_classes: Vec<String> = div
+    let class_sources = div
+        .attr_source
+        .classes
+        .iter()
+        .cloned()
+        .chain(std::iter::repeat(None));
+    let (table_classes, table_class_sources): (Vec<String>, Vec<Option<SourceInfo>>) = div
         .attr
         .1
         .iter()
-        .filter(|c| *c != "list-table")
         .cloned()
-        .collect();
+        .zip(class_sources)
+        .filter(|(c, _)| c != LIST_TABLE_CLASS && c != LIST_TABLE_BODY_CLASS)
+        .unzip();
+    let kv_sources = div
+        .attr_source
+        .attributes
+        .iter()
+        .cloned()
+        .chain(std::iter::repeat((None, None)));
     let mut table_kvs: LinkedHashMap<String, String> = LinkedHashMap::new();
-    for (k, v) in &div.attr.2 {
-        if k != "header-rows" && k != "aligns" && k != "widths" {
+    let mut table_kv_sources = Vec::new();
+    for ((k, v), kv_source) in div.attr.2.iter().zip(kv_sources) {
+        if !matches!(
+            k.as_str(),
+            "header-rows" | "header-cols" | "footer-rows" | "aligns" | "widths"
+        ) {
             table_kvs.insert(k.clone(), v.clone());
+            table_kv_sources.push(kv_source);
         }
     }
     let table_attr = (table_id, table_classes, table_kvs);
+    let table_attr_source = AttrSourceInfo::new(
+        div.attr_source.id.clone(),
+        table_class_sources,
+        table_kv_sources,
+    );
 
     // Split content: caption blocks vs the rows BulletList
     let mut content = div.content;
@@ -445,17 +811,62 @@ fn transform_list_table_div(div: Div) -> Block {
         panic!("Expected BulletList after validation");
     };
 
-    // Process each row
-    let mut all_rows: Vec<Row> = Vec::new();
-    let mut num_cols: usize = 0;
+    // Process each row. A row that is a table starts a new body (GH
+    // #1334); as in pandoc-ext/list-table, the rows after it join that
+    // body.
+    let mut bodies: Vec<PendingBody> = vec![PendingBody::rows_before_first_nested_table()];
 
     for row_blocks in outer_list.content {
-        // Each row has exactly one block which is a BulletList of cells (validated)
-        let Block::BulletList(cells_list) = row_blocks.into_iter().next().unwrap() else {
+        // Each row is a BulletList of cells or a table, optionally
+        // preceded by a row-attribute span (validated)
+        let mut row_blocks = row_blocks.into_iter();
+        let mut first = row_blocks.next().unwrap();
+        let mut row_attr_block = None;
+        if row_attr_span(&first).is_some()
+            && let Some(next) = row_blocks.next()
+        {
+            row_attr_block = Some(std::mem::replace(&mut first, next));
+        }
+
+        if is_table_body_row(&first) {
+            // A row-attribute span before a body is ignored (it warns,
+            // see `find_ignored_table_body_options`), as in
+            // pandoc-ext/list-table. The nested table replaces the
+            // current body only if that is the still-empty body before
+            // the first nested table.
+            let current = bodies.last().unwrap();
+            let nested = PendingBody::from_nested_table(first);
+            if current.source_info.is_none() && current.rows.is_empty() {
+                *bodies.last_mut().unwrap() = nested;
+            } else {
+                bodies.push(nested);
+            }
+            continue;
+        }
+
+        let (row_attr, row_attr_source, attr_block_source) = match row_attr_block {
+            Some(block) => {
+                let Some(span) = row_attr_span(&block) else {
+                    unreachable!("checked above");
+                };
+                (
+                    span.attr.clone(),
+                    span.attr_source.clone(),
+                    Some(block.source_info().clone()),
+                )
+            }
+            None => (empty_table_attr(), empty_attr_source(), None),
+        };
+        let Block::BulletList(cells_list) = first else {
             panic!("Expected BulletList for cells after validation");
         };
 
-        let row_source_info = cells_list.source_info.clone();
+        // A row with an attribute span must contain the span's attr
+        // sources too (containment check b), so hull it with the cells.
+        let row_source_info = match &attr_block_source {
+            Some(span_source) => hull_source_infos(span_source, &cells_list.source_info),
+            None => cells_list.source_info.clone(),
+        };
         let mut cells: Vec<Cell> = Vec::new();
 
         for mut cell_blocks in cells_list.content {
@@ -463,7 +874,7 @@ fn transform_list_table_div(div: Div) -> Block {
             let cell_attrs = extract_cell_attrs(&mut cell_blocks);
 
             let cell_source_info = if cell_blocks.is_empty() {
-                row_source_info.clone()
+                cells_list.source_info.clone()
             } else {
                 // Hull from first block start to last block end: a cell with
                 // multiple blocks must contain all of them (containment check b).
@@ -474,27 +885,31 @@ fn transform_list_table_div(div: Div) -> Block {
             };
 
             cells.push(Cell {
-                attr: empty_table_attr(),
+                attr: cell_attrs.attr,
                 alignment: cell_attrs.alignment,
                 row_span: cell_attrs.rowspan,
                 col_span: cell_attrs.colspan,
                 content: cell_blocks,
                 source_info: cell_source_info,
-                attr_source: empty_attr_source(),
+                attr_source: cell_attrs.attr_source,
             });
         }
 
-        // Track max columns (accounting for colspan)
-        let row_cols: usize = cells.iter().map(|c| c.col_span).sum();
-        num_cols = num_cols.max(row_cols);
-
-        all_rows.push(Row {
-            attr: empty_table_attr(),
+        bodies.last_mut().unwrap().rows.push(Row {
+            attr: row_attr,
             cells,
             source_info: row_source_info,
-            attr_source: empty_attr_source(),
+            attr_source: row_attr_source,
         });
     }
+
+    // Track max columns (accounting for colspan)
+    let num_cols: usize = bodies
+        .iter()
+        .flat_map(|b| b.head.iter().chain(b.rows.iter()))
+        .map(|row| row.cells.iter().map(|c| c.col_span).sum())
+        .max()
+        .unwrap_or(0);
 
     // Build colspec from aligns and widths
     let alignments = aligns_str.map(parse_alignments).unwrap_or_default();
@@ -533,12 +948,24 @@ fn transform_list_table_div(div: Div) -> Block {
         })
         .collect();
 
-    // Split rows into head and body based on header-rows attribute
-    let (head_rows, body_rows) = if header_rows > 0 && header_rows <= all_rows.len() {
-        let (head, body) = all_rows.split_at(header_rows);
-        (head.to_vec(), body.to_vec())
+    // The head rows come off the front of the first body, as in
+    // pandoc-ext/list-table. A count larger than the rows there means no
+    // head.
+    let first_rows = &mut bodies.first_mut().unwrap().rows;
+    let head_rows = if header_rows > 0 && header_rows <= first_rows.len() {
+        first_rows.drain(..header_rows).collect()
     } else {
-        (Vec::new(), all_rows)
+        Vec::new()
+    };
+
+    // The foot rows come off the end of the last body. As with
+    // `header-rows`, a count larger than the rows left means no foot.
+    let last_rows = &mut bodies.last_mut().unwrap().rows;
+    let foot_rows = if footer_rows > 0 && footer_rows <= last_rows.len() {
+        let split = last_rows.len() - footer_rows;
+        last_rows.split_off(split)
+    } else {
+        Vec::new()
     };
 
     // Build TableHead
@@ -549,38 +976,81 @@ fn transform_list_table_div(div: Div) -> Block {
         attr_source: empty_attr_source(),
     };
 
-    // Build TableBody (single body with all non-header rows)
-    let bodies = if body_rows.is_empty() {
-        Vec::new()
-    } else {
-        vec![TableBody {
-            attr: empty_table_attr(),
-            rowhead_columns: 0,
-            head: Vec::new(),
-            body: body_rows,
-            source_info: source_info.clone(),
-            attr_source: empty_attr_source(),
-        }]
-    };
+    // A body left with no rows is dropped, as in pandoc-ext/list-table.
+    let bodies = bodies
+        .into_iter()
+        .filter(|b| !b.head.is_empty() || !b.rows.is_empty())
+        .map(|b| TableBody {
+            attr: b.attr,
+            rowhead_columns: b.rowhead_columns.unwrap_or(header_cols),
+            head: b.head,
+            body: b.rows,
+            source_info: b.source_info.unwrap_or_else(|| source_info.clone()),
+            attr_source: b.attr_source,
+        })
+        .collect();
 
-    // Build empty TableFoot
     let foot = TableFoot {
         attr: empty_table_attr(),
-        rows: Vec::new(),
+        rows: foot_rows,
         source_info: source_info.clone(),
         attr_source: empty_attr_source(),
     };
 
-    Block::Table(Table {
-        attr: table_attr,
+    Table {
+        attr: table_attr.into(),
         caption,
         colspec,
         head,
         bodies,
         foot,
         source_info,
-        attr_source: div.attr_source,
-    })
+        attr_source: table_attr_source,
+    }
+}
+
+/// Pop a trailing `Inline::Attr` off a table caption's inlines and merge it
+/// into the table's own attr: kvs override, classes append (deduplicated),
+/// and the id is used only if the table has none. Returns the caption
+/// inlines without the attribute (and without the space before it).
+fn take_caption_attr(
+    table: &mut quarto_pandoc_types::table::Table,
+    mut content: Inlines,
+) -> Inlines {
+    if !matches!(content.last(), Some(Inline::Attr(_))) {
+        return content;
+    }
+    let Some(Inline::Attr(inline_attr)) = content.pop() else {
+        unreachable!("checked above");
+    };
+    let content = trim_inlines(content).0;
+    let (id, classes, kvs) = inline_attr.attr.into_tuple();
+    let source = inline_attr.attr_source.into_parts();
+
+    // Pad the source vectors so a short (or empty) AttrSourceInfo never
+    // drops a value; a missing source is just `None`.
+    let kv_sources = source
+        .attributes
+        .into_iter()
+        .chain(std::iter::repeat((None, None)));
+    for ((key, value), kv_source) in kvs.into_iter().zip(kv_sources) {
+        table.attr.2.insert(key, value);
+        table.attr_source.attributes.push(kv_source);
+    }
+    let class_sources = source.classes.into_iter().chain(std::iter::repeat(None));
+    for (class, class_source) in classes.into_iter().zip(class_sources) {
+        if !table.attr.1.contains(&class) {
+            table.attr.1.push(class);
+            table.attr_source.classes.push(class_source);
+        }
+    }
+    if table.attr.0.is_empty() && !id.is_empty() {
+        table.attr.0 = id;
+        if table.attr_source.id.is_none() {
+            table.attr_source.id = source.id;
+        }
+    }
+    content
 }
 
 /// Trim leading and trailing spaces from inlines
@@ -673,9 +1143,12 @@ fn has_valid_abbrev_boundary(text: &str, abbrev: &str) -> bool {
 
 /// Check if a text string ends with a known abbreviation
 fn ends_with_abbreviation(text: &str) -> bool {
-    ABBREVIATIONS
-        .iter()
-        .any(|abbrev| has_valid_abbrev_boundary(text, abbrev))
+    // Every entry in ABBREVIATIONS ends with '.', so this cheap check
+    // rules out almost every Str before the per-abbreviation scan.
+    text.ends_with('.')
+        && ABBREVIATIONS
+            .iter()
+            .any(|abbrev| has_valid_abbrev_boundary(text, abbrev))
 }
 
 /// Coalesce Str nodes that end with abbreviations with following words
@@ -745,6 +1218,16 @@ fn contiguous_hull_for_run(run: &[Inline]) -> SourceInfo {
 
 /// Returns (result, did_coalesce) tuple
 pub fn coalesce_abbreviations(inlines: Vec<Inline>) -> (Vec<Inline>, bool) {
+    // Fast path: coalescing only starts at a Str that ends with an
+    // abbreviation. When there is none, the loop below would rebuild an
+    // element-for-element identical list (deep-cloning every non-Str
+    // inline on the way), so hand the input back untouched.
+    if !inlines
+        .iter()
+        .any(|inline| matches!(inline, Inline::Str(s) if ends_with_abbreviation(&s.text)))
+    {
+        return (inlines, false);
+    }
     let mut result: Vec<Inline> = Vec::new();
     let mut i = 0;
     // Accumulates whether *any* Str coalesced (the function's return value,
@@ -832,7 +1315,7 @@ pub fn coalesce_abbreviations(inlines: Vec<Inline>) -> (Vec<Inline>, bool) {
 ///   - Second block must be a BulletList (contains the definitions)
 ///
 /// Returns true if valid, false otherwise.
-fn is_valid_definition_list_div(div: &Div) -> bool {
+pub(crate) fn is_valid_definition_list_div(div: &Div) -> bool {
     // Check if div has "definition-list" class
     if !div.attr.1.contains(&"definition-list".to_string()) {
         return false;
@@ -881,7 +1364,7 @@ fn is_valid_definition_list_div(div: &Div) -> bool {
 ///
 /// PRECONDITION: div must pass is_valid_definition_list_div() check.
 /// This function uses unwrap() liberally since the structure has been pre-validated.
-fn transform_definition_list_div(div: Div) -> Block {
+pub(crate) fn transform_definition_list_div(div: Div) -> Block {
     // Extract the bullet list (validated to exist)
     let Block::BulletList(bullet_list) = div.content.into_iter().next().unwrap() else {
         panic!("BulletList expected after validation");
@@ -892,11 +1375,19 @@ fn transform_definition_list_div(div: Div) -> Block {
 
     for mut item_blocks in bullet_list.content {
         // Extract term from first block (Plain or Paragraph)
-        let term_inlines = match item_blocks.remove(0) {
+        let mut term_inlines = match item_blocks.remove(0) {
             Block::Plain(plain) => plain.content,
             Block::Paragraph(para) => para.content,
             _ => panic!("Plain or Paragraph expected after validation"),
         };
+        // `* []` is the empty-term placeholder the qmd writer emits, as for
+        // an empty bullet item: a lone empty, attribute-free span.
+        if let [Inline::Span(span)] = term_inlines.as_slice()
+            && span.content.is_empty()
+            && is_empty_attr(&span.attr)
+        {
+            term_inlines.clear();
+        }
 
         // Extract definitions from second block (BulletList)
         let Block::BulletList(definitions_list) = item_blocks.remove(0) else {
@@ -912,54 +1403,6 @@ fn transform_definition_list_div(div: Div) -> Block {
         content: definition_items,
         source_info: div.source_info,
     })
-}
-
-/// Transform special divs (definition-list, list-table) into their proper AST representations.
-///
-/// This function applies div transforms that convert divs with specific classes into
-/// DefinitionList and Table blocks. It can be called independently from `postprocess()`
-/// to apply these transforms to AST from any source (qmd parsing or JSON input).
-///
-/// Transforms applied:
-/// - `definition-list` class divs → DefinitionList blocks
-/// - `list-table` class divs → Table blocks
-///
-/// INCREMENTAL WRITER COUPLING: This is the desugar entry point. The incremental writer
-/// reconciles post-desugared ASTs (Option A), relying on the fact that all sugared forms
-/// are fully rewritten (never incrementally spliced). See the transform registry at the
-/// top of this file.
-pub fn transform_divs(doc: Pandoc, error_collector: &mut DiagnosticCollector) -> Pandoc {
-    let error_collector_ref = RefCell::new(error_collector);
-
-    let mut filter = Filter::new().with_div(|div, _ctx| {
-        // First check for list-table
-        match validate_list_table_div(&div) {
-            ListTableValidation::Valid => FilterResult(vec![transform_list_table_div(div)], false),
-            ListTableValidation::Invalid { reason, location } => {
-                // Emit warning for malformed list-table div
-                error_collector_ref.borrow_mut().add(
-                    DiagnosticMessageBuilder::warning("Invalid List-Table Structure")
-                        .with_code("Q-2-35")
-                        .with_location(location)
-                        .problem(reason)
-                        .add_hint("Check the list-table documentation for the correct structure?")
-                        .build(),
-                );
-                Unchanged(div) // Leave as-is
-            }
-            ListTableValidation::NotListTable => {
-                // Not a list-table, check for definition-list
-                if is_valid_definition_list_div(&div) {
-                    FilterResult(vec![transform_definition_list_div(div)], false)
-                } else {
-                    Unchanged(div)
-                }
-            }
-        }
-    });
-
-    let mut ctx = FilterContext::new();
-    topdown_traverse(doc, &mut filter, &mut ctx)
 }
 
 /// Is `line` a fence opener carrying Quarto 1's doubled-brace escape?
@@ -1112,12 +1555,12 @@ pub fn postprocess(
                         attr.0 = final_id;
                         if !is_empty_attr(&attr) || trailing_lb_converted {
                             header.attr = attr;
-                            FilterResult(vec![Block::Header(header)], true)
+                            FilterResult(vec![Block::Header(Box::new(header))], true)
                         } else {
                             Unchanged(header)
                         }
                     } else if trailing_lb_converted {
-                        FilterResult(vec![Block::Header(header)], true)
+                        FilterResult(vec![Block::Header(Box::new(header))], true)
                     } else {
                         Unchanged(header)
                     }
@@ -1128,7 +1571,7 @@ pub fn postprocess(
                     header.attr = inline_attr.attr;
                     header.attr_source = inline_attr.attr_source;
                     header.content = trim_inlines(header.content).0;
-                    FilterResult(vec![Block::Header(header)], true)
+                    FilterResult(vec![Block::Header(Box::new(header))], true)
                 }
             })
             // attempt to desugar single-image paragraphs into figures
@@ -1138,56 +1581,10 @@ pub fn postprocess(
                 // Per spec, hard line breaks don't work at end of block elements
                 let trailing_lb_converted = convert_trailing_linebreak_to_str(&mut para.content);
 
-                // Check for single-image paragraph (for figure conversion)
-                if para.content.len() == 1
-                    && let Some(Inline::Image(image)) = para.content.first()
-                    && !image.content.is_empty()
-                {
-                    let figure_attr: Attr = (image.attr.0.clone(), vec![], LinkedHashMap::new());
-                    let image_attr: Attr =
-                        (String::new(), image.attr.1.clone(), image.attr.2.clone());
-
-                    // Split attr_source between figure and image
-                    let figure_attr_source = crate::pandoc::attr::AttrSourceInfo {
-                        id: image.attr_source.id.clone(),
-                        classes: vec![],
-                        attributes: vec![],
-                    };
-                    let image_attr_source = crate::pandoc::attr::AttrSourceInfo {
-                        id: None,
-                        classes: image.attr_source.classes.clone(),
-                        attributes: image.attr_source.attributes.clone(),
-                    };
-
-                    let mut new_image = image.clone();
-                    new_image.attr = image_attr;
-                    new_image.attr_source = image_attr_source;
-
-                    // Use proper source info from the original paragraph and image
-                    return FilterResult(
-                        vec![Block::Figure(Figure {
-                            attr: figure_attr,
-                            caption: Caption {
-                                short: None,
-                                long: Some(vec![Block::Plain(Plain {
-                                    content: image.content.clone(),
-                                    // Caption text comes from image's alt text
-                                    source_info: image.source_info.clone(),
-                                })]),
-                                // Caption as a whole also uses image's source info
-                                source_info: image.source_info.clone(),
-                            },
-                            content: vec![Block::Plain(Plain {
-                                content: vec![Inline::Image(new_image)],
-                                // Content contains the image
-                                source_info: image.source_info.clone(),
-                            })],
-                            // Figure spans the entire paragraph
-                            source_info: para.source_info.clone(),
-                            attr_source: figure_attr_source,
-                        })],
-                        true,
-                    );
+                // Item 3 of the structural desugaring set (`pandoc::desugar`):
+                // a single-image paragraph with alt text is a figure.
+                if let Some(figure) = implicit_figure(&para) {
+                    return FilterResult(vec![Block::Figure(Box::new(figure))], true);
                 }
 
                 // Not a figure conversion case, but may have converted trailing LineBreak
@@ -1208,36 +1605,16 @@ pub fn postprocess(
                     Unchanged(plain)
                 }
             })
-            // Convert list-table divs to Table blocks and definition-list divs to DefinitionList blocks
-            .with_div(|div, _ctx| {
-                // First check for list-table
-                match validate_list_table_div(&div) {
-                    ListTableValidation::Valid => {
-                        FilterResult(vec![transform_list_table_div(div)], false)
-                    }
-                    ListTableValidation::Invalid { reason, location } => {
-                        // Emit warning for malformed list-table div
-                        error_collector_ref.borrow_mut().add(
-                            DiagnosticMessageBuilder::warning("Invalid List-Table Structure")
-                                .with_code("Q-2-35")
-                                .with_location(location)
-                                .problem(reason)
-                                .add_hint(
-                                    "Check the list-table documentation for the correct structure?",
-                                )
-                                .build(),
-                        );
-                        Unchanged(div) // Leave as-is
-                    }
-                    ListTableValidation::NotListTable => {
-                        // Not a list-table, check for definition-list
-                        if is_valid_definition_list_div(&div) {
-                            FilterResult(vec![transform_definition_list_div(div)], false)
-                        } else {
-                            Unchanged(div)
-                        }
-                    }
+            // Items 1 and 2 of the structural desugaring set (`pandoc::desugar`):
+            // list-table divs to Table blocks, definition-list divs to
+            // DefinitionList blocks. `Unchanged` makes the traversal descend
+            // into the new block's content without re-visiting the block
+            // itself (see `desugar_div`).
+            .with_block(|block, _ctx| match block {
+                Block::Div(div) => {
+                    Unchanged(desugar_div(*div, &mut error_collector_ref.borrow_mut()))
                 }
+                other => Unchanged(other),
             })
             // Warn on doubled-brace fence openers (Quarto 1's display escape,
             // e.g. ```{{python}}). A class beginning with `{{` can only arise
@@ -1489,6 +1866,11 @@ pub fn postprocess(
                     }
                 }
 
+                // A trailing `{...}` attribute block belongs to the table, as on
+                // the blank-line caption path (bd-hfghrqvh: product-doc-theme's
+                // `:Caption {.striped .hover}` directly under its table).
+                let caption_inlines = take_caption_attr(&mut table, caption_inlines);
+
                 // Create the caption
                 table.caption = Caption {
                     short: None,
@@ -1500,7 +1882,7 @@ pub fn postprocess(
                 };
 
                 // Return the transformed table
-                FilterResult(vec![Block::Table(table)], false)
+                FilterResult(vec![Block::Table(Box::new(table))], false)
             })
             // NOTE: We intentionally do NOT convert shortcodes to spans here.
             // Shortcodes remain as Inline::Shortcode so that ShortcodeResolveTransform
@@ -1519,68 +1901,74 @@ pub fn postprocess(
                 let mut kv = LinkedHashMap::new();
                 kv.insert("reference-id".to_string(), note_ref.id.clone());
                 FilterResult(
-                    vec![Inline::Span(Span {
-                        attr: (String::new(), vec!["quarto-note-reference".to_string()], kv),
+                    vec![Inline::Span(Box::new(Span {
+                        attr: (String::new(), vec!["quarto-note-reference".to_string()], kv).into(),
                         content: vec![],
                         source_info: note_ref.source_info,
-                        attr_source: crate::pandoc::attr::AttrSourceInfo::empty(),
-                    })],
+                        // Both the class and the kv are synthesized; `None`
+                        // placeholders keep the sidecar aligned (bd-nq3ed2im).
+                        attr_source: crate::pandoc::attr::AttrSourceInfo::new(None, vec![None], vec![(None, None)]),
+                    }))],
                     false,
                 )
             })
             .with_insert(|insert, _ctx| {
                 let (content, _changed) = trim_inlines(insert.content);
                 let mut classes = vec!["quarto-insert".to_string()];
-                classes.extend(insert.attr.1);
+                let (id, old_classes, kvs) = insert.attr.into_tuple();
+                classes.extend(old_classes);
                 FilterResult(
-                    vec![Inline::Span(Span {
-                        attr: (insert.attr.0, classes, insert.attr.2),
+                    vec![Inline::Span(Box::new(Span {
+                        attr: (id, classes, kvs).into(),
                         content,
                         source_info: insert.source_info,
                         attr_source: with_synthesized_leading_class(insert.attr_source),
-                    })],
+                    }))],
                     true,
                 )
             })
             .with_delete(|delete, _ctx| {
                 let (content, _changed) = trim_inlines(delete.content);
                 let mut classes = vec!["quarto-delete".to_string()];
-                classes.extend(delete.attr.1);
+                let (id, old_classes, kvs) = delete.attr.into_tuple();
+                classes.extend(old_classes);
                 FilterResult(
-                    vec![Inline::Span(Span {
-                        attr: (delete.attr.0, classes, delete.attr.2),
+                    vec![Inline::Span(Box::new(Span {
+                        attr: (id, classes, kvs).into(),
                         content,
                         source_info: delete.source_info,
                         attr_source: with_synthesized_leading_class(delete.attr_source),
-                    })],
+                    }))],
                     true,
                 )
             })
             .with_highlight(|highlight, _ctx| {
                 let (content, _changed) = trim_inlines(highlight.content);
                 let mut classes = vec!["quarto-highlight".to_string()];
-                classes.extend(highlight.attr.1);
+                let (id, old_classes, kvs) = highlight.attr.into_tuple();
+                classes.extend(old_classes);
                 FilterResult(
-                    vec![Inline::Span(Span {
-                        attr: (highlight.attr.0, classes, highlight.attr.2),
+                    vec![Inline::Span(Box::new(Span {
+                        attr: (id, classes, kvs).into(),
                         content,
                         source_info: highlight.source_info,
                         attr_source: with_synthesized_leading_class(highlight.attr_source),
-                    })],
+                    }))],
                     true,
                 )
             })
             .with_edit_comment(|edit_comment, _ctx| {
                 let (content, _changed) = trim_inlines(edit_comment.content);
                 let mut classes = vec!["quarto-edit-comment".to_string()];
-                classes.extend(edit_comment.attr.1);
+                let (id, old_classes, kvs) = edit_comment.attr.into_tuple();
+                classes.extend(old_classes);
                 FilterResult(
-                    vec![Inline::Span(Span {
-                        attr: (edit_comment.attr.0, classes, edit_comment.attr.2),
+                    vec![Inline::Span(Box::new(Span {
+                        attr: (id, classes, kvs).into(),
                         content,
                         source_info: edit_comment.source_info,
                         attr_source: with_synthesized_leading_class(edit_comment.attr_source),
-                    })],
+                    }))],
                     true,
                 )
             })
@@ -1591,13 +1979,20 @@ pub fn postprocess(
                 // This fixes an issue where tree-sitter emits both break types when
                 // a hard break (backslash-newline) is present. Pandoc only emits LineBreak
                 // in this case, so we match that behavior by dropping the redundant SoftBreak.
+                // Its span moves to the LineBreak, which otherwise covers only the backslash:
+                // the incremental writer rebuilds a block from its kept inlines' spans, so
+                // the newline would vanish on any sibling edit (GH #965).
                 // Move the inlines through rather than cloning them: this
                 // closure runs on every inline vector in the document, and
                 // a deep clone here was paid once per ancestor level.
                 let mut break_cleaned = Vec::with_capacity(inlines.len());
                 let mut skip_next_softbreak = false;
                 for inline in inlines {
-                    if skip_next_softbreak && matches!(inline, Inline::SoftBreak(_)) {
+                    if skip_next_softbreak && let Inline::SoftBreak(soft_break) = &inline {
+                        if let Some(Inline::LineBreak(line_break)) = break_cleaned.last_mut() {
+                            line_break.source_info =
+                                line_break.source_info.combine(&soft_break.source_info);
+                        }
                         skip_next_softbreak = false;
                         continue;
                     }
@@ -1632,20 +2027,22 @@ pub fn postprocess(
                             let mut classes = vec!["quarto-math-with-attribute".to_string()];
                             classes.extend(inline_attr.attr.1.clone());
 
-                            math_processed.push(Inline::Span(Span {
+                            math_processed.push(Inline::Span(Box::new(Span {
                                 attr: (
                                     inline_attr.attr.0.clone(),
                                     classes,
                                     inline_attr.attr.2.clone(),
-                                ),
+                                ).into(),
                                 content: vec![Inline::Math(math.clone())],
                                 source_info: math_with_attr_span_source_info(
                                     &math.source_info,
                                     &inline_attr.source_info,
                                     &inline_attr.attr_source,
                                 ),
-                                attr_source: inline_attr.attr_source.clone(),
-                            }));
+                                attr_source: with_synthesized_leading_class(
+                                    inline_attr.attr_source.clone(),
+                                ),
+                            })));
 
                             // Skip the Math, optional Space, and Attr
                             i = attr_idx + 1;
@@ -1682,7 +2079,7 @@ pub fn postprocess(
                                 {
                                     // Valid cite - transition to state 1
                                     state = 1;
-                                    pending_cite = Some(cite.clone());
+                                    pending_cite = Some(*cite.clone());
                                 } else {
                                     // Not a simple cite, just add it
                                     result.push(inline);
@@ -1700,7 +2097,7 @@ pub fn postprocess(
                             } else {
                                 // Not a space, emit pending cite and reset
                                 if let Some(cite) = pending_cite.take() {
-                                    result.push(Inline::Cite(cite));
+                                    result.push(Inline::Cite(Box::new(cite)));
                                 }
                                 result.push(inline);
                                 state = 0;
@@ -1784,13 +2181,13 @@ pub fn postprocess(
                                         // range which is outside the original cite range.
                                         cite.source_info =
                                             hull_source_infos(&cite.source_info, &span.source_info);
-                                        result.push(Inline::Cite(cite));
+                                        result.push(Inline::Cite(Box::new(cite)));
                                     }
                                     state = 0;
                                 } else {
                                     // Invalid span, emit pending cite, space, and span
                                     if let Some(cite) = pending_cite.take() {
-                                        result.push(Inline::Cite(cite));
+                                        result.push(Inline::Cite(Box::new(cite)));
                                     }
                                     if let Some(space) = pending_space.take() {
                                         result.push(Inline::Space(space));
@@ -1801,7 +2198,7 @@ pub fn postprocess(
                             } else {
                                 // Not a span, emit pending cite, space, and current inline
                                 if let Some(cite) = pending_cite.take() {
-                                    result.push(Inline::Cite(cite));
+                                    result.push(Inline::Cite(Box::new(cite)));
                                 }
                                 if let Some(space) = pending_space.take() {
                                     result.push(Inline::Space(space));
@@ -1816,7 +2213,7 @@ pub fn postprocess(
 
                 // Handle any pending cite at the end
                 if let Some(cite) = pending_cite {
-                    result.push(Inline::Cite(cite));
+                    result.push(Inline::Cite(Box::new(cite)));
                     if state == 2
                         && let Some(space) = pending_space
                     {
@@ -1844,80 +2241,8 @@ pub fn postprocess(
                     if let Block::CaptionBlock(caption_block) = block {
                         // Look for a preceding Table
                         if let Some(Block::Table(table)) = result.last_mut() {
-                            // Extract any trailing Inline::Attr from caption content
-                            let mut caption_content = caption_block.content.clone();
-                            let mut caption_attr: Option<Attr> = None;
-                            let mut caption_attr_source: Option<
-                                crate::pandoc::attr::AttrSourceInfo,
-                            > = None;
-
-                            if let Some(Inline::Attr(inline_attr)) = caption_content.last() {
-                                caption_attr = Some(inline_attr.attr.clone());
-                                caption_attr_source = Some(inline_attr.attr_source.clone());
-                                caption_content.pop(); // Remove the Attr from caption content
-
-                                // Trim trailing space before the attribute
-                                caption_content = trim_inlines(caption_content).0;
-                            }
-
-                            // If we found attributes in the caption, merge them with the table's attr
-                            if let Some(caption_attr_value) = caption_attr {
-                                // Merge: caption attributes override table attributes
-                                // table.attr is (id, classes, key_values)
-
-                                // Merge key-value pairs (both values and sources)
-                                if let Some(ref caption_attr_source_value) = caption_attr_source {
-                                    for ((key, value), (key_source, value_source)) in
-                                        caption_attr_value
-                                            .2
-                                            .iter()
-                                            .zip(caption_attr_source_value.attributes.iter())
-                                    {
-                                        table.attr.2.insert(key.clone(), value.clone());
-                                        table
-                                            .attr_source
-                                            .attributes
-                                            .push((key_source.clone(), value_source.clone()));
-                                    }
-                                } else {
-                                    // Fallback: merge values without sources
-                                    for (key, value) in caption_attr_value.2 {
-                                        table.attr.2.insert(key, value);
-                                    }
-                                }
-
-                                // Merge classes (both values and sources)
-                                if let Some(ref caption_attr_source_value) = caption_attr_source {
-                                    for (class, class_source) in caption_attr_value
-                                        .1
-                                        .iter()
-                                        .zip(caption_attr_source_value.classes.iter())
-                                    {
-                                        if !table.attr.1.contains(class) {
-                                            table.attr.1.push(class.clone());
-                                            table.attr_source.classes.push(class_source.clone());
-                                        }
-                                    }
-                                } else {
-                                    // Fallback: merge classes without sources
-                                    for class in caption_attr_value.1 {
-                                        if !table.attr.1.contains(&class) {
-                                            table.attr.1.push(class);
-                                        }
-                                    }
-                                }
-
-                                // Use caption id if table doesn't have one (merge both value and source)
-                                if table.attr.0.is_empty() && !caption_attr_value.0.is_empty() {
-                                    table.attr.0 = caption_attr_value.0;
-                                    // Also merge the source location
-                                    if let Some(caption_attr_source_value) = caption_attr_source
-                                        && table.attr_source.id.is_none()
-                                    {
-                                        table.attr_source.id = caption_attr_source_value.id;
-                                    }
-                                }
-                            }
+                            let caption_content =
+                                take_caption_attr(table, caption_block.content.clone());
 
                             // Attach caption to the table (with Attr removed from content)
                             table.caption = Caption {

@@ -1,0 +1,11 @@
+# Fixtures of the `pdf-standard` topic (plan 3.6). Fields: `path` (relative to this directory)
+# and `gates` (subset of quarto_test::fixture_manifest::KNOWN_GATES).
+[[fixture]]
+path = "a-2b.qmd"
+gates = []
+plan = "3.6"
+[[fixture]]
+path = "pdf-standard-env.qmd"
+gates = []
+plan = "6.3b"
+env = "QUARTO_PDF_STANDARD=ua-2"

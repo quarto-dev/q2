@@ -252,7 +252,7 @@ fn orange_book_numbering_torture_reduces_q1_smoke_fixture() {
     let mut project = ProjectContext::discover(&project_dir, runtime.as_ref()).unwrap();
 
     let project_type = project_type_for(&project);
-    let format = Format::from_format_string("typst").unwrap();
+    let format = Format::resolve("typst", &quarto_core::early::EarlySettings::default()).unwrap();
     let options = RenderToFileOptions::default();
     let mut pipeline = ProjectPipeline::new(
         &mut project,

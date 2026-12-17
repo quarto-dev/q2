@@ -315,8 +315,9 @@ impl EngineRegistry {
     /// order the document's `engine:` sequence declares — which must match
     /// the recording. Each replay engine validates its own `input_qmd`.
     ///
-    /// Captures whose `engine_name` is not also in the document's engine
-    /// sequence simply never run; extra real engines (those without a
+    /// A capture whose engine does not run is an error (KNR-6): the engine stage fails the
+    /// render naming it, because the replay would otherwise ignore its own recording
+    /// (see [`Self::unused_replay_engines`]). Extra real engines (those without a
     /// matching capture) keep their default implementations.
     pub fn with_replay_many(captures: Vec<quarto_trace::EngineCapture>) -> Self {
         let mut registry = Self {
@@ -337,6 +338,26 @@ impl EngineRegistry {
             registry.register(Arc::new(super::ReplayEngine::new(capture)));
         }
         registry
+    }
+
+    /// Whether this registry replays a recorded capture (KNR-6). A replaying render does not
+    /// write a trace: the document may still say `trace: true`, and the default trace path is
+    /// where the recording being replayed usually lives.
+    pub fn is_replaying(&self) -> bool {
+        self.engines.values().any(|e| e.is_replay())
+    }
+
+    /// The names of replay engines that never executed (KNR-6), sorted. Empty for a registry
+    /// with no replay captures. The engine stage fails a render that ends with any.
+    pub fn unused_replay_engines(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .engines
+            .iter()
+            .filter(|(_, e)| e.is_unused_replay())
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.sort();
+        names
     }
 
     /// Accessor for the alias map (for `TsEngine` lazy init and Plan 1c
@@ -537,7 +558,7 @@ mod tests {
         );
     }
 
-    /// Real TsEngine shutdown via `shutdown_all` (Deno-gated).
+    /// Real TsEngine shutdown via `shutdown_all` (Node-gated).
     ///
     /// Registers a TsEngine whose host is backed by a real subprocess,
     /// asserts the host is alive before calling shutdown_all, then asserts
@@ -548,17 +569,17 @@ mod tests {
     /// Exercised-guard: `is_alive()==true` before shutdown prevents a vacuously
     /// passing test where the process never started.
     #[test]
-    // Drives a real deno dial-back child + reaping teardown; conservatively
+    // Drives a real node dial-back child + reaping teardown; conservatively
     // gated to non-wasm unix (matches the proc-tier engine-host tests).
     #[cfg(all(not(target_arch = "wasm32"), unix))]
     fn test_shutdown_all_kills_ts_engine() {
         use crate::engine::ts_engine::TsEngine;
-        use crate::engine::ts_process::{TsEngineHost, is_available as deno_is_available};
+        use crate::engine::ts_process::{TsEngineHost, is_available as node_is_available};
         use crate::engine::ts_protocol::HostGlobalConfig;
         use crate::extension::types::ExtensionId;
         use std::path::PathBuf;
 
-        if !deno_is_available() {
+        if !node_is_available() {
             return;
         }
 
@@ -572,11 +593,11 @@ mod tests {
             quarto_version: "0.1.0".to_string(),
         };
 
-        // Spawn a deno dial-back child that completes the loopback-TCP handshake
+        // Spawn a node dial-back child that completes the loopback-TCP handshake
         // then discards frames and exits when the control socket closes (which
         // shutdown() triggers by half-closing the write side).
-        use crate::engine::ts_process::{DIALBACK_READ_UNTIL_EOF, deno_dialback_child};
-        let (cmd, _script) = deno_dialback_child(DIALBACK_READ_UNTIL_EOF);
+        use crate::engine::ts_process::{DIALBACK_READ_UNTIL_EOF, node_dialback_child};
+        let (cmd, _script) = node_dialback_child(DIALBACK_READ_UNTIL_EOF);
 
         let host = Arc::new(
             TsEngineHost::start_with_command(cmd, global).expect("start_with_command failed"),
@@ -684,7 +705,7 @@ mod tests {
     }
 
     /// Build a non-spawned `TsEngine` for provenance tests. `TsEngineHost::new`
-    /// does not spawn a subprocess (first round-trip does), so no `deno`
+    /// does not spawn a subprocess (first round-trip does), so no `node`
     /// gating is needed — these tests never call anything that loads/launches.
     fn make_ts_engine(name: &str) -> crate::engine::ts_engine::TsEngine {
         use crate::engine::ts_engine::TsEngine;

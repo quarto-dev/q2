@@ -9,6 +9,12 @@
 // provides the stdio/stdlib/string symbols for the whole binary.
 
 fn main() {
+    // The script reads nothing but the target. Without a `rerun-if` line
+    // cargo instead watches every file in the package by mtime, so a fresh
+    // checkout reruns it and rebuilds tree-sitter and every grammar crate
+    // on top of it (bd-brei3r4s). An env watch, not `rerun-if-changed`:
+    // that one is an mtime check too, even under -Z checksum-freshness.
+    println!("cargo::rerun-if-env-changed=TARGET");
     if std::env::var("TARGET")
         .unwrap_or_default()
         .starts_with("wasm32-unknown")

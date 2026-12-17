@@ -1,0 +1,24 @@
+---
+title: Math
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - 'Inline \\\(a\^2 \+ b\^2 = c\^2\\\)'
+          - '\\begin\{equation\}\\protect\\phantomsection\\label\{eq-int\}'
+          - '\\int_0\^1 x\\,dx = \\frac\{1\}\{2\}'
+          - '\\end\{equation\}'
+          - 'Equation~\\ref\{eq-int\}'
+        -
+          - '\$\$'
+---
+
+Inline $a^2 + b^2 = c^2$ and display:
+
+$$
+\int_0^1 x\,dx = \frac{1}{2}
+$$ {#eq-int}
+
+See @eq-int.

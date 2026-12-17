@@ -17,7 +17,7 @@
 #   -Version v0.1.0      install a specific tag instead of the latest
 #   -Nightly             install the latest nightly build instead: the
 #                        rolling prerelease built from main whenever it
-#                        changes (version like 0.33.0-nightly.20260919,
+#                        changes (version like 2.0.50-nightly.20261201,
 #                        replaced daily). Same archive contract; resolved
 #                        by tag since releases/latest skips prereleases.
 #                        Pass it through the one-liner as
@@ -42,7 +42,7 @@ param(
     [string]$Checksum,
     [switch]$NoVerify,
     [switch]$Nightly,
-    [ValidateSet('windows_amd64', 'windows_arm64')]
+    # No [ValidateSet]: under `irm | iex` it rejects the empty default.
     [string]$Platform
 )
 
@@ -55,6 +55,10 @@ $UA = @{ 'User-Agent' = 'q2-install' }
 
 function Die([string]$msg) { throw "q2 install: $msg" }
 function Step([string]$msg) { Write-Host "-> $msg" }
+
+if ($Platform -and $Platform -notin @('windows_amd64', 'windows_arm64')) {
+    Die "unknown -Platform '$Platform' (expected windows_amd64 or windows_arm64)"
+}
 
 if (-not [System.Environment]::Is64BitOperatingSystem) {
     Die 'only 64-bit Windows is supported'

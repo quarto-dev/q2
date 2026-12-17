@@ -77,6 +77,10 @@ Note that the figure caption, title, and alt text can all be different. For exam
 <img src="elephant.png" title="Title: An elephant" alt="A drawing of an elephant.">
 ```
 
+`fig-alt` sets the alt text in every format: the `alt` attribute in HTML, the picture description in Word, and the `alt:` of the image in Typst. A figure with a caption but no `fig-alt` uses its caption as the alt text. In HTML, the `<figcaption>` that repeats it is then marked `aria-hidden="true"`, so screen readers announce the text once.
+
+Filters that run after Quarto's own processing (listed after `quarto` in `filters:`) see `fig-alt` already folded into the image's alt text, which is `image.caption` in Lua.
+
 To directly render the caption as alt text, append a backslash to the line^[This causes an empty additional character
 to be added to the paragraph, which means the image is no longer recognizes as a figure.].
 
@@ -138,7 +142,7 @@ Lightbox treatment can be added by adding the class `.lightbox` to an image:
 ![An elephant](elephant.png){.lightbox}
 ```
 
-For further details and other ways to enable and disable lightbox treatment see [Lightbox Figures](/docs/output-formats/html-lightbox-figures.qmd).
+For further details and other ways to enable and disable lightbox treatment see [Lightbox Figures](../formats/html/lightbox.qmd).
 
 ### Applying Multiple Parameters
 To combine the above methods, separate arguments by a space, for example:
@@ -236,9 +240,9 @@ Famous Elephants
 :::
 ```
 
-Again, the last paragraph provides the main caption, and the individual figures carry the sub-captions. Here is what this looks like when rendered as HTML:
+Again, the last paragraph provides the main caption, and the individual figures carry the sub-captions.
 
-![](images/elephant-subfigures.png){fig-alt="An artistic rendition of Surus, Hannibal's last war elephant, is on the left. Underneath this picture is the caption '(a) Surus.' On the right is a line drawing of Hanno, a famous elephant. Underneath this picture is the caption '(b) Hanno.' The words 'Figure 1: Famous elephants' are centered beneath both pictures."}
+<!-- TKTK: live rendered example (quartolive); screenshot images/elephant-subfigures.png removed -->
 
 Note that the empty lines between the figures (and between the last figure and the caption) are required (it's what indicates that these images belong to their own paragraphs rather than being multiple images within the same paragraph).
 
@@ -258,7 +262,7 @@ To layout two figures with their own standalone captions (and no main caption), 
 :::
 ```
 
-![](images/elephant-figures-no-subcaption.png){fig-alt="An artistic rendition of Surus, Hannibal's last war elephant, is on the left. Underneath this picture is the caption 'Surus.' On the right is a line drawing of Hanno, a famous elephant. Underneath this picture is the caption 'Hanno.'"}
+<!-- TKTK: live rendered example (quartolive); screenshot images/elephant-figures-no-subcaption.png removed -->
 
 You can also eliminate the captions entirely:
 
@@ -286,7 +290,7 @@ If you have more than 2 images, you might want to lay them out across multiple r
 :::
 ```
 
-![](images/elephant-rows.png){fig-alt="A 2x2 grid of pictures of elephants. There are labels underneath each of the pictures. Clockwise from the upper left, the labels say: Surus, Hanno, Lin Wang, and Abdul Abbas."}
+<!-- TKTK: live rendered example (quartolive); screenshot images/elephant-rows.png removed -->
 
 More complex figure arrangements (e.g. rows with varying column layouts) are possible. See the [Custom Layouts](#complex-layouts) section below for more details.
 
@@ -346,7 +350,7 @@ Valid values for the caption location include:
 | `bottom` | Position the caption below the figure. |
 | `margin` | Position the caption in the margin.    |
 
-See the article on [Article Layout](article-layout.qmd#margin-captions) for additional details on placing captions in the margin.
+TKTK: link to the article layout documentation on placing captions in the margin.
 
 ## Custom Layouts {#complex-layouts}
 
@@ -364,7 +368,7 @@ For example, this defines a layout with two equally sized figures in the first r
 :::
 ```
 
-![](images/layout-attrib.png){fig-alt="Three elephant pictures arranged such that two pictures are side-by-side in the first row, and the third picture is underneath both of these. The picture on the left in the first row is captioned 'Surus' and the picture on the right is captioned 'Hanno'. The picture underneath these two is captioned 'Lin Wang' and is as as wide and tall as the other two put together."}
+<!-- TKTK: live rendered example (quartolive); screenshot images/layout-attrib.png removed -->
 
 The `layout` attribute is a 2-dimensional array where the first dimension defines rows and the second columns. In this case `"layout="[[1,1], [1]]"` translates to: create two rows, the first of which has two columns of equal size and the second of which has a single column.
 
@@ -392,7 +396,7 @@ You can also use negative values to create space between elements. For example:
 :::
 ```
 
-![](images/layout-attrib-negative.png){fig-alt="Three elephant pictures arranged such that two pictures are side-by-side in the first row, and the third picture is underneath both of these. The picture on the left in the first row is captioned 'Surus' and the picture on the right is captioned 'Hanno'. The two pictures are separated by some whitespace. The picture underneath these two is captioned 'Lin Wang' and is wider and taller than the other two put together."}
+<!-- TKTK: live rendered example (quartolive); screenshot images/layout-attrib-negative.png removed -->
 
 ### Vertical Alignment
 
@@ -406,7 +410,7 @@ If you have a layout with a row of images of differing heights, you can control 
 :::
 ```
 
-![](images/valign.png){fig-alt="Two pictures of elephants side by side. The picture on the left has the label 'Figure 1: Surus' underneath it. The picture on the right has the label 'Figure 2: Lin Wang' underneath it. The figure on the left is more than twice the width and height of the figure on the right."}
+<!-- TKTK: live rendered example (quartolive); screenshot images/valign.png removed -->
 
 Note that vertical alignment isn't limited to images, you can also vertically align any other elements that are included in a panel.
 
@@ -416,8 +420,16 @@ Figures produced by executable code blocks are automatically included in your do
 To set the ID, caption and link, use the chunk options `label`, `fig-cap` and `fig-link` respectively.
 Other attributes, e.g. `fig-align` and `fig-alt`, can be set using the chunk option of the same name.
 
+Jupyter and Knitr cells read these options the same way, so a chunk behaves alike in both engines.
+The options `fig-align`, `fig-alt`, `fig-link`, `fig-scap`, `out-width`, `out-height` and `out-extra` set the figure attribute they name (`out-width` sets its `width`).
+The options `classes`, `fig-column`, `tbl-column`, `cap-location` and `fig-cap-location` add classes to the cell.
+Write the dashed names, which work in both engines; Knitr also accepts its dotted spellings, such as `fig.align` and `out.width`.
+
+When a cell produces several figures, an option given as a list gives each figure its own entry.
+A list shorter than the number of figures starts again from its first entry, and a single value applies to every figure.
+
 You can control the default size for computational figures using the `fig-width` and `fig-height` options in the document header.
-Read more about these options in [Execution Options: Figure Options](/docs/computations/execution-options.qmd#figure-options).
+TKTK: link to the documentation of the figure execution options.
 
 ### Layout
 
@@ -426,7 +438,8 @@ Note that figure layout attributes also work for figures produced by executable 
 ::: panel-tabset
 #### Jupyter
 
-```{{python}}
+````markdown
+```{python}
 #| layout-ncol: 2
 #| fig-cap:
 #|   - "Line Plot 1"
@@ -439,12 +452,14 @@ plt.show()
 plt.plot([8,65,23,90])
 plt.show()
 ```
+````
 
 ![](images/jupyter-figure-layout.png){fig-alt="Two line plots rendered by Jupyter side-by-side."}
 
 #### Knitr
 
-```{{r}}
+````markdown
+```{r}
 #| layout-ncol: 2
 #| fig-cap:
 #|   - "Speed and Stopping Distances of Cars"
@@ -453,6 +468,7 @@ plt.show()
 plot(cars)
 plot(pressure)
 ```
+````
 
 ![](images/knitr-figure-layout.png){fig-alt="Two scatter plots arranged side-by-side."}
 :::
@@ -466,7 +482,8 @@ You can create subcaptions for computational output by combining the `fig-cap` a
 ::: panel-tabset
 #### Jupyter
 
-```{{python}}
+````markdown
+```{python}
 #| label: fig-charts-jupyter
 #| fig-cap: "Charts"
 #| fig-subcap:
@@ -481,12 +498,14 @@ plt.show()
 plt.plot([8,65,23,90])
 plt.show()
 ```
+````
 
 ![](images/jupyter-figure-layout-caption.png){fig-alt="Two line plots with captions rendered by Jupyter side-by-side."}
 
 #### Knitr
 
-```{{r}}
+````markdown
+```{r}
 #| label: fig-charts-knitr
 #| fig-cap: "Charts"
 #| fig-subcap:
@@ -497,6 +516,7 @@ plt.show()
 plot(cars)
 plot(pressure)
 ```
+````
 
 ![](images/knitr-figure-layout-caption.png){fig-alt="Two scatter plots with captions arranged side-by-side."}
 :::
@@ -505,13 +525,15 @@ plot(pressure)
 
 The `layout` works the same way for figures produced by Knitr or Jupyter. For example, here's an Rmd code chunk that produces 3 plots and defines a custom layout for them:
 
-```{{r}}
+````markdown
+```{r}
 #| layout: [[45,-10, 45], [100]]
 
 plot(cars)
 plot(pressure)
 plot(mtcars)
 ```
+````
 
 ![](images/knitr-layout-complex.png){.preview-image fig-alt="Two plots arranged side-by-side with a large plot underneath it. The top two plots are scatter plots visualizing the `cars` and `pressure` datasets. These two plots are separated by some additional white space. The plot on the bottom visualizes the `mtcars` dataset and is wider and taller than the other two plots combined. This plot is an 11 by 11 grid plotting each of the 11 variables in the `mtcars` dataset against each other as a scatterplot. Instead of scatter plots in the diagonal starting in the upper left and going to the lower right are text labels for each of the variable names. These are: 'mpg', 'cyl', 'disp', 'hp', 'drat', 'wt', 'qsec', 'vs', 'am', 'gear', and 'carb'."}
 
@@ -569,3 +591,9 @@ Some text that should be laid out below the code
 
 The id attributes (`#first-column` and `#second-column`) are optional,
 but aid readability.
+
+## Differences from Quarto 1
+
+- **Figure options in Jupyter cells.** Quarto 1 ignored `out-width`, `out-height` and `out-extra` on a Jupyter cell. Quarto 2 applies them, as it does for Knitr. It also turns `fig-align` into the cell\'s `layout-align`, which Quarto 1 did only for Knitr.
+- **Lists of options.** Quarto 1 gave each output of a Jupyter cell the list entry at that output\'s position, counting outputs that are not figures, and did not repeat a short list. Quarto 2 counts figures only and repeats a short list, in both engines.
+- **`cap-location`.** The class `caption-top` (or `caption-bottom`, `caption-margin`) comes from the value of `cap-location` itself. Quarto 1 took it from `fig-cap-location` in a Jupyter cell, so `cap-location: top` on its own produced `caption-undefined` ([quarto-cli#15281](https://github.com/quarto-dev/quarto-cli/issues/15281)).

@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import NewFileDialog from './NewFileDialog';
 
@@ -283,8 +284,79 @@ describe('NewFileDialog', () => {
     });
   });
 
-  describe('state reset', () => {
-    it('resets template selection when dialog closes', async () => {
+  describe('file type', () => {
+    function createWith(type: string, name: string) {
+      fireEvent.click(screen.getByRole('radio', { name: type }));
+      fireEvent.change(screen.getByLabelText('Filename:'), { target: { value: name } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    }
+
+    it('appends the extension of a specific file type', () => {
+      render(<NewFileDialog {...defaultProps} />);
+
+      createWith('.md', 'intro');
+
+      expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('intro.md', '');
+    });
+
+    it('creates a file without an extension as typed when Other is chosen', () => {
+      render(<NewFileDialog {...defaultProps} />);
+
+      createWith('Other', '.python-version');
+
+      expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('.python-version', '');
+    });
+
+    it('keeps the name as typed when Other is chosen', () => {
+      render(<NewFileDialog {...defaultProps} />);
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      expect(screen.queryByLabelText('Extension:')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Filename:')).toHaveAttribute(
+        'placeholder',
+        'e.g., styles.css'
+      );
+
+      createWith('Other', 'styles.css');
+
+      expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('styles.css', '');
+    });
+
+    it('seeds Other with the full name when the initial file has an unknown extension', () => {
+      render(<NewFileDialog {...defaultProps} initialFilename="notes/styles.css" />);
+
+      expect(screen.getByRole('radio', { name: 'Other' })).toHaveAttribute('aria-checked', 'true');
+      expect((screen.getByLabelText('Filename:') as HTMLInputElement).value).toBe('styles.css');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+      expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('notes/styles.css', '');
+    });
+  });
+
+  describe('state reset (remount-per-open contract, bd-cp9wzu6o)', () => {
+    // Real parents mount the dialog only while it is open, so every open is
+    // a fresh mount with pristine form state; there is no in-place reset to
+    // test. These tests pin the contract through the same open/close cycle a
+    // user drives.
+    function StatefulHarness({ initialFilename }: { initialFilename?: string }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open dialog</button>
+          {open && (
+            <NewFileDialog
+              {...defaultProps}
+              isOpen
+              initialFilename={initialFilename}
+              onClose={() => setOpen(false)}
+            />
+          )}
+        </>
+      );
+    }
+
+    it('reopens with pristine form state', async () => {
       mockDiscoverTemplates.mockResolvedValue([
         {
           path: '/project/_quarto-hub-templates/article.qmd',
@@ -293,28 +365,38 @@ describe('NewFileDialog', () => {
         },
       ]);
 
-      const { rerender } = render(<NewFileDialog {...defaultProps} />);
+      render(<StatefulHarness />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
 
       await waitFor(() => {
         expect(screen.getByLabelText('Template:')).toBeInTheDocument();
       });
 
-      // Select a template
-      const select = screen.getByLabelText('Template:') as HTMLSelectElement;
-      fireEvent.change(select, {
+      // Dirty the form: pick a template, type a filename.
+      fireEvent.change(screen.getByLabelText('Template:'), {
         target: { value: '/project/_quarto-hub-templates/article.qmd' },
       });
+      fireEvent.change(screen.getByLabelText('Filename:'), {
+        target: { value: 'dirty.qmd' },
+      });
 
-      // Close dialog
-      rerender(<NewFileDialog {...defaultProps} isOpen={false} />);
-
-      // Reopen dialog
-      rerender(<NewFileDialog {...defaultProps} isOpen={true} />);
+      // Close and reopen.
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
 
       await waitFor(() => {
-        const newSelect = screen.getByLabelText('Template:') as HTMLSelectElement;
-        expect(newSelect.value).toBe('');
+        expect(screen.getByLabelText('Template:')).toBeInTheDocument();
       });
+      expect((screen.getByLabelText('Template:') as HTMLSelectElement).value).toBe('');
+      expect((screen.getByLabelText('Filename:') as HTMLInputElement).value).toBe('');
+    });
+
+    it('seeds folder and filename from initialFilename on open', async () => {
+      render(<StatefulHarness initialFilename="notes/draft.qmd" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
+
+      expect((screen.getByLabelText('Filename:') as HTMLInputElement).value).toBe('draft');
+      expect(screen.getByRole('button', { name: 'Choose folder' })).toHaveTextContent('notes');
     });
   });
 
@@ -326,7 +408,7 @@ describe('NewFileDialog', () => {
     // reopens the dialog. jsdom performs no keyboard activation, so the
     // reopen itself can't reproduce here; instead these tests pin the
     // mechanism: fireEvent returns `!event.defaultPrevented`.
-    it('submits on Enter in the filename input, closes, and prevents the default action', () => {
+    it('submits on Enter in the filename input, closes, and prevents the default action', async () => {
       render(<NewFileDialog {...defaultProps} />);
 
       const filenameInput = screen.getByLabelText('Filename:');
@@ -334,7 +416,7 @@ describe('NewFileDialog', () => {
       const notPrevented = fireEvent.keyDown(filenameInput, { key: 'Enter' });
 
       expect(defaultProps.onCreateTextFile).toHaveBeenCalledWith('notes.qmd', '');
-      expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalledTimes(1));
       expect(notPrevented).toBe(false);
     });
 
@@ -379,6 +461,81 @@ describe('NewFileDialog', () => {
       expect(defaultProps.onCreateTextFile).not.toHaveBeenCalled();
       expect(defaultProps.onClose).not.toHaveBeenCalled();
       expect(screen.getByText('Filename is required')).toBeInTheDocument();
+    });
+  });
+
+  describe('initial focus', () => {
+    // The filename input used to be focused on a 100ms timer. A keyboard
+    // user (or Playwright) who moved focus within that window had it
+    // yanked back to the input, so Enter on Cancel submitted the form
+    // (flaky new-file-dialog.harness.spec.ts on Firefox CI).
+    it('focuses the filename input on open', () => {
+      render(<NewFileDialog {...defaultProps} />);
+
+      expect(screen.getByLabelText('Filename:')).toHaveFocus();
+    });
+
+    it('does not pull focus back to the filename input later', () => {
+      vi.useFakeTimers();
+      try {
+        render(<NewFileDialog {...defaultProps} />);
+        const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+        cancelButton.focus();
+        vi.advanceTimersByTime(500);
+
+        expect(cancelButton).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('async file creation', () => {
+    it('stays open and shows the exact rejection message', async () => {
+      const onCreateTextFile = vi.fn().mockRejectedValue(new Error('Create failed: disk is full'));
+      const onClose = vi.fn();
+      render(
+        <NewFileDialog {...defaultProps} onCreateTextFile={onCreateTextFile} onClose={onClose} />,
+      );
+      fireEvent.change(screen.getByLabelText('Filename:'), { target: { value: 'notes.qmd' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+      expect(
+        await screen.findByText('Create failed: disk is full', { selector: '.qh-error.inline' }),
+      ).toHaveAttribute('role', 'alert');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('prevents duplicate click and Enter submissions while pending, then closes on success', async () => {
+      let resolve!: () => void;
+      const action = new Promise<void>((res) => {
+        resolve = res;
+      });
+      const onCreateTextFile = vi.fn(() => action);
+      const onClose = vi.fn();
+      render(
+        <NewFileDialog {...defaultProps} onCreateTextFile={onCreateTextFile} onClose={onClose} />,
+      );
+      const input = screen.getByLabelText('Filename:');
+      fireEvent.change(input, { target: { value: 'notes.qmd' } });
+
+      const create = screen.getByRole('button', { name: 'Create' });
+      fireEvent.click(create);
+      fireEvent.click(create);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      fireEvent.click(document.querySelector('.qh-dialog-backdrop')!);
+
+      expect(onCreateTextFile).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+      resolve();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
   });
 

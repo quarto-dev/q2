@@ -24,6 +24,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
+import { ProjectLinkPolicyContext } from '@quarto/preview-renderer/q2-preview';
+import type { ProjectLinkPolicy } from '@quarto/preview-renderer/q2-preview';
+import type ReactRenderer from './ReactRenderer';
+
+type CapturedRendererProps = React.ComponentProps<typeof ReactRenderer> & {
+  projectLinkPolicy: ProjectLinkPolicy;
+};
 
 // --- WASM renderer: spies. `vi.hoisted` so the (hoisted) `vi.mock`
 //     factory below can reference them. `renderPageForPreview` is the
@@ -57,8 +64,12 @@ vi.mock('@quarto/preview-runtime', () => ({
 }));
 
 // Hooks: keep them inert so the test isolates the render-trigger effect.
+// `attribution.current` is what the hook returns; the replay test below sets it.
+const attribution = vi.hoisted(() => ({
+  current: { payload: null as string | null, generating: false, pending: false },
+}));
 vi.mock('../../hooks/useAttribution', () => ({
-  useAttribution: () => ({ payload: null, generating: false }),
+  useAttribution: () => attribution.current,
 }));
 vi.mock('../../hooks/usePreference', () => ({
   usePreference: () => [false, vi.fn()],
@@ -66,8 +77,13 @@ vi.mock('../../hooks/usePreference', () => ({
 
 // Don't mount the real iframe renderer — this test is about the render
 // trigger, not the downstream display.
+const capturedRendererProps = vi.hoisted(() => [] as CapturedRendererProps[]);
 vi.mock('./ReactRenderer', () => ({
-  default: () => <div data-testid="react-renderer" />,
+  default: function MockReactRenderer(props: React.ComponentProps<typeof ReactRenderer>) {
+    const projectLinkPolicy = React.useContext(ProjectLinkPolicyContext);
+    capturedRendererProps.push({ ...props, projectLinkPolicy });
+    return <div data-testid="react-renderer" />;
+  },
 }));
 
 import ReactPreview from './ReactPreview';
@@ -75,13 +91,13 @@ import ReactPreview from './ReactPreview';
 function baseProps(fileContents: Map<string, string>) {
   return {
     content: '---\nformat: revealjs\n---\n\n## A slide\n',
-    currentFile: { path: 'slides.qmd', name: 'slides.qmd' } as any,
+    currentFile: { path: 'slides.qmd', docId: 'doc-1' },
     files: [],
     fileContents,
     scrollSyncEnabled: false,
-    editorRef: { current: null } as any,
+    editorRef: { current: null },
     editorReady: true,
-    editorHasFocusRef: { current: false } as any,
+    editorHasFocusRef: { current: false },
     onFileChange: () => {},
     onOpenNewFileDialog: () => {},
     onDiagnosticsChange: () => {},
@@ -95,6 +111,8 @@ describe('ReactPreview re-render on sibling change (bd-4jjckvwt)', () => {
   beforeEach(() => {
     renderPageInProjectWithAttribution.mockClear();
     renderPageForPreview.mockClear();
+    capturedRendererProps.length = 0;
+    attribution.current = { payload: null, generating: false, pending: false };
   });
 
   it('re-renders the active deck when a sibling file (e.g. _brand.yml) changes', async () => {
@@ -128,5 +146,53 @@ describe('ReactPreview re-render on sibling change (bd-4jjckvwt)', () => {
     // The deck must re-render (→ recompile theme CSS with the new brand).
     // Pre-fix the effect omitted `fileContents`, so this never fired.
     await waitFor(() => expect(renderPageInProjectWithAttribution).toHaveBeenCalledTimes(2));
+  });
+
+  // Replay with the authors overlay on (bd-bay844no): a step must not be
+  // drawn before its own attribution is ready, or it shows the runs of the
+  // step before it.
+  it('holds the render of a replay step until its attribution is ready', async () => {
+    const fileContents = new Map<string, string>();
+    const props = baseProps(fileContents);
+    attribution.current = { payload: '{"step":1}', generating: false, pending: false };
+    const { rerender } = render(<ReactPreview {...props} attributionOn />);
+    await waitFor(() => expect(renderPageInProjectWithAttribution).toHaveBeenCalledTimes(1));
+
+    // Next step: new text, attribution still being built.
+    const nextContent = props.content + '\nmore\n';
+    attribution.current = { payload: null, generating: true, pending: true };
+    rerender(<ReactPreview {...props} attributionOn content={nextContent} />);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(renderPageInProjectWithAttribution).toHaveBeenCalledTimes(1);
+
+    // Attribution arrives: one render, with this step's payload.
+    attribution.current = { payload: '{"step":2}', generating: false, pending: false };
+    rerender(<ReactPreview {...props} attributionOn content={nextContent} />);
+    await waitFor(() => expect(renderPageInProjectWithAttribution).toHaveBeenCalledTimes(2));
+    expect(renderPageInProjectWithAttribution.mock.calls[1]).toContain('{"step":2}');
+  });
+
+  it('opens the create dialog for unresolved links only when the capability exists', async () => {
+    const onOpenNewFileDialog = vi.fn();
+    const props = {
+      ...baseProps(new Map([['slides.qmd', 'x']])),
+      files: [{ path: 'slides.qmd', docId: 'doc-1' }],
+    };
+    const { unmount } = render(<ReactPreview {...props} onOpenNewFileDialog={onOpenNewFileDialog} />);
+    await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
+    expect(capturedRendererProps.at(-1)?.projectLinkPolicy).toEqual({
+      currentFilePath: 'slides.qmd',
+      projectFilePaths: ['slides.qmd'],
+      allowCreateDocument: true,
+    });
+    capturedRendererProps.at(-1)!.onNavigateToDocument('missing.qmd', null);
+    expect(onOpenNewFileDialog).toHaveBeenCalledWith('missing.qmd');
+    unmount();
+
+    const { onOpenNewFileDialog: _onOpenNewFileDialog, ...withoutCreate } = props;
+    render(<ReactPreview {...withoutCreate} />);
+    await waitFor(() => expect(capturedRendererProps.length).toBeGreaterThan(0));
+    expect(capturedRendererProps.at(-1)?.projectLinkPolicy.allowCreateDocument).toBe(false);
+    expect(() => capturedRendererProps.at(-1)!.onNavigateToDocument('other.qmd', null)).not.toThrow();
   });
 });

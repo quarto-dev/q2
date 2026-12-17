@@ -1,0 +1,27 @@
+{
+  "note": "Plan 5.2 closeout (2026-12-06), updated by plans 6.1 and 6.2: 5 documents are still tagged expect-fail (plan 6.1 removed the two language-term tags; the live tier counts are recorded in plan 6.1). Each is owned by a braid strand, listed under owners. tex/q1/2023/12/19/7045.qmd carried a tag (bd-5xu1nkxf) until plan 6.2 fixed it; no tagged document needs Jupyter now. Earlier owners (plans 1.x to 5.1) landed and are gone from this file. Paths are relative to crates/quarto/tests/smoke-all/. Check with scripts/fix_plan_ownership.py.",
+  "plan-files": {
+    "bd-qnylgu69": "braid strand (brand shortcode)",
+    "bd-llaur1zv": "braid strand (pdf-images.lua warning cwd)",
+    "bd-bg9ig140": "braid strand (HTML equation tag)",
+    "bd-qrsrzux3": "braid strand (missing alt text report; tinytex-rs pin)",
+    "bd-ejvwhtiz": "braid strand (veraPDF validation, deferred under D2)"
+  },
+  "owners": {
+    "bd-qnylgu69": [
+      "tex/new/brand/brand-latex-xfail.qmd"
+    ],
+    "bd-llaur1zv": [
+      "tex/new/ported/svg-without-rsvg-no-pdf-xfail/index.qmd"
+    ],
+    "bd-bg9ig140": [
+      "tex/q1/2025/03/31/383-xfail.qmd"
+    ],
+    "bd-qrsrzux3": [
+      "tex/q1/pdf-standard/caption-not-alt-ua-xfail.qmd"
+    ],
+    "bd-ejvwhtiz": [
+      "tex/q1/pdf-standard/ua-missing-title-xfail.qmd"
+    ]
+  }
+}

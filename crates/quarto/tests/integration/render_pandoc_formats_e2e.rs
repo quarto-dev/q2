@@ -149,25 +149,25 @@ fn e2e_multi_format_warns() {
     );
 }
 
-/// T3.5: `--to pdf` (a non-pandoc-hybrid format) must still refuse.
-/// Gfm/CommonMark — the other previously-refused formats — have their own
-/// success tests below since Phase 1 admits them through the gate.
+/// T3.5, then plan 7.3: `--to context` was the load-bearing refused format until plan 7.3
+/// admitted it (`pdf` went in plan 6.5a and `beamer` in plan 7.2). It writes ConTeXt source (the
+/// deliverable, no compile) beside the input.
 #[test]
-fn e2e_pdf_still_refused() {
+fn e2e_render_context() {
     let temp = TempDir::new().unwrap();
     let dir = canonical(temp.path());
     write_file(&dir.join("f.qmd"), "---\ntitle: F\n---\n\nBody.\n");
 
-    let output = run_q2(&dir, &["f.qmd", "--to", "pdf"]);
-    assert!(
-        !output.status.success(),
-        "q2 render --to pdf must still fail"
-    );
+    let output = run_q2(&dir, &["f.qmd", "--to", "context"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("is not yet supported"),
-        "unexpected refusal message: {stderr}"
+        output.status.success(),
+        "q2 render --to context must succeed: {stderr}"
     );
+    let tex = std::fs::read_to_string(dir.join("f.tex")).expect("f.tex is written");
+    assert!(tex.contains("\\starttext"), "not ConTeXt:\n{tex}");
+    assert!(tex.contains("Body."), "{tex}");
+    assert!(!tex.contains("\\documentclass"), "{tex}");
 }
 
 /// T3.9: with no `pandoc` reachable (`PATH` stripped, `QUARTO_PANDOC`
@@ -255,7 +255,7 @@ fn e2e_render_epub() {
     {
         let mut entry = zip.by_index(0).expect("epub zip should have a first entry");
         assert_eq!(
-            entry.name(),
+            entry.name().unwrap(),
             "mimetype",
             "the EPUB spec requires `mimetype` be the first zip entry"
         );
@@ -271,6 +271,7 @@ fn e2e_render_epub() {
 
     let chapter_names: Vec<String> = zip
         .file_names()
+        .map(|n| n.expect("zip entry name should decode"))
         .filter(|n| n.ends_with(".xhtml") && n.contains("text"))
         .map(|n| n.to_string())
         .collect();
@@ -318,6 +319,7 @@ fn e2e_render_epub_format_defaults() {
     {
         let name = zip
             .file_names()
+            .map(|n| n.expect("zip entry name should decode"))
             .find(|n| n.ends_with(".xhtml") && n.contains("text") && !n.contains("title_page"))
             .map(|n| n.to_string())
             .expect("epub should contain a non-title-page chapter XHTML file");
@@ -364,6 +366,7 @@ fn e2e_render_epub_chapter_level() {
         let cursor = std::io::Cursor::new(bytes);
         let zip = zip::ZipArchive::new(cursor).expect("epub should be a valid zip archive");
         zip.file_names()
+            .map(|n| n.expect("zip entry name should decode"))
             .filter(|n| n.ends_with(".xhtml") && n.contains("text") && !n.contains("title_page"))
             .count()
     };
@@ -413,6 +416,7 @@ fn e2e_render_epub_cover_image() {
     {
         let name = zip
             .file_names()
+            .map(|n| n.expect("zip entry name should decode"))
             .find(|n| n.ends_with("content.opf"))
             .map(|n| n.to_string())
             .expect("epub should contain an OPF package document");
@@ -455,6 +459,7 @@ fn e2e_render_epub_css() {
     let mut zip = zip::ZipArchive::new(cursor).expect("epub should be a valid zip archive");
     let found = zip
         .file_names()
+        .map(|n| n.expect("zip entry name should decode"))
         .filter(|n| n.ends_with(".css"))
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
@@ -519,6 +524,7 @@ fn e2e_render_epub_callout_and_crossref() {
     {
         let name = zip
             .file_names()
+            .map(|n| n.expect("zip entry name should decode"))
             .find(|n| n.ends_with(".xhtml") && n.contains("text") && !n.contains("title_page"))
             .map(|n| n.to_string())
             .expect("epub should contain a non-title-page chapter XHTML file");
@@ -556,6 +562,7 @@ fn media_entries(bytes: &[u8]) -> Vec<String> {
     let cursor = std::io::Cursor::new(bytes);
     let zip = zip::ZipArchive::new(cursor).expect("docx should be a valid zip archive");
     zip.file_names()
+        .map(|n| n.expect("zip entry name should decode"))
         .filter(|n| n.starts_with("word/media/"))
         .map(|n| n.to_string())
         .collect()
@@ -649,7 +656,7 @@ fn build_reference_doc_with_unique_style(dest: &Path, style_name: &str) {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().unwrap().to_string();
         let mut buf = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut buf).unwrap();
         if name == "word/styles.xml" {
@@ -750,23 +757,33 @@ fn e2e_missing_reference_doc_diagnosed() {
     );
 }
 
-/// T4.9: `--to latex` still refuses cleanly — the latex stub
-/// (`pandoc_formats::latex`) adds no `FormatIdentifier::Latex` variant.
+/// T4.9 (plan 3.2): `--to latex` writes a `.tex` through Pandoc's `latex` writer. Plan 6.5a
+/// pins that it stops there: no engine ran, so no `.pdf` appears (`--to pdf` has its own tests
+/// in `tex_pdf_render.rs`). Before plan 2.2 `latex` was an "Unknown format" error, and between
+/// plans 2.2 and 3.2 the CLI gate refused it.
 #[test]
-fn e2e_latex_still_unknown_format() {
+fn e2e_latex_renders_a_tex_and_runs_no_compile() {
     let temp = TempDir::new().unwrap();
     let dir = canonical(temp.path());
-    write_file(&dir.join("f.qmd"), "---\ntitle: F\n---\n\nBody.\n");
+    write_file(
+        &dir.join("f.qmd"),
+        "---\ntitle: F\n---\n\n## Heading\n\nBody text.\n",
+    );
 
     let output = run_q2(&dir, &["f.qmd", "--to", "latex"]);
     assert!(
-        !output.status.success(),
-        "q2 render --to latex must still fail"
+        output.status.success(),
+        "q2 render --to latex failed: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let tex = std::fs::read_to_string(dir.join("f.tex")).expect("f.tex written");
+    assert!(tex.contains("\\documentclass"), "{tex}");
+    assert!(tex.contains("\\begin{document}"), "{tex}");
+    assert!(tex.contains("Body text."), "{tex}");
+
     assert!(
-        stderr.contains("Unknown format: latex"),
-        "unexpected refusal message: {stderr}"
+        !dir.join("f.pdf").exists(),
+        "--to latex must not compile a PDF"
     );
 }
 
@@ -1158,7 +1175,7 @@ fn e2e_render_chunkedhtml() {
     let mut zip = zip::ZipArchive::new(cursor).expect("output should be a valid zip archive");
     let mut names: Vec<String> = Vec::new();
     for i in 0..zip.len() {
-        names.push(zip.by_index(i).unwrap().name().to_string());
+        names.push(zip.by_index(i).unwrap().name().unwrap().to_string());
     }
     assert!(
         names.iter().any(|n| n == "index.html"),

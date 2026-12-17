@@ -1,0 +1,20 @@
+---
+title: "fig-env"
+format: latex
+fig-env: figure*
+fig-pos: htb
+_quarto:
+  tests:
+    run:
+      requires: [knitr]
+    latex:
+      ensureFileRegexMatches:
+        - ["\\\\begin\\{figure\\*\\}\\[htb\\]"]
+        - []
+---
+
+```{r}
+#| fig-cap: Simple plot
+plot(1 + 1)
+```
+

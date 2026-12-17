@@ -1,0 +1,28 @@
+---
+title: Cross-reference numbers in the PDF
+format:
+  pdf:
+    keep-tex: true
+number-sections: true
+_quarto:
+  tests:
+    pdf:
+      noErrors: default
+      ensurePdfRegexMatches:
+        - ['REFFIG Figure 1\b', 'REFTBL Table 1\b', 'REFEQ Equation 1\b']
+        - ['Figure\s*\?\?', 'Table\s*\?\?', 'Equation\s*\?\?']
+---
+
+# Target
+
+![Figure caption](img/elephant.jpg){#fig-a}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Table caption {#tbl-a}
+
+$$ x = 1 $$ {#eq-a}
+
+REFFIG @fig-a, REFTBL @tbl-a, REFEQ @eq-a.

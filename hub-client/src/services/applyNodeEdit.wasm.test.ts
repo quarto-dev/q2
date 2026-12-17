@@ -36,18 +36,51 @@ interface AstResponse {
     ast?: string;
     qmd?: string;
 }
+interface PoolEntry {
+    t: number;
+    r: [number, number];
+    d: unknown;
+}
+interface AstBlock {
+    t: string;
+    c?: unknown;
+    s: number;
+}
+interface UntransformedAst {
+    blocks: AstBlock[];
+    astContext: { p: PoolEntry[] };
+    p?: unknown;
+}
+
+function parseUntransformedAst(json: string): UntransformedAst {
+    return JSON.parse(json) as UntransformedAst;
+}
+
+function listItems(list: AstBlock, listType: 'BulletList' | 'OrderedList'): AstBlock[][] {
+    return listType === 'OrderedList'
+        ? (list.c as [unknown, AstBlock[][]])[1]
+        : (list.c as AstBlock[][]);
+}
 
 // Minimal q2-preview document for testing.
 const CONTENT = '---\nformat: q2-preview\n---\n\nHello world.\n';
 const PATH = '/project/doc.qmd';
 const PROJECT_YML = 'project:\n  type: default\n';
 
-let wasm: any;
+type WasmModule = typeof import('wasm-quarto-hub-client') & {
+    render_page_in_project_with_attribution(
+        path: string,
+        userGrammars?: import('wasm-quarto-hub-client').JsUserGrammars | null,
+        attributionJson?: string | null,
+    ): Promise<string>;
+};
+
+let wasm: WasmModule;
 
 beforeAll(async () => {
     const wasmDir = join(__dirname, '../../wasm-quarto-hub-client');
     const wasmBytes = await readFile(join(wasmDir, 'wasm_quarto_hub_client_bg.wasm'));
-    wasm = await import('wasm-quarto-hub-client');
+    wasm = (await import('wasm-quarto-hub-client')) as WasmModule;
     await wasm.default(wasmBytes);
     await initWasm();
 });
@@ -69,7 +102,7 @@ describe('pool location', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
         // Root-level `p` must NOT exist — pool lives inside `astContext`.
         expect(a_u.p, 'pool must not be at document root').toBeUndefined();
         // `astContext.p` must be a non-empty array.
@@ -83,8 +116,8 @@ describe('pool location', () => {
         );
         expect(result.success).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
         const entry = pool[0];
         expect(typeof entry.t).toBe('number');
         expect(Array.isArray(entry.r)).toBe(true);
@@ -116,11 +149,11 @@ describe('project path returns untransformed_ast_json', () => {
         );
         expect(result.success).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
         expect(Array.isArray(a_u.blocks)).toBe(true);
         expect(a_u.blocks.length).toBeGreaterThan(0);
         // The paragraph block must have a pool reference.
-        const para = a_u.blocks.find((b: any) => b.t === 'Para');
+        const para = a_u.blocks.find((b) => b.t === 'Para')!;
         expect(para, 'untransformed AST must contain a Para block').toBeTruthy();
         expect(typeof para.s).toBe('number');
     });
@@ -137,14 +170,14 @@ describe('apply_node_edit with compact source_info format', () => {
         );
         expect(result.success).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const para = a_u.blocks.find((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const para = a_u.blocks.find((b) => b.t === 'Para')!;
         // The compact pool entry — exactly what the iframe sends.
         const compactEntry = pool[para.s];
         const destSiJson = JSON.stringify(compactEntry);
 
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('Replaced text.\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('Replaced text.\n');
         expect(subtree.success).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -169,13 +202,13 @@ describe('full edit round-trip', () => {
         );
         expect(result.success).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
         // Find first Para block (block 0 in the untransformed AST).
-        const para0 = a_u.blocks.find((b: any) => b.t === 'Para');
+        const para0 = a_u.blocks.find((b) => b.t === 'Para')!;
         const destSiJson = JSON.stringify(pool[para0.s]);
 
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('Edited.\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('Edited.\n');
         const editResult: AstResponse = JSON.parse(
             wasm.apply_node_edit(content, result.untransformed_ast_json!, destSiJson, subtree.ast!),
         );
@@ -193,13 +226,13 @@ describe('full edit round-trip', () => {
         );
         expect(result.success).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const para = a_u.blocks.find((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const para = a_u.blocks.find((b) => b.t === 'Para')!;
         const destSiJson = JSON.stringify(pool[para.s]);
 
         // The replacement text uses inline markdown.
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('Hello *world*.\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('Hello *world*.\n');
         const editResult: AstResponse = JSON.parse(
             wasm.apply_node_edit(CONTENT, result.untransformed_ast_json!, destSiJson, subtree.ast!),
         );
@@ -217,8 +250,8 @@ describe('full edit round-trip', () => {
 describe('parseQmdContentSync no-trailing-newline', () => {
     it('parseQmdContentSync handles text without trailing newline', () => {
         // parse_qmd_content is the underlying WASM function; the TS wrapper
-        // (parseQmdContentSync in wasmRenderer.ts) is a thin JSON.parse layer.
-        const result: AstResponse = JSON.parse(wasm.parse_qmd_content('a *emph* word'));
+        // (parseQmdContentSync in wasmRenderer.ts) returns its result object as is.
+        const result: AstResponse = wasm.parse_qmd_content('a *emph* word');
         expect(result.success).toBe(true);
         expect(result.ast).toBeTruthy();
     });
@@ -242,9 +275,9 @@ describe('slice fidelity', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const para = a_u.blocks.find((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const para = a_u.blocks.find((b) => b.t === 'Para')!;
         expect(para, 'untransformed AST must contain a Para block').toBeTruthy();
 
         const entry = pool[para.s];
@@ -264,10 +297,10 @@ describe('slice fidelity', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
         // Header block has type 'Header'
-        const heading = a_u.blocks.find((b: any) => b.t === 'Header');
+        const heading = a_u.blocks.find((b) => b.t === 'Header')!;
         expect(heading, 'untransformed AST must contain a Header block').toBeTruthy();
 
         const entry = pool[heading.s];
@@ -295,16 +328,16 @@ describe('surrounding-verbatim round-trips', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const paras: any[] = a_u.blocks.filter((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const paras = a_u.blocks.filter((b) => b.t === 'Para');
         // There should be exactly 3 Para blocks.
         expect(paras.length).toBe(3);
 
         // Edit the middle paragraph (index 1).
         const middlePara = paras[1];
         const destSiJson = JSON.stringify(pool[middlePara.s]);
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('Edited para.\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('Edited para.\n');
         expect(subtree.success).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -330,15 +363,15 @@ describe('surrounding-verbatim round-trips', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const paras: any[] = a_u.blocks.filter((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const paras = a_u.blocks.filter((b) => b.t === 'Para');
         expect(paras.length).toBe(3);
 
         // Edit the last paragraph (index 2).
         const lastPara = paras[2];
         const destSiJson = JSON.stringify(pool[lastPara.s]);
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('EOF edit.\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('EOF edit.\n');
         expect(subtree.success).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -368,13 +401,13 @@ describe('inline markdown round-trip via apply_node_edit', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const para = a_u.blocks.find((b: any) => b.t === 'Para');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const para = a_u.blocks.find((b) => b.t === 'Para')!;
         const destSiJson = JSON.stringify(pool[para.s]);
 
         // Replace with the same inline markdown.
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('a *emph* word\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('a *emph* word\n');
         expect(subtree.success).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -402,14 +435,14 @@ describe('heading round-trip', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const heading = a_u.blocks.find((b: any) => b.t === 'Header');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const heading = a_u.blocks.find((b) => b.t === 'Header')!;
         expect(heading, 'untransformed AST must contain a Header block').toBeTruthy();
         const destSiJson = JSON.stringify(pool[heading.s]);
 
         // Parse the heading text as new QMD.
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('## My Heading\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('## My Heading\n');
         expect(subtree.success).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -437,13 +470,13 @@ describe('CodeBlock round-trip', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const codeBlock = a_u.blocks.find((b: any) => b.t === 'CodeBlock');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const codeBlock = a_u.blocks.find((b) => b.t === 'CodeBlock')!;
         expect(codeBlock, 'untransformed AST must contain a CodeBlock').toBeTruthy();
         const destSiJson = JSON.stringify(pool[codeBlock.s]);
 
-        const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content('```python\nprint("hello world")\n```\n'));
+        const subtree: AstResponse = wasm.parse_qmd_content('```python\nprint("hello world")\n```\n');
         expect(subtree.success, `parse failed: ${subtree.error}`).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -471,15 +504,13 @@ describe('RawBlock round-trip', () => {
         );
         expect(result.success, result.error).toBe(true);
 
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const pool: any[] = a_u.astContext.p;
-        const rawBlock = a_u.blocks.find((b: any) => b.t === 'RawBlock');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const pool = a_u.astContext.p;
+        const rawBlock = a_u.blocks.find((b) => b.t === 'RawBlock')!;
         expect(rawBlock, 'untransformed AST must contain a RawBlock').toBeTruthy();
         const destSiJson = JSON.stringify(pool[rawBlock.s]);
 
-        const subtree: AstResponse = JSON.parse(
-            wasm.parse_qmd_content('```{=html}\n<div>updated html</div>\n```\n'),
-        );
+        const subtree: AstResponse = wasm.parse_qmd_content('```{=html}\n<div>updated html</div>\n```\n');
         expect(subtree.success, `parse failed: ${subtree.error}`).toBe(true);
 
         const editResult: AstResponse = JSON.parse(
@@ -520,13 +551,13 @@ async function editFirstBlock(
     );
     expect(result.success, result.error).toBe(true);
 
-    const a_u = JSON.parse(result.untransformed_ast_json!);
-    const pool: any[] = a_u.astContext.p;
-    const block = a_u.blocks.find((b: any) => b.t === blockType);
+    const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+    const pool = a_u.astContext.p;
+    const block = a_u.blocks.find((b) => b.t === blockType)!;
     expect(block, `untransformed AST must contain a ${blockType} block`).toBeTruthy();
     const destSiJson = JSON.stringify(pool[block.s]);
 
-    const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content(newQmd));
+    const subtree: AstResponse = wasm.parse_qmd_content(newQmd);
     expect(subtree.success, `parse failed: ${subtree.error}`).toBe(true);
 
     const editResult: AstResponse = JSON.parse(
@@ -626,21 +657,21 @@ async function editFirstListItemLeaf(
     );
     expect(result.success, result.error).toBe(true);
 
-    const a_u = JSON.parse(result.untransformed_ast_json!);
-    const pool: any[] = a_u.astContext.p;
-    const list = a_u.blocks.find((b: any) => b.t === listType);
+    const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+    const pool = a_u.astContext.p;
+    const list = a_u.blocks.find((b) => b.t === listType)!;
     expect(list, `untransformed AST must contain a ${listType}`).toBeTruthy();
     // Items array: a BulletList's `c` IS the array of items; an OrderedList's
     // `c` is `[ListAttributes, items]` (Pandoc shape). Each item is an array of
     // blocks. Target the leading leaf of item 0 — NOT the whole list — so the
     // text channel re-parses the bare item text standalone (the exact path that
     // loosens without the fix).
-    const items: any[] = listType === 'OrderedList' ? list.c[1] : list.c;
+    const items = listItems(list, listType);
     const leaf = items[0][0];
     expect(leaf.t, 'a tight item leads with a Plain leaf').toBe('Plain');
     const destSiJson = JSON.stringify(pool[leaf.s]);
 
-    const subtree: AstResponse = JSON.parse(wasm.parse_qmd_content(newText));
+    const subtree: AstResponse = wasm.parse_qmd_content(newText);
     expect(subtree.success, `parse failed: ${subtree.error}`).toBe(true);
 
     const editResult: AstResponse = JSON.parse(
@@ -649,12 +680,13 @@ async function editFirstListItemLeaf(
     expect(editResult.success, `apply_node_edit failed: ${editResult.error}`).toBe(true);
 
     // Re-parse the output QMD and read the leading block type of each list item.
-    const reparsed: AstResponse = JSON.parse(wasm.parse_qmd_content(editResult.qmd!));
+    const reparsed: AstResponse = wasm.parse_qmd_content(editResult.qmd!);
     expect(reparsed.success, `re-parse failed: ${reparsed.error}`).toBe(true);
-    const rlist = JSON.parse(reparsed.ast!).blocks.find((b: any) => b.t === listType);
+    const reparsedAst = JSON.parse(reparsed.ast!) as { blocks: AstBlock[] };
+    const rlist = reparsedAst.blocks.find((b) => b.t === listType)!;
     expect(rlist, `re-parsed output must still contain a ${listType}`).toBeTruthy();
-    const ritems: any[] = listType === 'OrderedList' ? rlist.c[1] : rlist.c;
-    const leadTypes: string[] = ritems.map((item: any[]) => item[0].t);
+    const ritems = listItems(rlist, listType);
+    const leadTypes: string[] = ritems.map((item) => item[0].t);
     return { qmd: editResult.qmd!, leadTypes, itemCount: ritems.length };
 }
 
@@ -709,6 +741,11 @@ describe('DefinitionList round-trip', () => {
         );
         expect(editResult.qmd).toContain('edited definition');
         expect(editResult.qmd).not.toContain('definition body');
+        // The rewrite is still a definition list, not pandoc's `term` /
+        // `:   definition` syntax, which the qmd reader reads as paragraphs
+        // (bd-byr1oonq).
+        expect(editResult.qmd).toContain('::: {.definition-list}');
+        expect(editResult.qmd).not.toMatch(/^: {3}/m);
         expect(editResult.qmd).toContain('First para.\n\n');
         expect(editResult.qmd).toContain('\n\nSecond para.\n');
     });
@@ -757,17 +794,17 @@ describe('Figure round-trip', () => {
             await wasm.render_page_in_project_with_attribution(PATH, undefined, null),
         );
         expect(result.success, result.error).toBe(true);
-        const a_u = JSON.parse(result.untransformed_ast_json!);
-        const figure = a_u.blocks.find((b: any) => b.t === 'Figure');
+        const a_u = parseUntransformedAst(result.untransformed_ast_json!);
+        const figure = a_u.blocks.find((b) => b.t === 'Figure');
         const para = a_u.blocks.find(
-            (b: any) => b.t === 'Para' && JSON.stringify(b).includes('img.png'),
+            (b) => b.t === 'Para' && JSON.stringify(b).includes('img.png'),
         );
         // Observed (2026-06-11): an id-less single-image paragraph IS promoted
         // to a first-class `Figure` AST node (implicit-figure behavior) — the
         // console line below logs `Figure node present: true`. So the `{#fig-foo}`
         // id is not required to get a Figure node here; it governs crossref
         // numbering, not figure-promotion. (If this ever flips, update the note.)
-        // eslint-disable-next-line no-console
+
         console.log(
             `[Figure exploratory] id-less image → Figure node present: ${!!figure}, ` +
                 `Para-with-image present: ${!!para}`,

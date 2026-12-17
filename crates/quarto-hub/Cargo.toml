@@ -46,8 +46,14 @@ time = "0.3"
 # Without this, the Rust default is UnicodeCodePoint, which disagrees with JS on
 # non-BMP characters (emoji etc.) — each emoji is 1 code point but 2 UTF-16 code units.
 automerge = { version = "0.12.0", features = ["utf16-indexing"] }
-# samod fork carrying the synchronous AccessPolicy trait.
-samod = { version = "0.14.0", git = "https://github.com/quarto-dev/samod.git", branch = "access-policy", features = ["tokio", "axum", "tungstenite"] }
+# Automerge sync (samod).
+samod = { version = "0.16.0", features = ["tokio", "axum", "tungstenite"] }
+
+# Our own websocket dial with handshake headers (dialer.rs): an
+# authenticated upstream needs `Authorization: Bearer`, which samod's
+# dial_websocket cannot send. Matches samod's tungstenite 0.27.
+tokio-tungstenite = { version = "0.27.0", features = ["native-tls"] }
+tungstenite = { version = "0.27.0" }
 
 # Async streams (for samod event handling)
 futures = "0.3"
@@ -74,8 +80,10 @@ clap = { workspace = true }
 quarto-util = { workspace = true }
 # Shared canonicalize, so hub paths match the rest of q2's spelling
 quarto-system-runtime = { workspace = true }
-walkdir = "2"
 dirs = "6"
+
+# Project file classification shared with the language server (bd-n0uth2zt)
+quarto-project-files.workspace = true
 
 # Filesystem watching for continuous sync
 notify = "8"
@@ -111,10 +119,6 @@ tempfile = "3"
 rsa = { version = "0.9", features = ["pem", "getrandom"] }
 base64 = "0.22"
 parking_lot = "0.12"
-# UDS transport tests (bd-mfapk5yl): websocket client over unix sockets,
-# matching the version quarto-hub-provider uses for BearerDialer.
-tokio-tungstenite = "0.27.0"
-tungstenite = "0.27.0"
 
 [target.'cfg(unix)'.dev-dependencies]
 # Signals (SIGTERM for graceful-shutdown tests) and setuid/setgid for the

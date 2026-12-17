@@ -45,7 +45,9 @@ test.describe('smoke-all E2E tests', () => {
   test.setTimeout(90000);
 
   for (const fixture of allTests) {
-    const skipReason = shouldSkip(fixture.runConfig, fixture.relPath);
+    const skipReason = fixture.renderProject
+      ? 'render-project fixture: asserts on a native whole-project render'
+      : shouldSkip(fixture.runConfig, fixture.relPath);
 
     for (const spec of fixture.formatSpecs) {
       const testName = `${fixture.relPath} [${spec.format}]`;
@@ -158,13 +160,30 @@ test.describe('smoke-all E2E tests', () => {
           kind === 'q2-preview'
             ? DOM_ASSERTIONS_PENDING_PARITY.get(fixture.relPath)
             : undefined;
-        await runAssertions(
-          page,
-          fixture.renderPath,
-          spec.assertions,
-          spec.expectsError,
-          { kind, skipDomAssertionsFor: pendingParity },
-        );
+        const runSpec = () =>
+          runAssertions(
+            page,
+            fixture.renderPath,
+            spec.assertions,
+            spec.expectsError,
+            { kind, skipDomAssertionsFor: pendingParity },
+          );
+        if (spec.expectFail) {
+          // `expect-fail`: known not to pass yet. Failing is the expected
+          // outcome; a clean pass fails the test so the tag comes off.
+          let failed = false;
+          try {
+            await runSpec();
+          } catch {
+            failed = true;
+          }
+          expect(
+            failed,
+            `${fixture.relPath} [${spec.format}] is tagged expect-fail but passed; remove the tag`,
+          ).toBe(true);
+        } else {
+          await runSpec();
+        }
       });
     }
   }

@@ -30,7 +30,7 @@ use crate::storage::StorageManager;
 use crate::watch::{FileWatcher, WatchConfig, WatchEvent};
 
 /// Extract peer_id and storage_id as clean display strings from a `PeerInfo`.
-pub(crate) fn format_peer_info(info: &Option<samod::PeerInfo>) -> (String, String) {
+pub(crate) fn format_peer_info(info: Option<&samod::PeerInfo>) -> (String, String) {
     match info {
         Some(info) => (
             info.peer_id.to_string(),
@@ -569,6 +569,59 @@ fn check_csrf(headers: &HeaderMap) -> std::result::Result<(), StatusCode> {
     } else {
         Err(StatusCode::FORBIDDEN)
     }
+}
+
+/// Whether a request to a hub that serves only this machine's own clients
+/// ([`HubContext::local_clients_only`]) may proceed.
+///
+/// Such a hub has no client authentication, and a browser on this machine
+/// can reach its loopback listener on behalf of any web page. Two headers
+/// the page cannot forge tell those requests apart:
+///
+/// - `Host` (or the HTTP/2 authority) must name this machine. Under DNS
+///   rebinding the browser sends the attacker's host name.
+/// - `Origin`, when present, must be this machine too. Browsers send it on
+///   every WebSocket upgrade and every cross-origin request that can
+///   change state or read a response. A local page, such as a dev
+///   server's, has a loopback origin; a client that is not a browser sends
+///   none.
+fn local_request_allowed(headers: &HeaderMap, uri_authority: Option<&str>) -> bool {
+    let host = headers
+        .get(http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or(uri_authority);
+    let host_is_local = host
+        .and_then(|authority| url::Url::parse(&format!("http://{authority}/")).ok())
+        .is_some_and(|url| crate::dialer::is_loopback_url(&url));
+    if !host_is_local {
+        return false;
+    }
+    match headers.get(http::header::ORIGIN) {
+        None => true,
+        Some(origin) => origin
+            .to_str()
+            .ok()
+            .and_then(|origin| url::Url::parse(origin).ok())
+            .is_some_and(|url| crate::dialer::is_loopback_url(&url)),
+    }
+}
+
+/// Refuse requests that [`local_request_allowed`] does not allow.
+async fn local_clients_guard(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let authority = request.uri().authority().map(|a| a.as_str().to_owned());
+    if local_request_allowed(request.headers(), authority.as_deref()) {
+        return next.run(request).await;
+    }
+    tracing::warn!(
+        host = ?request.headers().get(http::header::HOST),
+        origin = ?request.headers().get(http::header::ORIGIN),
+        "Refused a request that did not come from this machine: this hub syncs with an \
+         authenticated upstream, so its listener serves local clients only"
+    );
+    StatusCode::FORBIDDEN.into_response()
 }
 
 /// Verify that the WebSocket upgrade `Origin` matches the request `Host`.
@@ -1648,7 +1701,7 @@ async fn ws_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> axum::response::Response {
-    let email = if ctx.auth_config().is_some() {
+    let identity = if ctx.auth_config().is_some() {
         let credential = match extract_credential(&headers, !ctx.allow_insecure_auth()) {
             Ok(c) => c,
             Err(CredentialError::Conflicting) => {
@@ -1680,27 +1733,69 @@ async fn ws_handler(
         }
 
         match ctx.authenticate_credential(&credential).await {
-            Ok(user) => Some(user.email().to_string()),
+            Ok(user) => Some(WsIdentity {
+                sub: user.subject().to_string(),
+                email: user.email().to_string(),
+                credential_kind: credential.kind(),
+            }),
             Err(status) => return status.into_response(),
         }
     } else {
         None
     };
 
-    ws.on_upgrade(move |socket| handle_websocket(socket, ctx, email))
+    ws.on_upgrade(move |socket| handle_websocket(socket, ctx, identity))
         .into_response()
 }
 
+/// Authenticated identity of an upgraded `/ws` connection, threaded from
+/// `ws_handler` into `handle_websocket` for the audit events and the
+/// connect/disconnect debug logs. `None` when auth is disabled — a
+/// UDS-mode hub is unauthenticated by design and emits no audit events,
+/// matching `auth_ok`.
+struct WsIdentity {
+    /// JWT `sub` — the audit trail's stable user key.
+    sub: String,
+    /// User email, for the human-readable debug logs.
+    email: String,
+    /// Which credential kind authenticated the upgrade.
+    credential_kind: CredentialKind,
+}
+
 /// Handle an upgraded WebSocket connection.
-async fn handle_websocket(socket: WebSocket, ctx: SharedContext, email: Option<String>) {
+async fn handle_websocket(socket: WebSocket, ctx: SharedContext, identity: Option<WsIdentity>) {
     use futures::StreamExt;
     use samod::AcceptorEvent;
 
-    // accept_axum returns immediately; the connection runs in the background
-    match ctx.acceptor().accept_axum(socket) {
+    // Per-session audit attribution (bd-jvag5d4w): samod 0.16's SharePolicy
+    // subscription is eager per (loaded doc, connected peer), so the removed
+    // per-document "Document accessed" line attributed documents the user
+    // never opened. Session boundaries are the honest granularity. Emitted
+    // once the upgrade has completed, before samod sees the socket.
+    if let Some(ref id) = identity {
+        tracing::event!(
+            target: "quarto_hub::audit",
+            tracing::Level::INFO,
+            action = "ws_connect",
+            outcome = "allow",
+            credential_kind = id.credential_kind.label(),
+            sub = %id.sub,
+        );
+    }
+
+    // What the `ws_disconnect` event reports: the samod reason when a
+    // ClientDisconnected was observed, "repo_stopped" when the repo
+    // refused the socket, "stream_closed" otherwise.
+    let mut disconnect_reason: Option<String> = None;
+
+    // accept_axum returns immediately; the connection runs in the background.
+    // `None` for the expected peer ID: peer IDs are not an authz input
+    // anywhere in the hub (bd-jvag5d4w), so the claimed handshake identity
+    // only reaches a debug log line. Binding it is the
+    // `Transport::with_expected_peer_id` follow-up.
+    match ctx.acceptor().accept_axum(socket, None) {
         Ok(connection) => {
             let mut events = connection.events();
-            let mut connected_peer_id = None;
 
             // Wait for the handshake to complete (ClientConnected) or connection
             // to drop (ClientDisconnected / stream end).
@@ -1710,21 +1805,12 @@ async fn handle_websocket(socket: WebSocket, ctx: SharedContext, email: Option<S
                         peer_info,
                         connection_id: _,
                     } => {
-                        let (peer_id_str, storage_id) = format_peer_info(&Some(peer_info.clone()));
-
-                        // Store peer→email mapping for audit logging
-                        if let Some(ref email) = email {
-                            ctx.peer_emails()
-                                .lock()
-                                .unwrap()
-                                .insert(peer_info.peer_id.clone(), email.clone());
-                        }
-                        connected_peer_id = Some(peer_info.peer_id);
+                        let (peer_id_str, storage_id) = format_peer_info(Some(&peer_info));
 
                         debug!(
                             peer_id = peer_id_str,
                             storage_id,
-                            email = email.as_deref().unwrap_or("-"),
+                            email = identity.as_ref().map_or("-", |id| id.email.as_str()),
                             "WebSocket client connected"
                         );
                     }
@@ -1732,17 +1818,14 @@ async fn handle_websocket(socket: WebSocket, ctx: SharedContext, email: Option<S
                         connection_id: _,
                         reason,
                     } => {
-                        // Clean up mapping and audit-dedup entries for this peer.
-                        if let Some(ref peer_id) = connected_peer_id {
-                            ctx.peer_emails().lock().unwrap().remove(peer_id);
-                            ctx.audit_policy().forget_peer(peer_id);
-                        }
-
                         debug!(
-                            email = email.as_deref().unwrap_or("-"),
+                            email = identity
+                                .as_ref()
+                                .map_or("-", |id| id.email.as_str()),
                             reason = ?reason,
                             "WebSocket client disconnected"
                         );
+                        disconnect_reason = Some(reason.to_string());
                         break;
                     }
                 }
@@ -1750,7 +1833,19 @@ async fn handle_websocket(socket: WebSocket, ctx: SharedContext, email: Option<S
         }
         Err(samod::Stopped) => {
             tracing::warn!("WebSocket rejected: repo is stopped");
+            disconnect_reason = Some("repo_stopped".to_string());
         }
+    }
+
+    if let Some(ref id) = identity {
+        tracing::event!(
+            target: "quarto_hub::audit",
+            tracing::Level::INFO,
+            action = "ws_disconnect",
+            credential_kind = id.credential_kind.label(),
+            sub = %id.sub,
+            reason = disconnect_reason.as_deref().unwrap_or("stream_closed"),
+        );
     }
 }
 
@@ -1856,6 +1951,13 @@ pub async fn build_router_with_state(ctx: SharedContext) -> Result<Router<Shared
         ));
     }
 
+    // A hub that would lend its upstream token to any client serves this
+    // machine's own clients only. (Routes a caller adds after this are
+    // not covered; no such caller has an authenticated upstream.)
+    if ctx.local_clients_only() {
+        router = router.layer(axum::middleware::from_fn(local_clients_guard));
+    }
+
     // Sliding re-issue response layer (§2). Added last so it wraps every
     // route, including the conditionally-registered ones above (`.layer`
     // only wraps routes added before it).
@@ -1873,6 +1975,7 @@ pub async fn build_router_with_state(ctx: SharedContext) -> Result<Router<Shared
 /// On shutdown (SIGTERM, SIGINT, or Ctrl-C), it performs a final filesystem sync
 /// to ensure all automerge changes are written to disk.
 ///
+/// Edits from peers are written to disk as they arrive (`disk_writer`).
 /// If `sync_interval_secs` is configured, a background task will periodically
 /// sync all documents to the filesystem for crash resilience.
 pub async fn run_server(storage: StorageManager, config: HubConfig) -> Result<()> {
@@ -1884,8 +1987,8 @@ pub async fn run_server(storage: StorageManager, config: HubConfig) -> Result<()
 type NoopExtend = fn(Router<SharedContext>) -> Router<SharedContext>;
 
 /// Callback that fires once `HubContext::new` finishes (samod repo
-/// initialized, index loaded, initial filesystem sync complete) and
-/// *before* the HTTP listener binds. Receives a clone of the Arc so
+/// initialized, index loaded, initial filesystem sync complete) and the
+/// listener is bound, *before* it serves a request. Receives a clone of the Arc so
 /// the caller can stash it elsewhere or spawn background tasks
 /// against it.
 ///
@@ -1921,8 +2024,10 @@ pub type OnFileChangedCallback = std::sync::Arc<
 /// API + ws routes.
 ///
 /// `on_ready`, when provided, is invoked once with an `Arc<HubContext>`
-/// after the context is constructed and its initial filesystem sync
-/// has completed, but before the listener binds. The callback runs
+/// after the context is constructed, its initial filesystem sync has
+/// completed and the listener is bound, but before it serves requests
+/// ([`HubContext::local_addr`] reports the bound TCP address, which is
+/// how a caller that asked for port 0 learns the port). The callback runs
 /// synchronously on the calling task; if it needs to do work that
 /// shouldn't block server startup (engine execution, large I/O), it
 /// should `tokio::spawn` an internal task. Errors inside the callback
@@ -2005,16 +2110,11 @@ where
     // HubContext::new is now async (initializes samod repo and performs initial sync)
     let ctx = Arc::new(HubContext::new(storage, config).await?);
 
-    // Fire the on-ready callback (if any) after initial sync, before
-    // binding the listener. Callback can clone the Arc and spawn
-    // background tasks against it; we don't observe its return.
-    if let Some(callback) = on_ready {
-        callback(ctx.clone());
-    }
-
     let ctx_for_sync = ctx.clone();
     let ctx_for_watch = ctx.clone();
+    let ctx_for_disk_writer = ctx.clone();
     let ctx_for_shutdown = ctx.clone();
+    let ctx_for_listener = ctx.clone();
 
     // Build the hub router *before* state binding so extensions can
     // register routes that consume `State<SharedContext>`. After
@@ -2058,6 +2158,7 @@ where
         }
     } else {
         let listener = TcpListener::bind(&addr).await?;
+        ctx_for_listener.set_local_addr(listener.local_addr()?);
         if has_project {
             info!(%addr, "Hub server listening (project mode)");
         } else {
@@ -2065,6 +2166,19 @@ where
         }
         Some(listener)
     };
+
+    // Fire the on-ready callback (if any) after the initial sync and
+    // after the listener is bound, but before it serves. A caller that
+    // sends a request once `on_ready` fires reaches this server: the
+    // connection waits in the listen backlog until `axum::serve` starts,
+    // so no handler runs before the callback returns. Firing it before
+    // the bind let a caller reach a port nobody held yet, or another
+    // process that took a port peeked for this server. Callback can clone
+    // the Arc and spawn background tasks against it; we don't observe its
+    // return.
+    if let Some(callback) = on_ready {
+        callback(ctx_for_listener.clone());
+    }
 
     // Create shutdown signal channel
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -2098,6 +2212,18 @@ where
         }
     } else {
         debug!("Standalone mode: periodic sync not needed");
+        None
+    };
+
+    // Write edits from peers to disk as they arrive; the periodic sync
+    // above is the fallback.
+    let disk_writer_handle = if has_project {
+        let shutdown_rx = shutdown_rx.clone();
+        Some(tokio::spawn(crate::disk_writer::run_disk_writer(
+            ctx_for_disk_writer,
+            shutdown_rx,
+        )))
+    } else {
         None
     };
 
@@ -2198,6 +2324,10 @@ where
         debug!("Waiting for file watcher task to finish...");
         let _ = handle.await;
     }
+    if let Some(handle) = disk_writer_handle {
+        debug!("Waiting for disk writer task to finish...");
+        let _ = handle.await;
+    }
 
     // Perform final sync on shutdown (no-op in standalone mode)
     if has_project {
@@ -2209,6 +2339,10 @@ where
             "Final filesystem sync complete"
         );
     }
+
+    // Wait for samod's background storage writes (index changes such as
+    // capture refs) to reach disk; dropping the repo abandons them.
+    ctx_for_shutdown.shutdown().await;
 
     Ok(())
 }
@@ -2375,6 +2509,95 @@ mod tests {
         map
     }
 
+    // ── on_ready ──────────────────────────────────────────────────
+
+    /// `on_ready` fires once the listener is bound: a caller that sends a
+    /// request from it reaches this server, never a port nobody holds yet
+    /// or one another process took meanwhile. With port 0 the context
+    /// reports the port the system picked, so a caller never has to pick a
+    /// "free" port and release it before the server binds it
+    /// (`book_downloads::the_active_chapters_editor_text_is_what_is_rendered`
+    /// got a 400 from another test's server that way).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn on_ready_fires_with_the_listener_bound() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("index.qmd"), "# Hi\n").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let storage = StorageManager::new_with_data_dir(project.path(), data.path()).unwrap();
+        let config = HubConfig {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            watch_enabled: false,
+            sync_interval_secs: None,
+            ..HubConfig::default()
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let on_ready: OnReadyCallback = Box::new(move |ctx| {
+            let addr = ctx.local_addr();
+            let accepts = addr.is_some_and(|a| std::net::TcpStream::connect(a).is_ok());
+            let _ = tx.send((addr, accepts));
+        });
+        let server = tokio::spawn(run_server_with(
+            storage,
+            config,
+            None::<NoopExtend>,
+            Some(on_ready),
+            None,
+        ));
+
+        let (addr, accepts) = rx.await.expect("on_ready fired");
+        server.abort();
+        let addr = addr.expect("the bound address is known when on_ready fires");
+        assert_ne!(
+            addr.port(),
+            0,
+            "the system-picked port, not the requested 0"
+        );
+        assert!(
+            accepts,
+            "the listener accepts connections when on_ready fires"
+        );
+    }
+
+    /// When another socket already holds the port, the boot fails and
+    /// `on_ready` never fires. Before the bind moved ahead of `on_ready`, the
+    /// hub reported ready on a port it never got, and the caller's first
+    /// request reached whoever held it (bd-1r28ia4e).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn on_ready_does_not_fire_when_the_port_is_taken() {
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = holder.local_addr().unwrap().port();
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("index.qmd"), "# Hi\n").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let storage = StorageManager::new_with_data_dir(project.path(), data.path()).unwrap();
+        let config = HubConfig {
+            host: "127.0.0.1".to_string(),
+            port: taken,
+            watch_enabled: false,
+            sync_interval_secs: None,
+            ..HubConfig::default()
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let on_ready: OnReadyCallback = Box::new(move |_ctx| {
+            let _ = tx.send(());
+        });
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            run_server_with(storage, config, None::<NoopExtend>, Some(on_ready), None),
+        )
+        .await
+        .expect("the boot ends instead of serving");
+
+        assert!(result.is_err(), "binding a held port fails the boot");
+        assert!(
+            rx.await.is_err(),
+            "on_ready must not fire for a port another socket holds"
+        );
+        drop(holder);
+    }
+
     // ── cookie_token ──────────────────────────────────────────────
 
     #[test]
@@ -2535,6 +2758,41 @@ mod tests {
     fn csrf_rejects_wrong_value() {
         let h = headers_with(&[("x-requested-with", "fetch")]);
         assert_eq!(check_csrf(&h), Err(StatusCode::FORBIDDEN));
+    }
+
+    // ── local_request_allowed ─────────────────────────────────────
+
+    #[test]
+    fn local_requests_need_a_loopback_host_and_no_foreign_origin() {
+        let allowed = |pairs: &[(&str, &str)]| local_request_allowed(&headers_with(pairs), None);
+        assert!(allowed(&[("host", "127.0.0.1:3000")]));
+        assert!(allowed(&[("host", "localhost:3000")]));
+        assert!(allowed(&[("host", "[::1]:3000")]));
+        assert!(allowed(&[
+            ("host", "127.0.0.1:3000"),
+            ("origin", "http://localhost:5173")
+        ]));
+        // No Host at all, or one that is not this machine (DNS rebinding).
+        assert!(!allowed(&[]));
+        assert!(!allowed(&[("host", "evil.example.com")]));
+        assert!(!allowed(&[("host", "127.0.0.1.evil.example.com:3000")]));
+        assert!(!allowed(&[("host", "192.168.1.20:3000")]));
+        // A web page, an opaque origin, and junk.
+        for origin in ["https://evil.example.com", "null", "not a url", ""] {
+            assert!(
+                !allowed(&[("host", "127.0.0.1:3000"), ("origin", origin)]),
+                "{origin:?}"
+            );
+        }
+        // HTTP/2 has no Host header; the authority is in the URI.
+        assert!(local_request_allowed(
+            &HeaderMap::new(),
+            Some("localhost:3000")
+        ));
+        assert!(!local_request_allowed(
+            &HeaderMap::new(),
+            Some("evil.example.com")
+        ));
     }
 
     // ── check_ws_origin ───────────────────────────────────────────
@@ -2819,7 +3077,7 @@ mod tests {
             storage_id: Some(samod::StorageId::from("store-xyz")),
         });
         assert_eq!(
-            format_peer_info(&info),
+            format_peer_info(info.as_ref()),
             ("peer-abc123".to_string(), "store-xyz".to_string())
         );
     }
@@ -2831,13 +3089,13 @@ mod tests {
             storage_id: None,
         });
         assert_eq!(
-            format_peer_info(&info),
+            format_peer_info(info.as_ref()),
             ("peer-abc123".to_string(), "-".to_string())
         );
     }
 
     #[test]
     fn format_peer_info_none() {
-        assert_eq!(format_peer_info(&None), ("-".to_string(), "-".to_string()));
+        assert_eq!(format_peer_info(None), ("-".to_string(), "-".to_string()));
     }
 }

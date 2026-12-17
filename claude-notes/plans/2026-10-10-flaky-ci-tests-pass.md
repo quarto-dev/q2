@@ -2,7 +2,7 @@
 title: 'Flaky CI tests: the doc-inventory binary-entry race, and a pass over the October harness specs (bd-c72wsugj)'
 date: 2026-10-10
 description: 'Root-causes the quarto-sync-client doc-inventory flake (a 100 ms sync-throttle window the test disconnects inside) with a deterministic repro, inventories the other tests flaking in CI, and fixes the three with CI evidence.'
-status: in-progress
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #818 (project-creation-delivery.test.ts repro, hubHasHeads wait in doc-inventory test, PDF viewer paint gate, Menu focus fix)
 braid:
   strand: bd-c72wsugj
 ---

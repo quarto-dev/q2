@@ -110,10 +110,10 @@ const ARTIFACT_DIR: &str = "figure-html";
 /// hephaestus's `crates/hephaestus-wasm/fonts/`; see
 /// `resources/hephaestus/README.md`.
 const BUNDLED_FONTS: [&[u8]; 4] = [
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-regular.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-bold.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-italic.ttf"),
-    include_bytes!("../../../../resources/hephaestus/fonts/roboto-bolditalic.ttf"),
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_REGULAR_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_BOLD_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_ITALIC_TTF,
+    quarto_resources::HEPHAESTUS_FONTS_ROBOTO_BOLDITALIC_TTF,
 ];
 
 /// See module docs.
@@ -160,6 +160,11 @@ impl AstTransform for HephaestusRenderTransform {
             ordinal += 1;
             render_image(img, ordinal, runtime.as_ref(), palette, ctx);
         });
+        // A lightboxed plot's link still points at the `.hep`
+        // (`lightbox` runs earlier); point it at the SVG too.
+        if ordinal > 0 {
+            super::sync_lightbox_hrefs(&mut ast.blocks);
+        }
         Ok(())
     }
 }
@@ -345,7 +350,13 @@ fn brand_palette(
     runtime: &dyn SystemRuntime,
     ctx: &mut RenderContext,
 ) -> BrandPalette {
-    let Ok(Some(brand)) = quarto_sass::resolve_brand(meta, runtime, &ctx.project.dir) else {
+    let path_ctx = crate::config_paths::PathCtx::for_document(
+        ctx.source_context,
+        &ctx.project.dir,
+        &ctx.document.input,
+    );
+    let resolve_brand_path = crate::config_paths::brand_path_resolver(meta, path_ctx);
+    let Ok(Some(brand)) = quarto_sass::resolve_brand(meta, runtime, &resolve_brand_path) else {
         return BrandPalette::default();
     };
     let Some(color) = brand.brand.color.as_ref() else {

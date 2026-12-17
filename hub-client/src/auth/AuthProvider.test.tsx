@@ -8,12 +8,12 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
+import { AuthProviderRoot } from './AuthProvider';
 import {
-  AuthProviderRoot,
   noopAuthProvider,
   useAuthProvider,
   type AuthProvider,
-} from './AuthProvider';
+} from './authProviderContext';
 
 afterEach(cleanup);
 

@@ -18,6 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use quarto_test::Tool;
 use tempfile::TempDir;
 
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
@@ -59,6 +60,12 @@ struct Server {
 
 impl Server {
     fn spawn(cwd: &Path, args: &[&str]) -> Server {
+        Server::spawn_with_path(cwd, args, None)
+    }
+
+    /// [`Self::spawn`] with `engine_dir` (a TeX `bin` directory the tex gate
+    /// found off `PATH`) in front of the child's `PATH`.
+    fn spawn_with_path(cwd: &Path, args: &[&str], engine_dir: Option<&Path>) -> Server {
         // `-v` so the driver's own log lines (which render ran, why)
         // land in the captured stderr for a failure's diagnosis. The
         // driver itself logs at debug, so a dropped watcher event
@@ -78,6 +85,13 @@ impl Server {
             .current_dir(cwd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(dir) = engine_dir {
+            let mut paths = vec![dir.to_path_buf()];
+            paths.extend(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            ));
+            command.env("PATH", std::env::join_paths(paths).unwrap());
+        }
         // Own process group, so `send_interrupt` can target this child
         // alone with a console Ctrl-Break.
         #[cfg(windows)]
@@ -282,6 +296,12 @@ impl SseReader {
     /// Read events until one named `name` arrives; returns its `data`
     /// line. Panics after [`EVENT_DEADLINE`].
     fn wait_for(&mut self, name: &str) -> String {
+        // `is_quiet_for` and `events_within` leave a short read timeout on
+        // the socket; a slow render (a TeX build) needs the full deadline.
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(EVENT_DEADLINE))
+            .unwrap();
         let deadline = Instant::now() + EVENT_DEADLINE;
         let mut current_event = String::new();
         let mut line = String::new();
@@ -413,7 +433,7 @@ fn boot_renders_the_site_and_serves_it_with_the_client() {
         "site title present: {html}"
     );
     assert!(
-        html.contains("EventSource(\"/__q2-preview/events\")"),
+        html.contains("<script data-q2-root=\"./\">"),
         "client injected: {html}"
     );
     let about = server.get("/about.html");
@@ -605,7 +625,7 @@ fn single_file_outside_a_project_redirects_root_to_the_document() {
 
     let root = server.get("/");
     assert_eq!(root.status, 302, "{}", root.text());
-    assert_eq!(root.header("location"), Some("/doc.html"));
+    assert_eq!(root.header("location"), Some("./doc.html"));
     let page = server.get("/doc.html");
     assert_eq!(page.status, 200);
     assert!(page.text().contains("Standalone body."));
@@ -615,6 +635,50 @@ fn single_file_outside_a_project_redirects_root_to_the_document() {
     let reload = sse.wait_for("reload");
     assert_eq!(reload, r#"{"type":"reload","target":"/doc.html"}"#);
     assert!(server.get("/doc.html").text().contains("SINGLE-MARKER"));
+}
+
+/// Plan 8.2: an in-place TeX build writes `.aux`, `.log` and friends beside the
+/// source. The static preview must not treat them as source edits: it renders
+/// once, waits, and re-renders exactly once per real edit. Needs a TeX engine
+/// (skips with a visible reason, or fails under `QUARTO_REQUIRE_TEX=1`).
+#[test]
+fn a_tex_pdf_document_renders_once_and_does_not_loop_on_its_build_files() {
+    let Some(engine_dir) = quarto_test::tex_gate_or_skip(&[Tool::TexEngine]) else {
+        return;
+    };
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    // A project, not a lone file: a single-file preview watches that one file
+    // and never sees the build files at all.
+    write(&dir.join("_quarto.yml"), "project:\n  type: default\n");
+    let doc = dir.join("doc.qmd");
+    write(
+        &doc,
+        "---\ntitle: Tex Watch\nformat: pdf\n---\n\nTexWatchOne.\n",
+    );
+    let server = Server::spawn_with_path(&dir, &[dir.to_str().unwrap()], engine_dir.as_deref());
+    assert!(
+        dir.join("doc.pdf").exists(),
+        "boot render built the PDF; stderr:\n{}",
+        server.stderr()
+    );
+    let mut sse = server.sse();
+    // The boot render's own files (and any later stray `.aux`) cause no render.
+    assert!(
+        sse.is_quiet_for(Duration::from_secs(4)),
+        "a TeX build file re-triggered the preview; stderr:\n{}",
+        server.stderr()
+    );
+    // A real edit renders once, and its build files do not start another.
+    append(&doc, "\nTexWatchTwo.\n");
+    sse.wait_for("render-start");
+    sse.wait_for("render-stop");
+    let later = sse.events_within(Duration::from_secs(5));
+    assert!(
+        !later.iter().any(|e| e == "render-start"),
+        "the edit's build files started another render: {later:?}; stderr:\n{}",
+        server.stderr()
+    );
 }
 
 /// Interrupts the child the way a terminal user would: SIGINT on unix.
@@ -704,7 +768,7 @@ fn viewing_a_page_without_code_triggers_no_render() {
 #[test]
 fn lazy_execution_boots_inert_and_executes_on_first_view() {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter engine not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter engine not available");
         return;
     }
     let temp = TempDir::new().unwrap();
@@ -757,7 +821,7 @@ fn lazy_execution_boots_inert_and_executes_on_first_view() {
 #[test]
 fn preview_engine_off_never_executes() {
     if !jupyter_available() {
-        eprintln!("skipping: jupyter engine not available");
+        quarto_test::skip_allowed("jupyter", "skipping: jupyter engine not available");
         return;
     }
     let temp = TempDir::new().unwrap();
@@ -848,5 +912,375 @@ fn cli_flags_override_project_preview_keys() {
     assert!(
         sse.is_quiet_for(Duration::from_secs(3)),
         "project.preview.watch-inputs: false disables the watcher"
+    );
+}
+
+// ── F5b: the resolved format, the render flags, the failure page ─────
+
+/// A two-chapter book (`one.qmd`, `two.qmd` after `index.qmd`) whose
+/// project config is `_quarto.yml` with `extra` appended after the book.
+fn book(temp: &TempDir, extra: &str) -> PathBuf {
+    let dir = temp.path().canonicalize().unwrap();
+    write(
+        &dir.join("_quarto.yml"),
+        &format!(
+            "project:\n  type: book\nbook:\n  title: Test Book\n  author: Me\n  chapters:\n    \
+             - index.qmd\n    - one.qmd\n    - two.qmd\n{extra}"
+        ),
+    );
+    write(&dir.join("index.qmd"), "# Preface\n\nHello.\n");
+    write(&dir.join("one.qmd"), "# One\n\nFirst chapter.\n");
+    write(&dir.join("two.qmd"), "# Two\n\nSecond chapter.\n");
+    dir
+}
+
+/// `q2 preview --static ARGS` that is expected to exit on its own.
+fn exits(cwd: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(Q2_BIN)
+        .arg("preview")
+        .arg("--static")
+        .arg("--no-browser")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .expect("run q2 preview --static")
+}
+
+fn stderr_of(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Whether a whole-book typst render works on this machine (the binary and
+/// the `@preview/orange-book` package, which is fetched). A skip is a
+/// silent pass, so the reason is printed.
+fn typst_book_renders(dir: &Path, extra_args: &[&str]) -> bool {
+    if which_typst().is_none() {
+        eprintln!("skipping: no typst binary");
+        return false;
+    }
+    let copy = TempDir::new().unwrap();
+    let copy_dir = copy.path().canonicalize().unwrap();
+    for name in ["_quarto.yml", "index.qmd", "one.qmd", "two.qmd"] {
+        std::fs::copy(dir.join(name), copy_dir.join(name)).unwrap();
+    }
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("_quarto-") {
+            std::fs::copy(entry.path(), copy_dir.join(&name)).unwrap();
+        }
+    }
+    let ok = Command::new(Q2_BIN)
+        .arg("render")
+        .args(extra_args)
+        .current_dir(&copy_dir)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("skipping: a whole-book typst render does not work here (package fetch?)");
+    }
+    ok
+}
+
+fn which_typst() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("QUARTO_TYPST") {
+        return Some(PathBuf::from(p));
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|d| d.join(if cfg!(windows) { "typst.exe" } else { "typst" }))
+            .find(|p| p.is_file())
+    })
+}
+
+#[test]
+fn a_format_that_cannot_be_served_is_refused_once_before_any_render() {
+    for fmt in ["epub", "docx", "pptx"] {
+        let temp = TempDir::new().unwrap();
+        let dir = book(&temp, &format!("format: {fmt}\n"));
+        let out = exits(&dir, &[dir.to_str().unwrap()]);
+        let err = stderr_of(&out);
+        assert_eq!(out.status.code(), Some(1), "{fmt}: {err}");
+        assert_eq!(
+            err.matches("not supported with --static").count(),
+            1,
+            "{fmt}: refused once; stderr:\n{err}"
+        );
+        assert!(
+            !err.contains("Rendering project"),
+            "{fmt}: no render ran: {err}"
+        );
+        assert!(!dir.join("_book").exists(), "{fmt}: nothing was written");
+    }
+
+    // The same through the flags, on an html book.
+    let temp = TempDir::new().unwrap();
+    let dir = book(&temp, "format: html\n");
+    for args in [&["--to", "epub"][..], &["-M", "format:epub"][..]] {
+        let mut full = args.to_vec();
+        full.push(dir.to_str().unwrap());
+        let out = exits(&dir, &full);
+        let err = stderr_of(&out);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("not supported with --static"),
+            "{args:?}: {err}"
+        );
+        assert!(!dir.join("_book").exists(), "{args:?}: nothing was written");
+    }
+}
+
+#[test]
+fn to_q2_preview_still_serves_html() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    let server = Server::spawn(&dir, &["--to", "q2-preview", dir.to_str().unwrap()]);
+    assert_eq!(server.get("/index.html").status, 200);
+}
+
+#[test]
+fn a_malformed_metadata_flag_fails_before_anything_renders() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    let out = exits(&dir, &["-M", "nocolon", dir.to_str().unwrap()]);
+    let err = stderr_of(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("invalid metadata argument"), "{err}");
+    assert!(!dir.join("_site").exists(), "nothing rendered");
+}
+
+#[test]
+fn book_scope_chapter_on_a_book_exits_with_the_message() {
+    let temp = TempDir::new().unwrap();
+    let dir = book(&temp, "");
+    // A directory, and a chapter inside the book (which previews the whole
+    // project): both are the FR6 error, not a failure page and not a gate
+    // error.
+    for target in [dir.clone(), dir.join("one.qmd")] {
+        let out = exits(
+            &dir,
+            &["-M", "book-scope:chapter", target.to_str().unwrap()],
+        );
+        let err = stderr_of(&out);
+        assert_eq!(out.status.code(), Some(1), "{target:?}: {err}");
+        assert!(err.contains("Q-5-47"), "{target:?}: {err}");
+        assert!(!err.contains("not supported with --static"), "{err}");
+    }
+}
+
+#[test]
+fn book_scope_chapter_on_a_website_is_only_a_notice() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    let server = Server::spawn(&dir, &["-M", "book-scope:chapter", dir.to_str().unwrap()]);
+    assert_eq!(server.get("/index.html").status, 200);
+    assert!(!server.stderr().contains("Q-5-47"), "{}", server.stderr());
+}
+
+#[test]
+fn an_html_book_has_no_scope_notice_and_re_renders_only_the_changed_chapter() {
+    let temp = TempDir::new().unwrap();
+    let dir = book(&temp, "format: html\n");
+    let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
+    assert!(
+        !server.stderr().contains("Q-5-42"),
+        "a default scope must not warn; stderr:\n{}",
+        server.stderr()
+    );
+    assert_eq!(server.get("/one.html").status, 200);
+    let mut sse = server.sse();
+    append(&dir.join("one.qmd"), "\n\nCHAPTER-EDIT-MARKER\n");
+    let reload = sse.wait_for("reload");
+    assert_eq!(reload, r#"{"type":"reload","target":"/one.html"}"#);
+    assert!(
+        server
+            .get("/one.html")
+            .text()
+            .contains("CHAPTER-EDIT-MARKER")
+    );
+    let log = server.stderr();
+    assert!(log.contains("re-rendering changed inputs"), "{log}");
+    assert!(!log.contains("re-rendering the whole project"), "{log}");
+}
+
+#[test]
+fn a_typst_book_is_served_and_a_chapter_edit_re_renders_the_whole_book() {
+    let temp = TempDir::new().unwrap();
+    let dir = book(&temp, "format: typst\n");
+    if !typst_book_renders(&dir, &[]) {
+        return;
+    }
+    let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
+    let log = server.stderr();
+    for code in ["Q-5-42", "Q-21-3"] {
+        assert!(!log.contains(code), "{code} in boot output:\n{log}");
+    }
+    let root = server.get("/");
+    assert_eq!(root.status, 302);
+    assert!(
+        root.header("location")
+            .is_some_and(|l| l.contains("Test-Book.pdf")),
+        "the book's PDF opens in the viewer: {:?}",
+        root.header("location")
+    );
+    let mut sse = server.sse();
+    let before = std::fs::metadata(dir.join("_book/Test-Book.pdf"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    append(&dir.join("one.qmd"), "\n\nCHAPTER-EDIT-MARKER\n");
+    let reload = sse.wait_for("reload");
+    // The merged output has no per-chapter page: a plain reload.
+    assert_eq!(reload, r#"{"type":"reload","target":null}"#);
+    let log = server.stderr();
+    assert!(log.contains("re-rendering the whole project"), "{log}");
+    assert!(!log.contains("re-rendering changed inputs"), "{log}");
+    let after = std::fs::metadata(dir.join("_book/Test-Book.pdf"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(after > before, "the book PDF was rebuilt");
+}
+
+#[test]
+fn a_profile_can_make_the_project_a_typst_book() {
+    let temp = TempDir::new().unwrap();
+    let dir = book(&temp, "format: html\n");
+    write(&dir.join("_quarto-pdf.yml"), "format: typst\n");
+    if !typst_book_renders(&dir, &["--profile", "pdf"]) {
+        return;
+    }
+    let server = Server::spawn(&dir, &["--profile", "pdf", dir.to_str().unwrap()]);
+    let root = server.get("/");
+    assert_eq!(root.status, 302);
+    assert!(
+        root.header("location").is_some_and(|l| l.contains(".pdf")),
+        "{:?}",
+        root.header("location")
+    );
+}
+
+#[test]
+fn a_render_that_wrote_nothing_shows_the_failure_at_the_root() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    // A missing filter fails the page before any output is written.
+    for page in ["index.qmd", "about.qmd"] {
+        write(
+            &dir.join(page),
+            "---\ntitle: T\nfilters:\n  - nonexistent.lua\n---\n\nBroken.\n",
+        );
+    }
+    let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
+    let root = server.get("/");
+    let page = root.text();
+    assert_eq!(root.status, 200, "{page}");
+    assert!(page.contains("The render failed"), "{page}");
+    assert!(
+        page.contains("nonexistent.lua"),
+        "the diagnostics are on the page: {page}"
+    );
+    assert!(!page.contains("has no <code>index.html</code>"), "{page}");
+
+    // Fixing the pages replaces the failure with the site.
+    let mut sse = server.sse();
+    write(&dir.join("index.qmd"), "# Home\n\nFIXED-MARKER\n");
+    write(&dir.join("about.qmd"), "# About\n\nFixed.\n");
+    // The two saves may arrive as two renders; wait for the one that has
+    // both pages.
+    let mut fixed = String::new();
+    for _ in 0..5 {
+        sse.wait_for("reload");
+        fixed = server.get("/").text();
+        if fixed.contains("FIXED-MARKER") {
+            break;
+        }
+    }
+    assert!(
+        fixed.contains("FIXED-MARKER"),
+        "{fixed}\n{}",
+        server.stderr()
+    );
+}
+
+// ── Page lookup and the session advertisement (bd-0eu69rf6) ──────────
+
+/// `path` as a query-string value: everything but unreserved characters
+/// and `/` percent-encoded (a Windows path's `\` and `:` included).
+fn query_value(path: &Path) -> String {
+    let mut out = String::new();
+    for b in path.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A tool with only a source path finds the session through
+/// `.quarto/preview/session.json`, asks for a page that exists, and for
+/// one written after the session started.
+#[test]
+fn a_tool_finds_the_session_and_resolves_pages_through_it() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
+
+    let advert: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(dir.join(".quarto").join("preview").join("session.json"))
+            .expect("the session advertises itself"),
+    )
+    .unwrap();
+    assert_eq!(advert["version"], 1, "{advert}");
+    assert_eq!(advert["pid"], server.child.id(), "{advert}");
+    assert_eq!(
+        format!(
+            "http://{}:{}",
+            advert["host"].as_str().unwrap(),
+            advert["port"]
+        ),
+        server.base,
+        "{advert}"
+    );
+    let route = advert["pageLookup"].as_str().unwrap();
+
+    let about = server.get(&format!(
+        "{route}?path={}",
+        query_value(&dir.join("about.qmd"))
+    ));
+    assert_eq!(about.status, 200, "{}", about.text());
+    let about: serde_json::Value = serde_json::from_slice(&about.body).unwrap();
+    assert_eq!(
+        about,
+        serde_json::json!({ "status": "rendered", "path": "/about.html" })
+    );
+
+    // Written after boot; `wait` renders it before answering.
+    write(
+        &dir.join("plans").join("fresh.qmd"),
+        "# Fresh plan\n\nFRESH-MARKER\n",
+    );
+    let fresh = server.get(&format!(
+        "{route}?path={}&wait=true",
+        query_value(&dir.join("plans").join("fresh.qmd"))
+    ));
+    assert_eq!(fresh.status, 200, "{}\n{}", fresh.text(), server.stderr());
+    let fresh: serde_json::Value = serde_json::from_slice(&fresh.body).unwrap();
+    assert_eq!(fresh["path"], "/plans/fresh.html");
+    let page = server.get("/plans/fresh.html");
+    assert_eq!(page.status, 200);
+    assert!(page.text().contains("FRESH-MARKER"), "{}", page.text());
+
+    // Not a document of the site.
+    let refused = server.get(&format!(
+        "{route}?path={}&wait=true",
+        query_value(&dir.join("_quarto.yml"))
+    ));
+    assert_eq!(refused.status, 404, "{}", refused.text());
+    assert!(
+        refused.text().contains("not-an-input"),
+        "{}",
+        refused.text()
     );
 }

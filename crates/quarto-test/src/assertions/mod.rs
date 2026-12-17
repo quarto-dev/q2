@@ -11,6 +11,9 @@ mod css_regex;
 mod file_exists;
 mod file_regex;
 mod html_elements;
+mod latex_file_regex;
+#[cfg(test)]
+mod latex_pdf_tests;
 mod no_errors;
 mod pdf_metadata;
 mod pdf_regex;
@@ -24,6 +27,7 @@ pub use css_regex::EnsureCssRegexMatches;
 pub use file_exists::{FileExists, FolderExists, PathDoesNotExist};
 pub use file_regex::EnsureFileRegexMatches;
 pub use html_elements::EnsureHtmlElements;
+pub use latex_file_regex::EnsureLatexFileRegexMatches;
 pub use no_errors::{NoErrors, NoErrorsOrWarnings};
 pub use pdf_metadata::{EnsurePdfMetadata, PdfMetadataExpectation};
 pub use pdf_regex::EnsurePdfRegexMatches;
@@ -86,10 +90,21 @@ pub struct VerifyContext {
     pub messages: Vec<LogMessage>,
 }
 
+/// How many of an assertion's checks require something to be present
+/// (`positive`) and how many require something to be absent (`negative`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Polarity {
+    pub positive: usize,
+    pub negative: usize,
+}
+
 /// Trait for assertions that verify rendered output.
 pub trait Assertion: Debug + Send + Sync {
     /// Human-readable name of this assertion.
     fn name(&self) -> &str;
+
+    /// Number of positive and negative checks this assertion performs.
+    fn polarity(&self) -> Polarity;
 
     /// Verify the assertion against the rendered output.
     ///

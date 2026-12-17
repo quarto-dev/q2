@@ -2,7 +2,7 @@
 title: '`source: file` brand fonts: never copied, `@font-face` URLs resolve against the theme CSS''s directory (bd-ve916wr8)'
 date: 2026-09-08
 description: 'Publishes `source: file` brand font files as artifacts beside the theme CSS and emits a constant `fonts/` URL, so `@font-face` rules resolve in websites and single documents instead of returning 404 errors.'
-status: approved  # Design agreed with user 2026-09-08 (decisions below). Ready to implement on a topic branch.
+status: done  # verified 2026-12-15 against main 8a1eeafc2: merged in #668 (brand_fonts.rs, compile_theme_css.rs, brand_layer.rs; tests in quarto-core brand_fonts.rs and quarto-sass brand_layer_test.rs)
 braid:
   strand: bd-ve916wr8
   priority: P2

@@ -65,11 +65,11 @@ pub use types::{
 /// the hub-client imports the same file via Vite's `?raw` mechanism so
 /// both surfaces share badge class names. See the path comment on the
 /// `include_str!` count.
-pub(crate) const VIEWER_CSS: &str = include_str!("../../../../resources/attribution/viewer.css");
+pub(crate) const VIEWER_CSS: &str = quarto_resources::ATTRIBUTION_VIEWER_CSS;
 
 /// Inline JS auto-injected by `AttributionViewerTransform`. CLI-only:
 /// the hub-client binds hover via React props, not DOM listeners.
-pub(crate) const VIEWER_JS: &str = include_str!("../../../../resources/attribution/viewer.js");
+pub(crate) const VIEWER_JS: &str = quarto_resources::ATTRIBUTION_VIEWER_JS;
 
 #[cfg(test)]
 mod viewer_asset_tests {

@@ -8,12 +8,15 @@
 
 use std::path::Path;
 
-use quarto_pandoc_types::ConfigValue;
 use quarto_system_runtime::SystemRuntime;
 use serde::Serialize;
 
 use crate::format::{Format, FormatIdentifier};
 use crate::project::ProjectContext;
+pub use crate::tex_dispatch::LATEX_PDF_KEY;
+
+/// The key of the TeX source artifact: a `format: latex` document, and the "LaTeX source" menu row.
+pub const LATEX_SOURCE_KEY: &str = "latex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,8 +39,13 @@ pub struct PandocFormatInfo {
     /// The downloaded file's extension (no dot). Typst is source only.
     pub extension: &'static str,
     pub mime: &'static str,
-    /// Whether `render_pandoc_request` accepts it yet.
+    /// Whether `render_pandoc_request` (the browser path, pandoc.wasm) accepts it yet.
     pub available: bool,
+    /// Produced by the native render route only (a host with a native TeX): the browser path
+    /// refuses it (`available` stays false), the native download route accepts it, and the
+    /// resolver classes it [`FormatClass::Download`] only for a host that says it has the native
+    /// render (D32, D48). The browser-only host never does.
+    pub native_only: bool,
     /// Accepted by `render_pandoc_request` but not offered: the host leaves
     /// it out of the menu, and the resolver classes it [`FormatClass::Neither`],
     /// until the work that finishes it lands. No row is hidden today (`pdf`
@@ -53,6 +61,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         available: true,
         hidden: false,
+        native_only: false,
     },
     PandocFormatInfo {
         key: "odt",
@@ -61,6 +70,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         mime: "application/vnd.oasis.opendocument.text",
         available: true,
         hidden: false,
+        native_only: false,
     },
     PandocFormatInfo {
         key: "pptx",
@@ -69,6 +79,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         available: true,
         hidden: false,
+        native_only: false,
     },
     PandocFormatInfo {
         key: "epub",
@@ -77,6 +88,7 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         mime: "application/epub+zip",
         available: true,
         hidden: false,
+        native_only: false,
     },
     PandocFormatInfo {
         key: "typst",
@@ -85,16 +97,41 @@ pub const PANDOC_FORMATS: &[PandocFormatInfo] = &[
         mime: "text/plain",
         available: true,
         hidden: false,
+        native_only: false,
     },
     // The typst request plus `post: compile_typst` (R4); the host compiles
     // the `.typ` to a PDF (H8).
     PandocFormatInfo {
         key: TYPST_PDF_KEY,
-        label: "PDF (.pdf)",
+        label: "PDF via Typst (.pdf)",
         extension: "pdf",
         mime: "application/pdf",
         available: true,
         hidden: false,
+        native_only: false,
+    },
+    // The TeX source (`format: latex`, or a TeX format's source artifact). Only the native route
+    // renders it, in place beside the source as `q2 render --to latex` does (D33, D44); the
+    // browser path refuses it (`available: false`) and the embed shows it in a read-only view (D48).
+    PandocFormatInfo {
+        key: LATEX_SOURCE_KEY,
+        label: "LaTeX source (.tex)",
+        extension: "tex",
+        mime: "text/plain",
+        available: false,
+        hidden: false,
+        native_only: true,
+    },
+    // The TeX family's PDF artifact (`TexDispatch`'s `latex-pdf`). Only the native route builds
+    // it: pandoc.wasm has no TeX, so the browser path refuses it (`available: false`).
+    PandocFormatInfo {
+        key: LATEX_PDF_KEY,
+        label: "PDF via LaTeX (.pdf)",
+        extension: "pdf",
+        mime: "application/pdf",
+        available: false,
+        hidden: false,
+        native_only: true,
     },
 ];
 
@@ -105,16 +142,28 @@ pub fn pandoc_format(key: &str) -> Option<&'static PandocFormatInfo> {
     PANDOC_FORMATS.iter().find(|f| f.key == key)
 }
 
-/// Which class a `format:` key belongs to.
+/// Which class a `format:` key belongs to, for a host without the native render (the
+/// browser-only host): a native-only row is [`FormatClass::Neither`].
 pub fn format_class(key: &str) -> FormatClass {
-    if pandoc_format(key).is_some_and(|f| !f.hidden) {
-        return FormatClass::Download;
+    format_class_for(key, false)
+}
+
+/// [`format_class`] for a host that says whether the native render route is available
+/// (`native_render`, plan 8.5a): the `q2 preview` embed and viewer set it, so a native-only row
+/// (`latex-pdf`) is a [`FormatClass::Download`] there and [`FormatClass::Neither`] elsewhere.
+pub fn format_class_for(key: &str, native_render: bool) -> FormatClass {
+    if let Some(f) = pandoc_format(key).filter(|f| !f.hidden) {
+        return if f.native_only && !native_render {
+            FormatClass::Neither
+        } else {
+            FormatClass::Download
+        };
     }
     match Format::from_format_string(key) {
         Ok(f)
             if matches!(
                 f.identifier,
-                FormatIdentifier::Html | FormatIdentifier::Revealjs
+                FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
             ) =>
         {
             FormatClass::Preview
@@ -167,62 +216,86 @@ pub struct BookResolution {
     pub chapter: bool,
 }
 
-/// The keys of a `format:` value: a string, or the keys of a map in order.
-fn keys_of_format_value(value: &ConfigValue) -> Vec<String> {
-    if let Some(entries) = value.as_map_entries() {
-        return entries.iter().map(|e| e.key.clone()).collect();
-    }
-    value.as_plain_text().into_iter().collect()
-}
-
-/// The `format:` keys of a QMD document's YAML front matter, in order, or
-/// `None` when the document names none (no front matter, no `format` key, an
-/// unparsable block).
-pub fn frontmatter_format_keys(content: &str) -> Option<Vec<String>> {
-    let trimmed = content.trim_start();
-    let after_first = trimmed.strip_prefix("---")?;
-    let end = after_first.find("\n---")?;
-    let docs = yaml_rust2::YamlLoader::load_from_str(&after_first[..end]).ok()?;
-    let doc = docs.first()?;
-    let keys: Vec<String> = match &doc["format"] {
-        yaml_rust2::Yaml::String(s) => vec![s.clone()],
-        yaml_rust2::Yaml::Hash(map) => map
-            .keys()
-            .filter_map(|k| k.as_str().map(str::to_string))
-            .collect(),
-        _ => Vec::new(),
-    };
-    (!keys.is_empty()).then_some(keys)
-}
-
-/// Pure resolution: the document's own `format:` wins; otherwise the
-/// project's; otherwise `html`.
+/// Pure resolution through [`crate::format_resolution`]: Quarto 1's key-list
+/// rule over the document's front matter, the `_metadata.yml` chain and the
+/// project's `format:`; `html` when none declares one. The selected format
+/// comes first, then the other declared keys in order.
 ///
-/// `project_metadata` is the whole project metadata map (its `format:` is
-/// the project's formats; `output-ext` is read from it too).
+/// `location` is the document's project and runtime, when it has them: the
+/// project's `format:` is the project's formats, `_metadata.yml` and the
+/// runtime layer (a scalar `format`) take part, and `output-ext` is read from
+/// every metadata layer. Without one only the document's own front matter is
+/// consulted. The request is for a chapter, the browser preview's scope.
+/// `requested` is the session's `--to` (the live viewer's): it wins over the
+/// document and the project (FR2), and is why the first key can name a format
+/// no layer declares.
 ///
 /// The `typst-pdf` key is the internal "typst compiled to PDF" artifact, never
 /// something a document may name: a `typst` document resolves to it (the
 /// default `output-ext`) or to the `typst`-source key with its literal
-/// extension (any other `output-ext`, as in Q1). A declared `pdf` is LaTeX,
-/// which is not in the table ([`FormatClass::Neither`]).
-pub fn resolve_formats(content: &str, project_metadata: Option<&ConfigValue>) -> ResolvedFormats {
-    let project_format = project_metadata.and_then(|m| m.get("format"));
-    let (source, keys) = if let Some(keys) = frontmatter_format_keys(content) {
-        (FormatSource::Document, keys)
-    } else if let Some(keys) = project_format
-        .map(keys_of_format_value)
-        .filter(|k| !k.is_empty())
-    {
-        (FormatSource::Project, keys)
-    } else {
-        (FormatSource::Default, vec!["html".to_string()])
+/// extension (any other `output-ext`, as in Q1). A declared TeX format (`pdf`,
+/// `latex`, `beamer`, `context`) resolves through [`crate::tex_dispatch::TexDispatch`] to
+/// the artifact key `latex-pdf` (a PDF build) or the writer's source key (`output-ext` other
+/// than `pdf`, `latex`, `context`); none is in the table ([`FormatClass::Neither`]).
+pub fn resolve_formats(
+    content: &str,
+    location: Option<crate::early::DocumentLocation<'_>>,
+    requested: Option<&str>,
+) -> ResolvedFormats {
+    resolve_formats_with(content, location, requested, false)
+}
+
+/// [`resolve_formats`] for a host that says whether the native render route is available
+/// (`native_render`; see [`format_class_for`]).
+pub fn resolve_formats_with(
+    content: &str,
+    location: Option<crate::early::DocumentLocation<'_>>,
+    requested: Option<&str>,
+    native_render: bool,
+) -> ResolvedFormats {
+    use crate::format_resolution::{
+        FormatInputs, FormatResolution, ScopeRequest, format_keys_of, resolve_document_format,
+        select_formats,
     };
+    use crate::metadata_layers::LayerKind;
+
+    let resolution: FormatResolution = match location {
+        Some(l) => resolve_document_format(
+            l.project,
+            l.path,
+            Some(content),
+            &ScopeRequest::chapter(),
+            requested,
+            l.runtime,
+        ),
+        None => {
+            let document_keys = crate::metadata_layers::document_layer_from_content(content)
+                .get("format")
+                .map(format_keys_of)
+                .unwrap_or_default();
+            select_formats(FormatInputs {
+                document_keys: &document_keys,
+                cli_to: requested,
+                ..Default::default()
+            })
+            .into()
+        }
+    };
+    let source = match resolution.source {
+        Some(LayerKind::Document | LayerKind::Directory) => FormatSource::Document,
+        Some(_) => FormatSource::Project,
+        None => FormatSource::Default,
+    };
+    let selected = resolution.key.clone();
+    let others = resolution.all_keys.iter().filter(|k| **k != selected);
+    let keys: Vec<String> = std::iter::once(selected.clone())
+        .chain(others.cloned())
+        .collect();
     ResolvedFormats {
         source,
         formats: keys
             .into_iter()
-            .map(|declared| resolve_declared(&declared, content, project_metadata))
+            .map(|declared| resolve_declared(&declared, content, location, native_render))
             .collect(),
         book: None,
     }
@@ -231,9 +304,10 @@ pub fn resolve_formats(content: &str, project_metadata: Option<&ConfigValue>) ->
 fn resolve_declared(
     declared: &str,
     content: &str,
-    project_metadata: Option<&ConfigValue>,
+    location: Option<crate::early::DocumentLocation<'_>>,
+    native_render: bool,
 ) -> ResolvedFormat {
-    // The artifact key is never a document's own format, and a declared `pdf` (LaTeX) is not in the table.
+    // The artifact key is never a document's own format.
     if declared == TYPST_PDF_KEY {
         return ResolvedFormat {
             key: declared.to_string(),
@@ -242,7 +316,7 @@ fn resolve_declared(
         };
     }
     if declared == "typst" {
-        let ext = crate::output_ext::resolve_output_ext(content, project_metadata, "typst");
+        let ext = crate::early::resolve(location, content, Some("typst"), None).output_ext;
         return if crate::output_ext::is_typst_compile_ext(ext.as_deref()) {
             ResolvedFormat {
                 key: TYPST_PDF_KEY.to_string(),
@@ -255,6 +329,23 @@ fn resolve_declared(
                 class: FormatClass::Download,
                 extension: ext,
             }
+        };
+    }
+    // A TeX-family format resolves through the dispatch (plan 2.2): the artifact key is
+    // `latex-pdf` for a PDF build and the writer's source key otherwise. Only the native route
+    // builds `latex-pdf` (a host with `native_render` classes it `Download`); no host builds the
+    // source keys through this table, so those stay `Neither`.
+    if let Ok(id) = FormatIdentifier::try_from(declared)
+        && crate::tex_dispatch::is_tex_family(id)
+    {
+        let early = crate::early::resolve(location, content, Some(declared), None);
+        // An invalid combination keeps the declared key; the render reports the `tex` error.
+        let key = crate::tex_dispatch::TexDispatch::resolve(id, &early)
+            .map_or(declared, |d| d.artifact_key);
+        return ResolvedFormat {
+            key: key.to_string(),
+            class: format_class_for(key, native_render),
+            extension: None,
         };
     }
     ResolvedFormat {
@@ -275,11 +366,73 @@ pub fn resolve_document_formats(
         .map_err(|e| format!("Failed to read file: {e}"))?;
     let project = ProjectContext::discover(path, runtime)
         .map_err(|e| format!("Failed to discover project context: {e}"))?;
-    let mut resolved = resolve_formats(&content, project.config.metadata.as_ref());
+    Ok(resolve_document_formats_in(
+        &project, path, &content, runtime, None,
+    ))
+}
+
+/// [`resolve_document_formats`] over a project the caller already holds (a
+/// cached discovery) and the document text to read (an editor buffer, which
+/// wins over whatever the runtime holds for `path`).
+pub fn resolve_document_formats_in(
+    project: &ProjectContext,
+    path: &Path,
+    content: &str,
+    runtime: &dyn SystemRuntime,
+    requested: Option<&str>,
+) -> ResolvedFormats {
+    resolve_document_formats_in_with(project, path, content, runtime, requested, false)
+}
+
+/// [`resolve_document_formats_in`] for a host that says whether the native render route is
+/// available (`native_render`; see [`format_class_for`]).
+pub fn resolve_document_formats_in_with(
+    project: &ProjectContext,
+    path: &Path,
+    content: &str,
+    runtime: &dyn SystemRuntime,
+    requested: Option<&str>,
+    native_render: bool,
+) -> ResolvedFormats {
+    let mut resolved = resolve_formats_with(
+        content,
+        Some(crate::early::DocumentLocation {
+            project,
+            runtime,
+            path,
+        }),
+        requested,
+        native_render,
+    );
     if project.project_kind() == crate::project::ProjectKind::Book {
-        resolved.book = Some(book_resolution(&project, path, runtime));
+        // Membership compares against the project's absolute file list, and the hub client asks with the
+        // project-relative path it shows in its file tree.
+        let active = runtime
+            .canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf());
+        resolved.book = Some(book_resolution(project, &active, runtime));
     }
-    Ok(resolved)
+    resolved
+}
+
+/// The format the live preview renders `key` with, or `None` when the preview
+/// does not render it through the React pipeline (the full-DOM renderer, a
+/// download or nothing takes it): `html` previews as `q2-preview`, `revealjs`
+/// and the buildable `q2-*` pseudo-formats as themselves, `dashboard` as
+/// `q2-dashboard`, `q2-html-render` is the
+/// explicit opt-out. The Rust half of the hub-client's former `getQ2Format`.
+pub fn preview_pseudo_format(key: &str) -> Option<String> {
+    match key {
+        "q2-html-render" => None,
+        "html" => Some("q2-preview".to_string()),
+        "dashboard" => Some("q2-dashboard".to_string()),
+        // A `q2-*` key previews as itself only when the pipeline can build
+        // it (the gate `format_class` uses); a partial or misspelt key is
+        // `None`, like any unknown key (bd-luoo7qgu).
+        k if k.starts_with("q2-") && Format::from_format_string(k).is_ok() => Some(k.to_string()),
+        "revealjs" => Some("revealjs".to_string()),
+        _ => None,
+    }
 }
 
 /// Computed without Pass 1 from the book's file list alone. A broken list
@@ -301,11 +454,9 @@ fn book_resolution(
         .iter()
         .map(|f| super::captures::sidecar_key(runtime, &project.dir.join(f)))
         .collect();
-    let active = super::captures::sidecar_key(runtime, path);
-    BookResolution {
-        chapter: chapters.contains(&active),
-        chapters,
-    }
+    let chapter = crate::project::book::book_membership(project, path, runtime)
+        .is_ok_and(|m| m.active_is_chapter);
+    BookResolution { chapter, chapters }
 }
 
 #[cfg(test)]
@@ -315,7 +466,19 @@ mod tests {
     #[test]
     fn table_has_the_download_formats_in_menu_order_and_none_hidden() {
         let keys: Vec<_> = PANDOC_FORMATS.iter().map(|f| f.key).collect();
-        assert_eq!(keys, ["docx", "odt", "pptx", "epub", "typst", "typst-pdf"]);
+        assert_eq!(
+            keys,
+            [
+                "docx",
+                "odt",
+                "pptx",
+                "epub",
+                "typst",
+                "typst-pdf",
+                "latex",
+                "latex-pdf"
+            ]
+        );
         let hidden: Vec<_> = PANDOC_FORMATS
             .iter()
             .filter(|f| f.hidden)
@@ -325,16 +488,139 @@ mod tests {
         assert!(PANDOC_FORMATS.iter().all(|f| !f.mime.is_empty()));
     }
 
+    /// Plan 8.5a: `latex-pdf` is a row the native route produces and pandoc.wasm does not.
+    #[test]
+    fn the_latex_pdf_row_is_native_only_and_not_available() {
+        let row = pandoc_format("latex-pdf").expect("row");
+        assert_eq!(
+            (row.label, row.extension, row.mime),
+            ("PDF via LaTeX (.pdf)", "pdf", "application/pdf")
+        );
+        assert!(row.native_only && !row.available && !row.hidden);
+        // The existing rows are unchanged: available, and none native-only.
+        for f in PANDOC_FORMATS
+            .iter()
+            .filter(|f| f.key != "latex-pdf" && f.key != "latex")
+        {
+            assert!(f.available && !f.native_only, "{}", f.key);
+        }
+        let typst_pdf = pandoc_format("typst-pdf").unwrap();
+        assert!(typst_pdf.available && !typst_pdf.native_only);
+    }
+
+    #[test]
+    fn a_native_only_row_is_a_download_only_with_the_host_capability() {
+        assert_eq!(format_class("latex-pdf"), FormatClass::Neither);
+        assert_eq!(format_class_for("latex-pdf", false), FormatClass::Neither);
+        assert_eq!(format_class_for("latex-pdf", true), FormatClass::Download);
+        // The capability changes nothing else.
+        for key in ["docx", "typst-pdf"] {
+            assert_eq!(format_class_for(key, true), FormatClass::Download, "{key}");
+        }
+        for key in ["html", "revealjs"] {
+            assert_eq!(format_class_for(key, true), FormatClass::Preview, "{key}");
+        }
+        for key in ["context", "no-such-format"] {
+            assert_eq!(format_class_for(key, true), FormatClass::Neither, "{key}");
+        }
+    }
+
+    /// Plan 8.9 (D48): the `latex` source row is native-only like `latex-pdf`.
+    #[test]
+    fn the_latex_source_row_is_native_only() {
+        let row = pandoc_format("latex").expect("a latex row");
+        assert!(row.native_only && !row.available && !row.hidden);
+        assert_eq!((row.extension, row.label), ("tex", "LaTeX source (.tex)"));
+        assert_eq!(format_class("latex"), FormatClass::Neither);
+        assert_eq!(format_class_for("latex", false), FormatClass::Neither);
+        assert_eq!(format_class_for("latex", true), FormatClass::Download);
+    }
+
+    #[test]
+    fn the_resolver_classes_latex_pdf_by_capability() {
+        let doc = "---\nformat: pdf\n---\n";
+        let off = resolve_formats(doc, None, None);
+        assert_eq!(
+            (off.formats[0].key.as_str(), off.formats[0].class),
+            ("latex-pdf", FormatClass::Neither)
+        );
+        let on = resolve_formats_with(doc, None, None, true);
+        assert_eq!(
+            (on.formats[0].key.as_str(), on.formats[0].class),
+            ("latex-pdf", FormatClass::Download)
+        );
+        // A TeX source key is a download with the capability (plan 8.9) and `neither` without.
+        let src = resolve_formats_with("---\nformat: latex\n---\n", None, None, true);
+        assert_eq!(
+            (src.formats[0].key.as_str(), src.formats[0].class),
+            ("latex", FormatClass::Download)
+        );
+        let src = resolve_formats("---\nformat: latex\n---\n", None, None);
+        assert_eq!(
+            (src.formats[0].key.as_str(), src.formats[0].class),
+            ("latex", FormatClass::Neither)
+        );
+        // Typst is unchanged.
+        let typst = resolve_formats_with("---\nformat: typst\n---\n", None, None, true);
+        assert_eq!(
+            (typst.formats[0].key.as_str(), typst.formats[0].class),
+            ("typst-pdf", FormatClass::Download)
+        );
+    }
+
+    #[test]
+    fn the_native_only_flag_is_serialized() {
+        let json = serde_json::to_value(pandoc_format("latex-pdf").unwrap()).unwrap();
+        assert_eq!(json["native_only"], true);
+        let json = serde_json::to_value(pandoc_format("docx").unwrap()).unwrap();
+        assert_eq!(json["native_only"], false);
+    }
+
     #[test]
     fn classes_follow_d8() {
         for key in ["docx", "odt", "pptx", "epub", "typst", "typst-pdf"] {
             assert_eq!(format_class(key), FormatClass::Download, "{key}");
         }
-        for key in ["html", "revealjs", "acm-html", "q2-preview"] {
+        for key in ["html", "revealjs", "acm-html", "q2-preview", "dashboard"] {
             assert_eq!(format_class(key), FormatClass::Preview, "{key}");
         }
         for key in ["latex", "opendocument", "no-such-format", "my-docx"] {
+            // `latex` is a native-only row: `neither` without the host capability (plan 8.9).
             assert_eq!(format_class(key), FormatClass::Neither, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_preview_pseudo_format_follows_the_react_rule() {
+        assert_eq!(preview_pseudo_format("html").as_deref(), Some("q2-preview"));
+        assert_eq!(
+            preview_pseudo_format("revealjs").as_deref(),
+            Some("revealjs")
+        );
+        assert_eq!(
+            preview_pseudo_format("q2-slides").as_deref(),
+            Some("q2-slides")
+        );
+        assert_eq!(
+            preview_pseudo_format("dashboard").as_deref(),
+            Some("q2-dashboard")
+        );
+        // The buildable `q2-*` pseudo-formats preview as themselves.
+        for key in [
+            "q2-preview",
+            "q2-debug",
+            "q2-sandboxed-preview",
+            "q2-slides",
+            "q2-dashboard",
+        ] {
+            assert_eq!(preview_pseudo_format(key).as_deref(), Some(key), "{key}");
+        }
+        assert_eq!(preview_pseudo_format("q2-html-render"), None);
+        // A `q2-*` key the pipeline cannot build — a partial key while
+        // typing (`q2-s`) or a misspelling — is `None`, like any unknown
+        // key (bd-luoo7qgu).
+        for key in ["q2-s", "q2-bogus", "typst-pdf", "docx", "acm-html", "latex"] {
+            assert_eq!(preview_pseudo_format(key), None, "{key}");
         }
     }
 
@@ -342,10 +628,26 @@ mod tests {
         r.formats.iter().map(|f| f.key.as_str()).collect()
     }
 
+    /// F8: the requested format (`q2 preview --to`) wins over the document's
+    /// own `format:`, and over a document that names none.
+    #[test]
+    fn the_requested_format_wins_over_the_document() {
+        let r = resolve_formats("---\nformat: html\n---\n", None, Some("typst"));
+        assert_eq!(keys(&r)[0], "typst-pdf", "{r:?}");
+        let r = resolve_formats("# no front matter\n", None, Some("typst"));
+        assert_eq!(keys(&r)[0], "typst-pdf", "{r:?}");
+        let r = resolve_formats("# no front matter\n", None, Some("revealjs"));
+        assert_eq!(keys(&r)[0], "revealjs", "{r:?}");
+        // Not asked: unchanged.
+        let r = resolve_formats("---\nformat: html\n---\n", None, None);
+        assert_eq!(keys(&r)[0], "html");
+    }
+
     #[test]
     fn the_first_key_of_a_format_map_comes_first() {
         let r = resolve_formats(
             "---\nformat:\n  docx: default\n  html: default\n---\n",
+            None,
             None,
         );
         assert_eq!(r.source, FormatSource::Document);
@@ -355,16 +657,16 @@ mod tests {
 
     #[test]
     fn a_string_format_and_no_format() {
-        let r = resolve_formats("---\nformat: pptx\n---\n", None);
+        let r = resolve_formats("---\nformat: pptx\n---\n", None, None);
         assert_eq!(keys(&r), ["pptx"]);
-        let r = resolve_formats("# no front matter\n", None);
+        let r = resolve_formats("# no front matter\n", None, None);
         assert_eq!(r.source, FormatSource::Default);
         assert_eq!(keys(&r), ["html"]);
     }
 
     #[test]
     fn an_unknown_format_is_neither() {
-        let r = resolve_formats("---\nformat: nonsense\n---\n", None);
+        let r = resolve_formats("---\nformat: nonsense\n---\n", None, None);
         assert_eq!(r.formats[0].class, FormatClass::Neither);
     }
 }
@@ -374,7 +676,7 @@ mod output_ext_tests {
     use super::*;
 
     fn first(content: &str) -> ResolvedFormat {
-        resolve_formats(content, None).formats.remove(0)
+        resolve_formats(content, None, None).formats.remove(0)
     }
 
     #[test]
@@ -407,10 +709,132 @@ mod output_ext_tests {
         }
     }
 
+    /// Characterization (plan 1.1): with a project location the project's
+    /// `output-ext` is seen; without one, the document's front matter only.
+    #[test]
+    fn project_output_ext_is_seen_only_with_a_location() {
+        use crate::metadata_layers::test_runtime::MetaRuntime;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("_quarto.yml"),
+            "project:\n  type: default\noutput-ext: typ\n",
+        )
+        .unwrap();
+        let doc = root.join("doc.qmd");
+        let content = "---\nformat: typst\n---\n";
+        std::fs::write(&doc, content).unwrap();
+        let runtime = MetaRuntime::new(None);
+        let project = ProjectContext::discover(&root, &runtime).unwrap();
+        let with = resolve_formats(
+            content,
+            Some(crate::early::DocumentLocation {
+                project: &project,
+                runtime: &runtime,
+                path: &doc,
+            }),
+            None,
+        );
+        assert_eq!(
+            (
+                with.formats[0].key.as_str(),
+                with.formats[0].extension.as_deref()
+            ),
+            ("typst", Some("typ"))
+        );
+        let without = resolve_formats(content, None, None);
+        assert_eq!(without.formats[0].key, "typst-pdf");
+    }
+
+    /// Plan 2.2: a declared TeX format resolves through `TexDispatch`: a PDF build is the
+    /// artifact key `latex-pdf`, a build that stops at the source keeps the writer's key.
+    /// The browser-only host cannot build any of them, so the class stays `Neither`.
     #[test]
     fn a_documents_own_pdf_format_is_neither() {
         let f = first("---\nformat: pdf\n---\n");
-        assert_eq!((f.key.as_str(), f.class), ("pdf", FormatClass::Neither));
+        assert_eq!(
+            (f.key.as_str(), f.class),
+            ("latex-pdf", FormatClass::Neither)
+        );
+    }
+
+    #[test]
+    fn declared_tex_formats_resolve_to_dispatch_keys() {
+        for (yaml, key) in [
+            ("format: pdf", "latex-pdf"),
+            ("format: beamer", "latex-pdf"),
+            ("format: latex", "latex"),
+            ("format: context", "context"),
+            ("format:\n  pdf:\n    output-ext: tex", "latex"),
+            (
+                "format:\n  pdf:\n    pdf-engine: context\n    output-ext: tex",
+                "context",
+            ),
+            ("format:\n  beamer:\n    output-ext: tex", "beamer"),
+            ("format:\n  pdf:\n    pdf-engine: context", "latex-pdf"),
+            // An invalid combination keeps the declared key; the render reports the error.
+            ("format:\n  beamer:\n    pdf-engine: context", "beamer"),
+            ("format:\n  pdf:\n    pdf-engine: nonsense", "pdf"),
+        ] {
+            let f = first(&format!("---\n{yaml}\n---\n"));
+            assert_eq!(
+                (f.key.as_str(), f.class),
+                (key, FormatClass::Neither),
+                "{yaml}"
+            );
+            assert_eq!(f.extension, None, "{yaml}");
+        }
+    }
+
+    /// The hub resolver and the dispatch are one function: over every (format, engine,
+    /// `latex-auto-mk`, `output-ext`) combination the resolver's key is the dispatch's.
+    #[test]
+    fn hub_resolver_and_dispatch_agree() {
+        use crate::tex_dispatch::TexDispatch;
+        let formats = ["pdf", "latex", "beamer", "context"];
+        let engines = [
+            None,
+            Some("xelatex"),
+            Some("context"),
+            Some("tectonic"),
+            Some("nonsense"),
+        ];
+        let auto_mks = [None, Some(false), Some(true)];
+        let exts = [None, Some("pdf"), Some("tex")];
+        let mut checked = 0;
+        for format in formats {
+            for engine in engines {
+                for auto_mk in auto_mks {
+                    for ext in exts {
+                        let mut body = String::new();
+                        if let Some(e) = engine {
+                            body.push_str(&format!("    pdf-engine: {e}\n"));
+                        }
+                        if let Some(a) = auto_mk {
+                            body.push_str(&format!("    latex-auto-mk: {a}\n"));
+                        }
+                        if let Some(x) = ext {
+                            body.push_str(&format!("    output-ext: {x}\n"));
+                        }
+                        let content = if body.is_empty() {
+                            format!("---\nformat: {format}\n---\n")
+                        } else {
+                            format!("---\nformat:\n  {format}:\n{body}---\n")
+                        };
+                        let got = first(&content);
+                        let id = FormatIdentifier::try_from(format).unwrap();
+                        let early = crate::early::resolve(None, &content, Some(format), None);
+                        let want = match TexDispatch::resolve(id, &early) {
+                            Ok(d) => d.artifact_key,
+                            Err(_) => format,
+                        };
+                        assert_eq!(got.key, want, "{content}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 4 * 5 * 3 * 3);
     }
 
     #[test]

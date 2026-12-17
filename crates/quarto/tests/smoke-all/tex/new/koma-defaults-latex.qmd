@@ -1,0 +1,25 @@
+---
+title: KOMA-Script defaults
+format: latex
+_quarto:
+  tests:
+    latex:
+      ensureFileRegexMatches:
+        -
+          - '\\documentclass\[\s*letterpaper,\s*DIV=11,\s*numbers=noendperiod\]\{scrartcl\}'
+          - '\\KOMAoption\{captions\}\{tableheading\}'
+          - '\\KOMAoptions\{parskip=half\}'
+        -
+          - 'figureheading'
+          - '\\documentclass\[[^\]]*\]\{article\}'
+---
+
+KOMA_BODY.
+
+![Figure](img/elephant.jpg){#fig-a}
+
+| a |
+|---|
+| 1 |
+
+: Table {#tbl-a}

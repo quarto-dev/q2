@@ -401,7 +401,7 @@ fn pass1_parse_error_in_sibling_surfaces_alongside_active_render() {
     // Same Q-2-10 quote-mark error as the bd-mwtf test.
     write(
         &project_dir.join("about.qmd"),
-        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages' titles within the next render\n",
+        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages ' titles within the next render\n",
     );
 
     let active = canonical(&project_dir.join("index.qmd"));
@@ -474,7 +474,7 @@ fn pass1_parse_error_on_active_page_carries_diagnostics() {
 
     // Two-file website where `about.qmd` contains an unescaped
     // apostrophe Q2 reads as a Q-2-10 quote-mark error
-    // (`pages'` in `*other* pages' titles`).
+    // (`pages'` in `*other* pages ' titles`).
     write(
         &project_dir.join("_quarto.yml"),
         "project:\n  type: website\nwebsite:\n  sidebar:\n    contents:\n      - index.qmd\n      - about.qmd\n",
@@ -485,7 +485,7 @@ fn pass1_parse_error_on_active_page_carries_diagnostics() {
     );
     write(
         &project_dir.join("about.qmd"),
-        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages' titles within the next render\n",
+        "---\ntitle: About\n---\n\n- Reflect changes to *other* pages ' titles within the next render\n",
     );
 
     let active = canonical(&project_dir.join("about.qmd"));
@@ -683,8 +683,8 @@ fn render_active_page_preview(project_dir: &Path, active: &Path) -> WasmPassTwoO
     // For q2-preview the format is HTML-based with
     // `pipeline_kind = Some("preview")`; that's what the renderer
     // and `AstTransformsStage` dispatch on.
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,
@@ -985,8 +985,8 @@ fn render_to_preview_ast_renderer_with_attribution_surfaces_keys() {
     let vfs_root = project.dir.join(".quarto/project-artifacts");
     let renderer = RenderToPreviewAstRenderer::new(&vfs_root).with_attribution(attribution_json);
 
-    let format =
-        Format::from_format_string("q2-preview").expect("q2-preview is a recognized pseudo-format");
+    let format = Format::resolve("q2-preview", &quarto_core::early::EarlySettings::default())
+        .expect("q2-preview is a recognized pseudo-format");
 
     let mut pipeline = ProjectPipeline::with_renderer(
         &mut project,
