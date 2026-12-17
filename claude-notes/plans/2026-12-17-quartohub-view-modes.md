@@ -2,7 +2,7 @@
 title: 'Semantic view modes for hub-client'
 date: 2026-12-17
 description: 'Separates semantic editor view modes from divider geometry for full-pane Markup and Preview.'
-status: in-progress
+status: done
 ---
 
 ## Overview
@@ -106,8 +106,8 @@ Migrate `q2-demos/component-playground/src/EmbedDemo.tsx`, `ConnectDemo.tsx`, an
 ### Phase 4: Document and verify the change
 
 - [x] Update embed and host documentation to prefer semantic mode and document precedence when both APIs are supplied.
-- [ ] Add a succinct user-facing `hub-client/changelog.md` entry describing full-pane Markup/Preview and stable Split selection.
-- [ ] Follow the repository's hash-based two-commit changelog workflow when committing.
+- [x] Add a succinct user-facing `hub-client/changelog.md` entry describing full-pane Markup/Preview and stable Split selection.
+- [x] Follow the repository's hash-based two-commit changelog workflow when committing.
 - [x] Complete the verification matrix below.
 
 ### Lint repair
