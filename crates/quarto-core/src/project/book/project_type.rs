@@ -21,7 +21,7 @@ use quarto_system_runtime::SystemRuntime;
 use crate::error::Result;
 use crate::format::FormatIdentifier;
 use crate::project::index::ProjectIndex;
-use crate::project::orchestrator::{ProjectType, WebsiteProjectType};
+use crate::project::orchestrator::{PostRenderOutputs, ProjectType, WebsiteProjectType};
 use crate::project::{DocumentInfo, ProjectContext, ProjectKind};
 
 use super::config;
@@ -157,7 +157,7 @@ impl ProjectType for BookProjectType {
         &self,
         project: &ProjectContext,
         index: &ProjectIndex,
-        output_paths: &[std::path::PathBuf],
+        outputs: &PostRenderOutputs<'_>,
         project_artifacts: &crate::artifact::ArtifactStore,
         resolver: &crate::resource_resolver::ResourceResolverContext,
         runtime: &dyn SystemRuntime,
@@ -167,7 +167,7 @@ impl ProjectType for BookProjectType {
             .post_render(
                 project,
                 index,
-                output_paths,
+                outputs,
                 project_artifacts,
                 resolver,
                 runtime,

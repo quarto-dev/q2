@@ -128,13 +128,10 @@ q2 render --strict claude-notes/plans/2026-10-07-my-plan.md
 ```
 
 It reports each problem with a location, and for "unclosed" errors the opening
-delimiter. Rendering a plan also renders the plans listing; in a checkout where
-the other plans have not been rendered yet, the listing reports
-`Error [Q-12-13]: Listing item from plans/<other>.html produced no preview content`
-for each of them and the command exits non-zero (bd-qpnuafn0). If a partial
-render reports only Q-12-13 for other plans whose HTML hasn't been generated,
-run `q2 render --strict claude-notes` from the repository root to verify the
-full site. The errors stop once a full render has given the listing a preview for every plan. `--strict` makes warnings exit non-zero too, which is what CI does:
+delimiter. Rendering a plan also renders the plans listing. If another plan
+was not selected for this render and has no HTML yet, the listing uses its
+static description without warning. `--strict` makes warnings exit non-zero
+too, which is what CI does:
 the test suite (`.github/workflows/test-suite.yml`, Linux leg) runs
 `q2 render --strict claude-notes` with the `q2` it built from the branch, so a
 note that fails to parse or warns fails the PR. `cargo xtask verify` runs the
