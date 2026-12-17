@@ -39,7 +39,8 @@ fn language_then_braces_gets_a_hint_in_both_forms() {
             diag.hints.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
             [
                 "Put the language inside the braces: `{#id .python .cls key=val}` for a code \
-                 block, or `{python #id .cls key=val}` for an executable cell."
+                 block, or `{python #id .cls}` with `#| key: val` at the top of its body for an \
+                 executable cell."
             ],
             "{opening:?}"
         );
