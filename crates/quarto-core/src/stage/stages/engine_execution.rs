@@ -333,25 +333,28 @@ impl PipelineStage for EngineExecutionStage {
         ctx.engine_resolution = Some(resolution.clone());
 
         // Phase 3: drain resolver warnings into ctx.diagnostics. Warning
-        // severity, no `Q-*` codes (matches surrounding engine diagnostics).
+        // severity; only `NoOjsEngine` carries a `Q-*` code.
         // `DocumentProfileStage` never drains — avoids double-reporting a
         // Pass-1-only doc's notes; they surface here when actually rendered.
-        ctx.add_diagnostics(resolution.notes.iter().map(|note| {
-            let msg = match note {
-                crate::engine::ResolutionNote::UnknownOverrideEngine { engine } => format!(
+        ctx.add_diagnostics(resolution.notes.iter().map(|note| match note {
+            crate::engine::ResolutionNote::UnknownOverrideEngine { engine } => {
+                DiagnosticMessage::warning(format!(
                     "engine `{engine}` in this document's claim configuration is not a \
                      registered engine; its claims are ignored"
-                ),
-                crate::engine::ResolutionNote::ConflictingDuplicateEngineConfig { engine } => {
-                    format!(
-                        "engine `{engine}` is given different configuration in more than one \
-                         `engine:` entry; the first entry's configuration wins (with default \
-                         merging, the project's) — use `engine: !prefer [...]` in the document \
-                         to override"
-                    )
-                }
-            };
-            DiagnosticMessage::warning(msg)
+                ))
+            }
+            crate::engine::ResolutionNote::ConflictingDuplicateEngineConfig { engine } => {
+                DiagnosticMessage::warning(format!(
+                    "engine `{engine}` is given different configuration in more than one \
+                     `engine:` entry; the first entry's configuration wins (with default \
+                     merging, the project's) — use `engine: !prefer [...]` in the document \
+                     to override"
+                ))
+            }
+            // The one coded note: its text lives with the other engine diagnostics (Q-18-18).
+            crate::engine::ResolutionNote::NoOjsEngine => {
+                crate::engine::diagnostics::no_ojs_engine_diagnostic()
+            }
         }));
 
         trace_event!(

@@ -601,12 +601,42 @@ pub(crate) fn note_diagnostic(
     }
 }
 
+/// Q-18-18: the document has `{ojs}` cells and no OJS execution engine extension is installed.
+///
+/// A warning: the cells render as code blocks. Deliberately says nothing about where to get an
+/// extension yet.
+pub fn no_ojs_engine_diagnostic() -> DiagnosticMessage {
+    DiagnosticMessageBuilder::warning("No OJS Execution Engine Extension Installed")
+        .with_code("Q-18-18")
+        .problem(
+            "this document has `{ojs}` cells, but no OJS execution engine extension is \
+             installed, so they are shown as code and not run.",
+        )
+        .build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::ExecutionError;
     use quarto_error_reporting::DiagnosticKind;
     use std::path::PathBuf;
+
+    // ── Q-18-18: no OJS execution engine extension ───────────────────────
+
+    #[test]
+    fn no_ojs_engine_diagnostic_is_a_coded_warning_that_names_the_missing_extension() {
+        let diag = no_ojs_engine_diagnostic();
+        assert_eq!(diag.code.as_deref(), Some("Q-18-18"));
+        assert_eq!(diag.kind, DiagnosticKind::Warning);
+        let text =
+            diag.to_text_with_options(None, &quarto_error_reporting::TextRenderOptions::plain());
+        assert!(
+            text.contains("No OJS Execution Engine Extension Installed"),
+            "{text}"
+        );
+        assert!(text.contains("{ojs}"), "{text}");
+    }
 
     // ── RIU-4: the "no source supplies" diagnostic ──────────────────────
 
