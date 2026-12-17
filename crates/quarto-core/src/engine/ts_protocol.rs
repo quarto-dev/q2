@@ -2141,7 +2141,8 @@ mod tests {
             hash_definition: Some(hash_def),
             presented_by: Some(TsPresentedBy::Core),
             dependency_data: Some("jupyter-outputs".to_string()),
-            interleaves_output: false,
+            // Not the default, which is skipped on the wire: set so the fixture pins the key.
+            interleaves_output: true,
         };
         // `TsUnit` has skipped optionals; the fixture instance is the unit with all of them.
         let full_unit = TsUnit {
