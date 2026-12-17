@@ -115,4 +115,6 @@ because SAML SSO blocks the SSH key.
       Pandoc puts after a body head falls on the heading's bottom rule.
       Foot rows now get gt's 90% font size in Typst.
 - [x] `cargo xtask verify --skip-hub-build --skip-hub-tests`: 22,403 passed.
-- [ ] PR (cc `gordonwoodhull`), CI.
+- [x] PR https://github.com/quarto-dev/q2/pull/1645 (cc `gordonwoodhull`); CI green.
+- [x] gt follow-up committed locally (476e616ef), not pushed.
+- [ ] After merge and release (2.0.55?): push gt to rstudio/gt#2188 (ask first); close bd-znmicp5y (ask first).
