@@ -256,6 +256,11 @@ export interface TsRecordInfo {
    *  dependencies (requirejs, jQuery, hoisted libraries) from their MIME types. Honored only
    *  together with `presentedBy: "core"`; omit it for any other engine. */
   dependencyData?: "jupyter-outputs";
+  /** The engine presents a cell's outputs interleaved with its source by default, for a cell
+   *  whose notebook entry carries `output_anchors` (knitr does; Quarto 1's OJS does). Omit it
+   *  for an engine that holds outputs after the source; the author can still set
+   *  `output-interleave` either way. */
+  interleavesOutput?: boolean;
 }
 
 // ==================== Dependencies options ====================

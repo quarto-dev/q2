@@ -85,6 +85,7 @@
         },
         "version": 1
       },
+      "interleavesOutput": true,
       "outputKind": "raw",
       "presentedBy": "core",
       "version": 1
@@ -126,6 +127,7 @@
       },
       "version": 1
     },
+    "interleavesOutput": true,
     "outputKind": "raw",
     "presentedBy": "core",
     "version": 1
