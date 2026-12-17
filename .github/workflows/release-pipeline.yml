@@ -204,7 +204,12 @@ jobs:
   #
   # No job in this pipeline uses rust-cache: its entries were evicted
   # before the next nightly or tag run could restore them, and the ~1 GB
-  # a leg it saved evicted the caches PR runs restore.
+  # a leg it saved evicted the caches PR runs restore. The npm cache is
+  # off for the same reason (`package-manager-cache: false` on every
+  # setup-node): tag runs saved ~170 MiB per platform on the tag's ref,
+  # which nothing else can restore (bd-46ct313y). The cache bought little:
+  # in the v2.0.54 run (49928699620) `npm ci` took 50-93 s in the jobs
+  # that missed and saved, and 66-70 s in the ones that restored.
   web-payloads:
     name: Build web payloads (SPA + trace viewer + docs embed)
     needs: check-inputs
@@ -238,7 +243,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+          package-manager-cache: false
 
       - name: npm ci
         run: npm ci
@@ -424,7 +429,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+          package-manager-cache: false
 
       - name: npm ci
         run: npm ci
@@ -661,7 +666,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
+          package-manager-cache: false
 
       - name: npm ci
         run: npm ci

@@ -238,15 +238,20 @@ jobs:
       # Playwright browsers. The cache key is the resolved Playwright
       # version (browser builds are pinned to it); on a hit the download is
       # skipped, but `--with-deps` still installs the OS libraries, which
-      # live outside the cache.
+      # live outside the cache. Restore and save are split so only main
+      # saves (the Save step below the installs): a PR that missed because
+      # main's entry was evicted used to save its own ~400 MiB copy, which
+      # no other PR can restore and which pushed more of main's entries out
+      # of the 10 GiB budget (bd-46ct313y).
       - name: Get Playwright version
         id: playwright_version
         run: |
           cd hub-client
           echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}-${{ matrix.browser }}
@@ -272,6 +277,16 @@ jobs:
         run: |
           cd hub-client
           npx playwright install --with-deps webkit
+
+      # After both installs, so the chromium leg's entry keeps WebKit as
+      # before. Saving here rather than in a post step also keeps a red
+      # test step later in the job from skipping the save.
+      - name: Save Playwright browsers
+        if: github.ref == 'refs/heads/main' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
 
       # Run E2E tests — custom specs only (smoke-all excluded by testIgnore)
       - name: Run E2E tests
