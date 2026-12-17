@@ -33,6 +33,10 @@ export default defineConfig({
   // full parallelism occasionally destroys the execution context mid-boot).
   // Assertion failures are deterministic and still fail through the retry.
   retries: 1,
+  // CI runners have 4 vCPU (measured), yet 2 workers stays: a probe on 370 specs
+  // (bd-9y9qefnn) showed 3 or 4 workers left the firefox harness step unchanged or
+  // slower (819 s on 2, 1055 s on 3, 814 s on 4), and chromium gained 12-18% only
+  // with one new flaky test per arm.
   workers: process.env.CI ? 2 : undefined,
   reporter: 'html',
 
