@@ -106,7 +106,8 @@ pub fn comment_syntax_for(language: &str) -> CommentSyntax {
         // powershell/bash/stan/octave/awk/gawk/sed/perl/prql/ruby/
         // coffee and every unknown language.
         "scala" | "csharp" | "fsharp" | "cpp" | "cc" | "java" | "groovy" | "kotlin" | "js"
-        | "d3" | "node" | "sass" | "scss" | "go" | "asy" | "dot" | "ojs" | "rust" => ("//", None),
+        | "d3" | "node" | "sass" | "scss" | "go" | "asy" | "dot" | "ojs" | "ojs1" | "ojs2"
+        | "rust" => ("//", None),
         "matlab" | "tikz" => ("%", None),
         // Not in Q1's kLangCommentChars: mermaid's `%%` lives on the
         // language handler (`comment: "%%"` in core/handlers/mermaid.ts)
@@ -379,6 +380,23 @@ mod tests {
             let syn = comment_syntax_for(lang);
             assert_eq!(syn.prefix, prefix, "prefix for {lang}");
             assert_eq!(syn.suffix, None, "suffix for {lang}");
+        }
+    }
+
+    /// The OJS extension's languages (`ojs1` for Observable 1.0 syntax, `ojs2` for 2.0) take
+    /// `//|` option lines, as `ojs` does; an unknown language would default to `#|`.
+    #[test]
+    fn ojs_extension_languages_use_slash_slash_options() {
+        for lang in ["ojs", "ojs1", "ojs2"] {
+            let syntax = comment_syntax_for(lang);
+            assert!(
+                option_content_ranges("//| echo: false\n", &syntax).is_some(),
+                "`//|` must be an option line under `{lang}`"
+            );
+            assert!(
+                option_content_ranges("#| echo: false\n", &syntax).is_none(),
+                "`#|` must not be an option line under `{lang}`"
+            );
         }
     }
 

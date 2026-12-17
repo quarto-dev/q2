@@ -587,6 +587,13 @@ pub struct TsRecordInfo {
     /// `presented_by` acknowledgement. Absent from an older engine: no handling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependency_data: Option<String>,
+    /// Whether the engine presents a cell's outputs interleaved with its source by default, for
+    /// a cell whose notebook entry carries `output_anchors` (knitr does; Quarto 1's OJS does).
+    /// Absent means `false`: outputs follow the source, unless the author sets
+    /// `output-interleave`. Core stores it on the engine's entry (`interleaves_output`), where
+    /// the presenter reads it. Added for engines whose output is one result per expression.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interleaves_output: bool,
 }
 
 fn is_default_coverage(c: &TsCoverage) -> bool {
@@ -1928,6 +1935,7 @@ mod tests {
                 hash_definition: None,
                 presented_by: None,
                 dependency_data: None,
+                interleaves_output: false,
             }),
             ..Default::default()
         };
@@ -1955,6 +1963,7 @@ mod tests {
             hash_definition: Some(def.clone()),
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
         };
         let v = serde_json::to_value(&info).unwrap();
         assert_eq!(v["hashDefinition"]["presentationCellOptions"][0], "echo");
@@ -1970,6 +1979,21 @@ mod tests {
             bare.hash_definition_or_conservative("marimo"),
             HashDefinition::conservative("marimo")
         );
+    }
+
+    #[test]
+    fn record_info_interleaves_output_is_optional_and_roundtrips() {
+        // An engine that predates the field, or does not interleave, leaves it out.
+        let old: TsRecordInfo = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        assert!(!old.interleaves_output);
+        let v = serde_json::to_value(&old).unwrap();
+        assert!(v.get("interleavesOutput").is_none(), "{v}");
+        // An engine that interleaves by default (Quarto 1 parity for OJS) says so.
+        let yes: TsRecordInfo =
+            serde_json::from_str(r#"{"version":1,"interleavesOutput":true}"#).unwrap();
+        assert!(yes.interleaves_output);
+        let v = serde_json::to_value(&yes).unwrap();
+        assert_eq!(v["interleavesOutput"], true);
     }
 
     #[test]
@@ -2117,6 +2141,7 @@ mod tests {
             hash_definition: Some(hash_def),
             presented_by: Some(TsPresentedBy::Core),
             dependency_data: Some("jupyter-outputs".to_string()),
+            interleaves_output: false,
         };
         // `TsUnit` has skipped optionals; the fixture instance is the unit with all of them.
         let full_unit = TsUnit {

@@ -593,6 +593,7 @@ fn build_record(
             can_freeze,
             owned_languages: ctx.owned_languages.clone(),
             document_metadata: ctx.document_metadata_json(),
+            interleaves_output: info.interleaves_output,
             ..Default::default()
         })
         .map_err(build)?;
@@ -1055,6 +1056,7 @@ z = 3
             hash_definition: Some(def.clone()),
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         assert_eq!(record.engine.hash_definition, def);
@@ -1076,6 +1078,7 @@ z = 3
             hash_definition: None,
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         let ids: Vec<_> = record
@@ -1127,6 +1130,7 @@ z = 3
             hash_definition: Some(def),
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
         }
     }
 
@@ -1352,6 +1356,7 @@ fenced = 1
             hash_definition: None,
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
         }
     }
 
@@ -1975,6 +1980,29 @@ fenced = 1
         assert!(!offers_presentation(&ctx));
         let result = run_julia(&ctx, julia_nb());
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    }
+
+    #[test]
+    fn an_engine_that_interleaves_by_default_says_so_on_its_record_info() {
+        let ctx = ctx_for(JDOC, &["julia"], true);
+        let build = |interleaves: bool| {
+            let mut info = positional();
+            info.interleaves_output = interleaves;
+            let mut result = ExecuteResult::default();
+            attach_record(
+                "julia",
+                JDOC,
+                &ctx,
+                false,
+                Some(notebook(julia_nb())),
+                Some(info),
+                &mut result,
+            );
+            result.record.unwrap().engine.interleaves_output
+        };
+        // Absent is false: every engine holds outputs after the source unless it declares otherwise.
+        assert!(!build(false));
+        assert!(build(true));
     }
 
     #[test]

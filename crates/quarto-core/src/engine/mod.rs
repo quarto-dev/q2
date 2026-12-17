@@ -193,14 +193,14 @@ pub(crate) fn knitr_claims(language: &str) -> LanguageClaim {
     }
 }
 
-/// Languages that Quarto handles downstream via cell handlers (ojs, mermaid, dot).
+/// Languages that Quarto handles downstream via cell handlers (mermaid, dot). `ojs` is not here: an engine can claim it.
 ///
 /// Engines must **leave these blocks unchanged** in their output — they are
 /// pass-through cell handlers, not languages the engine executes. This is an
 /// instruction to engines, not documentation: when q2 grows real cell-handler
 /// support, this constant migrates to a registry. Single source of truth until
 /// then.
-pub const HANDLED_LANGUAGES: &[&str] = &["ojs", "mermaid", "dot"];
+pub const HANDLED_LANGUAGES: &[&str] = &["mermaid", "dot"];
 
 /// Default per-request timeout for engine execution (5 minutes).
 ///
@@ -408,11 +408,11 @@ mod tests {
         assert!(!detected.requires_runtime());
     }
 
-    /// Pin the contract: HANDLED_LANGUAGES must be exactly ["ojs", "mermaid", "dot"].
+    /// Pin the contract: HANDLED_LANGUAGES must be exactly ["mermaid", "dot"].
     /// All three knitr sites read from this constant; any accidental change here
     /// would silently alter the leave-alone set sent to the R subprocess.
     #[test]
     fn test_handled_languages_constant() {
-        assert_eq!(HANDLED_LANGUAGES, &["ojs", "mermaid", "dot"]);
+        assert_eq!(HANDLED_LANGUAGES, &["mermaid", "dot"]);
     }
 }

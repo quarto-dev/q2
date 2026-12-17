@@ -135,7 +135,7 @@ fn walk_block_for_langs(
     match block {
         Block::CodeBlock(_) => {
             if let Some(lang) = super::cell_lang::engine_cell_lang(block) {
-                // Skip HANDLED_LANGUAGES (ojs, mermaid, dot — cell handlers).
+                // Skip HANDLED_LANGUAGES (mermaid, dot — cell handlers).
                 if HANDLED_LANGUAGES.contains(&lang) {
                     return;
                 }
@@ -246,7 +246,7 @@ fn walk_block_for_langs(
 ///
 /// Executable cells only — braced `{lang}` fences. Plain highlight
 /// fences (``` ```r ```) are skipped by `engine_cell_lang`. `HANDLED_LANGUAGES`
-/// (ojs/mermaid/dot) are excluded. An empty result means no computational
+/// (mermaid/dot) are excluded. An empty result means no computational
 /// languages → markdown passthrough.
 fn computational_languages(ast: &Pandoc) -> Vec<(String, Option<String>)> {
     let mut seen_order: Vec<String> = Vec::new();
@@ -1660,23 +1660,35 @@ mod tests {
         assert!(res.ownership.is_empty());
     }
 
-    /// HANDLED_LANGUAGES are excluded from computation (ojs, mermaid, dot).
+    /// HANDLED_LANGUAGES are excluded from computation (mermaid, dot).
     #[test]
     fn test_handled_languages_excluded() {
         let registry = mock_registry(vec![mock_knitr(), mock_jupyter()]);
-        // A doc with only ojs/mermaid/dot cells (all HANDLED_LANGUAGES).
-        let ast = ast_with_blocks(vec![
-            engine_cell("ojs"),
-            engine_cell("mermaid"),
-            engine_cell("dot"),
-        ]);
+        // A doc with only mermaid/dot cells (all HANDLED_LANGUAGES).
+        let ast = ast_with_blocks(vec![engine_cell("mermaid"), engine_cell("dot")]);
         let meta = empty_meta();
 
         let res = resolve_engines(&meta, &ast, &registry, None);
 
         assert!(
             res.sequence.is_empty(),
-            "ojs/mermaid/dot are cell handlers, not computational languages"
+            "mermaid/dot are cell handlers, not computational languages"
+        );
+    }
+
+    /// `ojs` is claimable like any language: an engine (an extension) can own it, so it is not
+    /// in HANDLED_LANGUAGES and a document of only `{ojs}` cells resolves to an engine.
+    #[test]
+    fn test_ojs_is_an_ordinary_language_an_engine_can_claim() {
+        let registry = mock_registry(vec![mock_knitr(), mock_jupyter()]);
+        let ast = ast_with_blocks(vec![engine_cell("ojs")]);
+        let meta = empty_meta();
+
+        let res = resolve_engines(&meta, &ast, &registry, None);
+
+        assert!(
+            !res.sequence.is_empty(),
+            "ojs is scanned like any language, so an engine can claim it"
         );
     }
 
@@ -1700,7 +1712,6 @@ mod tests {
 
         let knitr_handled = res.handled_languages_for("knitr");
         // knitr's leave-alone set: HANDLED_LANGUAGES + languages NOT owned by knitr.
-        assert!(knitr_handled.contains(&"ojs".to_string()));
         assert!(knitr_handled.contains(&"mermaid".to_string()));
         assert!(knitr_handled.contains(&"dot".to_string()));
         assert!(
