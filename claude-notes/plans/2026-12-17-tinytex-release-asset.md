@@ -114,7 +114,9 @@ tree is never one a test has mutated.
 Order on every run:
 
 1. Restore the Actions cache (unchanged, the fast path).
-2. On a miss, `fetch-asset.sh`: download the asset and its `.sha256` with
+2. On a miss on Linux or macOS, `fetch-asset.sh` (Windows has no asset, so a
+   Windows miss goes straight to the CTAN install, without a warning): download
+   the asset and its `.sha256` with
    `gh release download` (public repo, the job token), verify the checksum, and
    extract into a staging directory next to the live one, never into it. Run the
    same smoke check on the staged tree and check that the repository it records
@@ -207,7 +209,7 @@ decide whether dropping the two entries (342 MiB) is worth the extra download.
   `.github/actions/setup-tex/**` today), so a change confined to the extracted
   action still runs the TeX render spec
 - [ ] `fetch-asset.sh` and its wiring between cache restore and CTAN install,
-  with the warning on fall-through
+  with the warning on fall-through, and the step skipped on Windows
 - [ ] A way to skip the cache restore for one dispatch (a workflow input), so
   Phase 4 can force the asset path
 
