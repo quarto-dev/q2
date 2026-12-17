@@ -238,3 +238,30 @@ fn typst_request_dir_render_finds_project_bibliography_and_csl_from_subdir() {
         &["refs/references.bib", "refs/style.csl"],
     );
 }
+
+/// GH #1627: a document in a subdirectory, no `output-dir`, with a
+/// front-matter `bibliography:` beside it. The `.typ` sits in `sub/`, and
+/// `typst compile --root <project>` must find the file there: the `.typ`
+/// spells it root-relative (`/sub/refs.bib`), not project-relative
+/// (`sub/refs.bib`, which Typst read as `sub/sub/refs.bib`).
+#[test]
+fn typst_render_finds_front_matter_bibliography_from_subdir() {
+    let (_temp, project_dir, summary) = render_project(|dir| {
+        write(&dir.join("_quarto.yml"), "project:\n  type: default\n");
+        write(
+            &dir.join("sub/doc.qmd"),
+            "---\nformat:\n  typst:\n    keep-typ: true\nbibliography: refs.bib\n---\n\n[@a]\n",
+        );
+        write(&dir.join("sub/refs.bib"), BIB);
+    });
+    assert_compiled_pdf(&summary);
+    assert_eq!(
+        summary.outputs[0].output_path,
+        project_dir.join("sub/doc.pdf")
+    );
+    let typ = std::fs::read_to_string(project_dir.join("sub/doc.typ")).unwrap();
+    assert!(
+        typ.contains(r#"#bibliography(("/sub/refs.bib"))"#),
+        "expected a root-relative bibliography path in the .typ"
+    );
+}
