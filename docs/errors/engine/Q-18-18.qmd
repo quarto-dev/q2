@@ -1,6 +1,6 @@
 ---
 title: "No OJS Execution Engine Extension Installed"
-description: "The document has {ojs} cells, but no installed engine extension executes OJS."
+description: !str "The document has {ojs} cells, but no installed engine extension executes OJS."
 code: Q-18-18
 subsystem: engine
 status: stub
