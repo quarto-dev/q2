@@ -642,9 +642,11 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
         }
     };
     let (default_key, requested_artifact) = render_format_and_target(&job.format_key);
-    let extension_typst = (job.format_key == TYPST_PDF_KEY)
-        .then(|| typst_render_format(project, &active, job.content.as_deref(), runtime.as_ref()))
-        .flatten();
+    let extension_typst = if job.format_key == TYPST_PDF_KEY {
+        typst_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
+    } else {
+        None
+    };
     let base_key: &str = if let Some(key) = extension_typst.as_deref() {
         key
     } else if is_tex {
