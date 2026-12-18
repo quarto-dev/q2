@@ -1,0 +1,33 @@
+---
+title: "Extension not installed or failed to load"
+description: "A format names an extension that Quarto cannot use, either because it is not installed or because it failed to load."
+code: Q-16-14
+subsystem: extension
+status: stub
+since: "99.9.9"
+categories:
+  - extension
+---
+
+# `Q-16-14` — Extension not installed or failed to load
+
+> A format names an extension that Quarto cannot use, either because it is not installed or because it failed to load.
+
+## What this means
+
+A `format` value such as `acme-html` or `acme-pdf` selects a format that an extension provides. Quarto looked for the extension and could not use it. The message says which of two cases applies.
+
+**Not installed.** Quarto found no extension with that name. The message reads `Unable to read the extension '<name>'`, followed by a reminder to check the id and the installation.
+
+**Failed to load.** The extension is installed, but reading its `_extension.yml` failed. The message says so and points at the [`Q-16-1`](Q-16-1.qmd) diagnostic that describes the cause.
+
+## How to fix
+
+- Check the spelling of the extension name in `format:`.
+- Install the extension, for example with `quarto add <owner>/<repo>`, so that it is in the `_extensions` directory of your project.
+- If the extension is installed but failed to load, fix the problem that [`Q-16-1`](Q-16-1.qmd) reports.
+
+## Related errors
+
+- [`Q-16-1`](Q-16-1.qmd): an extension failed to load.
+- [`Q-16-15`](Q-16-15.qmd): the extension is installed but does not provide the format.

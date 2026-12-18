@@ -1,0 +1,26 @@
+---
+title: "Typst package analysis failed"
+description: "Quarto could not work out which Typst packages your sources use, so it copied all of them."
+code: Q-21-7
+subsystem: typst
+status: stub
+since: "99.9.9"
+categories:
+  - typst
+---
+
+# `Q-21-7` — Typst package analysis failed
+
+> Quarto could not work out which Typst packages your sources use, so it copied all of them.
+
+## What this means
+
+Typst output can depend on packages that an extension ships. Quarto analyzes the sources to copy only the packages they import. That analysis failed, so Quarto copied every package from the sources instead. The output is correct but may include packages the document does not use.
+
+## How to fix
+
+Check the message for the cause, usually a `.typ` file that does not parse. Fix that file, and the warning goes away.
+
+## Related errors
+
+- [`Q-21-8`](Q-21-8.qmd): a format resource was not copied.

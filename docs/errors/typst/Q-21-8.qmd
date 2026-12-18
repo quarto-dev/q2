@@ -1,0 +1,27 @@
+---
+title: "Typst format resource not copied"
+description: "A file next to the Typst output has the same name as an extension's resource but different content, so Quarto left it alone."
+code: Q-21-8
+subsystem: typst
+status: stub
+since: "99.9.9"
+categories:
+  - typst
+---
+
+# `Q-21-8` — Typst format resource not copied
+
+> A file next to the Typst output has the same name as an extension's resource but different content, so Quarto left it alone.
+
+## What this means
+
+An extension's Typst format ships resource files, such as templates or images, that Quarto copies next to the generated `.typ` file. A file with the same name already exists there and differs from the extension's copy. Quarto does not overwrite it, so the output uses your file.
+
+## How to fix
+
+- If you want the extension's file, delete or rename yours and render again.
+- If you want to keep yours, no action is needed. Rename it to silence the warning.
+
+## Related errors
+
+- [`Q-21-7`](Q-21-7.qmd): Typst package analysis failed.

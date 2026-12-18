@@ -1399,6 +1399,48 @@
     "docs_url": "https://quarto.org/docs/errors/extension/Q-16-13",
     "since_version": "99.9.9"
   },
+  "Q-16-14": {
+    "subsystem": "extension",
+    "title": "Extension Not Installed Or Failed To Load",
+    "message_template": "The `format` names an extension that is not installed (`Unable to read the extension '<name>'. Please ensure that you provided the correct id and that the extension is installed.`), or the extension is installed but failed to load; in that case see the Q-16-1 message for the cause.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-14",
+    "since_version": "99.9.9"
+  },
+  "Q-16-15": {
+    "subsystem": "extension",
+    "title": "Extension Does Not Provide The Format",
+    "message_template": "The extension is installed but its `contributes.formats` does not include the requested format key. The message names the extension and the formats it offers, and the bare base format renders instead.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-15",
+    "since_version": "99.9.9"
+  },
+  "Q-16-16": {
+    "subsystem": "extension",
+    "title": "Format Resource Not Found",
+    "message_template": "A file listed in `format-resources` does not exist (`The referenced format resource '<file>' does not exist.`).",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-16",
+    "since_version": "99.9.9"
+  },
+  "Q-16-17": {
+    "subsystem": "extension",
+    "title": "Format Resources Not Applied",
+    "message_template": "`format-resources` is set on a route that cannot apply it: Pandoc-built TeX output, or a non-TeX format other than Typst. The listed files are ignored.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-17",
+    "since_version": "99.9.9"
+  },
+  "Q-16-18": {
+    "subsystem": "extension",
+    "title": "Reveal.js Plugins Not Applied",
+    "message_template": "The selected format lists `revealjs-plugins`, which Quarto cannot apply yet. The message names the extension and the plugins; they are ignored.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-18",
+    "since_version": "99.9.9"
+  },
+  "Q-16-19": {
+    "subsystem": "extension",
+    "title": "Custom Writer Formats Not Supported",
+    "message_template": "The format uses a custom Lua writer (`writer: <file>.lua`), which is not supported yet. The message names the extension and the format key.",
+    "docs_url": "https://quarto.org/docs/errors/extension/Q-16-19",
+    "since_version": "99.9.9"
+  },
   "Q-16-2": {
     "subsystem": "extension",
     "title": "Shortcode Script Load Failure",
@@ -2272,6 +2314,20 @@
     "title": "Inline Reference Ignored By Typst",
     "message_template": "A citation's key is defined both in the front-matter `references:` list and in a `bibliography:` file. Typst's own bibliography reads only the `bibliography:` files, so it uses that file's entry and ignores the inline one. Remove one of the two entries, or set `citeproc: true` to format citations with citeproc.",
     "docs_url": "https://quarto.org/docs/errors/typst/Q-21-6",
+    "since_version": "99.9.9"
+  },
+  "Q-21-7": {
+    "subsystem": "typst",
+    "title": "Typst Package Analysis Failed",
+    "message_template": "Analyzing which Typst packages the sources import failed, so every package from the sources was copied instead of only the ones used.",
+    "docs_url": "https://quarto.org/docs/errors/typst/Q-21-7",
+    "since_version": "99.9.9"
+  },
+  "Q-21-8": {
+    "subsystem": "typst",
+    "title": "Typst Format Resource Not Copied",
+    "message_template": "A file with the same name already exists beside the generated `.typ` and differs from the extension's copy, so the extension's copy was not used and the existing file was left alone.",
+    "docs_url": "https://quarto.org/docs/errors/typst/Q-21-8",
     "since_version": "99.9.9"
   },
   "Q-22-1": {

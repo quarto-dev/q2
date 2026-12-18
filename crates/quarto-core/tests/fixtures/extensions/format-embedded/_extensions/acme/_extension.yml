@@ -1,0 +1,8 @@
+title: Acme
+contributes:
+  formats:
+    html:
+      filters:
+        - quarto-ext/fancy
+      shortcodes:
+        - quarto-ext/fancy

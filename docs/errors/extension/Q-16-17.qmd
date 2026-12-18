@@ -1,0 +1,27 @@
+---
+title: "Format resources not applied"
+description: "`format-resources` is set for an output that cannot use it, so the files are ignored."
+code: Q-16-17
+subsystem: extension
+status: stub
+since: "99.9.9"
+categories:
+  - extension
+---
+
+# `Q-16-17` — Format resources not applied
+
+> `format-resources` is set for an output that cannot use it, so the files are ignored.
+
+## What this means
+
+`format-resources` lists files to copy next to the output. Quarto applies it for Typst output. It cannot apply it for output that Pandoc builds directly as TeX, or for formats other than Typst. Quarto ignores the listed files and warns you.
+
+## How to fix
+
+- Remove `format-resources` from formats that cannot use it.
+- For Typst output, set it under the Typst format.
+
+## Related errors
+
+- [`Q-16-16`](Q-16-16.qmd): a listed format resource does not exist.
