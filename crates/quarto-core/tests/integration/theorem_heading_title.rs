@@ -92,11 +92,29 @@ number-sections: true
         "{label}: the leading headings must not become sections:
 {heading}"
     );
+    assert!(
+        heading.contains(THEOREM_TITLE),
+        "{label}: expected the theorem title {THEOREM_TITLE}:
+{heading}"
+    );
+    // The proof's title is only checked for presence: how q2 renders a
+    // proof title still differs from Quarto 1 (#1474), for the heading and
+    // the name= form alike.
+    assert!(
+        heading.contains("Of the claim"),
+        "{label}: the proof heading text must be kept as its title:
+{heading}"
+    );
     assert_eq!(
         heading, named,
         "{label}: heading form differs from name= form"
     );
 }
+
+/// The title Quarto 1 renders for the theorem, with or without numbered
+/// sections.
+const THEOREM_TITLE: &str =
+    "<span class=\"theorem-title\"><strong>Theorem 1 (Pythagoras)</strong></span>";
 
 #[test]
 fn html_leading_heading_is_title() {
@@ -108,7 +126,32 @@ fn html_leading_heading_is_title_with_number_sections() {
     check("html", true);
 }
 
+/// Revealjs already took the heading as the title before this fix (slide
+/// construction only splits top-level blocks); this guards that.
 #[test]
 fn revealjs_leading_heading_is_title() {
     check("revealjs", false);
+}
+
+/// Quarto 1 takes a leading heading of any level as the title, not only `##`.
+#[test]
+fn html_leading_level3_heading_is_title() {
+    let html = normalized_body(&render(
+        "::: {#thm-a}
+### Pythagoras
+$a^2 + b^2 = c^2$.
+:::
+",
+        "html",
+    ));
+    assert!(
+        !html.contains("<h3"),
+        "the leading heading must become the title, not <h3>:
+{html}"
+    );
+    assert!(
+        html.contains(THEOREM_TITLE),
+        "expected the theorem title {THEOREM_TITLE}:
+{html}"
+    );
 }
