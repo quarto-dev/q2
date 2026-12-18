@@ -65,10 +65,14 @@ jobs:
     if: github.repository == 'quarto-dev/q2'
 
     # One parallel leg per browser, so adding Firefox does not lengthen the
-    # Chromium run. Firefox is non-gating (job-level continue-on-error) while
-    # it is new: a red Firefox leg is reported but does not fail the workflow.
-    # Remove that line, and add `Hub-Client E2E Tests (firefox)` to the
-    # required checks, once Firefox has proven stable.
+    # Chromium run. Firefox is non-gating while it is new: job-level
+    # continue-on-error here and on the firefox-harness-build and
+    # firefox-harness jobs below, so a red Firefox job is reported but does
+    # not fail the workflow. `main` has no required status checks; making
+    # Firefox gating means deleting those three continue-on-error lines, so a
+    # red Firefox job fails the workflow (and, on main, files a red-main
+    # issue). The Firefox harness specs run in those two jobs, as two shards
+    # (bd-jwxyumy8); this leg runs Firefox E2E and smoke-all only.
     strategy:
       fail-fast: false
       matrix:
@@ -354,8 +358,10 @@ jobs:
       # axe scans, forced-colors, reduced-motion, viewport reflow. No hub
       # server needed — the config serves the VITE_E2E=1 dist built above
       # via `vite preview` (VITE_E2E admits the #/dev routes in a
-      # production bundle).
+      # production bundle). Chromium only: Firefox runs these specs as two
+      # shards in the firefox-harness jobs below.
       - name: Run harness tests
+        if: matrix.browser == 'chromium'
         run: |
           cd hub-client
           npx playwright test --config playwright.harness.config.ts --project=${{ matrix.browser }}
@@ -426,7 +432,9 @@ jobs:
         run: npm test -w ts-packages/sync-test-harness
 
       # Upload test artifacts on failure. Firefox reports are also kept when
-      # green (Firefox is non-gating, so a triage run wants the traces).
+      # green (Firefox is non-gating, so a triage run wants the traces); the
+      # Firefox one holds E2E or smoke-all, the harness reports are uploaded
+      # by the firefox-harness jobs.
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
         if: failure() || (matrix.browser == 'firefox' && !cancelled())
@@ -434,4 +442,313 @@ jobs:
           name: playwright-report-${{ matrix.browser }}
           path: hub-client/playwright-report/
           retention-days: 7
+          if-no-files-found: ignore
+
+  # Firefox harness specs, sharded (bd-jwxyumy8; design in
+  # claude-notes/plans/2026-12-18-firefox-harness-sharding.md). Firefox needs
+  # about twice Chromium's time per harness spec, which made the Firefox leg
+  # the last job of most runs. One build job makes what the specs need (the
+  # VITE_E2E=1 dist and quarto-output-extract) and lists the tests; two
+  # shard jobs download that build and run only Playwright.
+  #
+  # Coverage checks (scripts/playwright-shards.mjs) keep the split from
+  # losing a test silently: the build job checks that the shard listings
+  # partition the unsharded listing; each shard checks that the build is this
+  # run's and commit's, and that the tests it ran equal its listing. A missing
+  # build fails the shard at the download (by name), never skips it.
+  #
+  # Non-gating like the Firefox leg (continue-on-error on both jobs).
+  firefox-harness-build:
+    name: Hub-Client E2E Tests (firefox harness build${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})
+    if: github.repository == 'quarto-dev/q2'
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
+    env:
+      BINARYEN_VERSION: 132.0.0
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+
+      - name: Restore hub-client WASM
+        id: wasm
+        uses: ./.github/actions/hub-client-wasm/restore
+        with:
+          binaryen-version: ${{ env.BINARYEN_VERSION }}
+
+      # Needed for quarto-output-extract even when the WASM is restored. No
+      # rust-cache: a new job id would add a cache entry, and the 10 GB
+      # budget is already tight (bd-46ct313y). The WASM crate builds into its
+      # own target/, which the e2e-tests rust-cache does not cover either.
+      - name: Set up pinned Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Test the shard coverage checks
+        run: node --test scripts/playwright-shards.test.mjs
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # The WASM on a cache miss: the same steps as in e2e-tests.
+      - name: Set up Clang
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: egor-tensin/setup-clang@v2
+        with:
+          version: latest
+
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        if: steps.wasm.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/, ""); print; exit}' Cargo.lock)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        if: steps.wasm.outputs.cache-hit != 'true'
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+
+      - name: Set up tree-sitter CLI (Linux)
+        if: steps.wasm.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
+          gunzip tree-sitter-linux-x86.gz
+          chmod +x tree-sitter-linux-x86
+          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+
+      - name: Set up tree-sitter CLI (Windows)
+        if: steps.wasm.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        run: |
+          curl -fsSL -o ts.gz https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-windows-x64.gz
+          mkdir -p "$RUNNER_TEMP/tree-sitter"
+          gunzip -c ts.gz > "$RUNNER_TEMP/tree-sitter/tree-sitter.exe"
+          echo "$RUNNER_TEMP/tree-sitter" >> "$GITHUB_PATH"
+
+      - name: Install binaryen (wasm-opt)
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: npm install -g binaryen@${{ env.BINARYEN_VERSION }}
+
+      - name: Build WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          cd hub-client
+          npm run build:wasm
+
+      # On a miss this job races the two e2e-tests legs to save the same key;
+      # the losers log "Unable to reserve cache" and stay green.
+      - name: Save hub-client WASM
+        if: steps.wasm.outputs.cache-hit != 'true'
+        uses: ./.github/actions/hub-client-wasm/save
+        with:
+          key: ${{ steps.wasm.outputs.key }}
+
+      # Before the hub-client build, as in e2e-tests: Vite copies public/ into
+      # dist/, and the pandoc-*.harness.spec.ts specs need pandoc.wasm.gz there.
+      - name: Cache pandoc.wasm and typst assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/pandoc-wasm
+            .cache/typst-assets
+          key: pandoc-wasm-${{ hashFiles('resources/pandoc-wasm.json', 'resources/typst-wasm.json') }}
+
+      - name: Fetch pandoc.wasm
+        run: node scripts/fetch-pandoc-wasm.mjs --require
+
+      # Identical to the e2e-tests step of the same name (see the comments
+      # there), so the shards test the dist the Chromium harness tests.
+      - name: Build TypeScript packages (ts-packages + hub-client)
+        env:
+          VITE_E2E: '1'
+          VITE_DEFAULT_SYNC_SERVER: '/ws'
+          MSYS2_ENV_CONV_EXCL: VITE_DEFAULT_SYNC_SERVER
+          VITE_Q2_SANDBOXED_PREVIEW_URL: 'q2-sandboxed-preview/index.html'
+        run: |
+          for pkg in ts-packages/*/; do
+            if [ -f "$pkg/package.json" ]; then
+              npm run build --workspace "$pkg" --if-present
+            fi
+          done
+          npm run build:sandboxed --workspace hub-client --if-present
+          npm run build --workspace hub-client --if-present
+
+      # pandoc-parity and pandoc-formats throw in CI without it; either shard
+      # may get them, so both get the binary.
+      - name: Build quarto-output-extract
+        run: cargo build -p quarto-output-extract
+
+      - name: Get Playwright version
+        id: playwright_version
+        run: |
+          cd hub-client
+          echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      # `--list` starts no browser and no web server. The shard count (2)
+      # must match the firefox-harness matrix; a mismatch fails the shards'
+      # executed-equals-listed check rather than passing.
+      - name: List the Firefox harness tests
+        run: |
+          mkdir -p harness-list
+          cd hub-client
+          npx playwright test --config playwright.harness.config.ts --project=firefox \
+            --list --reporter=json > ../harness-list/full.json
+          for i in 1 2; do
+            npx playwright test --config playwright.harness.config.ts --project=firefox \
+              --list --reporter=json --shard="$i/2" > "../harness-list/shard-$i.json"
+          done
+
+      # A tar keeps the extractor's executable bit. build-info.json ties the
+      # build to this run and commit; each shard checks it.
+      - name: Pack the build for the shards
+        env:
+          WASM_KEY: ${{ steps.wasm.outputs.key }}
+          PLAYWRIGHT_VERSION: ${{ steps.playwright_version.outputs.version }}
+        run: |
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          node -e '
+            const e = process.env;
+            const info = { sha: e.GITHUB_SHA, runId: e.GITHUB_RUN_ID, runAttempt: e.GITHUB_RUN_ATTEMPT,
+              wasmKey: e.WASM_KEY, playwright: e.PLAYWRIGHT_VERSION, os: e.RUNNER_OS };
+            require("node:fs").writeFileSync("build-info.json", JSON.stringify(info, null, 2) + "\n");
+          '
+          cat build-info.json
+          tar -cf firefox-harness-build.tar build-info.json harness-list hub-client/dist \
+            "target/debug/quarto-output-extract$exe"
+
+      - name: Upload the build for the shards
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-harness-build-${{ matrix.os }}
+          path: firefox-harness-build.tar
+          retention-days: 1
+          # A re-run of this job replaces its earlier attempt's build.
+          overwrite: true
+          if-no-files-found: error
+
+      # After the upload on purpose: a wrong partition turns this job red,
+      # while each shard still runs and checks its own tests against its
+      # listing, so one run shows both signals.
+      - name: Check the shards partition the harness tests
+        run: |
+          node scripts/playwright-shards.mjs check-partition --project firefox \
+            --full harness-list/full.json harness-list/shard-1.json harness-list/shard-2.json
+
+  firefox-harness:
+    name: Hub-Client E2E Tests (firefox harness ${{ matrix.shard }}/2${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})
+    needs: firefox-harness-build
+    # Not skipped when the build job fails: the download below then fails by
+    # name, so a missing build shows as a red shard, not a skipped one.
+    if: ${{ !cancelled() && github.repository == 'quarto-dev/q2' }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    defaults:
+      run:
+        shell: ${{ contains(matrix.os, 'windows') && 'bash' || 'bash -e {0}' }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/ms-playwright-browsers
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # This run's build only: without run-id, download-artifact reads the
+      # current run, and it fails when the named artifact is absent. The
+      # artifact lives one day, so re-running a shard later than that fails
+      # here too; re-run the whole workflow then.
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: firefox-harness-build-${{ matrix.os }}
+
+      - name: Get Playwright version
+        id: playwright_version
+        run: |
+          cd hub-client
+          echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Unpack the build and check it is this run's and commit's
+        run: |
+          tar -xf firefox-harness-build.tar
+          node scripts/playwright-shards.mjs check-build build-info.json --sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --playwright "${{ steps.playwright_version.outputs.version }}"
+          test -f hub-client/dist/index.html
+          test -f "harness-list/shard-${{ matrix.shard }}.json"
+
+      # Restore only, with the Firefox leg's key; that leg saves it on main.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright_version.outputs.version }}-firefox
+
+      - name: Install Playwright
+        run: |
+          cd hub-client
+          npx playwright install --with-deps firefox
+
+      # The json results go outside playwright-report/, which the html
+      # reporter empties when it starts. quarto-output-extract is found at
+      # target/debug/, where the build unpacked it.
+      - name: Run harness tests (shard ${{ matrix.shard }}/2)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/harness-results.json
+        run: |
+          cd hub-client
+          npx playwright test --config playwright.harness.config.ts --project=firefox \
+            --shard=${{ matrix.shard }}/2 --reporter=html,json
+
+      - name: Check the executed tests against the shard listing
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/playwright-shards.mjs check-results --project firefox \
+            "harness-list/shard-${{ matrix.shard }}.json" harness-results.json
+
+      # `overwrite`: an artifact name is unique per run across attempts, so a
+      # re-run shard replaces its first attempt's report.
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-firefox-harness-${{ matrix.shard }}of2${{ matrix.os != 'ubuntu-latest' && format('-{0}', matrix.os) || '' }}
+          path: |
+            hub-client/playwright-report/
+            harness-results.json
+          retention-days: 7
+          overwrite: true
           if-no-files-found: ignore
