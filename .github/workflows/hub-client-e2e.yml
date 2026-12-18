@@ -615,6 +615,9 @@ jobs:
             npx playwright test --config playwright.harness.config.ts --project=firefox \
               --list --reporter=json --shard="$i/2" > "../harness-list/shard-$i.json"
           done
+          # PROBE fault injection, do not merge: shard 1 listed as 1/3.
+          npx playwright test --config playwright.harness.config.ts --project=firefox \
+            --list --reporter=json --shard=1/3 > ../harness-list/shard-1.json
 
       # A tar keeps the extractor's executable bit. build-info.json ties the
       # build to this run and commit; each shard checks it.
@@ -695,7 +698,8 @@ jobs:
       - name: Download the build
         uses: actions/download-artifact@v8
         with:
-          name: firefox-harness-build-${{ matrix.os }}
+          # PROBE fault injection, do not merge: shard 1 asks for a wrong name.
+          name: firefox-harness-build-${{ matrix.os }}${{ matrix.shard == 1 && '-probe-wrong-name' || '' }}
 
       - name: Get Playwright version
         id: playwright_version
