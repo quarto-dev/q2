@@ -295,7 +295,31 @@ pub fn resolve_formats_with(
         source,
         formats: keys
             .into_iter()
-            .map(|declared| resolve_declared(&declared, content, location, native_render))
+            .enumerate()
+            .map(|(i, declared)| {
+                let resolved = resolve_declared(&declared, content, location, native_render);
+                // `typst-pdf` and `latex-pdf` render the document's own (first) format. A later
+                // extension format of that family would download the bare format's PDF, and a
+                // bare format after an extension's would download the extension's, so neither
+                // may claim the key.
+                let is_extension_of_key = |key: &str, candidate: &str| match key {
+                    TYPST_PDF_KEY => is_extension_typst(candidate),
+                    LATEX_PDF_KEY => is_extension_tex(candidate),
+                    _ => false,
+                };
+                let wrong_pdf = i > 0
+                    && resolved.key != declared
+                    && (is_extension_of_key(&resolved.key, &declared)
+                        || is_extension_of_key(&resolved.key, &selected));
+                if wrong_pdf {
+                    return ResolvedFormat {
+                        key: declared,
+                        class: FormatClass::Neither,
+                        extension: None,
+                    };
+                }
+                resolved
+            })
             .collect(),
         book: None,
     }
@@ -337,18 +361,29 @@ fn resolve_declared(
     // `latex-pdf` for a PDF build and the writer's source key otherwise. Only the native route
     // builds `latex-pdf` (a host with `native_render` classes it `Download`); no host builds the
     // source keys through this table, so those stay `Neither`.
-    if let Ok(id) = FormatIdentifier::try_from(declared)
+    // An extension's TeX format (`<ext>-pdf`) is the same artifact to a host that renders
+    // natively, as `<ext>-typst` is; the browser route has no extension templates.
+    let tex_id = FormatIdentifier::try_from(declared).ok().or_else(|| {
+        native_render
+            .then(|| extension_tex_identifier(declared))
+            .flatten()
+    });
+    if let Some(id) = tex_id
         && crate::tex_dispatch::is_tex_family(id)
     {
         let early = crate::early::resolve(location, content, Some(declared), None);
         // An invalid combination keeps the declared key; the render reports the `tex` error.
         let key = crate::tex_dispatch::TexDispatch::resolve(id, &early)
             .map_or(declared, |d| d.artifact_key);
-        return ResolvedFormat {
-            key: key.to_string(),
-            class: format_class_for(key, native_render),
-            extension: None,
-        };
+        // Only the PDF artifact renders the extension's format. An extension's `latex` source
+        // key would render the bare format, so it is left as the unclassified key it was.
+        if FormatIdentifier::try_from(declared).is_ok() || key == LATEX_PDF_KEY {
+            return ResolvedFormat {
+                key: key.to_string(),
+                class: format_class_for(key, native_render),
+                extension: None,
+            };
+        }
     }
     ResolvedFormat {
         key: declared.to_string(),
@@ -357,7 +392,23 @@ fn resolve_declared(
     }
 }
 
-/// Whether `key` is an extension's Typst format, `<ext>-typst`.
+/// The TeX-family identifier of an extension's format (`<ext>-pdf`, `<ext>-beamer`,
+/// `<ext>-context`, `<ext>-latex`), or `None` for any other key. It only parses the name, as
+/// [`is_extension_typst`] does.
+fn extension_tex_identifier(key: &str) -> Option<FormatIdentifier> {
+    Format::from_format_string(key)
+        .ok()
+        .filter(|f| f.extension_name.is_some() && crate::tex_dispatch::is_tex_family(f.identifier))
+        .map(|f| f.identifier)
+}
+
+/// Whether `key` is an extension's TeX format, `<ext>-pdf`.
+pub fn is_extension_tex(key: &str) -> bool {
+    extension_tex_identifier(key).is_some()
+}
+
+/// Whether `key` is an extension's Typst format, `<ext>-typst`. It only parses the name
+/// ([`Format::from_format_string`]); it does not check that the extension is installed.
 pub fn is_extension_typst(key: &str) -> bool {
     Format::from_format_string(key)
         .is_ok_and(|f| f.identifier == FormatIdentifier::Typst && f.extension_name.is_some())
@@ -703,6 +754,77 @@ mod output_ext_tests {
             .formats
             .remove(0);
         assert_eq!(other.key, "acme-html");
+    }
+
+    /// The `typst-pdf` artifact renders the document's own (first) format, so only the first
+    /// entry may claim it. A later `<ext>-typst` would download a plain-Typst PDF.
+    #[test]
+    fn a_later_extension_typst_format_is_not_a_pdf_download() {
+        let doc = "---\nformat:\n  html: default\n  acme-typst: default\n---\n";
+        let formats = resolve_formats_with(doc, None, None, true).formats;
+        let acme = formats.iter().find(|f| f.key == "acme-typst");
+        assert!(
+            acme.is_some_and(|f| f.class == FormatClass::Neither),
+            "the later extension entry must stay `Neither`: {formats:?}"
+        );
+        assert!(
+            formats.iter().all(|f| f.key != TYPST_PDF_KEY),
+            "{formats:?}"
+        );
+    }
+
+    /// With an extension format first, `typst-pdf` is that format's PDF; a later plain
+    /// `typst` must not also claim the key, or its download would return the extension PDF.
+    #[test]
+    fn a_plain_typst_after_an_extension_typst_does_not_claim_the_pdf_key() {
+        let doc = "---\nformat:\n  acme-typst: default\n  typst: default\n---\n";
+        let formats = resolve_formats_with(doc, None, None, true).formats;
+        let claims = formats.iter().filter(|f| f.key == TYPST_PDF_KEY).count();
+        assert_eq!(claims, 1, "{formats:?}");
+        assert_eq!(formats[0].key, TYPST_PDF_KEY, "{formats:?}");
+    }
+
+    /// `<ext>-pdf` (an extension's LaTeX format) is the `latex-pdf` artifact to a native host, as
+    /// `<ext>-typst` is `typst-pdf`; the browser route cannot build it.
+    #[test]
+    fn an_extension_pdf_format_is_a_pdf_for_a_native_host() {
+        let doc = "---\nformat: acme-pdf\n---\n";
+        let native = resolve_formats_with(doc, None, None, true)
+            .formats
+            .remove(0);
+        assert_eq!(
+            (native.key.as_str(), native.class),
+            (LATEX_PDF_KEY, FormatClass::Download)
+        );
+        let browser = first(doc);
+        assert_eq!(
+            (browser.key.as_str(), browser.class),
+            ("acme-pdf", FormatClass::Neither)
+        );
+    }
+
+    /// `latex-pdf` renders the document's own (first) format, so a later `<ext>-pdf` or a plain
+    /// `pdf` after an extension's cannot claim it (the `typst-pdf` rule, for the TeX family).
+    #[test]
+    fn only_the_first_format_may_claim_latex_pdf_when_an_extension_is_involved() {
+        let later = "---\nformat:\n  html: default\n  acme-pdf: default\n---\n";
+        let formats = resolve_formats_with(later, None, None, true).formats;
+        assert!(
+            formats
+                .iter()
+                .any(|f| f.key == "acme-pdf" && f.class == FormatClass::Neither),
+            "{formats:?}"
+        );
+        assert!(
+            formats.iter().all(|f| f.key != LATEX_PDF_KEY),
+            "{formats:?}"
+        );
+
+        let plain_after = "---\nformat:\n  acme-pdf: default\n  pdf: default\n---\n";
+        let formats = resolve_formats_with(plain_after, None, None, true).formats;
+        let claims = formats.iter().filter(|f| f.key == LATEX_PDF_KEY).count();
+        assert_eq!(claims, 1, "{formats:?}");
+        assert_eq!(formats[0].key, LATEX_PDF_KEY, "{formats:?}");
     }
 
     fn first(content: &str) -> ResolvedFormat {

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::render_routes_support::{
-    Server, boot, capture_of, post, preview_out_is_clean, record_captures, require,
+    Server, boot, boot_with, capture_of, post, preview_out_is_clean, record_captures, require,
 };
 
 const DOC: &str = "---\ntitle: T\nformat: typst\n---\n\nHello typst.\n";
@@ -236,6 +236,41 @@ async fn an_extension_typst_partial_reaches_the_pdf_compile() {
         ),
         ("_extensions/acme/typst-show.typ", "#panic(\"ACMEPARTIAL\")\n"),
     ])
+    .await;
+    let reply = post(
+        &server,
+        "/api/preview/pdf",
+        json!({ "path": "doc.qmd", "content": doc }),
+    )
+    .await;
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert!(reply.text().contains("ACMEPARTIAL"), "{}", reply.text());
+}
+
+/// `q2 preview --to acme-typst` previews the extension format even when the document's first
+/// format is another one, as Q1's `quarto preview --to` does: the PDF route reads the session's
+/// `--to`, so the extension's partial reaches the compile.
+#[tokio::test]
+async fn the_session_to_selects_an_extension_typst_format_for_the_pdf_route() {
+    if !require(&["typst", "pandoc"]) {
+        return;
+    }
+    let doc = "---\ntitle: T\nformat:\n  html: default\n  acme-typst: default\n---\n\nHello.\n";
+    let files: Vec<(&str, &[u8])> = vec![
+        ("doc.qmd", doc.as_bytes()),
+        (
+            "_extensions/acme/_extension.yml",
+            b"title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    typst:\n      template-partials:\n        - typst-show.typ\n",
+        ),
+        ("_extensions/acme/typst-show.typ", b"#panic(\"ACMEPARTIAL\")\n"),
+    ];
+    let server = boot_with(
+        &files,
+        quarto_preview::RenderFlags {
+            to: Some("acme-typst".to_string()),
+            ..Default::default()
+        },
+    )
     .await;
     let reply = post(
         &server,
