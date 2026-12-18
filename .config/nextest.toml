@@ -70,6 +70,10 @@ tex-package-mutation = { max-threads = 1 }
 # the tex-package-mutation group it needs no exclusivity, because nothing else touches that cache.
 tectonic-shared-cache = { max-threads = 1 }
 
+# PROBE (bd-6s5em7n8): the two knitr_corpus_control tests each start
+# min(cores, 6) R workers while nextest counts one slot each. Run one at a time.
+knitr-corpus-control = { max-threads = 1 }
+
 [[profile.default.overrides]]
 filter = "package(quarto-preview) & binary(integration) & test(/^(staleness|eager_capture|boot|live_reexecute)::/)"
 test-group = "quarto-preview-fs-watcher"
@@ -124,6 +128,11 @@ test-group = "tectonic-shared-cache"
 [[profile.default.overrides]]
 filter = "(package(quarto) & binary(integration) & test(=smoke_all::smoke_all)) | (package(quarto-core) & binary(integration) & test(/^knitr_corpus_control::/))"
 priority = 100
+
+# PROBE (bd-6s5em7n8): serialize the two knitr_corpus_control tests.
+[[profile.default.overrides]]
+filter = "package(quarto-core) & binary(integration) & test(/^knitr_corpus_control::/)"
+test-group = "knitr-corpus-control"
 
 # Windows: Jupyter and knitr tests that hang there (kernel or R start-up never completes) stall the
 # whole job until GitHub's six-hour limit, because nextest has no timeout by default. CI run
