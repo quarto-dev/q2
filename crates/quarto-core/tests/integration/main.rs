@@ -267,6 +267,7 @@ pub mod tabset_pipeline;
 pub mod tex_goldens;
 pub mod tex_install_guide;
 pub mod theme_light_dark;
+pub mod theorem_heading_title;
 pub mod tinytex_bin_dir_param;
 pub mod title_block_pipeline;
 pub mod toc_js_pipeline;
