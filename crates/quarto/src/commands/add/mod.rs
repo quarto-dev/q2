@@ -9,7 +9,8 @@
 //! - remote sources need trust: a prompt that defaults to **no**, or
 //!   `--trust` (see [`resolve::confirm_trust`]);
 //! - the install root is the project root, not cwd, with `--dir` to
-//!   override;
+//!   override, and `--embed` to install inside an installed format
+//!   extension (`<outer>/_extensions/`, no `.gitattributes` there);
 //! - each install writes a `.quarto-source.yml` record, and replacing
 //!   an extension with local edits needs `--force` ([`record`]);
 //! - No Change writes nothing (Q1 re-copies);
@@ -43,6 +44,8 @@ use resolve::{AddPlan, AddRequest, ResolveContext};
 pub struct AddArgs {
     pub extension: String,
     pub dir: Option<PathBuf>,
+    /// `--embed`: the id of an installed extension to install inside.
+    pub embed: Option<String>,
     pub dry_run: bool,
     pub force: bool,
     pub trust: bool,
@@ -72,6 +75,7 @@ pub fn execute(args: AddArgs) -> Result<()> {
     let request = AddRequest {
         target: args.extension,
         dir: args.dir,
+        embed: args.embed,
         dry_run: args.dry_run,
         force: args.force,
         trust: args.trust,

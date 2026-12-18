@@ -428,10 +428,14 @@ are orthogonal — a format extension may also carry `writer: x.lua` (→ Phase
   (loud error if not)
 - [ ] Tests against a real journal fixture (ACM/AGU)
 
-**Detail plan**: `claude-notes/plans/2026-06-22-format-extensions.md` (STUB — needs research)
+**Detail plan**: `claude-notes/plans/2026-06-22-format-extensions.md` (draft, ready for review)
 
-**Status**: STUB — ingredients exist (Phases 1–4 + `Contributes.formats` +
-`parse_format_descriptor`); the resolution-and-apply glue is unbuilt.
+**Status**: In progress on branch `feature/format-extensions`. The metadata,
+filter, shortcode, template and theme-rebase parts work (Phases 1–4,
+`bd-of20unsb`); the preview of extension Typst and TeX formats landed
+(PR #1591 and follow-ups). Validation, early resolution, `format-resources`,
+the `contributes.format` alias and the real-template tests remain; see the
+detail plan.
 
 ### Phase 5: Custom Writers
 

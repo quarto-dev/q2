@@ -515,6 +515,12 @@ enum Commands {
     /// Installs into `_extensions/` at the project root (or the current
     /// folder outside a project). A remote source must be trusted: at
     /// the prompt, or with --trust.
+    ///
+    /// With --embed, installs inside an installed extension that
+    /// contributes a format, under `<that extension>/_extensions/`.
+    /// Re-installing the outer extension later replaces everything
+    /// inside it, embedded extensions included, so run --embed again
+    /// afterward.
     Add {
         /// Extension to add: `<gh-org>/<gh-repo>[/<subdir>][@<ref>]`,
         /// the URL of a .zip or .tar.gz archive, or a local archive or
@@ -524,6 +530,11 @@ enum Commands {
         /// Install into this folder instead of the project root
         #[arg(long)]
         dir: Option<PathBuf>,
+
+        /// Install inside this installed extension (`<org>/<name>` or
+        /// `<name>`), which must contribute a format
+        #[arg(long, value_name = "EXTENSION_ID")]
+        embed: Option<String>,
 
         /// Report what would happen without writing anything
         #[arg(long)]
@@ -2151,6 +2162,7 @@ fn run() -> Result<()> {
         Commands::Add {
             extension,
             dir,
+            embed,
             dry_run,
             force,
             trust,
@@ -2159,6 +2171,7 @@ fn run() -> Result<()> {
         } => commands::add::execute(commands::add::AddArgs {
             extension,
             dir,
+            embed,
             dry_run,
             force,
             trust,

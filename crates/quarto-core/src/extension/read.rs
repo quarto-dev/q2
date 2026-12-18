@@ -91,6 +91,24 @@ pub fn read_extension_with_org(
         .get("quarto-required")
         .and_then(|v| v.as_plain_text());
 
+    // `quarto-required`: refuse an extension whose range excludes this
+    // Quarto. The Err becomes a Q-16-1 warning at discovery (Q1 wording,
+    // `extension.ts`; prerelease-inclusive, unlike Q1).
+    if let Some(range) = &quarto_required {
+        let current = quarto_util::version::cli_version();
+        let ok = quarto_util::quarto_required::satisfies(range, current)
+            .map_err(|e| crate::error::QuartoError::Other(e.reason))?;
+        if !ok {
+            return Err(crate::error::QuartoError::Other(format!(
+                "The extension {} is incompatible with this quarto version.\n\
+                 Extension requires: {}\nQuarto version: {}",
+                title.as_deref().unwrap_or(&ext_name),
+                range,
+                current
+            )));
+        }
+    }
+
     // Extract contributes
     let contributes_cv = config.get("contributes").ok_or_else(|| {
         crate::error::QuartoError::Other(format!(
@@ -154,7 +172,12 @@ fn parse_contributes(
     let mut result = Contributes::default();
 
     // Parse formats with "common" key merging
-    if let Some(formats_cv) = contributes.get("formats") {
+    // `formats` wins over the singular `format` (Q1 accepts both; they are
+    // not merged).
+    if let Some(formats_cv) = contributes
+        .get("formats")
+        .or_else(|| contributes.get("format"))
+    {
         result.formats = parse_formats(formats_cv, ext_dir, runtime)?;
     }
 
@@ -225,14 +248,30 @@ fn parse_formats(
             continue;
         }
 
-        let mut merged_value = if let Some(common_cv) = common {
-            // Merge: common is lower priority, format-specific is higher
-            let layers: Vec<&ConfigValue> = vec![common_cv, &entry.value];
-            let merged = MergedConfig::new(layers);
-            merged.materialize().unwrap_or_else(|_| entry.value.clone())
+        // `html: default` means "no settings of its own": an empty map, so
+        // `common` still merges in.
+        let own_value = if entry.value.as_plain_text().as_deref() == Some("default")
+            && !matches!(entry.value.value, ConfigValueKind::Map(_))
+        {
+            ConfigValue::new_map(Vec::new(), entry.value.source_info.clone())
         } else {
             entry.value.clone()
         };
+
+        let mut merged_value = if let Some(common_cv) = common {
+            // Merge: common is lower priority, format-specific is higher
+            let layers: Vec<&ConfigValue> = vec![common_cv, &own_value];
+            let merged = MergedConfig::new(layers);
+            merged.materialize().unwrap_or_else(|_| own_value.clone())
+        } else {
+            own_value
+        };
+
+        expand_format_resources_globs(&mut merged_value, ext_dir, runtime);
+
+        // Embedded extensions: names in `filters`, `shortcodes` and
+        // `revealjs-plugins` expand at read time, as in Quarto 1.
+        expand_embedded_names(&mut merged_value, ext_dir, runtime)?;
 
         // Convert known path-valued keys to ConfigValueKind::Path so that
         // adjust_paths_to_document_dir() will rebase them during metadata merge.
@@ -247,6 +286,200 @@ fn parse_formats(
     }
 
     Ok(result)
+}
+
+/// Expand `format-resources` entries as globs against the extension
+/// directory, in sorted order (Q1 `extension.ts`).
+///
+/// An entry with no glob metacharacters is kept as written. When no entry
+/// of the list matches anything, the raw strings stay (so the use-time
+/// missing-file error can name them); otherwise an entry that matches
+/// nothing is dropped silently, as in Q1.
+fn expand_format_resources_globs(
+    format_config: &mut ConfigValue,
+    ext_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) {
+    use crate::glob::{GlobOptions, GlobPattern, expand, has_metacharacters};
+
+    let ConfigValueKind::Map(entries) = &mut format_config.value else {
+        return;
+    };
+    let Some(entry) = entries.iter_mut().find(|e| e.key == "format-resources") else {
+        return;
+    };
+    let ConfigValueKind::Array(items) = &mut entry.value.value else {
+        return;
+    };
+
+    let mut expanded: Vec<ConfigValue> = Vec::new();
+    let mut any_match = false;
+    for item in items.iter() {
+        let Some(raw) = item.as_plain_text() else {
+            expanded.push(item.clone());
+            continue;
+        };
+        if !has_metacharacters(&raw) {
+            if super::paths::bundled_file_exists(&raw, ext_dir, runtime) {
+                any_match = true;
+            }
+            expanded.push(item.clone());
+            continue;
+        }
+        let options = GlobOptions {
+            directory_rule: false,
+            ..GlobOptions::default()
+        };
+        let found =
+            expand(&[GlobPattern::positive(raw)], ext_dir, runtime, &options).unwrap_or_default();
+        for abs in found {
+            let Ok(rel) = abs.strip_prefix(ext_dir) else {
+                continue;
+            };
+            any_match = true;
+            let mut cv = item.clone();
+            cv.value = ConfigValueKind::Path(crate::glob::path_to_forward_slashes(rel));
+            expanded.push(cv);
+        }
+    }
+    if any_match {
+        *items = expanded;
+    }
+}
+
+/// Expand names of embedded extensions (`<ext_dir>/_extensions/`) in a
+/// format's `filters`, `shortcodes` and `revealjs-plugins`.
+///
+/// Counterpart of Quarto 1's read-time expansion (`extension.ts`). Only
+/// string entries are looked up as extension names; a map entry is only
+/// path-checked. A string that is neither an embedded name nor an
+/// existing file under `ext_dir` fails the outer extension's load.
+/// An embedded extension contributes its top-level `filters` (with their
+/// own `at`) or `shortcodes`, as paths relative to `ext_dir`.
+fn expand_embedded_names(
+    format_config: &mut ConfigValue,
+    ext_dir: &Path,
+    runtime: &dyn SystemRuntime,
+) -> Result<()> {
+    let ConfigValueKind::Map(entries) = &mut format_config.value else {
+        return Ok(());
+    };
+    // The nested scan is lazy: most extensions embed nothing.
+    let mut embedded: Option<Vec<Extension>> = None;
+    for entry in entries.iter_mut() {
+        let (noun, reserved): (&str, &[&str]) = match entry.key.as_str() {
+            "filters" => ("filter", FILTER_RESERVED_NAMES),
+            "shortcodes" => ("shortcode", &[]),
+            "revealjs-plugins" => ("revealjs-plugin", &[]),
+            _ => continue,
+        };
+        let key = entry.key.clone();
+        let ConfigValueKind::Array(items) = &mut entry.value.value else {
+            continue;
+        };
+        let mut out: Vec<ConfigValue> = Vec::with_capacity(items.len());
+        for item in items.drain(..) {
+            let si = item.source_info.clone();
+            match &item.value {
+                ConfigValueKind::Scalar { yaml, .. } => {
+                    let Some(name) = yaml.as_str() else {
+                        out.push(item);
+                        continue;
+                    };
+                    if reserved.contains(&name) {
+                        out.push(item);
+                        continue;
+                    }
+                    let found = embedded
+                        .get_or_insert_with(|| {
+                            super::discover::read_extensions_dir(
+                                &ext_dir.join("_extensions"),
+                                runtime,
+                            )
+                            .0
+                        })
+                        .iter()
+                        .find(|e| {
+                            super::discover::find_extension(name, std::slice::from_ref(*e))
+                                .is_some()
+                        })
+                        .cloned();
+                    if let Some(emb) = found {
+                        match key.as_str() {
+                            "filters" => {
+                                for f in &emb.contributes.filters {
+                                    out.push(embedded_filter_item(f, ext_dir, &si));
+                                }
+                            }
+                            "shortcodes" => {
+                                for p in &emb.contributes.shortcodes {
+                                    out.push(ConfigValue::new_string(
+                                        ext_relative(p, ext_dir),
+                                        si.clone(),
+                                    ));
+                                }
+                            }
+                            // Applying a plugin is out of scope; the name resolves.
+                            _ => out.push(item),
+                        }
+                    } else if super::paths::bundled_file_exists(name, ext_dir, runtime) {
+                        out.push(item);
+                    } else {
+                        return Err(crate::error::QuartoError::Other(format!(
+                            "Failed to resolve referenced {noun} {name} - path does not exist."
+                        )));
+                    }
+                }
+                ConfigValueKind::Map(_) if key == "filters" => {
+                    if let Some(name) = item.get("path").and_then(|v| v.as_plain_text())
+                        && !reserved.contains(&name.as_str())
+                        && !super::paths::bundled_file_exists(&name, ext_dir, runtime)
+                    {
+                        return Err(crate::error::QuartoError::Other(format!(
+                            "Failed to resolve referenced {noun} {name} - path does not exist.\n\
+                             If {name} is an embedded extension, only a plain string entry names \
+                             one; install embedded extensions with `q2 add --embed`."
+                        )));
+                    }
+                    out.push(item);
+                }
+                _ => out.push(item),
+            }
+        }
+        *items = out;
+    }
+    Ok(())
+}
+
+/// `p` relative to `ext_dir`, with forward slashes. Format config paths stay
+/// extension-relative until the project rebase: a leading `/` there means the
+/// project root, so an absolute path would be re-rooted.
+fn ext_relative(p: &Path, ext_dir: &Path) -> String {
+    let rel = p.strip_prefix(ext_dir).unwrap_or(p);
+    crate::glob::path_to_forward_slashes(rel)
+}
+
+/// A filter entry for an embedded extension's filter: a bare path string,
+/// or `{path, at}` when the filter declares an entry point.
+fn embedded_filter_item(
+    f: &ExtensionFilter,
+    ext_dir: &Path,
+    si: &quarto_source_map::SourceInfo,
+) -> ConfigValue {
+    let path = ConfigValue::new_string(ext_relative(&f.path, ext_dir), si.clone());
+    let Some(at) = &f.at else { return path };
+    let entry = |k: &str, v: ConfigValue| quarto_pandoc_types::ConfigMapEntry {
+        key: k.to_string(),
+        key_source: si.clone(),
+        value: v,
+    };
+    ConfigValue::new_map(
+        vec![
+            entry("path", path),
+            entry("at", ConfigValue::new_string(at.clone(), si.clone())),
+        ],
+        si.clone(),
+    )
 }
 
 /// Keys in extension format config whose values are file paths relative to
@@ -1293,6 +1526,7 @@ contributes:
     fn test_format_filter_string_marked_as_path() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/acm");
+        write_asset(&ext_dir, "filter.lua");
         let file = write_extension(
             &ext_dir,
             r#"
@@ -1324,6 +1558,7 @@ contributes:
     fn test_format_filter_map_path_marked() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/acm");
+        write_asset(&ext_dir, "f.lua");
         let file = write_extension(
             &ext_dir,
             r#"
@@ -1423,6 +1658,8 @@ contributes:
     fn test_format_filter_mixed_entries() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/acm");
+        write_asset(&ext_dir, "pre.lua");
+        write_asset(&ext_dir, "post.lua");
         let file = write_extension(
             &ext_dir,
             r#"
@@ -1509,6 +1746,7 @@ contributes:
     fn test_format_shortcode_paths_marked() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/test");
+        write_asset(&ext_dir, "handler.lua");
         let file = write_extension(
             &ext_dir,
             r#"
@@ -1540,6 +1778,9 @@ contributes:
     fn test_format_shortcode_multiple_paths_marked() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/test");
+        write_asset(&ext_dir, "hello.lua");
+        write_asset(&ext_dir, "goodbye.lua");
+        write_asset(&ext_dir, "utils/helper.lua");
         let file = write_extension(
             &ext_dir,
             r#"
@@ -1840,6 +2081,7 @@ contributes:
     fn test_shortcode_marking_doesnt_affect_other_keys() {
         let tmp = TempDir::new().unwrap();
         let ext_dir = tmp.path().join("_extensions/test");
+        write_asset(&ext_dir, "handler.lua");
         let file = write_extension(
             &ext_dir,
             r#"

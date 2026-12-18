@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use quarto_core::extension::read_extension;
+use quarto_core::extension::{find_extension, read_extension, read_extensions_dir};
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_source_fetch::{ExtractLimits, RemoteTarget, SourceFetch, Target, fetch_into};
 use quarto_system_runtime::NativeRuntime;
@@ -34,6 +34,9 @@ pub struct AddRequest {
     pub target: String,
     /// Install root override (`--dir`), relative to cwd.
     pub dir: Option<PathBuf>,
+    /// `--embed`: install inside this installed extension, which must
+    /// contribute a format.
+    pub embed: Option<String>,
     pub dry_run: bool,
     /// Replace an installed extension that has local edits, and
     /// reinstall one that reports No Change.
@@ -117,6 +120,10 @@ pub struct PlannedExtension {
 /// Resolve a `q2 add` invocation into an install plan.
 pub fn resolve(req: &AddRequest, ctx: &mut ResolveContext) -> Result<AddPlan, CommandFailure> {
     let (root, root_display) = install_root(req, ctx.cwd)?;
+    let (root, root_display) = match &req.embed {
+        Some(id) => embed_root(id, root, root_display)?,
+        None => (root, root_display),
+    };
 
     let target_input = req.target.as_str();
     let target = quarto_source_fetch::resolve_target(target_input).map_err(|e| {
@@ -233,7 +240,11 @@ pub fn resolve(req: &AddRequest, ctx: &mut ResolveContext) -> Result<AddPlan, Co
 
     refuse_local_edits(&extensions, req)?;
 
-    let writes_gitattributes = extensions.iter().any(|e| e.writes)
+    // An embed install writes inside the outer extension, which the
+    // project-level `_extensions/.gitattributes` (`* -text`, every
+    // depth) already covers.
+    let writes_gitattributes = req.embed.is_none()
+        && extensions.iter().any(|e| e.writes)
         && std::fs::symlink_metadata(
             root.join(EXTENSIONS_DIR)
                 .join(super::install::GITATTRIBUTES_FILENAME),
@@ -302,6 +313,40 @@ fn install_root(req: &AddRequest, cwd: &Path) -> Result<(PathBuf, String), Comma
         return Ok((root, display));
     }
     Ok((cwd.to_path_buf(), ".".to_string()))
+}
+
+/// The install root for `--embed <id>`: the outer extension's directory,
+/// so `dest = _extensions/<owner>/<name>` lands in
+/// `<outer>/_extensions/`.
+///
+/// The outer extension is looked up among the extensions installed in
+/// `<root>/_extensions` only, not with the built-ins: a built-in has no
+/// directory to write into. Q1 words both refusals the same way
+/// (`loadExtension`, `extension.ts:378`; `install.ts:166-171`).
+fn embed_root(
+    id: &str,
+    root: PathBuf,
+    root_display: String,
+) -> Result<(PathBuf, String), CommandFailure> {
+    let (installed, _diagnostics) =
+        read_extensions_dir(&root.join(EXTENSIONS_DIR), &NativeRuntime::new());
+    let Some(outer) = find_extension(id, &installed) else {
+        return Err(CommandFailure::new(
+            format!("Unable to read the extension '{id}'."),
+            "Please ensure that you provided the correct id and that the extension is installed.",
+        ));
+    };
+    if outer.contributes.formats.is_empty() {
+        return Err(CommandFailure::new(
+            format!("The extension {id} does not contribute a format."),
+            "You can only embed extensions within an extension which itself contributes a format.",
+        ));
+    }
+    let display = match outer.path.strip_prefix(&root) {
+        Ok(rel) => Path::new(&root_display).join(rel).display().to_string(),
+        Err(_) => outer.path.display().to_string(),
+    };
+    Ok((outer.path.clone(), display))
 }
 
 /// What the installed copy's version says, in [`compare`]'s terms:
@@ -543,6 +588,7 @@ mod tests {
         AddRequest {
             target: target.to_string(),
             dir: None,
+            embed: None,
             dry_run: false,
             force: false,
             trust: false,
