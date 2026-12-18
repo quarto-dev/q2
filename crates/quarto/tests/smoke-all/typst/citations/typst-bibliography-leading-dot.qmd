@@ -8,8 +8,9 @@ _quarto:
   tests:
     typst:
       ensureTypstFileRegexMatches:
-      # Q2 normalizes "./refs.bib" to "refs.bib"; either form is valid Typst.
-      - ['\#bibliography\(\("(\./)?refs\.bib"\)\)']
+      # Q2 writes "./refs.bib" root-relative ("/refs.bib", resolved against
+      # typst --root); "refs.bib" and "./refs.bib" are also valid Typst.
+      - ['\#bibliography\(\("(\./|/)?refs\.bib"\)\)']
       - ['\\\.', '\\/']
       noErrors: default
 ---
