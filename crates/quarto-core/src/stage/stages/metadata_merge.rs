@@ -25,6 +25,7 @@ use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
 use quarto_system_runtime::SystemRuntime;
 
+use crate::format::format_key_for_layer;
 use crate::metadata_layers::{
     DocumentLayer, LayerInputs, LayerKind, MetadataLayer, collect_metadata_layers,
 };
@@ -35,24 +36,6 @@ use crate::stage::{
 #[cfg(not(target_arch = "wasm32"))]
 use crate::stage::{JsonTraceObserver, SummaryTraceObserver};
 use crate::trace_event;
-
-/// The `format:` key a layer flattens on: the full `target_format` when it carries variants or
-/// modifiers and the layer declares that exact key, otherwise `base_format`.
-fn format_key_for_layer<'a>(
-    config: &ConfigValue,
-    base_format: &'a str,
-    target_format: &'a str,
-) -> &'a str {
-    let desc = crate::extension::discover::parse_format_descriptor(target_format);
-    if desc.extension_name.is_none()
-        && !desc.suffix.is_empty()
-        && config.get_path(&["format", target_format]).is_some()
-    {
-        target_format
-    } else {
-        base_format
-    }
-}
 
 /// Flatten one collected layer for `base_format`, rewrite its marked
 /// paths into pivot form and mark path-shaped format values.
@@ -70,9 +53,10 @@ fn prepare_layer(
 ) -> (ConfigValue, Vec<quarto_error_reporting::DiagnosticMessage>) {
     use crate::project::format_paths::mark_format_path_values;
 
-    // A format name with variants or modifiers (`latex+without`, `latex-smart`) is its own
-    // entry in a `format:` map, as in Quarto 1: the `latex` entry's settings do not apply to
-    // it. When the layer has no entry under the full name, flatten on the base as before.
+    // A format name with variants or modifiers (`latex+without`, `latex-smart`) or an
+    // extension prefix (`foo-typst`, GH #1630) is its own entry in a `format:` map, as in
+    // Quarto 1: the base entry's settings do not apply to it. When the layer has no entry
+    // under the full name, flatten on the base as before.
     let base_format = format_key_for_layer(&layer.config, base_format, target_format);
 
     match layer.kind {
@@ -2395,6 +2379,53 @@ mod tests {
         assert_eq!(format_key_for_layer(&cfg, "latex", "latex-smart"), "latex");
         assert_eq!(format_key_for_layer(&cfg, "latex", "latex"), "latex");
         assert_eq!(format_key_for_layer(&cfg, "html", "acm-html"), "html");
+    }
+
+    /// A document layer whose front matter is `yaml`, prepared for `target`
+    /// (base `base`), as the stage prepares it.
+    fn prepare_document_layer(yaml: &str, base: &str, target: &str) -> ConfigValue {
+        let layer = MetadataLayer {
+            kind: LayerKind::Document,
+            source: None,
+            config: crate::metadata_layers::document_layer_from_content(&format!(
+                "---\n{yaml}\n---\n"
+            )),
+            base_dir: PathBuf::from("/project"),
+        };
+        prepare_layer(&layer, base, target, Path::new("/project"), &MockRuntime).0
+    }
+
+    // GH #1630: options under an extension format's own key apply to it, as in Quarto 1.
+    #[test]
+    fn an_extension_format_key_flattens_on_its_own_entry() {
+        let flat = prepare_document_layer(
+            "format:\n  foo-typst:\n    keep-typ: true",
+            "typst",
+            "foo-typst",
+        );
+        assert_eq!(flat.get("keep-typ").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    // GH #1630: when the extension format is declared, the base key's options do not apply
+    // to it (Quarto 1 ignores `typst:` when rendering `foo-typst`).
+    #[test]
+    fn a_declared_extension_format_ignores_the_base_key() {
+        let flat = prepare_document_layer(
+            "format:\n  foo-typst: default\n  typst:\n    keep-typ: true",
+            "typst",
+            "foo-typst",
+        );
+        assert_eq!(flat.get("keep-typ"), None);
+    }
+
+    #[test]
+    fn an_extension_format_key_is_used_when_declared() {
+        let cfg = quarto_pandoc_types::ConfigValue::from_path(&["format", "foo-typst"], "default");
+        assert_eq!(
+            format_key_for_layer(&cfg, "typst", "foo-typst"),
+            "foo-typst"
+        );
+        assert_eq!(format_key_for_layer(&cfg, "html", "foo-html"), "html");
     }
 
     // === extension `contributes.metadata` layers (bd-ad7i1pc6 Phase 5) ===

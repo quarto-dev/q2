@@ -49,7 +49,13 @@ function latexCalloutBoxDefault(title, callout_type, icon, callout)
     if title:len() > 0 then
        suffix = pandoc.utils.stringify(titleDelim()) .. " " .. title
     end
-    title = display_title .. " \\ref*{" .. callout.attr.identifier .. "}" .. suffix
+    -- QUARTO2-PATCH (bd-bsfr5p6u): an explicit `crossref-<type>-title` term
+    -- (q2 accepts `crossref: nte-title: ...` and `language:
+    -- crossref-nte-title`) names a numbered callout, as in q2's HTML. No
+    -- shipped catalog has such a term for a callout type, and Quarto 1's
+    -- schema rejects the `crossref:` keys, so without one this is upstream.
+    local q2_title = param("language", {})["crossref-" .. ref .. "-title"]
+    title = (q2_title or display_title) .. " \\ref*{" .. callout.attr.identifier .. "}" .. suffix
     calloutContents:insert(pandoc.RawInline('latex', '\\quartocallout' .. crossref_info.ref_type .. '{' .. callout.attr.identifier .. '} '))
   else
     if title:len() > 0 then
@@ -142,7 +148,15 @@ function latexCalloutBoxSimple(title, type, icon, callout)
     if title:len() > 0 then
        delim = pandoc.utils.stringify(titleDelim())
     end
-    title = crossref_info.prefix .. " \\ref*{" .. callout.attr.identifier .. "}" .. delim .. " " .. title
+    -- QUARTO2-PATCH (bd-bsfr5p6u): as in latexCalloutBoxDefault, an
+    -- explicit `crossref-<type>-title` term names a numbered callout.
+    -- Otherwise fall back to the localized `callout-<type>-title` term, as
+    -- the default appearance and `callout_title_prefix`
+    -- (modules/callouts.lua) do; upstream used the English category prefix
+    -- here, so `lang: nl` gave "Note 1" in a simple box only.
+    local q2_title = param("language", {})["crossref-" .. ref .. "-title"]
+    local fallback = param("callout-" .. type .. "-title", crossref_info.prefix)
+    title = (q2_title or fallback) .. " \\ref*{" .. callout.attr.identifier .. "}" .. delim .. " " .. title
     calloutContents:insert(pandoc.RawInline('latex', '\\quartocallout' .. crossref_info.ref_type .. '{' .. callout.attr.identifier .. '} '))
   end
 

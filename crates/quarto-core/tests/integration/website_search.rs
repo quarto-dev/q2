@@ -593,6 +593,41 @@ fn page_head_carries_search_options_and_offset() {
     );
 }
 
+/// The `src` of the first `<script>` whose URL path ends in `file`.
+fn script_src<'a>(html: &'a str, file: &str) -> &'a str {
+    html.split("<script src=\"")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .find(|src| src.split('?').next().unwrap().ends_with(file))
+        .unwrap_or_else(|| panic!("no <script> for {file}"))
+}
+
+/// GH #1608: each linked lib script's URL carries a version derived
+/// from the bytes written to `_site`, so a browser holding an older
+/// file under the same path (Quarto 1's Fuse-based `quarto-search.js`
+/// after a site moves to q2, or an earlier q2's) fetches the new one.
+#[test]
+fn lib_scripts_carry_a_content_version() {
+    use sha2::{Digest, Sha256};
+
+    let project_dir = render_project(search_site);
+    let version_of = |rel: &str| {
+        let bytes = std::fs::read(project_dir.join("_site/site_libs").join(rel)).unwrap();
+        hex::encode(Sha256::digest(&bytes))[..16].to_string()
+    };
+
+    for (page, prefix) in [("index.html", ""), ("docs/guide.html", "../")] {
+        let html = read(&project_dir.join("_site").join(page));
+        for rel in ["quarto-search/quarto-search.js", "quarto-nav/quarto-nav.js"] {
+            assert_eq!(
+                script_src(&html, rel),
+                format!("{prefix}site_libs/{rel}?v={}", version_of(rel)),
+                "{page}: {rel}"
+            );
+        }
+    }
+}
+
 #[test]
 fn search_options_reflect_user_config() {
     let project_dir = render_project(|dir| {

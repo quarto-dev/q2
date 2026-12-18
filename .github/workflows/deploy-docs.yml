@@ -44,7 +44,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: "docs-pages"
+          # The same entry as the q2-preview-spa E2E job (shared-key `e2e`, so rust-cache keys
+          # it v0-rust-e2e-...): both build the dev-profile `q2` and `xtask` against one
+          # Cargo.lock, and on 2026-12-17 their entries were 1659 and 1666 MiB with the same
+          # env and lockfile hash. One entry instead of two saves 1.6 GiB of the 10 GiB cache
+          # budget. The E2E job runs on most pushes that touch the crates, so it keeps the entry
+          # warm; docs-pages alone was evicted between docs runs and missed in 6 of 12 runs
+          # (14-21 min instead of 5-7). If you change what either job builds, give this job
+          # its own key again (bd-46ct313y).
+          shared-key: "e2e"
           # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
           # copied from test-suite.yml, where they broke macOS runs.
           cache-bin: false
@@ -58,7 +66,7 @@ jobs:
         run: cargo xtask stage-doc-examples
 
       - name: Render docs
-        run: cargo run --bin q2 -- render docs
+        run: cargo run --bin q2 -- render docs --strict
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

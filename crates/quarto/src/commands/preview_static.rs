@@ -50,8 +50,9 @@ use quarto_preview::config::{
 };
 use quarto_preview::render_flags::native_runtime_for;
 use quarto_preview::static_mode::{
-    Action, ContentTracker, ReloadEvent, ReloadHub, StaticServerConfig, WatchContext, build_router,
-    classify, encode_path, is_config_like, is_input_extension, serve,
+    ADVERT_VERSION, Action, ContentTracker, PAGE_PATH, PageAnswer, PageLookup, PageRequest,
+    PageStatus, ReloadEvent, ReloadHub, SessionAdvert, StaticServerConfig, WatchContext,
+    build_router, classify, encode_path, is_config_like, is_input_extension, serve,
 };
 use quarto_system_runtime::SystemRuntime;
 use tracing::{debug, info, warn};
@@ -321,6 +322,9 @@ pub(crate) struct SessionReady {
     pub open_browser: bool,
     /// Every page of the latest successful render.
     pub pages: PageIndex,
+    /// Asks the session which page a source file is, rendering it first
+    /// when asked to (bd-0eu69rf6). The HTTP route holds a clone.
+    pub page_lookup: PageLookup,
 }
 
 /// Where a session's events go. Called from the session's tasks, never
@@ -446,6 +450,9 @@ struct LastRender {
     /// The project is a book whose resolved format consolidates into one
     /// file: a re-render is whole ([`rerender_action`]).
     consolidating_book: bool,
+    /// The document, when the session previews a lone document rather
+    /// than a project: no other file has a page in it.
+    single_doc: Option<PathBuf>,
 }
 
 impl LastRender {
@@ -457,6 +464,10 @@ impl LastRender {
             consolidating_book: report.project_is_book
                 && resolve_format(&report.project_format_key)
                     .is_ok_and(|f| format_consolidates_book(&f)),
+            single_doc: match &report.target {
+                RenderTarget::SingleDoc(doc) => Some(doc.clone()),
+                _ => None,
+            },
         }
     }
 
@@ -635,6 +646,73 @@ impl PageIndex {
     }
 }
 
+/// What the loop does with a page lookup it cannot answer from the index.
+#[derive(Debug, PartialEq, Eq)]
+enum LookupStep {
+    Answer(PageAnswer),
+    /// Render with this action, then answer.
+    Render(Action),
+}
+
+/// The first step of a page lookup for the canonical `path`
+/// (bd-0eu69rf6). `may_render` is the request's `wait`, and false in a
+/// session that never re-renders. A rendered page is answered from the
+/// index; what could never have a page here is refused without a render;
+/// anything else renders with the action a change to `path` would cause,
+/// so a lookup takes the same render path an edit does.
+fn lookup_step(path: &Path, may_render: bool, pages: &PageIndex, last: &LastRender) -> LookupStep {
+    if let Some(url) = pages.page_of(path) {
+        return LookupStep::Answer(PageAnswer::rendered(url));
+    }
+    let not_an_input = LookupStep::Answer(PageAnswer::without_page(PageStatus::NotAnInput));
+    if last.single_doc.as_deref().is_some_and(|doc| doc != path) {
+        return not_an_input;
+    }
+    if !is_input_extension(path) || !path.is_file() {
+        return not_an_input;
+    }
+    let action = classify(path, &last.ctx);
+    if action == Action::Ignore {
+        return not_an_input;
+    }
+    if !may_render {
+        return LookupStep::Answer(PageAnswer::without_page(PageStatus::NoPage));
+    }
+    LookupStep::Render(action)
+}
+
+/// Lookups waiting for a render: those whose action is in `pending`, and
+/// those whose action is the render in flight. A lookup only rides on a
+/// render that *started* after it arrived, so the render it is answered
+/// from includes its file.
+#[derive(Default)]
+struct LookupWaiters {
+    pending: Vec<(PathBuf, tokio::sync::oneshot::Sender<PageAnswer>)>,
+    in_flight: Vec<(PathBuf, tokio::sync::oneshot::Sender<PageAnswer>)>,
+}
+
+impl LookupWaiters {
+    /// A render just started from `pending`: its waiters ride on it.
+    fn started(&mut self) {
+        self.in_flight.append(&mut self.pending);
+    }
+
+    /// The render in flight finished (`failed` when it aborted, panicked
+    /// or reported errors). A page in the index answers; otherwise a
+    /// failed render explains the absence, and a clean one means the file
+    /// did not become a page of the project (excluded from it).
+    fn finished(&mut self, pages: &PageIndex, failed: bool) {
+        for (path, reply) in self.in_flight.drain(..) {
+            let answer = match pages.page_of(&path) {
+                Some(url) => PageAnswer::rendered(url),
+                None if failed => PageAnswer::without_page(PageStatus::RenderFailed),
+                None => PageAnswer::without_page(PageStatus::NotAnInput),
+            };
+            let _ = reply.send(answer);
+        }
+    }
+}
+
 /// Run one static-preview session until `stop` resolves: boot render,
 /// serve, watch and re-render. Host-agnostic: it writes nothing to
 /// stdout, never exits the process and installs no signal handlers;
@@ -807,12 +885,15 @@ pub(crate) async fn run_session(
     let pages = PageIndex::default();
     pages.update(&report);
     let (page_tx, mut page_rx) = tokio::sync::mpsc::channel::<PathBuf>(64);
+    let (lookup_tx, mut lookup_rx) = tokio::sync::mpsc::channel::<PageRequest>(64);
+    let page_lookup = PageLookup::new(lookup_tx);
     let router = build_router(
         StaticServerConfig {
             root: report.output_dir.clone(),
             default_file,
             page_requests: Some(page_tx),
             pdfjs: quarto_preview::embedded_pdfjs_tree(),
+            page_lookup: Some(page_lookup.clone()),
         },
         hub.clone(),
     );
@@ -829,6 +910,22 @@ pub(crate) async fn run_session(
     // before the first render can start; ends when the hub's last sender
     // drops at shutdown.
     let mut render_events = hub.subscribe();
+    // Tell tools that hold a source file and no LSP connection where this
+    // session is (bd-0eu69rf6). A project that cannot be written to only
+    // loses the advertisement.
+    let advert = SessionAdvert {
+        version: ADVERT_VERSION,
+        pid: std::process::id(),
+        host: host.clone(),
+        port,
+        url: url.clone(),
+        root: quarto_util::to_forward_slashes(&full_input),
+        format: args.to.clone(),
+        page_lookup: PAGE_PATH.to_string(),
+    };
+    if let Err(e) = advert.write(&report.project_dir) {
+        warn!(error = %e, "could not advertise the session under .quarto/preview/");
+    }
     let forward_sink = sink.clone();
     let forwarder = tokio::spawn(async move {
         loop {
@@ -849,6 +946,7 @@ pub(crate) async fn run_session(
         watching,
         open_browser,
         pages: pages.clone(),
+        page_lookup,
     }));
 
     let (stop_server_tx, stop_server_rx) = tokio::sync::oneshot::channel::<()>();
@@ -861,6 +959,7 @@ pub(crate) async fn run_session(
     let mut pending = Action::Ignore;
     let mut in_flight: Option<Action> = None;
     let (done_tx, mut done_rx) = tokio::sync::mpsc::channel::<(Action, RenderOutcome)>(1);
+    let mut waiters = LookupWaiters::default();
 
     // The page the browser opens on counts as viewed before it loads:
     // when it has code, its execution starts now, and the browser
@@ -912,6 +1011,7 @@ pub(crate) async fn run_session(
                         &hub,
                         &done_tx,
                     );
+                    waiters.started();
                 }
             }
             event = watcher_recv(&mut watcher) => {
@@ -955,11 +1055,46 @@ pub(crate) async fn run_session(
                         &hub,
                         &done_tx,
                     );
+                    waiters.started();
+                }
+            }
+            Some(request) = lookup_rx.recv() => {
+                // Canonical, to match the index and the watch context; a
+                // path that does not resolve is not a file of ours.
+                let path = quarto_system_runtime::canonicalize(&request.path)
+                    .unwrap_or_else(|_| request.path.clone());
+                match lookup_step(&path, request.wait && watching, &pages, &last) {
+                    LookupStep::Answer(answer) => {
+                        let _ = request.reply.send(answer);
+                    }
+                    LookupStep::Render(action) => {
+                        info!(page = %path.display(), "rendering a page a lookup asked for");
+                        waiters.pending.push((path, request.reply));
+                        pending = std::mem::replace(&mut pending, Action::Ignore).merge(action);
+                        if in_flight.is_none() {
+                            start_render(
+                                &mut pending,
+                                &mut in_flight,
+                                &full_input,
+                                &base_args,
+                                last.consolidating_book,
+                                policy_for(&executed, engine_off),
+                                &hub,
+                                &done_tx,
+                            );
+                            waiters.started();
+                        }
+                    }
                 }
             }
             Some((ran, outcome)) = done_rx.recv() => {
                 in_flight = None;
+                let failed = match &outcome {
+                    RenderOutcome::Report(report) => report.exit_nonzero,
+                    RenderOutcome::Abort(_) | RenderOutcome::Panicked(_) => true,
+                };
                 finish_render(&ran, outcome, navigate, &hub, &pages, &mut last);
+                waiters.finished(&pages, failed);
                 if pending != Action::Ignore {
                     start_render(
                         &mut pending,
@@ -971,12 +1106,16 @@ pub(crate) async fn run_session(
                         &hub,
                         &done_tx,
                     );
+                    waiters.started();
                 }
             }
         }
     }
 
     // ── Shutdown ───────────────────────────────────────────────────
+    if let Err(e) = advert.remove_if_ours(&report.project_dir) {
+        warn!(error = %e, "could not remove the session's advertisement");
+    }
     drop(watcher);
     hub.shutdown();
     forwarder.abort();
@@ -1253,6 +1392,214 @@ mod tests {
             .expect("the session stops")
             .unwrap()
             .expect("a clean stop");
+    }
+
+    /// A running session for the page-lookup tests (bd-0eu69rf6): its
+    /// ready event, and what stops it.
+    struct LookupSession {
+        ready: SessionReady,
+        stop: Option<tokio::sync::oneshot::Sender<()>>,
+        task: tokio::task::JoinHandle<std::result::Result<(), SessionError>>,
+    }
+
+    impl LookupSession {
+        async fn start(path: PathBuf, no_watch: bool) -> Self {
+            let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<SessionReady>();
+            let ready_tx = std::sync::Mutex::new(Some(ready_tx));
+            let sink: EventSink = Arc::new(move |e| {
+                if let SessionEvent::Ready(ready) = e
+                    && let Some(tx) = ready_tx.lock().unwrap().take()
+                {
+                    let _ = tx.send(ready);
+                }
+            });
+            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let args = StaticArgs {
+                path: Some(path),
+                port: Some(0),
+                host: None,
+                no_browser: true,
+                browser: None,
+                no_watch,
+                no_navigate: false,
+                to: None,
+                metadata: Vec::new(),
+                profile: Vec::new(),
+            };
+            let task = tokio::spawn(run_session(args, sink, async move {
+                let _ = stop_rx.await;
+            }));
+            let ready = tokio::time::timeout(Duration::from_secs(60), ready_rx)
+                .await
+                .expect("the session becomes ready")
+                .expect("the session reports ready");
+            Self {
+                ready,
+                stop: Some(stop_tx),
+                task,
+            }
+        }
+
+        async fn ask(&self, path: &Path, wait: bool) -> PageAnswer {
+            self.ready
+                .page_lookup
+                .ask(path.to_path_buf(), wait)
+                .await
+                .expect("the session answers")
+        }
+
+        async fn stop(mut self) {
+            let _ = self.stop.take().unwrap().send(());
+            tokio::time::timeout(Duration::from_secs(30), self.task)
+                .await
+                .expect("the session stops")
+                .unwrap()
+                .expect("a clean stop");
+        }
+    }
+
+    fn no_page(status: PageStatus) -> PageAnswer {
+        PageAnswer::without_page(status)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lookup_answers_a_rendered_page_from_the_index() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        write(&root, "notes/about.qmd", "# About\n");
+        let session = LookupSession::start(root.clone(), false).await;
+
+        let answer = session.ask(&root.join("notes/about.qmd"), false).await;
+        assert_eq!(answer, PageAnswer::rendered("/notes/about.html".into()));
+        // A non-canonical spelling of the same file finds the same page.
+        let dotted = root.join("notes").join("..").join("notes/about.qmd");
+        assert_eq!(session.ask(&dotted, false).await, answer);
+        session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lookup_refuses_what_is_not_an_input_without_rendering() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        write(&root, "notes.txt", "not a document\n");
+        write(&root, ".hidden/a.qmd", "# Hidden\n");
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        let outside_dir = elsewhere.path().canonicalize().unwrap();
+        write(&outside_dir, "x.qmd", "# X\n");
+        let outside = outside_dir.join("x.qmd");
+        let session = LookupSession::start(root.clone(), false).await;
+
+        for path in [
+            root.join("notes.txt"),
+            root.join(".hidden/a.qmd"),
+            root.join("missing.qmd"),
+            outside,
+        ] {
+            assert_eq!(
+                session.ask(&path, true).await,
+                no_page(PageStatus::NotAnInput),
+                "{}",
+                path.display()
+            );
+        }
+        session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wait_renders_a_new_file_and_answers_with_its_page() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), false).await;
+
+        write(&root, "plans/new.qmd", "# New plan\n");
+        let answer = session.ask(&root.join("plans/new.qmd"), true).await;
+        assert_eq!(answer, PageAnswer::rendered("/plans/new.html".into()));
+        let html = std::fs::read_to_string(root.join("plans/new.html")).unwrap();
+        assert!(html.contains("New plan"), "{html}");
+        session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wait_on_an_excluded_file_renders_and_answers_not_an_input() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), false).await;
+        write(&root, "_partial.qmd", "# Partial\n");
+        assert_eq!(
+            session.ask(&root.join("_partial.qmd"), true).await,
+            no_page(PageStatus::NotAnInput)
+        );
+        session.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wait_on_a_page_that_fails_to_render_answers_render_failed() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), false).await;
+        write(
+            &root,
+            "broken.qmd",
+            "---\nfilters:\n  - no-such-filter.lua\n---\n\nHi\n",
+        );
+        assert_eq!(
+            session.ask(&root.join("broken.qmd"), true).await,
+            no_page(PageStatus::RenderFailed)
+        );
+        session.stop().await;
+    }
+
+    /// `--no-watch` promises never to re-render, so `wait` does not
+    /// render either: an input it has no page for is `no-page`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_no_watch_session_answers_no_page_even_with_wait() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), true).await;
+        write(&root, "later.qmd", "# Later\n");
+        for wait in [false, true] {
+            assert_eq!(
+                session.ask(&root.join("later.qmd"), wait).await,
+                no_page(PageStatus::NoPage),
+                "wait={wait}"
+            );
+        }
+        assert!(!root.join("later.html").exists());
+        session.stop().await;
+    }
+
+    /// The session advertises itself under `.quarto/preview/` while it
+    /// runs, and takes the advertisement away when it stops (bd-0eu69rf6).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_advertises_itself_while_it_runs() {
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.join("index.qmd"), false).await;
+        let path = quarto_preview::static_mode::SessionAdvert::path(&root);
+        let advert: quarto_preview::static_mode::SessionAdvert =
+            serde_json::from_slice(&std::fs::read(&path).expect("advertised")).unwrap();
+        assert_eq!(advert.pid, std::process::id());
+        assert_eq!(advert.port, session.ready.port);
+        assert_eq!(advert.host, session.ready.host);
+        assert_eq!(advert.url, session.ready.url);
+        // The session's own canonical form (no `\\?\` prefix on Windows).
+        let session_root = quarto_system_runtime::canonicalize(&root).unwrap();
+        assert_eq!(advert.root, quarto_util::to_forward_slashes(&session_root));
+        assert_eq!(advert.page_lookup, "/__q2-preview/page");
+        session.stop().await;
+        assert!(!path.exists(), "removed on a clean stop");
+    }
+
+    /// A lone document's session serves that document only.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_single_document_session_has_no_other_pages() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        write(&dir, "a.qmd", "# A\n");
+        write(&dir, "b.qmd", "# B\n");
+        let session = LookupSession::start(dir.join("a.qmd"), false).await;
+        assert_eq!(
+            session.ask(&dir.join("a.qmd"), false).await,
+            PageAnswer::rendered("/a.html".into())
+        );
+        assert_eq!(
+            session.ask(&dir.join("b.qmd"), true).await,
+            no_page(PageStatus::NotAnInput)
+        );
+        session.stop().await;
     }
 
     #[tokio::test]

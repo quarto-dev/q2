@@ -614,7 +614,7 @@ function ProjectDocumentHeaderBoxHarness() {
     <ThemeProvider>
       <ProjectProvider connection={compositionConnection(FAKE_FILES.slice(0, 1))}>
         <div data-testid="project-document-header-box" style={{ width: 400 }}>
-          <ProjectDocumentHeader splitFraction={0.5} />
+          <ProjectDocumentHeader viewMode="split" />
         </div>
       </ProjectProvider>
     </ThemeProvider>

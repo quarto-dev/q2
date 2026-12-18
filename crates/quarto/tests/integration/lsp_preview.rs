@@ -251,7 +251,7 @@ fn preview_start_serves_the_project_and_reuses_the_session() {
         )
         .unwrap();
     assert_eq!(
-        init["capabilities"]["experimental"]["quarto"]["preview"], 1,
+        init["capabilities"]["experimental"]["quarto"]["preview"], 2,
         "{init}"
     );
     lsp.notify("initialized", json!({}));
@@ -264,6 +264,7 @@ fn preview_start_serves_the_project_and_reuses_the_session() {
         .expect("the preview starts");
     let preview_id = started["previewId"].as_str().unwrap().to_string();
     let url = started["url"].as_str().unwrap().to_string();
+    assert_eq!(started["exact"], true, "{started}");
     assert!(http_get(&url).contains("Home page"), "{url}");
 
     // Another page of the same project: same session, its own page.
@@ -297,6 +298,88 @@ fn preview_start_serves_the_project_and_reuses_the_session() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+    lsp.shutdown();
+}
+
+/// `quarto/resolvePreviewPage` (bd-0eu69rf6) against a real session.
+#[test]
+fn resolve_preview_page_finds_renders_and_refuses() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = project(&temp);
+    write(&root.join("notes.txt"), "not a document\n");
+    let mut lsp = Lsp::start(&root);
+    lsp.request("initialize", json!({ "capabilities": {} }))
+        .unwrap();
+    lsp.notify("initialized", json!({}));
+    // The server reports roots without Windows' verbatim `\\?\` prefix,
+    // which `std::fs::canonicalize` adds.
+    let root_wire = root
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "/");
+
+    // No session yet: the root, and nothing started.
+    let about = uri(&root.join("about.qmd"));
+    let none = lsp
+        .request(
+            "quarto/resolvePreviewPage",
+            json!({ "textDocument": { "uri": about }, "wait": true }),
+        )
+        .unwrap();
+    assert_eq!(none["status"], "no-session", "{none}");
+    assert_eq!(none["root"], root_wire.as_str(), "{none}");
+    assert_eq!(none["previewId"], Value::Null);
+
+    let started = lsp
+        .request(
+            "quarto/previewStart",
+            json!({ "textDocument": { "uri": uri(&root.join("index.qmd")) } }),
+        )
+        .unwrap();
+    // `http://HOST:PORT/`: the session's start page, which the boot
+    // render opened on (the root, for `index.qmd`).
+    let started_url = started["url"].as_str().unwrap();
+    let origin =
+        &started_url[..started_url["http://".len()..].find('/').unwrap() + "http://".len()];
+    let session_url = format!("{origin}/");
+
+    // A page the boot render wrote.
+    let found = lsp
+        .request(
+            "quarto/resolvePreviewPage",
+            json!({ "textDocument": { "uri": about } }),
+        )
+        .unwrap();
+    assert_eq!(found["status"], "rendered", "{found}");
+    assert_eq!(found["previewId"], started["previewId"]);
+    assert_eq!(found["sessionUrl"], session_url.as_str());
+    let about_url = found["url"].as_str().unwrap();
+    assert!(about_url.ends_with("/about.html"), "{about_url}");
+    assert!(http_get(about_url).contains("About page"));
+
+    // A file written after the session started: `wait` renders it.
+    let new_plan = root.join("plans").join("new-plan.qmd");
+    write(&new_plan, "# A brand new plan\n");
+    let rendered = lsp
+        .request(
+            "quarto/resolvePreviewPage",
+            json!({ "textDocument": { "uri": uri(&new_plan) }, "wait": true }),
+        )
+        .unwrap();
+    assert_eq!(rendered["status"], "rendered", "{rendered}");
+    let new_url = rendered["url"].as_str().unwrap();
+    assert!(new_url.ends_with("/plans/new-plan.html"), "{new_url}");
+    assert!(http_get(new_url).contains("A brand new plan"));
+
+    // Not a document.
+    let refused = lsp
+        .request(
+            "quarto/resolvePreviewPage",
+            json!({ "textDocument": { "uri": uri(&root.join("notes.txt")) }, "wait": true }),
+        )
+        .unwrap();
+    assert_eq!(refused["status"], "not-an-input", "{refused}");
+    assert_eq!(refused["url"], Value::Null);
     lsp.shutdown();
 }
 

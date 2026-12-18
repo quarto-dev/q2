@@ -337,6 +337,15 @@ impl LuaShortcodeEngine {
         super::diagnostics::extract_lua_diagnostics(&self.lua).map_err(LuaShortcodeError::LuaError)
     }
 
+    /// Drain the diagnostics recorded since the last drain, so a host can
+    /// attribute each to the handler call that raised it (bd-28bvg9ab).
+    pub fn take_diagnostics(
+        &self,
+    ) -> std::result::Result<Vec<quarto_error_reporting::DiagnosticMessage>, LuaShortcodeError>
+    {
+        super::diagnostics::take_lua_diagnostics(&self.lua).map_err(LuaShortcodeError::LuaError)
+    }
+
     /// Extract HTML dependencies collected during shortcode execution.
     pub fn extract_html_dependencies(
         &self,
@@ -2161,5 +2170,44 @@ return {
 
         let diagnostics = engine.extract_diagnostics().unwrap();
         assert_eq!(diagnostics.len(), 1);
+    }
+
+    // bd-28bvg9ab: `quarto.log.warning` in a handler is a diagnostic, and
+    // `take_diagnostics` drains per call so a host can attribute each to
+    // the invocation that raised it.
+    #[tokio::test]
+    async fn test_shortcode_take_diagnostics_drains_log_warnings_per_call() {
+        let tmp = TempDir::new().unwrap();
+        let script = write_script(
+            tmp.path(),
+            "log_sc.lua",
+            r#"
+return {
+    log_sc = function(args, kwargs, meta, raw_args, context)
+        quarto.log.warning("unknown os name")
+        return "ok"
+    end
+}
+"#,
+        );
+
+        let runtime = make_runtime();
+        let mut engine = LuaShortcodeEngine::new("html", runtime).unwrap();
+        engine.load_script(&script).await.unwrap();
+
+        engine
+            .call("log_sc", &make_empty_args(), ShortcodeCallContext::Inline)
+            .await
+            .unwrap();
+        let first = engine.take_diagnostics().unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].title, "unknown os name");
+        assert!(engine.take_diagnostics().unwrap().is_empty());
+
+        engine
+            .call("log_sc", &make_empty_args(), ShortcodeCallContext::Inline)
+            .await
+            .unwrap();
+        assert_eq!(engine.take_diagnostics().unwrap().len(), 1);
     }
 }

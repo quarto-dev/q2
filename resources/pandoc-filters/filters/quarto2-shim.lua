@@ -271,8 +271,23 @@ end
 
 local function route_proof(node, wire)
   local attr = sanitize_attr(node.attr)
-  -- Proof's renderer never reads `order` (proof.lua:81 indexes only
-  -- `proof_types[proof_tbl.type:lower()]`), so none is assigned here.
+  -- Q1 sets this when it parses the Div (`parse_proof_div`), before
+  -- `crossrefMetaInject` decides whether the LaTeX preamble needs the
+  -- `remark`/`solution`/`refremark`/... environments; the renderer setting
+  -- it again is too late. The shim replaces that parse (bd-igafiaxw).
+  crossref.using_theorems = true
+  -- Proof's renderer never reads `tbl.order`. Its non-LaTeX/Typst branch
+  -- (docx, ...) takes the number of a `rem-`/`sol-` block from
+  -- `crossref.index.entries[identifier]` instead, which Q1's own
+  -- `crossref_theorems()` fills. Under `crossref-numbering: external` that
+  -- filter group never runs, so register Q2's order there (bd-igafiaxw).
+  -- When Q1 does number, it overwrites the entry with its own.
+  if wire.data.order ~= nil and attr.identifier ~= "" and
+      not _quarto.modules.crossref_numbering.assign_crossref_numbers() then
+    local tbl = {}
+    assign_order(tbl, wire.data.order)
+    indexAddEntry(attr.identifier, nil, tbl.order, wire.slots.title)
+  end
   --
   -- Unlike Theorem's renderer (theorem.lua:211-215), Proof's renderer does
   -- NOT normalize `tbl.div` from Blocks to a Div -- `local el =

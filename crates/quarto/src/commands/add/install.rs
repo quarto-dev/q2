@@ -26,7 +26,9 @@ use std::path::{Path, PathBuf};
 
 use crate::commands::common::plan::CommandFailure;
 
-use super::record::{RECORD_FILENAME, RECORD_VERSION, SourceRecord, hash_tree, list_files};
+use super::record::{
+    RECORD_FILENAME, RECORD_VERSION, SourceRecord, hash_tree, is_os_junk_path, list_files,
+};
 use super::resolve::{AddPlan, PlannedExtension};
 use super::stage::EXTENSIONS_DIR;
 
@@ -118,7 +120,9 @@ fn ensure_gitattributes(extensions_dir: &Path) -> Result<(), CommandFailure> {
 /// carried in from elsewhere would vouch for files it never saw.
 fn copy_tree(from: &Path, to: &Path) -> Result<(), CommandFailure> {
     for rel in list_files(from)? {
-        if rel == Path::new(RECORD_FILENAME) {
+        // A record the source shipped is not carried, and OS junk files
+        // are not part of the extension.
+        if rel == Path::new(RECORD_FILENAME) || is_os_junk_path(&rel) {
             continue;
         }
         let dest = to.join(&rel);

@@ -380,7 +380,10 @@ impl PipelineStage for ApplyTemplateStage {
 /// Skips artifacts without a `path`.
 ///
 /// - `Some(resolver)`: each artifact's URL is computed by the
-///   resolver from its `(scope, path)` tuple.
+///   resolver from its `(scope, path)` tuple, with a `?v=`
+///   content version so browsers never pair fresh HTML with a
+///   stale cached asset (GH #1608; see
+///   [`ResourceResolverContext::versioned_url_for`]).
 /// - `None`: each artifact's URL is its `path` rendered as a
 ///   forward-slash relative URL. This preserves legacy
 ///   in-memory test behavior; the WASM hub-client (which today
@@ -402,7 +405,7 @@ fn collect_artifact_urls(
     for (_, artifact) in entries {
         let Some(path) = &artifact.path else { continue };
         let url = match resolver {
-            Some(r) => r.html_url_for(artifact.scope, path),
+            Some(r) => r.versioned_url_for(artifact.scope, path, &artifact.content),
             None => path.to_string_lossy().replace('\\', "/"),
         };
         urls.push(crate::template::LinkedResource {

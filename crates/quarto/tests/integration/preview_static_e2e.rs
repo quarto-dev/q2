@@ -1201,3 +1201,86 @@ fn a_render_that_wrote_nothing_shows_the_failure_at_the_root() {
         server.stderr()
     );
 }
+
+// ── Page lookup and the session advertisement (bd-0eu69rf6) ──────────
+
+/// `path` as a query-string value: everything but unreserved characters
+/// and `/` percent-encoded (a Windows path's `\` and `:` included).
+fn query_value(path: &Path) -> String {
+    let mut out = String::new();
+    for b in path.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A tool with only a source path finds the session through
+/// `.quarto/preview/session.json`, asks for a page that exists, and for
+/// one written after the session started.
+#[test]
+fn a_tool_finds_the_session_and_resolves_pages_through_it() {
+    let temp = TempDir::new().unwrap();
+    let dir = minimal_site(&temp);
+    let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
+
+    let advert: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(dir.join(".quarto").join("preview").join("session.json"))
+            .expect("the session advertises itself"),
+    )
+    .unwrap();
+    assert_eq!(advert["version"], 1, "{advert}");
+    assert_eq!(advert["pid"], server.child.id(), "{advert}");
+    assert_eq!(
+        format!(
+            "http://{}:{}",
+            advert["host"].as_str().unwrap(),
+            advert["port"]
+        ),
+        server.base,
+        "{advert}"
+    );
+    let route = advert["pageLookup"].as_str().unwrap();
+
+    let about = server.get(&format!(
+        "{route}?path={}",
+        query_value(&dir.join("about.qmd"))
+    ));
+    assert_eq!(about.status, 200, "{}", about.text());
+    let about: serde_json::Value = serde_json::from_slice(&about.body).unwrap();
+    assert_eq!(
+        about,
+        serde_json::json!({ "status": "rendered", "path": "/about.html" })
+    );
+
+    // Written after boot; `wait` renders it before answering.
+    write(
+        &dir.join("plans").join("fresh.qmd"),
+        "# Fresh plan\n\nFRESH-MARKER\n",
+    );
+    let fresh = server.get(&format!(
+        "{route}?path={}&wait=true",
+        query_value(&dir.join("plans").join("fresh.qmd"))
+    ));
+    assert_eq!(fresh.status, 200, "{}\n{}", fresh.text(), server.stderr());
+    let fresh: serde_json::Value = serde_json::from_slice(&fresh.body).unwrap();
+    assert_eq!(fresh["path"], "/plans/fresh.html");
+    let page = server.get("/plans/fresh.html");
+    assert_eq!(page.status, 200);
+    assert!(page.text().contains("FRESH-MARKER"), "{}", page.text());
+
+    // Not a document of the site.
+    let refused = server.get(&format!(
+        "{route}?path={}&wait=true",
+        query_value(&dir.join("_quarto.yml"))
+    ));
+    assert_eq!(refused.status, 404, "{}", refused.text());
+    assert!(
+        refused.text().contains("not-an-input"),
+        "{}",
+        refused.text()
+    );
+}

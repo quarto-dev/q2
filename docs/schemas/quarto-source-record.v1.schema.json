@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quarto-dev.github.io/q2/schemas/quarto-source-record.v1.schema.json",
+  "title": "Quarto extension source record, version 1",
+  "description": "The .quarto-source.yml file that `q2 add` writes next to each installed extension's _extension.yml. Specification: https://quarto-dev.github.io/q2/guides/extensions/source-record.html",
+  "type": "object",
+  "required": ["version", "source", "kind", "files"],
+  "properties": {
+    "version": {
+      "description": "Schema version of the record. An incompatible change to the format bumps it; adding optional keys does not.",
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "description": "The source as the user gave it, including any @ref.",
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "description": "What kind of source the extension was installed from.",
+      "enum": ["github", "url", "local-archive", "local-dir"]
+    },
+    "ref": {
+      "description": "The @ref of a GitHub source, when one was given: the text after the last @, as typed. Informational.",
+      "type": "string",
+      "minLength": 1
+    },
+    "files": {
+      "description": "Every installed file, keyed by its path relative to the extension folder with / separators, mapped to the lowercase hex sha256 of its bytes on disk.",
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1,
+        "not": {
+          "anyOf": [
+            { "description": "absolute", "pattern": "^/" },
+            { "description": "a \\ separator", "pattern": "\\\\" },
+            { "description": "an empty, . or .. segment", "pattern": "(^|/)\\.{0,2}(/|$)" },
+            { "description": "the record itself", "const": ".quarto-source.yml" }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "additionalProperties": true
+}

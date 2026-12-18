@@ -170,19 +170,22 @@ mod tests {
         );
     }
 
-    // T1.4: `Proof` deliberately carries no `order` key (it is
-    // unnumbered — proof.rs never writes `ref_type`, and
-    // crossref_index.rs early-returns without one). Every `order` entry
-    // that *does* exist elsewhere in the schema is conditional
-    // (`required: false`) and names its producer.
+    // T1.4: every `order` entry in the schema is conditional
+    // (`required: false`) and names its producer. `Proof` has one only
+    // because remarks/solutions with a `rem-`/`sol-` id are numbered
+    // (bd-igafiaxw); a plain `.proof` never gets `ref_type`, so it stays
+    // unnumbered.
     #[test]
-    fn proof_has_no_order_field_and_every_order_field_is_conditional_with_a_producer() {
+    fn every_order_field_is_conditional_with_a_producer() {
         let schema = load().expect("schema must parse");
 
         let proof = schema.types.get("Proof").expect("Proof must exist");
         assert!(
-            !proof.plain_data.contains_key("order"),
-            "Proof is unnumbered and must not carry an `order` plain_data entry"
+            proof
+                .plain_data
+                .get("ref_type")
+                .is_some_and(|f| !f.required),
+            "Proof's `ref_type` must be optional: only rem-/sol- ids are numbered"
         );
 
         for (type_name, entry) in &schema.types {

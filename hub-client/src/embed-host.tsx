@@ -16,7 +16,8 @@ import {
   useSidebarDrawer,
 } from './embed';
 
-function DrawerHost() {
+/* eslint-disable react-hooks/refs -- The sidebar controller contains refs but is not itself a ref. */
+export function DrawerHost() {
   const containerRef = useRef<HTMLDivElement>(null);
   const drawer = useSidebarDrawer(containerRef);
   return (
@@ -59,6 +60,7 @@ function DrawerHost() {
     </div>
   );
 }
+/* eslint-enable react-hooks/refs */
 
 const params = new URLSearchParams(window.location.search);
 const indexDocId = params.get('indexDocId');

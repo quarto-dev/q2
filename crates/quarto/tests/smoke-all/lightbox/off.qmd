@@ -12,7 +12,7 @@ _quarto:
         - - 'img[alt="Beach in Chilmark"]'
           - 'img.lightbox[alt="Explicit, but off"]'
         - - 'a.lightbox'
-          - 'script[src$="glightbox/glightbox.min.js"]'
+          - 'script[src*="glightbox/glightbox.min.js"]'
       ensureFileRegexMatches:
         - - '.figure>\s*.p>\s*.img src="images/mv-0\.png"'
         - ["GLightbox", "glightbox\\.min"]

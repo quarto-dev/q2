@@ -645,7 +645,7 @@ fn parse_one_listing(
             "include" => l.include = parse_filter_list(&entry.value),
             "exclude" => l.exclude = parse_filter_list(&entry.value),
             "categories" => {
-                l.categories = parse_categories_mode(&entry.value);
+                l.categories = parse_categories_mode(&entry.value, diagnostics);
                 // Capture the YAML span on the `categories:` key for L5's
                 // Q-12-12 diagnostic.
                 l.categories_source = entry.key_source.clone();
@@ -921,7 +921,26 @@ fn parse_filter_list(value: &ConfigValue) -> Vec<ListingFilter> {
     out
 }
 
-fn parse_categories_mode(value: &ConfigValue) -> ListingCategoriesMode {
+/// The `categories:` string values Quarto 1's schema documents
+/// (`boolean | enum: [numbered, unnumbered, cloud]`), in the order a
+/// Q-12-27 message lists them.
+const CATEGORIES_MODE_NAMES: &[&str] = &["numbered", "unnumbered", "cloud"];
+
+/// Parse a listing's `categories:` value.
+///
+/// `numbered` is Quarto 1's name for the counted list, whose style
+/// class is `category-default`. Q2 also keeps accepting `default`
+/// (the L5 spelling) and the strings `true`/`false`.
+///
+/// An unrecognized value gets a Q-12-27 warning and the counted list,
+/// as in Quarto 1, where any other truthy value turns the sidebar on
+/// with `category-default` (`website-listing-read.ts`,
+/// `parseCategoryStyle`). An empty `categories:` is falsy in Quarto 1
+/// too, so it stays off without a warning (GH #1610).
+fn parse_categories_mode(
+    value: &ConfigValue,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> ListingCategoriesMode {
     if let Some(b) = value.as_bool() {
         return if b {
             ListingCategoriesMode::Default
@@ -929,12 +948,61 @@ fn parse_categories_mode(value: &ConfigValue) -> ListingCategoriesMode {
             ListingCategoriesMode::Disabled
         };
     }
-    match value.as_plain_text().as_deref() {
-        Some("true" | "default") => ListingCategoriesMode::Default,
+    if value.is_null() {
+        return ListingCategoriesMode::Disabled;
+    }
+    let text = value.as_plain_text();
+    match text.as_deref().map(str::trim) {
+        Some("numbered" | "default" | "true") => ListingCategoriesMode::Default,
+        Some("false") => ListingCategoriesMode::Disabled,
         Some("unnumbered") => ListingCategoriesMode::Unnumbered,
         Some("cloud") => ListingCategoriesMode::Cloud,
-        _ => ListingCategoriesMode::Disabled,
+        other => {
+            diagnostics.push(unknown_categories_mode_diag(other, value));
+            ListingCategoriesMode::Default
+        }
     }
+}
+
+/// Q-12-27: `categories:` is not a boolean or one of
+/// [`CATEGORIES_MODE_NAMES`]. `text` is `None` when the value is not a
+/// string at all (a number, list or map).
+fn unknown_categories_mode_diag(text: Option<&str>, value: &ConfigValue) -> DiagnosticMessage {
+    let allowed = "`true`, `false`, `numbered`, `unnumbered` or `cloud`";
+    let (title, problem) = match text {
+        Some(t) => (
+            format!("Unknown listing `categories:` value `{t}`"),
+            format!("`categories:` must be {allowed}; `{t}` is not one of them."),
+        ),
+        None => (
+            "Listing `categories:` is not a boolean or a string".to_string(),
+            format!("`categories:` must be {allowed}."),
+        ),
+    };
+    let mut builder = DiagnosticMessageBuilder::warning(title)
+        .with_code("Q-12-27")
+        .with_location(value.source_info.clone())
+        .problem(problem);
+    let near = text.and_then(|t| {
+        let lower = t.to_ascii_lowercase();
+        // Closest wins: `unnumbered` is within 2 of `numbered` too.
+        CATEGORIES_MODE_NAMES
+            .iter()
+            .copied()
+            .map(|name| (super::record::osa_distance(&lower, name), name))
+            .filter(|(d, _)| *d <= 2)
+            .min_by_key(|(d, _)| *d)
+            .map(|(_, name)| name)
+    });
+    if let Some(name) = near {
+        builder = builder.add_hint(format!("Did you mean `{name}`?"));
+    }
+    builder
+        .add_hint(
+            "The sidebar is shown as the numbered list (`numbered`), as Quarto 1 does; \
+             set `categories: false` to turn it off.",
+        )
+        .build()
 }
 
 fn parse_feed(value: &ConfigValue) -> Option<ListingFeedOptions> {
@@ -2065,6 +2133,122 @@ listing:
     fn categories_cloud_parses() {
         let (listings, _) = parse(map(vec![("categories", s("cloud"))]));
         assert_eq!(listings[0].categories, ListingCategoriesMode::Cloud);
+    }
+
+    // GH #1610: `numbered` is Quarto 1's documented name for the
+    // counted list (`category-default`); Q2 used to drop it to Disabled.
+    #[test]
+    fn categories_numbered_parses_to_default_mode() {
+        let (listings, diags) = parse(map(vec![("categories", s("numbered"))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        assert!(diags.is_empty(), "got: {diags:?}");
+    }
+
+    // Every recognized spelling parses without a diagnostic.
+    #[test]
+    fn categories_known_values_emit_no_diagnostic() {
+        for (value, mode) in [
+            (b(true), ListingCategoriesMode::Default),
+            (b(false), ListingCategoriesMode::Disabled),
+            (s("numbered"), ListingCategoriesMode::Default),
+            (s("default"), ListingCategoriesMode::Default),
+            (s("true"), ListingCategoriesMode::Default),
+            (s("false"), ListingCategoriesMode::Disabled),
+            (s("unnumbered"), ListingCategoriesMode::Unnumbered),
+            (s("cloud"), ListingCategoriesMode::Cloud),
+        ] {
+            let shown = format!("{value:?}");
+            let (listings, diags) = parse(map(vec![("categories", value)]));
+            assert_eq!(listings[0].categories, mode, "for {shown}");
+            assert!(diags.is_empty(), "for {shown}, got: {diags:?}");
+        }
+    }
+
+    // GH #1610: an unknown value used to disable the sidebar silently.
+    // It now warns (Q-12-27) and shows the counted list, as Quarto 1
+    // does for any truthy value.
+    #[test]
+    fn categories_unknown_value_emits_q_12_27_and_falls_back_to_default() {
+        let (listings, diags) = parse(map(vec![("categories", s("bogus"))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        assert!(d.title.contains("`bogus`"), "got: {d:?}");
+        assert!(
+            !format!("{d:?}").contains("Did you mean"),
+            "`bogus` is not close to any mode; got: {d:?}"
+        );
+    }
+
+    #[test]
+    fn categories_near_miss_suggests_the_intended_mode() {
+        for (typo, intended) in [
+            ("numberd", "numbered"),
+            ("Unnumbered", "unnumbered"),
+            ("clould", "cloud"),
+        ] {
+            let (_, diags) = parse(map(vec![("categories", s(typo))]));
+            let d = diag_with_code(&diags, "Q-12-27");
+            assert!(
+                format!("{d:?}").contains(&format!("Did you mean `{intended}`?")),
+                "for {typo}, got: {d:?}"
+            );
+        }
+    }
+
+    // A non-string, non-boolean value warns too.
+    #[test]
+    fn categories_non_string_value_emits_q_12_27() {
+        let (listings, diags) = parse(map(vec![("categories", arr(vec![s("x")]))]));
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        assert!(d.title.contains("not a boolean or a string"), "got: {d:?}");
+    }
+
+    // An empty `categories:` is falsy in Quarto 1: off, no warning.
+    #[test]
+    fn categories_empty_value_is_disabled_without_diagnostic() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories:
+";
+        let (listings, diags, _ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Disabled);
+        assert!(
+            diags.iter().all(|d| d.code.as_deref() != Some("Q-12-27")),
+            "got: {diags:?}"
+        );
+    }
+
+    // Q-12-27 underlines the offending value, not the `listing:` map,
+    // and real front matter (not just test strings) reaches the parser.
+    #[test]
+    fn q_12_27_underlines_the_categories_value() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories: numberd
+";
+        let (listings, diags, ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        let d = diag_with_code(&diags, "Q-12-27");
+        let span = quarto_config::span_assert::resolve_diagnostic_span(d, &ctx)
+            .expect("Q-12-27 should resolve to a real span");
+        assert_eq!(span.text.trim(), "numberd");
+    }
+
+    // YAML front matter spelling `numbered` reaches the parser as the
+    // same mode the string helper gives.
+    #[test]
+    fn categories_numbered_from_front_matter_parses_to_default_mode() {
+        let yaml = "\
+listing:
+    contents: ./a.qmd
+    categories: numbered
+";
+        let (listings, diags, _ctx) = parse_from_yaml(yaml);
+        assert_eq!(listings[0].categories, ListingCategoriesMode::Default);
+        assert!(diags.is_empty(), "got: {diags:?}");
     }
 
     // collision: explicit duplicate id → Q-12-4 + first wins

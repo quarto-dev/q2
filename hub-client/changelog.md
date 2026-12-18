@@ -23,6 +23,23 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-17
+
+- [`fe4bcbbcd`](https://github.com/quarto-dev/q2/commits/fe4bcbbcd): Markup and Preview now show full-width panes, while Split stays selected as the divider moves and recenters when clicked
+
+### 2026-12-16
+
+- [`69037aa32`](https://github.com/quarto-dev/q2/commits/69037aa32): `build:wasm` now checks the wasm-bindgen CLI version on checkouts with CRLF line endings, and stops before building when `Cargo.lock` cannot be read or has no wasm-bindgen entry
+- [`6703a4ec0`](https://github.com/quarto-dev/q2/commits/6703a4ec0): Keep "Project not found" on the classic project selector when the project list also failed to load
+- [`0cb71f019`](https://github.com/quarto-dev/q2/commits/0cb71f019): Make Retry reopen the project that just failed when its author lookup hits a server or network error, not an earlier one
+
+### 2026-12-15
+
+- [`4576929f1`](https://github.com/quarto-dev/q2/commits/4576929f1): Keep the project list error and its Retry on the projects home when a missing project is reported at the same time
+- [`d0bc65e0d`](https://github.com/quarto-dev/q2/commits/d0bc65e0d): Keep "Project not found" on the projects home instead of the offline message when another project was open, without a Retry for an earlier project
+- [`93c097876`](https://github.com/quarto-dev/q2/commits/93c097876): Offer Retry on the projects home when a saved project opened from its own address (a `#/p/` URL, not an invitation link) fails to connect or load, and keep the error when another project was open
+- [`14e6d2bff`](https://github.com/quarto-dev/q2/commits/14e6d2bff): Show the error on the projects home when a project fails to open, instead of returning there silently
+
 ### 2026-12-14
 
 - [`30bc5c994`](https://github.com/quarto-dev/q2/commits/30bc5c994): When a `q2 preview` session ends, the editor page now stays open instead of returning to the project selector

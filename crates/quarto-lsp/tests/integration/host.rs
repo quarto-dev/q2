@@ -459,3 +459,124 @@ fn semantic_tokens_for_a_document_that_is_not_open_are_null() {
     assert!(result.is_null(), "{result}");
     client.shutdown();
 }
+
+/// Preview requests through the JSON-RPC adapter (bd-0eu69rf6). The
+/// sessions themselves are the `q2` binary's: see
+/// `crates/quarto/tests/integration/lsp_preview.rs`.
+mod previews {
+    use super::*;
+    use quarto_lsp::preview::{
+        HostServices, PreviewEventSink, PreviewLauncher, PreviewRequest, PreviewSession,
+    };
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    /// Keys sessions by the file's directory; starting one is a test
+    /// failure, since resolving must never start a session.
+    struct NeverStart;
+
+    impl PreviewLauncher for NeverStart {
+        fn session_key(&self, req: &PreviewRequest) -> PathBuf {
+            req.path.parent().unwrap().to_path_buf()
+        }
+        fn start(
+            &self,
+            _req: PreviewRequest,
+            _events: PreviewEventSink,
+        ) -> Result<Box<dyn PreviewSession>, String> {
+            panic!("resolvePreviewPage must not start a session");
+        }
+    }
+
+    fn start_with_previews() -> Client {
+        let (server_side, client_side) = Connection::memory();
+        let services = HostServices {
+            previews: Some(Arc::new(NeverStart)),
+        };
+        let server = thread::spawn(move || quarto_lsp::server::serve_with(server_side, services));
+        let mut client = Client {
+            conn: client_side,
+            server: Some(server),
+            next_id: 0,
+        };
+        let init = client.request("initialize", json!({ "capabilities": {} }));
+        assert_eq!(
+            init["capabilities"]["experimental"]["quarto"]["preview"], 2,
+            "{init}"
+        );
+        client.notify("initialized", json!({}));
+        client
+    }
+
+    #[test]
+    fn without_preview_services_every_preview_request_is_method_not_found() {
+        let mut client = Client::start(json!({}));
+        let doc = std::env::temp_dir().join("a.qmd");
+        for (method, params) in [
+            (
+                "quarto/previewStart",
+                json!({ "textDocument": { "uri": uri(&doc) } }),
+            ),
+            ("quarto/previewStop", json!({ "previewId": "preview-1" })),
+            (
+                "quarto/resolvePreviewPage",
+                json!({ "textDocument": { "uri": uri(&doc) }, "wait": true }),
+            ),
+        ] {
+            let err = client
+                .request_raw(method, params)
+                .expect_err("no previews in this server");
+            assert_eq!(
+                err.code,
+                lsp_server::ErrorCode::MethodNotFound as i32,
+                "{method}"
+            );
+        }
+        client.shutdown();
+    }
+
+    #[test]
+    fn resolve_without_a_session_answers_no_session_with_the_root() {
+        let mut client = start_with_previews();
+        let dir = std::env::temp_dir().join("some project");
+        let doc = dir.join("plan.md");
+        for params in [
+            json!({ "textDocument": { "uri": uri(&doc) } }),
+            json!({ "textDocument": { "uri": uri(&doc) }, "wait": true }),
+        ] {
+            let result = client.request("quarto/resolvePreviewPage", params);
+            assert_eq!(
+                result,
+                json!({
+                    "status": "no-session",
+                    "root": quarto_util::to_forward_slashes(&dir),
+                    "previewId": null,
+                    "url": null,
+                    "sessionUrl": null,
+                })
+            );
+        }
+        client.shutdown();
+    }
+
+    #[test]
+    fn resolve_with_bad_params_is_invalid_params() {
+        let mut client = start_with_previews();
+        let doc = std::env::temp_dir().join("a.qmd");
+        for params in [
+            json!({}),
+            json!({ "textDocument": { "uri": "untitled:Untitled-1" } }),
+            json!({ "textDocument": { "uri": uri(&doc) }, "wait": "yes" }),
+        ] {
+            let err = client
+                .request_raw("quarto/resolvePreviewPage", params.clone())
+                .expect_err("bad params");
+            assert_eq!(
+                err.code,
+                lsp_server::ErrorCode::InvalidParams as i32,
+                "{params}"
+            );
+        }
+        client.shutdown();
+    }
+}

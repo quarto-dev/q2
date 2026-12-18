@@ -134,11 +134,11 @@ fn lightboxed_page_ships_glightbox_once() {
         "group gallery missing:\n{index}"
     );
     assert!(
-        index.contains("src=\"site_libs/glightbox/glightbox.min.js\""),
+        index.contains("src=\"site_libs/glightbox/glightbox.min.js?v="),
         "script tag missing:\n{index}"
     );
     assert!(
-        index.contains("href=\"site_libs/glightbox/glightbox.min.css\""),
+        index.contains("href=\"site_libs/glightbox/glightbox.min.css?v="),
         "stylesheet link missing:\n{index}"
     );
     assert_eq!(
@@ -162,7 +162,7 @@ fn nested_page_links_the_project_runtime() {
         "explicit image not wrapped:\n{deep}"
     );
     assert!(
-        deep.contains("src=\"../site_libs/glightbox/glightbox.min.js\""),
+        deep.contains("src=\"../site_libs/glightbox/glightbox.min.js?v="),
         "script must be page-relative:\n{deep}"
     );
 }

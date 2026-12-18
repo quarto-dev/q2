@@ -38,10 +38,11 @@ export default defineConfig({
   // 1 retry locally handles peer-connection timing races without requiring
   // a manual re-run. CI gets 2 for its more variable network conditions.
   retries: process.env.CI ? 3 : 1,
-  // Parallel workers. Match the runner's CPU count: ubuntu-latest has
-  // 2 cores. Running more workers than cores causes the WASM render
-  // pipeline to stall under contention and individual tests miss the
-  // preview-render deadline non-deterministically.
+  // Parallel workers. Public-repo ubuntu-latest runners have 4 vCPU (measured,
+  // bd-9y9qefnn), but 2 workers is deliberate: extra workers cause the WASM
+  // render pipeline to stall under contention, and tests miss the
+  // preview-render deadline non-deterministically. 3 and 4 workers did not
+  // shorten the firefox harness step (see playwright.harness.config.ts).
   workers: process.env.CI ? 2 : undefined,
   // HTML reporter
   reporter: 'html',

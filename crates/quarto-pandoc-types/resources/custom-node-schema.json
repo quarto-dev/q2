@@ -127,6 +127,20 @@
         },
         "type": {
           "required": true
+        },
+        "ref_type": {
+          "required": false,
+          "when": "the Div's id has a proof-like ref-type prefix (`rem-`, `sol-`) that the crossref registry classifies via `classify_cite_id` (proof.rs `match_proof`)"
+        },
+        "identifier": {
+          "required": false,
+          "when": "the Div's id has a proof-like ref-type prefix (`rem-`, `sol-`) that the crossref registry classifies via `classify_cite_id` (proof.rs `match_proof`)"
+        },
+        "order": {
+          "required": false,
+          "when": "crossref-index assigns an order iff `ref_type` is present and the id is not a duplicate",
+          "producer": "crossref-index (post-construction)",
+          "shape": "{\"section\": [int], \"order\": int, \"chapter\"?: string}; chapter (plan 2.2) is the chapter component of the display number in a chapters-mode merged book"
         }
       }
     },

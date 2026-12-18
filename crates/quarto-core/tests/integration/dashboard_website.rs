@@ -56,7 +56,8 @@ fn theme_css(site: &Path, page: &str) -> String {
     let start = html
         .find("site_libs/quarto/quarto-theme-")
         .expect("theme link");
-    let end = start + html[start..].find('"').unwrap();
+    // The href up to its `?v=` cache-busting version (GH #1608).
+    let end = start + html[start..].find('?').unwrap();
     std::fs::read_to_string(site.join("_site").join(&html[start..end])).unwrap()
 }
 

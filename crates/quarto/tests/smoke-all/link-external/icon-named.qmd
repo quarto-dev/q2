@@ -20,7 +20,7 @@ _quarto:
             'a[target]',
           ]
       ensureFileRegexMatches:
-        - ['<link rel="stylesheet" href="[^"]*bootstrap-icons\.css">']
+        - ['<link rel="stylesheet" href="[^"]*bootstrap-icons\.css(\?v=[0-9a-f]+)?">']
         - []
 ---
 

@@ -10,6 +10,9 @@ project:
     # Kill switch for the sandboxed-preview service worker that used to
     # live at this site's URL; see the comment in the file (bd-73lilznv).
     - serviceWorker.js
+    # JSON Schemas other tools validate against, served at stable URLs
+    # (`.quarto-source.yml`: guides/extensions/source-record.qmd, GH #1177).
+    - schemas
 
 website:
   title: "Quarto 2"
@@ -82,6 +85,7 @@ website:
             - guides/projects/profiles.qmd
             - guides/hub/unix-socket.qmd
             - guides/extensions/ts-engines-node.qmd
+            - guides/extensions/source-record.qmd
             - guides/publishing/index.qmd
             - guides/formats/html/anchor-sections.qmd
             - guides/formats/html/external-links.qmd
@@ -248,6 +252,7 @@ website:
             - errors/markdown/Q-2-62.qmd
             - errors/markdown/Q-2-63.qmd
             - errors/markdown/Q-2-64.qmd
+            - errors/markdown/Q-2-65.qmd
         - section: "writer"
           contents:
             - errors/writer/Q-3-1.qmd
@@ -301,6 +306,7 @@ website:
             - errors/listing/Q-12-24.qmd
             - errors/listing/Q-12-25.qmd
             - errors/listing/Q-12-26.qmd
+            - errors/listing/Q-12-27.qmd
         - section: "xml"
           contents:
             - errors/xml/Q-9-1.qmd

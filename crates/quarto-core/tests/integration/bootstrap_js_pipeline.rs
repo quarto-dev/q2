@@ -68,7 +68,8 @@ fn extract_script_srcs(html: &str) -> Vec<String> {
         let end = after
             .find('"')
             .expect("malformed <script>: missing closing quote on src");
-        out.push(after[..end].to_string());
+        // The path without its `?v=` cache-busting version (GH #1608).
+        out.push(after[..end].split('?').next().unwrap().to_string());
         search = &after[end..];
     }
     out

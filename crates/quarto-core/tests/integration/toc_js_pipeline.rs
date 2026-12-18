@@ -161,7 +161,7 @@ fn toc_page_ships_the_script_and_marks_the_first_link_active() {
     let index = find_html(&outputs, "index.html");
 
     assert!(
-        index.contains("<script src=\"site_libs/quarto-toc/quarto-toc.js\"></script>"),
+        index.contains("<script src=\"site_libs/quarto-toc/quarto-toc.js?v="),
         "index must link the TOC script; got:\n{index}"
     );
     let nav = between(index, "<nav id=\"TOC\"", "</nav>");

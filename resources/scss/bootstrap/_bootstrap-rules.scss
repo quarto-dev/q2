@@ -1483,6 +1483,76 @@ caption {
   text-align: center;
 }
 
+// Theme values as CSS custom properties, and the gt table rules that
+// consume them (bd-c8q0j75r, bd-18410csp). Ported from
+// _quarto-rules.scss:589-598 and 600-647 ("rules to support GT table
+// styling"). The `:root` block was held back (bd-ih6jrf39) to land with
+// these, its first consumer; author CSS can use the variables too.
+//
+// gt's raw HTML (and, later, its list-table output) carries `gt_*` classes;
+// these rules blend the table into the theme's text and border colours
+// over Bootstrap's `.table` styling. gt's own id-scoped rules
+// (`#<id> .gt_table`, specificity 1,1,0) still win over these (0,1,1+), so
+// only what gt leaves unset changes.
+:root {
+  --quarto-body-bg: #{$body-bg};
+  --quarto-body-color: #{$body-color};
+  --quarto-text-muted: #{$text-muted};
+  --quarto-border-color: #{$table-border-color};
+  --quarto-border-width: #{$border-width};
+  @if not variable-exists(enable-rounded) or $enable-rounded == true {
+    --quarto-border-radius: #{$border-radius};
+  }
+}
+
+table.gt_table {
+  color: var(--quarto-body-color);
+  font-size: 1em;
+  width: 100%; // to match other table styling
+  background-color: transparent;
+  border-top-width: inherit;
+  border-bottom-width: inherit;
+  border-color: var(--quarto-border-color);
+}
+
+table.gt_table th.gt_column_spanner_outer {
+  color: var(--quarto-body-color);
+  background-color: transparent;
+  border-top-width: inherit;
+  border-bottom-width: inherit;
+  border-color: var(--quarto-border-color);
+}
+
+table.gt_table th.gt_col_heading {
+  color: var(--quarto-body-color);
+  font-weight: bold;
+  background-color: transparent;
+}
+
+table.gt_table thead.gt_col_headings {
+  border-bottom: 1px solid currentColor;
+  border-top-width: inherit;
+  border-top-color: var(--quarto-border-color);
+}
+
+table.gt_table thead.gt_col_headings:not(:first-child) {
+  border-top-width: 1px;
+  border-top-color: var(--quarto-border-color);
+}
+
+table.gt_table td.gt_row {
+  border-bottom-width: 1px;
+  border-bottom-color: var(--quarto-border-color);
+  border-top-width: 0px;
+}
+
+table.gt_table tbody.gt_table_body {
+  border-top-width: 1px;
+  border-bottom-width: 1px;
+  border-bottom-color: var(--quarto-border-color);
+  border-top-color: currentColor;
+}
+
 // Misc element parity. ported from _quarto-rules.scss (bd-28iqotrt), each
 // verified against live Q2 DOM via `q2 render`. `.visually-hidden` (L13-24) is
 // NOT ported — bootstrap core already supplies it (+ `.visually-hidden-
@@ -2522,6 +2592,7 @@ figure .quarto-notebook-link {
 .sidebar .quarto-alternate-notebooks ul li a,
 .sidebar .quarto-alternate-formats ul li a,
 .sidebar nav[role="doc-toc"] > ul li a {
+  display: block;
   line-height: 1.1rem;
   padding-bottom: 0.2rem;
   padding-top: 0.2rem;
