@@ -318,6 +318,12 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   suffix; q2 runs citeproc only on Pass 0's side copy. (Its b372c3d39
   `typst_root_relative` call site went away with upstream's image-path
   removal in 1.11.6.)
+- `resources/pandoc-filters/filters/quarto-post/typst-css-property-processing.lua`
+  — patched (ours, bd-znmicp5y; no upstream PR: the two repos' filters are
+  being consolidated). The `Table` handler also translates the CSS of cells
+  in each body's intermediate head rows (`TableBody.head`, a list-table
+  `.list-table-body` with `header-rows`) and in the foot rows; upstream
+  annotates only the table head and the body rows.
 - `resources/pandoc-filters/filters/normalize/astpipeline.lua` — patched
   (ours, bd-sccaj7u4, 845681b9e/761f0f114/1d0847912; no upstream PR). Q1's
   `juice()` (the `juice` npm package via `quarto run juice.ts`, which q2 does
