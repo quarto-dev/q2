@@ -122,9 +122,9 @@ impl RefTypeRegistry {
     /// falling back to `crossref-<type>-prefix` for types that only define
     /// a prefix (`sec`, `eq`), then to the `callout-*-title` term for the
     /// callout types (`nte`, `wrn`, `tip`, `imp`, `cau`; GH #1473). Only
-    /// [`RefTypeSource::BuiltIn`] entries are touched — `crossref.custom` display names are user config and win
-    /// over locale defaults, so call this *before*
-    /// [`Self::extend_from_metadata`].
+    /// [`RefTypeSource::BuiltIn`] entries are touched — `crossref.custom`
+    /// display names are user config and win over locale defaults, so call
+    /// this *before* [`Self::extend_from_metadata`].
     pub fn localize_builtin_display_names(&mut self, terms: &crate::language::LanguageTerms) {
         for def in self.entries.values_mut() {
             if def.source != RefTypeSource::BuiltIn {

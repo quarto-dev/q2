@@ -130,6 +130,8 @@ language:
 ---
 ```
 
+A callout reference takes its name from the callout's title term unless you set a `crossref-{type}-title` or `crossref-{type}-prefix` key for it. The callout types are `nte` (note), `wrn` (warning), `tip`, `imp` (important), and `cau` (caution). In a document with `lang: nl`, the callout `#nte-a` has the caption "Opmerking 1" and the reference "Opmerking 1", because the Dutch `callout-note-title` is "Opmerking". To use a different name, set `crossref-nte-title` or `crossref-nte-prefix`.
+
 ### Table of Contents Title
 
 The table of contents heading comes from one of two terms, chosen by context:
