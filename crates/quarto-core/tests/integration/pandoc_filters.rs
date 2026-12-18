@@ -246,10 +246,12 @@ fn test_shim_group_shape_and_patch_markers() {
         .expect("main.lua not found in FILTERS_DIR");
     let content = std::str::from_utf8(main_lua.contents()).expect("main.lua is not valid UTF-8");
 
-    // The shortcodes flag-gate (bd-2uva9urq) is an unrelated QUARTO2-PATCH
-    // that has nothing to do with the shim group boundaries; this test only
-    // covers the shim's two markers.
-    let is_shim_marker = |l: &str| l.contains("QUARTO2-PATCH") && !l.contains("bd-2uva9urq");
+    // The shortcodes flag-gate (bd-2uva9urq) and the docx metadata cleanup
+    // (GH #1650) are unrelated QUARTO2-PATCHes that have nothing to do with
+    // the shim group boundaries; this test only covers the shim's two markers.
+    let is_shim_marker = |l: &str| {
+        l.contains("QUARTO2-PATCH") && !l.contains("bd-2uva9urq") && !l.contains("GH #1650")
+    };
     let marker_count = content.lines().filter(|l| is_shim_marker(l)).count();
     assert_eq!(
         marker_count, 2,
