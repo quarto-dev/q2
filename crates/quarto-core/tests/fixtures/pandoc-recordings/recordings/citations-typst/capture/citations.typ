@@ -512,5 +512,5 @@ Narrative citation: #cite(<knuth1984>, form: "prose") shows literate programming
 
 
 
-#bibliography(("refs.bib"))
+#bibliography(("/refs.bib"))
 
