@@ -131,10 +131,10 @@ fn typst_output_dir_render_finds_project_bibliography_from_subdir() {
 /// Render `doc` as `q2 preview` does: into a request directory under the
 /// project's `.quarto/preview-out/`.
 ///
-/// Besides the render succeeding, each of `expected` (as the `.typ` spells
-/// it) must now sit beside the compiled PDF (the `.typ` is removed after
-/// compiling, so the PDF marks where it was).
-fn render_into_request_dir(files: &[(&str, &str)], doc: &str, expected: &[&str]) {
+/// The render must succeed and produce a PDF there: typst compiled, so it
+/// found the `bibliography:` and `csl:` files. How it finds them (the `.typ`
+/// spells them root-relative, resolved against the project) is not asserted.
+fn render_into_request_dir(files: &[(&str, &str)], doc: &str) {
     let temp = TempDir::new().unwrap();
     let root = canonical(temp.path());
     for (path, contents) in files {
@@ -149,14 +149,13 @@ fn render_into_request_dir(files: &[(&str, &str)], doc: &str, expected: &[&str])
     render_to_file(&root.join(doc), "typst", &options, runtime)
         .unwrap_or_else(|e| panic!("render into the request directory: {e}"));
     let request_dir = root.join(".quarto/preview-out/t");
-    let pdf = walk(&request_dir)
-        .into_iter()
-        .find(|p| p.extension().is_some_and(|e| e == "pdf"))
-        .unwrap_or_else(|| panic!("no PDF under {}", request_dir.display()));
-    for rel in expected {
-        let copied = pdf.parent().unwrap().join(rel);
-        assert!(copied.is_file(), "{} was not copied", copied.display());
-    }
+    assert!(
+        walk(&request_dir)
+            .into_iter()
+            .any(|p| p.extension().is_some_and(|e| e == "pdf")),
+        "no PDF under {}",
+        request_dir.display()
+    );
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
@@ -180,7 +179,6 @@ fn typst_request_dir_render_finds_bibliography_without_a_project() {
     render_into_request_dir(
         &[("index.qmd", CITING), ("references.bib", BIB)],
         "index.qmd",
-        &["references.bib"],
     );
 }
 
@@ -194,7 +192,6 @@ fn typst_request_dir_render_finds_bibliography_in_a_project() {
             ("references.bib", BIB),
         ],
         "index.qmd",
-        &["references.bib"],
     );
 }
 
@@ -209,7 +206,6 @@ fn typst_request_dir_render_finds_bibliography_with_an_output_dir() {
             ("references.bib", BIB),
         ],
         "index.qmd",
-        &["references.bib"],
     );
 }
 
@@ -235,7 +231,6 @@ fn typst_request_dir_render_finds_project_bibliography_and_csl_from_subdir() {
             ("refs/style.csl", csl),
         ],
         "chapters/doc.qmd",
-        &["refs/references.bib", "refs/style.csl"],
     );
 }
 
