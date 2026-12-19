@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -143,8 +144,58 @@ pub struct EngineEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependency_data: Option<String>,
 
+    /// The bytes of the stylesheet and script files the engine's `html_dependencies` name, keyed
+    /// by output path (forward slashes), so a non-static preview can present them without the
+    /// engine's files on disk. Empty when the engine embedded none. Outside the hash definition;
+    /// optional, so `quarto_record_version` stays 1.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub html_dependency_files: BTreeMap<String, DependencyBytes>,
+
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+/// How [`DependencyBytes::data`] encodes the file's bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DependencyEncoding {
+    /// The bytes are valid UTF-8 and `data` is that text, unchanged (newlines included).
+    Utf8,
+    /// `data` is the standard base64 of the bytes.
+    Base64,
+}
+
+/// One embedded dependency file: its bytes as text, with the encoding that recovers them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DependencyBytes {
+    pub data: String,
+    pub encoding: DependencyEncoding,
+}
+
+impl DependencyBytes {
+    /// Valid UTF-8 is stored as text (newlines untouched); anything else as base64.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => Self {
+                data: text.to_string(),
+                encoding: DependencyEncoding::Utf8,
+            },
+            Err(_) => Self {
+                data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                encoding: DependencyEncoding::Base64,
+            },
+        }
+    }
+
+    /// The original bytes. Fails only for `base64` data that does not decode.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, base64::DecodeError> {
+        match self.encoding {
+            DependencyEncoding::Utf8 => Ok(self.data.clone().into_bytes()),
+            DependencyEncoding::Base64 => {
+                base64::engine::general_purpose::STANDARD.decode(&self.data)
+            }
+        }
+    }
 }
 
 /// nbformat cell type. A record holds only code cells.
@@ -312,6 +363,7 @@ mod tests {
             known_options: None,
             interleaves_output: false,
             dependency_data: None,
+            html_dependency_files: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -536,5 +588,105 @@ mod tests {
         let v = serde_json::to_value(entry()).unwrap();
         let back: EngineEntry = serde_json::from_value(v).unwrap();
         assert_eq!(back.dependency_data, None);
+    }
+
+    // === Embedded HTML dependency files (engine-html-dependencies plan 1.1) ===
+
+    fn embedded_files() -> BTreeMap<String, DependencyBytes> {
+        BTreeMap::from([
+            (
+                "site_libs/dep-1.0/dep.css".to_string(),
+                DependencyBytes::from_bytes(b"body { color: red; }\r\n"),
+            ),
+            (
+                "site_libs/dep-1.0/dep.js".to_string(),
+                DependencyBytes::from_bytes(&[0xff, 0xfe, 0x00, 0x01]),
+            ),
+        ])
+    }
+
+    #[test]
+    fn html_dependency_files_round_trip_and_are_omitted_when_empty() {
+        let mut e = entry();
+        let v = serde_json::to_value(&e).unwrap();
+        assert!(v.get("html_dependency_files").is_none(), "{v}");
+        e.html_dependency_files = embedded_files();
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(
+            v["html_dependency_files"]["site_libs/dep-1.0/dep.css"],
+            json!({"data": "body { color: red; }\r\n", "encoding": "utf8"})
+        );
+        assert_eq!(
+            v["html_dependency_files"]["site_libs/dep-1.0/dep.js"]["encoding"],
+            "base64"
+        );
+        let back: EngineEntry = serde_json::from_value(v).unwrap();
+        assert_eq!(back, e);
+        assert!(back.extra.is_empty(), "{:?}", back.extra);
+    }
+
+    #[test]
+    fn an_entry_written_before_the_field_reads_with_an_empty_map() {
+        let v = serde_json::to_value(entry()).unwrap();
+        let back: EngineEntry = serde_json::from_value(v).unwrap();
+        assert!(back.html_dependency_files.is_empty());
+    }
+
+    #[test]
+    fn a_reader_without_the_field_keeps_it_in_extra() {
+        // Simulate an older reader: a `Value` round trip keeps every key, and a struct whose
+        // `extra` catches unknown keys is what an older `EngineEntry` is.
+        #[derive(Deserialize, Serialize)]
+        struct Older {
+            name: String,
+            #[serde(flatten)]
+            extra: BTreeMap<String, Value>,
+        }
+        let mut e = entry();
+        e.html_dependency_files = embedded_files();
+        let older: Older = serde_json::from_value(serde_json::to_value(&e).unwrap()).unwrap();
+        assert!(older.extra.contains_key("html_dependency_files"));
+        let again = serde_json::to_value(&older).unwrap();
+        let back: EngineEntry = serde_json::from_value(again).unwrap();
+        assert_eq!(back.html_dependency_files, e.html_dependency_files);
+    }
+
+    #[test]
+    fn dependency_file_keys_survive_as_given_and_bytes_are_stable() {
+        let mut e = entry();
+        e.html_dependency_files = embedded_files();
+        let a = serde_json::to_string(&e).unwrap();
+        let back: EngineEntry = serde_json::from_str(&a).unwrap();
+        let b = serde_json::to_string(&back).unwrap();
+        assert_eq!(a, b, "two writes agree");
+        let keys: Vec<&str> = back
+            .html_dependency_files
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec!["site_libs/dep-1.0/dep.css", "site_libs/dep-1.0/dep.js"]
+        );
+    }
+
+    #[test]
+    fn dependency_bytes_pick_utf8_or_base64_and_decode_to_the_original() {
+        let text = b"a {\r\n  color: red;\r\n}\r\n";
+        let t = DependencyBytes::from_bytes(text);
+        assert_eq!(t.encoding, DependencyEncoding::Utf8);
+        assert_eq!(t.data.as_bytes(), text, "CRLF is not normalized");
+        assert_eq!(t.to_bytes().unwrap(), text);
+
+        let bin: &[u8] = &[0xff, 0x00, 0xc3, 0x28];
+        let b = DependencyBytes::from_bytes(bin);
+        assert_eq!(b.encoding, DependencyEncoding::Base64);
+        assert_eq!(b.to_bytes().unwrap(), bin);
+
+        let bad = DependencyBytes {
+            data: "!!!".into(),
+            encoding: DependencyEncoding::Base64,
+        };
+        assert!(bad.to_bytes().is_err());
     }
 }
