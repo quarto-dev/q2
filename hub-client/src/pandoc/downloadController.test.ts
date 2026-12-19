@@ -441,6 +441,7 @@ describe('DownloadController: the PDF chain', () => {
     json_path: '/x.json',
     post: 'compile_typst',
     output_path: '/project/doc.typ',
+    project_root: '/project',
     share_tree_path: '/__q2_share__/pandoc-share',
     env: { SOURCE_DATE_EPOCH: '1700000000' },
     files: [{ path: '/project/doc.qmd', bytes: new Uint8Array([1]) }],
@@ -491,7 +492,10 @@ describe('DownloadController: the PDF chain', () => {
 
     const job = typstRun.mock.calls[0][0] as TypstJob;
     expect(job.input.main).toBe('/project/doc.typ');
-    expect(job.input.root).toBe('/');
+    // GH #1627: the `.typ` spells `bibliography:`/`csl:` root-relative (`/sub/refs.bib`), which typst
+    // resolves against the compile root. The project is mounted at the request's `project_root`, not at
+    // `/`, so that is the root (native passes `--root <project dir>`).
+    expect(job.input.root).toBe('/project');
     const byPath = new Map(job.input.files.map((f) => [f.path, f.bytes]));
     // The compile sees the share tree at the same absolute path, the request's files and refs (copied
     // before pandoc detached them), and the produced .typ with the date prelude first.
