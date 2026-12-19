@@ -548,6 +548,27 @@ fn tex_render_format(
     }
 }
 
+/// The extension Typst format (`<ext>-typst`) the document's own selection names, as the
+/// format to render for the `typst-pdf` key, so the extension's template applies. `None` for
+/// plain `typst` and for every other selection.
+fn typst_render_format(
+    project: &ProjectContext,
+    active: &Path,
+    content: Option<&str>,
+    runtime: &dyn SystemRuntime,
+) -> Option<String> {
+    let selection = resolve_document_format(
+        project,
+        active,
+        content,
+        &ScopeRequest::chapter(),
+        None,
+        runtime,
+    );
+    quarto_core::pandoc_request::formats::is_extension_typst(&selection.key)
+        .then_some(selection.key)
+}
+
 /// The artifact key `/api/preview/pdf` renders for a document, from its resolved selection
 /// (D32): the TeX family gives `latex-pdf`, anything else the typst PDF (what the route has
 /// always rendered). Reads the front matter only.
@@ -621,7 +642,14 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
         }
     };
     let (default_key, requested_artifact) = render_format_and_target(&job.format_key);
-    let base_key: &str = if is_tex {
+    let extension_typst = if job.format_key == TYPST_PDF_KEY {
+        typst_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
+    } else {
+        None
+    };
+    let base_key: &str = if let Some(key) = extension_typst.as_deref() {
+        key
+    } else if is_tex {
         tex_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
             .unwrap_or(default_key)
     } else {

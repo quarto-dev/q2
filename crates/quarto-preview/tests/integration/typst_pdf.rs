@@ -219,3 +219,30 @@ async fn a_cell_without_a_capture_is_not_executed_and_is_counted() {
         reply.text()
     );
 }
+
+/// An extension's Typst format is previewed with its own template: a partial that stops typst
+/// makes the route fail with its message.
+#[tokio::test]
+async fn an_extension_typst_partial_reaches_the_pdf_compile() {
+    if !require(&["typst", "pandoc"]) {
+        return;
+    }
+    let doc = "---\ntitle: T\nformat: acme-typst\n---\n\nHello.\n";
+    let server = server_with(&[
+        ("doc.qmd", doc),
+        (
+            "_extensions/acme/_extension.yml",
+            "title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    typst:\n      template-partials:\n        - typst-show.typ\n",
+        ),
+        ("_extensions/acme/typst-show.typ", "#panic(\"ACMEPARTIAL\")\n"),
+    ])
+    .await;
+    let reply = post(
+        &server,
+        "/api/preview/pdf",
+        json!({ "path": "doc.qmd", "content": doc }),
+    )
+    .await;
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert!(reply.text().contains("ACMEPARTIAL"), "{}", reply.text());
+}
