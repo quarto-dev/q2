@@ -127,6 +127,20 @@ describe.skipIf(!haveAssets)('PDF chain against the real wasm', () => {
     if (s.phase === 'done') expect(s.warnings.filter((w) => w.kind === 'error')).toEqual([]);
   }, 180_000);
 
+  it('a subdirectory document finds its front-matter bibliography (GH #1627: the .typ spells it root-relative)', async () => {
+    // The project is mounted at `/project`, not at `/`. The `.typ` says `/sub/refs.bib`, so typst must
+    // compile with the project directory as its root for that to resolve.
+    wasm.vfs_add_file('/project/_quarto.yml', 'project:\n  type: default\n');
+    wasm.vfs_add_file('/project/sub/refs.bib', '@book{a,\n  author = {Doe, Jane},\n  title = {A Book},\n  year = {2020},\n  publisher = {P}\n}\n');
+    wasm.vfs_add_file('/project/sub/doc.qmd', '---\ntitle: Cite\nbibliography: refs.bib\n---\n\nSee [@a].\n');
+    const { controller, save } = make();
+    await controller.start({ path: '/project/sub/doc.qmd', format: PDF });
+    const s = controller.getSnapshot();
+    expect(s, failedText(controller)).toMatchObject({ phase: 'done', fileName: 'doc.pdf' });
+    expect(countPdfPages(await savedPdf(save))).toBe(1);
+    if (s.phase === 'done') expect(s.warnings.filter((w) => w.kind === 'error')).toEqual([]);
+  }, 180_000);
+
   it('a callout uses the vendored packages and Font Awesome without any registry fetch', async () => {
     wasm.vfs_add_file('/project/doc.qmd', '---\ntitle: Callout\n---\n\n::: {.callout-note}\n## Note\nBody text.\n:::\n');
     const { controller, save, fetched } = make();
