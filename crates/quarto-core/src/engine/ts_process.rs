@@ -95,9 +95,27 @@ fn extract_bundle_to(bundles_dir: &Path) -> std::io::Result<PathBuf> {
     // Write atomically via a temp file in the same directory (same filesystem →
     // rename is atomic on POSIX; on Windows this avoids overwriting an in-use
     // fixed-name file since each hash gets its own name).
-    let tmp_path = bundles_dir.join(format!("{filename}.tmp"));
+    //
+    // The temp name is unique per process and per call. Several q2 processes (and, in tests,
+    // threads) can reach this point together on a cold cache; with one shared temp name they
+    // wrote the same file, the first rename moved it into place, and the others' renames
+    // failed with ENOENT.
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let tmp_path = bundles_dir.join(format!(
+        "{filename}.{}.{}.tmp",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&tmp_path, bytes)?;
-    std::fs::rename(&tmp_path, &dest)?;
+    if let Err(e) = std::fs::rename(&tmp_path, &dest) {
+        let _ = std::fs::remove_file(&tmp_path);
+        // The destination is named by the content hash, so a file already there holds the same
+        // bytes. On Windows the rename can fail while another process has that file open.
+        if dest.exists() {
+            return Ok(dest);
+        }
+        return Err(e);
+    }
 
     Ok(dest)
 }
@@ -4435,6 +4453,48 @@ mod bundle_tests {
             alt_filename, fname,
             "different bytes must produce different filename"
         );
+    }
+
+    // Concurrent extraction into a cold directory. Every q2 process that starts before
+    // the bundle exists (a fresh CI runner, a parallel test run) extracts it. The temp
+    // file used to have one fixed name, so two extractors wrote the same file, the first
+    // rename moved it into place, and the second rename failed with ENOENT
+    // ("failed to extract engine-host bundle: No such file or directory").
+    #[test]
+    fn test_concurrent_bundle_extraction_into_a_cold_dir_succeeds() {
+        const THREADS: usize = 16;
+        const ROUNDS: usize = 20;
+        let dir = TempDir::new().expect("tempdir");
+        for round in 0..ROUNDS {
+            let bundles_dir = dir.path().join(format!("bundles-{round}"));
+            let barrier = std::sync::Barrier::new(THREADS);
+            let results: Vec<std::io::Result<PathBuf>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..THREADS)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            barrier.wait();
+                            extract_bundle_to(&bundles_dir)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            for result in &results {
+                let path = result
+                    .as_ref()
+                    .unwrap_or_else(|e| panic!("round {round}: extraction failed: {e}"));
+                assert!(path.exists(), "round {round}: {path:?} is missing");
+            }
+            let leftovers: Vec<_> = std::fs::read_dir(&bundles_dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".tmp"))
+                .collect();
+            assert!(
+                leftovers.is_empty(),
+                "round {round}: temp files left behind: {leftovers:?}"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------
