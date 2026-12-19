@@ -384,6 +384,35 @@ jobs:
           cd "$RUNNER_TEMP"
           Rscript -e 'lib <- normalizePath(file.path(Sys.getenv("GITHUB_WORKSPACE"), ".rvenv", "lib"), winslash = "/"); for (p in c("knitr", "rmarkdown", "jsonlite")) { d <- normalizePath(dirname(find.package(p)), winslash = "/"); if (d != lib) stop(p, " found in ", d, ", expected ", lib) }; cat("R project library OK:", lib, "\n")'
 
+      # The Julia engine tests (`julia_available()` in `quarto`'s integration tests and
+      # `quarto-core`'s engine tests) skip unless `julia` and `node` run and the engine's
+      # QuartoNotebookRunner environment holds a Manifest.toml. Julia 1.11 or later is needed for
+      # the `[sources]` entry in the engine's Project.toml. The environment is resolved here, from
+      # the vendored engine's own Project.toml, so the tests do not resolve it on their first run.
+      - name: Install Julia
+        uses: julia-actions/setup-julia@5c9647d97b78a5debe5164e9eec09d653d29bd71 # v2.6.1
+        with:
+          version: "1.11"
+
+      - name: Cache the Julia depot
+        uses: julia-actions/cache@b6a98a496542b2eeda9b4402ce8f79f8fd753d5e # v3.0.0
+
+      # Fails here, rather than as silently skipped Julia tests, if QuartoNotebookRunner does not
+      # load. `QUARTO_JULIA_PROJECT` points the engine at this environment (and makes
+      # `julia_available()` look for its Manifest.toml).
+      - name: Resolve the Julia engine environment
+        shell: bash
+        run: |
+          engine=resources/extension-subtrees/julia-engine/_extensions/julia-engine
+          env_dir="$RUNNER_TEMP/julia-env"
+          mkdir -p "$env_dir"
+          cp "$engine/Project.toml" "$env_dir/"
+          julia --version
+          julia --startup-file=no --project="$env_dir" "$engine/ensure_environment.jl"
+          julia --startup-file=no --project="$env_dir" -e 'using QuartoNotebookRunner; println("QuartoNotebookRunner ", pkgversion(QuartoNotebookRunner))'
+          test -f "$env_dir/Manifest.toml"
+          echo "QUARTO_JULIA_PROJECT=$env_dir" >> "$GITHUB_ENV"
+
       # The tests in `tex_mutates_tree` modules install and remove TeX packages,
       # so they run only inside a disposable copy of the tree (dev-docs/tex.md,
       # "Package-mutating tests"). The `setup-tex` action's cache was saved
