@@ -82,7 +82,8 @@ pub use sources::{
 };
 pub use staleness::{record_format_mismatch, record_is_stale, record_staleness, source_staleness};
 pub use types::{
-    AuthorText, AuthorTexts, CellMetadata, CellType, EngineEntry, EngineRecord, Record, RecordCell,
-    RecordFile, RecordMetadata, UnitKind, UnitLocation, UnitResult,
+    AuthorText, AuthorTexts, CellMetadata, CellType, DependencyBytes, DependencyEncoding,
+    EngineEntry, EngineRecord, Record, RecordCell, RecordFile, RecordMetadata, UnitKind,
+    UnitLocation, UnitResult,
 };
 pub use writer::write_record;

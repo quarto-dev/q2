@@ -1,0 +1,23 @@
+[epic]
+name = "engine-html-dependencies"
+short = "html-deps"
+title = "engine HTML dependencies in non-static previews"
+integration_branch = "html-deps-nonstatic-preview"
+integration_workspace = "workspace-2"
+branch_prefix = "plan/html-deps-"
+script = "scripts/epic-lanes.py"
+
+[[workers]]
+workspace = "workspace-1"
+
+[[workers]]
+workspace = "workspace-3"
+
+[chains]
+
+[gates]
+plan = ["cargo clippy -p quarto-core --all-targets -- -D warnings", "cargo nextest run -p quarto-core", "cargo fmt --all -- --check"]
+block = ["cargo xtask lint"]
+
+[classify]
+ignore = ["docs/"]
