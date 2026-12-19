@@ -12,8 +12,10 @@
 //! quiet-fallback unit test.
 //!
 //! Route markers (a plain render and a render with `execute: {record: true}` must agree):
-//! - Julia: the presenter splits a multi-expression cell into one code block per expression;
-//!   the engine's own markdown keeps one block for the cell.
+//! - Julia: with `#| output-interleave: true`, the presenter splits a multi-expression cell into
+//!   one code block per expression; the engine's own markdown keeps one block for the cell. The
+//!   cell opts in because output is held after the cell by default (a57f4e1e1), which is also
+//!   one block.
 //! - knitr: R's markdown breaks a quoted chunk into two blockquotes; the presenter writes one.
 //!
 //! There is no opt-out control (OPR-9g decision 2), so nothing here tests one.
@@ -59,7 +61,7 @@ fn julia_available() -> bool {
 }
 
 const JULIA_DOC: &str = "---\ntitle: Julia route\nengine: julia\n---\n\n\
-```{julia}\n1 + 1\nprintln(\"hi\")\n2 + 2\n```\n";
+```{julia}\n#| output-interleave: true\n1 + 1\nprintln(\"hi\")\n2 + 2\n```\n";
 
 const KNITR_QUOTE_DOC: &str = "---\ntitle: Knitr route\nengine: knitr\n---\n\n\
 > Quoted.\n>\n> ```{r}\n> 1 + 1\n> ```\n";
