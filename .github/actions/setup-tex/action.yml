@@ -97,14 +97,54 @@ runs:
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         "$HOME/.local/bin/tectonic" --version
 
-    - name: Cache the tectonic support bundle
-      uses: actions/cache@v4
+    # tectonic keeps its support bundle in a per-OS directory whose name differs
+    # in case and shape on each platform (probe run 50571736056: Linux
+    # ~/.cache/tectonic, macOS ~/Library/Caches/TectonicProject.Tectonic,
+    # Windows %LOCALAPPDATA%\TectonicProject). The old step cached guessed
+    # paths that never existed on Linux or macOS, so nothing was saved there
+    # and tests downloaded the bundle on every run, failing whenever the
+    # network blipped. Pin the directory instead, and cache that. As with
+    # TinyTeX, the cache is saved only right after priming, before any test.
+    - name: Pin the tectonic cache directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "TECTONIC_CACHE_DIR=${RUNNER_TEMP}/tectonic-cache" >> "$GITHUB_ENV"
+
+    - name: Restore the tectonic support bundle
+      id: tectonic-cache
+      uses: actions/cache/restore@v4
       with:
-        path: |
-          ~/.cache/Tectonic
-          ~/Library/Caches/Tectonic
-          ~/AppData/Local/TectonicProject
-        key: tectonic-bundle-${{ runner.os }}-${{ inputs.tectonic-version }}
+        path: ${{ runner.temp }}/tectonic-cache
+        key: tectonic-bundle-v2-${{ runner.os }}-${{ inputs.tectonic-version }}
+
+    - name: Prime the tectonic support bundle
+      if: steps.tectonic-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Fail loudly if tectonic ignores TECTONIC_CACHE_DIR: the cache would
+        # then save an empty directory and look healthy.
+        echo "tectonic cache dir: $(tectonic -X show user-cache-dir 2>/dev/null)"
+        work="$(mktemp -d)"
+        printf '\\documentclass{article}\n\\begin{document}\nprime\n\\end{document}\n' > "$work/prime.tex"
+        for attempt in 1 2 3 4 5; do
+          if (cd "$work" && tectonic prime.tex); then break; fi
+          if [ "$attempt" = 5 ]; then echo "::error::could not download the tectonic support bundle"; exit 1; fi
+          sleep $((attempt * 10))
+        done
+        if [ -z "$(find "$TECTONIC_CACHE_DIR" -type f 2>/dev/null | head -1)" ]; then
+          echo "::error::tectonic wrote nothing under TECTONIC_CACHE_DIR=$TECTONIC_CACHE_DIR"
+          exit 1
+        fi
+        du -sh "$TECTONIC_CACHE_DIR"
+
+    - name: Save the tectonic support bundle
+      if: steps.tectonic-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/tectonic-cache
+        key: tectonic-bundle-v2-${{ runner.os }}-${{ inputs.tectonic-version }}
 
     # Pinned TinyTeX (plan 6.1). The cache is restored on every run and
     # saved ONLY by the step right after a fresh install, before any test:
