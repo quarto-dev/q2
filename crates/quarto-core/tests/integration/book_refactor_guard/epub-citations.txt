@@ -405,7 +405,7 @@ epub_entries:
   </style>
 </head>
 <body epub:type="frontmatter">
-<nav epub:type="toc" role="doc-toc" id="toc"><h1 id="toc-title">Guard Cites</h1><ol class="toc"><li id="toc-li-1"><a href="text/ch001.xhtml#home">Home</a></li><li id="toc-li-2"><a href="text/ch002.xhtml#chapter-one">Chapter One</a></li><li id="toc-li-3"><a href="text/ch003.xhtml#chapter-two">Chapter Two</a><ol class="toc"><li id="toc-li-4"><a href="text/ch003.xhtml#quarto-bibliography">References</a></li></ol></li></ol></nav>
+<nav epub:type="toc" role="doc-toc" id="toc"><h1 id="toc-title">Guard Cites</h1><ol class="toc"><li id="toc-li-1"><a href="text/ch001.xhtml#home">Home</a></li><li id="toc-li-2"><a href="text/ch002.xhtml#chapter-one">Chapter One</a></li><li id="toc-li-3"><a href="text/ch003.xhtml#chapter-two">Chapter Two</a></li></ol></nav>
 <nav epub:type="landmarks" id="landmarks" hidden="hidden">
   <ol>
     <li>
@@ -1442,9 +1442,6 @@ epub_entries:
 <section id="chapter-two" class="level1" data-quarto-book-item-type="chapter" data-quarto-book-item-depth="0" data-quarto-book-item-number="3" data-quarto-book-item-file="ch2.qmd">
 <h1 data-quarto-book-item-type="chapter" data-quarto-book-item-depth="0" data-quarto-book-item-number="3" data-quarto-book-item-file="ch2.qmd">Chapter Two</h1>
 <p>Doe and Knuth (Doe 2020; Knuth 1984).</p>
-<div id="quarto-appendix" class="default">
-<section id="quarto-bibliography" class="level2 anchored quarto-appendix-heading" role="doc-bibliography">
-<h2 class="anchored quarto-appendix-heading">References</h2>
 <div id="refs" class="references csl-bib-body hanging-indent" role="list">
 <div id="ref-doe2020" class="csl-entry" role="listitem">
 Doe, Jane. 2020. <em>A Paper</em>.
@@ -1452,8 +1449,6 @@ Doe, Jane. 2020. <em>A Paper</em>.
 <div id="ref-knuth1984" class="csl-entry" role="listitem">
 Knuth, Donald E. 1984. <em>The TeXbook</em>. Addison-Wesley.
 </div>
-</div>
-</section>
 </div>
 </section>
 </body>
@@ -1832,12 +1827,6 @@ Knuth, Donald E. 1984. <em>The TeXbook</em>. Addison-Wesley.
         <text>Chapter Two</text>
       </navLabel>
       <content src="text/ch003.xhtml#chapter-two" />
-      <navPoint id="navPoint-4">
-        <navLabel>
-          <text>References</text>
-        </navLabel>
-        <content src="text/ch003.xhtml#quarto-bibliography" />
-      </navPoint>
     </navPoint>
   </navMap>
 </ncx>

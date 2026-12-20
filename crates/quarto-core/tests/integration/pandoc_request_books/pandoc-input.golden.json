@@ -1593,9 +1593,11 @@
       },
       "c": [
         [
-          "quarto-appendix",
+          "refs",
           [
-            "default"
+            "references",
+            "csl-bib-body",
+            "hanging-indent"
           ],
           []
         ],
@@ -1608,193 +1610,123 @@
             },
             "c": [
               [
-                "quarto-bibliography",
+                "ref-doe2020",
                 [
-                  "section"
+                  "csl-entry"
                 ],
-                [
-                  [
-                    "role",
-                    "doc-bibliography"
-                  ]
-                ]
+                []
               ],
               [
                 {
-                  "a": {
-                    "classes": [],
-                    "id": null,
-                    "kvs": []
-                  },
                   "c": [
-                    2,
-                    [
-                      "",
-                      [
-                        "anchored",
-                        "quarto-appendix-heading"
+                    {
+                      "c": "Doe",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ", ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": "Jane",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ". ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": "2020",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ". ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": [
+                        {
+                          "c": "A Paper",
+                          "t": "Str"
+                        }
                       ],
-                      []
-                    ],
-                    [
-                      {
-                        "c": "References",
-                        "t": "Str"
-                      }
-                    ]
+                      "t": "Emph"
+                    },
+                    {
+                      "c": ".",
+                      "t": "Str"
+                    }
                   ],
-                  "t": "Header"
-                },
+                  "t": "Plain"
+                }
+              ]
+            ],
+            "t": "Div"
+          },
+          {
+            "a": {
+              "classes": [],
+              "id": null,
+              "kvs": []
+            },
+            "c": [
+              [
+                "ref-knuth1984",
+                [
+                  "csl-entry"
+                ],
+                []
+              ],
+              [
                 {
-                  "a": {
-                    "classes": [],
-                    "id": null,
-                    "kvs": []
-                  },
                   "c": [
-                    [
-                      "refs",
-                      [
-                        "references",
-                        "csl-bib-body",
-                        "hanging-indent"
+                    {
+                      "c": "Knuth",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ", ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": "Donald E.",
+                      "t": "Str"
+                    },
+                    {
+                      "c": " ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": "1984",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ". ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": [
+                        {
+                          "c": "The TeXbook",
+                          "t": "Str"
+                        }
                       ],
-                      []
-                    ],
-                    [
-                      {
-                        "a": {
-                          "classes": [],
-                          "id": null,
-                          "kvs": []
-                        },
-                        "c": [
-                          [
-                            "ref-doe2020",
-                            [
-                              "csl-entry"
-                            ],
-                            []
-                          ],
-                          [
-                            {
-                              "c": [
-                                {
-                                  "c": "Doe",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ", ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": "Jane",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ". ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": "2020",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ". ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": [
-                                    {
-                                      "c": "A Paper",
-                                      "t": "Str"
-                                    }
-                                  ],
-                                  "t": "Emph"
-                                },
-                                {
-                                  "c": ".",
-                                  "t": "Str"
-                                }
-                              ],
-                              "t": "Plain"
-                            }
-                          ]
-                        ],
-                        "t": "Div"
-                      },
-                      {
-                        "a": {
-                          "classes": [],
-                          "id": null,
-                          "kvs": []
-                        },
-                        "c": [
-                          [
-                            "ref-knuth1984",
-                            [
-                              "csl-entry"
-                            ],
-                            []
-                          ],
-                          [
-                            {
-                              "c": [
-                                {
-                                  "c": "Knuth",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ", ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": "Donald E.",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": " ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": "1984",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ". ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": [
-                                    {
-                                      "c": "The TeXbook",
-                                      "t": "Str"
-                                    }
-                                  ],
-                                  "t": "Emph"
-                                },
-                                {
-                                  "c": ". ",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": "Addison-Wesley",
-                                  "t": "Str"
-                                },
-                                {
-                                  "c": ".",
-                                  "t": "Str"
-                                }
-                              ],
-                              "t": "Plain"
-                            }
-                          ]
-                        ],
-                        "t": "Div"
-                      }
-                    ]
+                      "t": "Emph"
+                    },
+                    {
+                      "c": ". ",
+                      "t": "Str"
+                    },
+                    {
+                      "c": "Addison-Wesley",
+                      "t": "Str"
+                    },
+                    {
+                      "c": ".",
+                      "t": "Str"
+                    }
                   ],
-                  "t": "Div"
+                  "t": "Plain"
                 }
               ]
             ],

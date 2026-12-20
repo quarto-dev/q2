@@ -585,9 +585,6 @@ Knuth wrote it (Knuth 1984).
 Doe and Knuth (Doe 2020; Knuth 1984).
 
 #block[
-== References
-<quarto-bibliography>
-#block[
 #block[
 Doe, Jane/. 2020/. #emph[A Paper].
 ] <ref-doe2020>
@@ -595,7 +592,6 @@ Doe, Jane/. 2020/. #emph[A Paper].
 Knuth, Donald E. 1984/. #emph[The TeXbook]/. Addison-Wesley.
 ] <ref-knuth1984>
 ] <refs>
-] <quarto-appendix>
 
 
 

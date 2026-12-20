@@ -67,6 +67,10 @@
 //! Each pass only looks at top-level blocks, so a bibliography already
 //! wrapped into the appendix is not moved twice.
 //!
+//! The bibliography is moved for HTML-family formats only. A Pandoc-writer
+//! format (docx, pptx, Typst) leaves `{#refs}` in place, as Quarto 1 does
+//! (GH #1314). `AppendixBibliographyStage` is already excluded there.
+//!
 //! [`AppendixBibliographyStage`]: crate::stage::stages::AppendixBibliographyStage
 
 use hashlink::LinkedHashMap;
@@ -148,6 +152,19 @@ impl AppendixStructureTransform {
             )
     }
 
+    /// Whether the Pandoc writer, not the native HTML writer, renders this
+    /// document (docx, pptx, Typst, ...). Quarto 1 consolidates the
+    /// bibliography only in its HTML appendix postprocessor, so such a
+    /// format keeps the `{#refs}` div where the author wrote it and where
+    /// citeproc fills it (GH #1314, GH #1105), with no generated heading.
+    fn is_pandoc_writer_format(ctx: &RenderContext) -> bool {
+        use crate::format::PipelineProfile;
+        matches!(
+            PipelineProfile::from_format(&ctx.format.target_format),
+            PipelineProfile::Pandoc(_)
+        )
+    }
+
     /// Check if this is a book format (appendix processing is skipped for books).
     fn is_book_format(meta: &ConfigValue) -> bool {
         meta.get("book").and_then(|v| v.as_bool()).unwrap_or(false)
@@ -201,6 +218,7 @@ impl AstTransform for AppendixStructureTransform {
         //    post-bucket citeproc filter creates later is placed by
         //    `place_bibliography` (see the module docs).
         if !Self::has_margin_citations(&ast.meta)
+            && !Self::is_pandoc_writer_format(ctx)
             && let Some(bibliography) = extract_bibliography(&mut ast.blocks)
         {
             appendix_sections.push(wrap_bibliography(bibliography, &ast.meta));
@@ -912,6 +930,73 @@ mod tests {
             "no appendix container for a TeX format"
         );
         assert!(matches!(&ast.blocks[0], Block::Div(d) if d.attr.0 == "refs"));
+    }
+
+    /// GH #1314 / #1105: a Pandoc-writer format (docx, Typst) has no HTML
+    /// appendix, so the `{#refs}` div stays where the author wrote it, with
+    /// no generated heading. Quarto 1's appendix is an HTML postprocessor.
+    /// A user `.appendix` section is still consolidated (the hybrid design
+    /// keeps that for Pandoc formats).
+    async fn assert_pandoc_format_keeps_bibliography_in_place(format: Format) {
+        let mut ast = Pandoc {
+            meta: quarto_pandoc_types::ConfigValue::default(),
+            blocks: vec![
+                make_bibliography(),
+                Block::Paragraph(Paragraph {
+                    content: vec![make_str("After the references")],
+                    source_info: dummy_source_info(),
+                }),
+                make_appendix_div("appendix-a", "Appendix A"),
+            ],
+        };
+
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+
+        AppendixStructureTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(&ast.blocks[0], Block::Div(d) if d.attr.0 == "refs"),
+            "`#refs` must stay at its authored position, got {:?}",
+            ast.blocks.iter().map(block_id).collect::<Vec<_>>()
+        );
+        assert!(matches!(&ast.blocks[1], Block::Paragraph(_)));
+        let Some(Block::Div(container)) = ast.blocks.last() else {
+            panic!("expected the appendix container last");
+        };
+        assert_eq!(container.attr.0, "quarto-appendix");
+        assert!(
+            container.content.iter().all(|b| !matches!(
+                b,
+                Block::Div(d) if d.attr.0 == "quarto-bibliography"
+            )),
+            "no generated bibliography section in a Pandoc-writer format"
+        );
+    }
+
+    fn block_id(block: &Block) -> String {
+        match block {
+            Block::Div(d) => format!("div#{}", d.attr.0),
+            _ => "block".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_docx_keeps_bibliography_in_place() {
+        assert_pandoc_format_keeps_bibliography_in_place(Format::docx()).await;
+    }
+
+    #[tokio::test]
+    async fn test_typst_keeps_bibliography_in_place() {
+        assert_pandoc_format_keeps_bibliography_in_place(
+            Format::from_format_string("typst").unwrap(),
+        )
+        .await;
     }
 
     #[tokio::test]
