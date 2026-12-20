@@ -1,0 +1,57 @@
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:35:52.1670910Z ^[[33;1m        SLOW^[[0m [>1500.000s] (───────────) ^[[35;1mquarto::integration^[[0m ^[[36msmoke_all^[[0m^[[36m::^[[0m^[[34;1msmoke_all^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:36:52.1687290Z ^[[33;1m        SLOW^[[0m [>1560.000s] (───────────) ^[[35;1mquarto::integration^[[0m ^[[36msmoke_all^[[0m^[[36m::^[[0m^[[34;1msmoke_all^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:37:52.1699410Z ^[[33;1m        SLOW^[[0m [>1620.000s] (───────────) ^[[35;1mquarto::integration^[[0m ^[[36msmoke_all^[[0m^[[36m::^[[0m^[[34;1msmoke_all^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0385590Z ^[[31;1m        FAIL^[[0m [1638.905s] ( 6740/22288) ^[[35;1mquarto::integration^[[0m ^[[36msmoke_all^[[0m^[[36m::^[[0m^[[34;1msmoke_all^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0417520Z ^[[31;1m ^[[0m ^[[31;1mstdout^[[0m ^[[31;1m───^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0418050Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0418260Z     running 1 test
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0425440Z     test smoke_all::smoke_all has been running for over 60 seconds
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0426090Z     test smoke_all::smoke_all ... FAILED
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0426350Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0426490Z     failures:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0426860Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0427030Z     failures:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0427340Z         smoke_all::smoke_all
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0427480Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0427910Z     test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 746 filtered out; finished in 1638.88s
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.0428720Z     ^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1274760Z     Discovering imports in tests/smoke-all/typst/brand-yaml/typography/basefont-typst.typ...
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1275350Z       [10:35:15Z 0.6s] ✓ typst/brand-yaml/typography/basefont-typst.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1275880Z     Discovering imports in tests/smoke-all/typst/brand-yaml/typography/dashed-font-weights.typ...
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1276560Z       [10:35:16Z 0.9s] ✓ typst/brand-yaml/typography/dashed-font-weights.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1277150Z     Discovering imports in tests/smoke-all/typst/brand-yaml/typography/font-list.typ...
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1277710Z       [10:35:22Z 6.2s] ✗ typst/brand-yaml/typography/font-list.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1278160Z         typst [noErrorsOrWarnings]: Expected no errors or warnings, but found 1:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1278620Z       - [WARN] Warning [Q-21-4]: Google font not available to Typst
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1279960Z         Could not fetch the Google Fonts description for 'Barrio': Network error: HTTP request failed for https://fonts.googleapis.com/css2?family=Barrio:ital,wght@0,400;0,700;1,400;1,700&display=swap: error sending request for url (https://fonts.googleapis.com/css2?family=Barrio:ital,wght@0,400;0,700;1,400;1,700&display=swap) (after 3 attempts)
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1293410Z         ℹ Typst will use a fallback font. Use `source: file` to supply the font files yourself
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1294420Z         
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1295620Z     Discovering imports in tests/smoke-all/typst/brand-yaml/typography/kitchen-sink-1/brand-typography.typ...
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1297390Z       [10:35:24Z 1.7s] ✓ typst/brand-yaml/typography/kitchen-sink-1/brand-typography.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1299050Z     Discovering imports in tests/smoke-all/typst/brand-yaml/typography/kitchen-sink-2/brand-typography.typ...
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.1300740Z       [10:35:26Z 2.0s] ✓ typst/brand-yaml/typography/kitchen-sink-2/brand-typography.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2117430Z       [10:38:10Z 0.7s] ✓ typst/toc-tables/toc-title-auto-fallback.qmd
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2117680Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2118020Z     Results: 597 passed, 73 skipped, 5 expected failures, 1 failed, 0 flaky (passed on retry)
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2118420Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2118530Z     Failures:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2118670Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2118880Z       typst/brand-yaml/typography/font-list.qmd:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2119390Z         typst [noErrorsOrWarnings]: Expected no errors or warnings, but found 1:
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2308910Z       - [WARN] Warning [Q-21-4]: Google font not available to Typst
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2315270Z         Could not fetch the Google Fonts description for 'Barrio': Network error: HTTP request failed for https://fonts.googleapis.com/css2?family=Barrio:ital,wght@0,400;0,700;1,400;1,700&display=swap: error sending request for url (https://fonts.googleapis.com/css2?family=Barrio:ital,wght@0,400;0,700;1,400;1,700&display=swap) (after 3 attempts)
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2319670Z         ℹ Typst will use a fallback font. Use `source: file` to supply the font files yourself
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2321310Z         
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2321570Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2323070Z     ^[[0m^[[31;1mthread 'smoke_all::smoke_all' (187202) panicked at crates/quarto/tests/integration/smoke_all.rs:216:9:^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2324680Z     ^[[31;1m1 smoke-all test(s) failed (see output above)^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2326280Z     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:11.2328520Z 
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:38:46.5073240Z ^[[32;1m        PASS^[[0m [  35.462s] ( 6741/22288) ^[[35;1mquarto::integration^[[0m ^[[36mtex_matrix::tex_mutates_tree^[[0m^[[36m::^[[0m^[[34;1ma_custom_index_command_is_installed_and_builds^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.6008020Z ^[[32;1m        PASS^[[0m [  13.208s] (22288/22288) ^[[35;1mxtask::bin/xtask^[[0m ^[[36msetup_tex_install^[[0m^[[36m::^[[0m^[[34;1ma_stalled_primary_is_stopped_at_its_budget_and_the_fallback_installs^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.6075920Z ────────────
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.6080210Z ^[[31;1m     Summary^[[0m [2906.594s] ^[[1m22288^[[0m tests run: ^[[1m22287^[[0m ^[[32;1mpassed^[[0m (^[[1m4^[[0m ^[[33;1mslow^[[0m), ^[[1m1^[[0m ^[[31;1mfailed^[[0m, ^[[1m202^[[0m ^[[33;1mskipped^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.6096500Z ^[[31;1m        FAIL^[[0m [1638.905s] ( 6740/22288) ^[[35;1mquarto::integration^[[0m ^[[36msmoke_all^[[0m^[[36m::^[[0m^[[34;1msmoke_all^[[0m
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.7531770Z ^[[31;1merror^[[0m: test run failed
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.7992030Z ##[error]Process completed with exit code 100.
+Run test suite (macos-latest)	UNKNOWN STEP	2026-12-16T10:59:18.8524120Z ##[group]Run python3 scripts/list-tex-formats.py "$TINYTEX_DIR" > "$RUNNER_TEMP/tex-formats-after.txt"

@@ -41,6 +41,21 @@ export function splitLogLine(line) {
   return { job, text };
 }
 
+/**
+ * Give one job's raw log (`GET /actions/jobs/<id>/logs`: `<timestamp> <text>`
+ * per line) the `<job>\t<step>\t<timestamp> <text>` shape of `gh run view
+ * --log-failed`, so the parser reads either. The API route exists because
+ * `gh run view --log-failed` has returned nothing, with exit 0, for whole red
+ * runs whose per-job logs were fine.
+ */
+export function prefixJobLog(jobName, raw) {
+  return raw
+    .split(/\r?\n/)
+    .filter((l, i, a) => l !== '' || i < a.length - 1)
+    .map((l) => `${jobName}\tUNKNOWN STEP\t${l}`)
+    .join('\n');
+}
+
 /** `Run test suite (macos-latest)` → { base: 'Run test suite', variant: 'macos-latest' }. */
 export function normalizeJob(name) {
   const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(name);
@@ -54,6 +69,15 @@ export function repoRelative(p) {
 
 const NEXTEST_FAIL =
   /^\s+(?:FAIL|SIGSEGV|SIGABRT|SIGBUS|SIGKILL|TIMEOUT|LEAK-FAIL) \[\s*[\d.]+s\]\s+(?:\(\s*\d+\/\d+\)\s+)?(\S+)\s+(\S+)\s*$/;
+// The smoke-all harness is one nextest test that renders hundreds of
+// documents. It prints `Failures:` and then, per failed document, an indented
+// `<path>:` line followed by the failure detail.
+const SMOKE_FAILURES = /^\s*Failures:\s*$/;
+const SMOKE_DOC = /^\s+(\S+\.(?:qmd|md|Rmd|rmd|ipynb)):\s*$/;
+// Where one document's detail ends: the next document, or the panic and nextest
+// lines after the block.
+const SMOKE_DETAIL_END = /^\s+\S+\.(?:qmd|md|Rmd|rmd|ipynb):\s*$|panicked at|^\s*(?:PASS|FAIL|SIG\w+|TIMEOUT)\b/;
+const SMOKE_UMBRELLA = /(?:^|\s)smoke_all::smoke_all$/;
 const VITEST_RUN = /^\s*RUN\s+v\d\S*\s+(\/\S+)\s*$/;
 const VITEST_FAIL = /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)\s*(?:>\s*(.*?)|\[\s*\S+\s*\])?\s*$/;
 const VITEST_UNHANDLED = /This error originated in "(\S+?)" test file/;
@@ -71,26 +95,27 @@ export function parseFailedLog(log) {
   const lines = log.split(/\r?\n/).map(splitLogLine);
 
   const ensure = (job) => {
-    if (!jobs.has(job)) jobs.set(job, { tests: [], seen: new Set(), vitestRoot: null, pwBlock: null });
+    if (!jobs.has(job)) jobs.set(job, { tests: [], seen: new Set(), vitestRoot: null, pwBlock: null, smoke: false });
     return jobs.get(job);
   };
 
-  const excerptFrom = (i, job) => {
+  const excerptFrom = (i, job, stop = null) => {
     const out = [];
     for (let k = i; k < lines.length && out.length < EXCERPT_LINES; k++) {
       if (lines[k].job !== job) continue;
       // Stop at the step boundary rather than run into the next step.
       if (k > i && /^##\[(group|endgroup|error)\]/.test(lines[k].text)) break;
+      if (k > i && stop?.test(lines[k].text)) break;
       out.push(lines[k].text);
     }
     return out.join('\n').trimEnd();
   };
 
-  const add = (st, job, runner, id, i) => {
+  const add = (st, job, runner, id, i, stop = null) => {
     const k = `${runner}\0${id}`;
     if (st.seen.has(k)) return;
     st.seen.add(k);
-    st.tests.push({ runner, id, excerpt: excerptFrom(i, job) });
+    st.tests.push({ runner, id, excerpt: excerptFrom(i, job, stop) });
   };
 
   lines.forEach(({ job, text }, i) => {
@@ -118,6 +143,19 @@ export function parseFailedLog(log) {
       st.pwBlock = null;
     }
 
+    if (SMOKE_FAILURES.test(text)) {
+      st.smoke = true;
+      return;
+    }
+    if (st.smoke) {
+      if ((m = SMOKE_DOC.exec(text))) {
+        add(st, job, 'smoke-all', m[1], i, SMOKE_DETAIL_END);
+        return;
+      }
+      // The block ends at the panic that follows it, or at the next test.
+      if (/panicked at|^\s*(?:PASS|FAIL|SIG\w+|TIMEOUT)\b/.test(text)) st.smoke = false;
+    }
+
     if ((m = NEXTEST_FAIL.exec(text))) {
       add(st, job, 'nextest', `${m[1]} ${m[2]}`, i);
       return;
@@ -139,6 +177,11 @@ export function parseFailedLog(log) {
   });
 
   for (const st of jobs.values()) {
+    // Once the documents are named, the umbrella test says nothing more.
+    if (st.tests.some((t) => t.runner === 'smoke-all')) {
+      st.tests = st.tests.filter((t) => !(t.runner === 'nextest' && SMOKE_UMBRELLA.test(t.id)));
+    }
+    delete st.smoke;
     delete st.seen;
     delete st.vitestRoot;
     delete st.pwBlock;
