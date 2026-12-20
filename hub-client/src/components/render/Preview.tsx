@@ -240,6 +240,22 @@ export default function Preview({
   const renderTimeoutRef = useRef<number | null>(null);
   const lastContentRef = useRef<string>('');
 
+  // A render outlives the component that started it: the debounce timer, or a
+  // render already in flight, can fire after unmount. Left alone it calls
+  // setState on a dead component, and once the host environment is gone (test
+  // teardown) React's `window.event` read throws a ReferenceError.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (renderTimeoutRef.current) {
+        clearTimeout(renderTimeoutRef.current);
+        renderTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
   // Handler for cross-document navigation from DoubleBufferedIframe
   const handleNavigateToDocument = useCallback(
     (targetPath: string, anchor: string | null) => {
@@ -324,7 +340,7 @@ export default function Preview({
       }
       throw err;
     }
-    if (qmdContent !== lastContentRef.current) return;
+    if (!mountedRef.current || qmdContent !== lastContentRef.current) return;
 
     // Update diagnostics
     onDiagnosticsChange(result.diagnostics);
