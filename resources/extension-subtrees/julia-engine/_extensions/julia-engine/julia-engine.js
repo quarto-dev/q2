@@ -1,14 +1,107 @@
 // src/julia-engine.ts
 import {
-  existsSync,
-  readFileSync,
-  rmSync,
+  existsSync as existsSync2,
+  readFileSync as readFileSync2,
+  rmSync as rmSync2,
   writeFileSync
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import process from "node:process";
+import process2 from "node:process";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
+
+// src/start-lock.ts
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeSync
+} from "node:fs";
+import process from "node:process";
+var delay = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+function readLock(lockFile) {
+  try {
+    return readFileSync(lockFile, "utf8");
+  } catch {
+    return void 0;
+  }
+}
+function isStale(lockFile, raw, staleMs) {
+  let lock = {};
+  try {
+    lock = JSON.parse(raw);
+  } catch {
+  }
+  if (typeof lock.pid !== "number" || typeof lock.time !== "number") {
+    try {
+      return Date.now() - statSync(lockFile).mtimeMs > staleMs;
+    } catch {
+      return false;
+    }
+  }
+  return Date.now() - lock.time > staleMs || !processAlive(lock.pid);
+}
+function tryAcquire(lockFile) {
+  let fd;
+  try {
+    fd = openSync(lockFile, "wx");
+  } catch (e) {
+    if (e.code === "EEXIST") return false;
+    throw e;
+  }
+  try {
+    const contents = { pid: process.pid, time: Date.now() };
+    writeSync(fd, JSON.stringify(contents));
+  } finally {
+    closeSync(fd);
+  }
+  return true;
+}
+async function startOrReuse(options) {
+  const { transportFile, lockFile, start } = options;
+  const pollMs = options.pollMs ?? 100;
+  const staleMs = options.staleMs ?? 12e4;
+  for (; ; ) {
+    if (existsSync(transportFile)) {
+      return { reused: true, release: () => {
+      } };
+    }
+    if (tryAcquire(lockFile)) {
+      const release = () => rmSync(lockFile, { force: true });
+      if (existsSync(transportFile)) {
+        release();
+        return { reused: true, release: () => {
+        } };
+      }
+      try {
+        await start();
+      } catch (e) {
+        release();
+        throw e;
+      }
+      return { reused: false, release };
+    }
+    const raw = readLock(lockFile);
+    if (raw !== void 0 && isStale(lockFile, raw, staleMs)) {
+      if (readLock(lockFile) === raw) {
+        rmSync(lockFile, { force: true });
+      }
+      continue;
+    }
+    await delay(pollMs);
+  }
+}
 
 // src/worker-close.ts
 function isWorkerBusyError(e) {
@@ -345,19 +438,19 @@ async function connectReady(port, secret, timeoutMs = 1e4, trace2 = () => {
 }
 
 // src/julia-engine.ts
-var isWindows = process.platform === "win32";
+var isWindows = process2.platform === "win32";
 var extensionDir = dirname(fileURLToPath(import.meta.url));
 var quarto;
 function safeRemoveSync(file, options = {}) {
   try {
-    rmSync(file, options);
+    rmSync2(file, options);
   } catch (e) {
-    if (existsSync(file)) {
+    if (existsSync2(file)) {
       throw e;
     }
   }
 }
-var delay = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
+var delay2 = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
 var juliaEngineDiscovery = {
   init: (quartoAPI) => {
     quarto = quartoAPI;
@@ -393,7 +486,7 @@ var juliaEngineDiscovery = {
     await quarto.console.withSpinner(
       { message: "Checking Julia installation..." },
       async () => {
-        await delay(3e3);
+        await delay2(3e3);
       }
     );
   },
@@ -406,7 +499,7 @@ var juliaEngineDiscovery = {
       canFreeze: juliaEngineDiscovery.canFreeze,
       partitionedMarkdown: (file) => {
         return Promise.resolve(
-          quarto.markdownRegex.partition(readFileSync(file, "utf8"))
+          quarto.markdownRegex.partition(readFileSync2(file, "utf8"))
         );
       },
       // TODO: ask dragonstyle what to do here
@@ -565,10 +658,10 @@ var juliaEngineDiscovery = {
 };
 var julia_engine_default = juliaEngineDiscovery;
 function juliaCmd() {
-  return process.env.QUARTO_JULIA ?? "julia";
+  return process2.env.QUARTO_JULIA ?? "julia";
 }
 function withEnv(overrides) {
-  return { ...process.env, ...overrides };
+  return { ...process2.env, ...overrides };
 }
 function runInherited(cmd, args, env) {
   return new Promise((resolve2, reject) => {
@@ -598,102 +691,106 @@ function powershell_argument_list_to_string(...args) {
 }
 async function startOrReuseJuliaServer(options) {
   const transportFile = juliaTransportFile();
-  if (!existsSync(transportFile)) {
-    trace(
-      options,
-      `Transport file ${transportFile} doesn't exist`
-    );
-    quarto.console.info("Starting julia control server process. This might take a while...");
-    let juliaProject = process.env.QUARTO_JULIA_PROJECT;
-    if (juliaProject === void 0) {
-      await ensureQuartoNotebookRunnerEnvironment(options);
-      juliaProject = quarto.path.runtime("julia");
-    } else {
-      juliaProject = quarto.path.toForwardSlashes(juliaProject);
+  const result = await startOrReuse({
+    transportFile,
+    lockFile: juliaStartLockFile(),
+    start: async () => {
       trace(
         options,
-        `Custom julia project set via QUARTO_JULIA_PROJECT="${juliaProject}". Checking if QuartoNotebookRunner can be loaded.`
+        `Transport file ${transportFile} doesn't exist`
       );
-      const qnrLoadable = await runInherited(
-        juliaCmd(),
-        [
-          "--startup-file=no",
-          `--project=${juliaProject}`,
-          "-e",
-          "using QuartoNotebookRunner"
-        ],
-        // ignore the main env
-        withEnv({ JULIA_LOAD_PATH: isWindows ? "@;@stdlib" : "@:@stdlib" })
-      );
-      if (!qnrLoadable) {
-        throw Error(
-          `Executing \`using QuartoNotebookRunner\` failed with QUARTO_JULIA_PROJECT="${juliaProject}". Ensure that this project exists, has QuartoNotebookRunner installed and is instantiated correctly.`
+      quarto.console.info("Starting julia control server process. This might take a while...");
+      let juliaProject = process2.env.QUARTO_JULIA_PROJECT;
+      if (juliaProject === void 0) {
+        await ensureQuartoNotebookRunnerEnvironment(options);
+        juliaProject = quarto.path.runtime("julia");
+      } else {
+        juliaProject = quarto.path.toForwardSlashes(juliaProject);
+        trace(
+          options,
+          `Custom julia project set via QUARTO_JULIA_PROJECT="${juliaProject}". Checking if QuartoNotebookRunner can be loaded.`
         );
-      }
-      trace(
-        options,
-        `QuartoNotebookRunner could be loaded successfully.`
-      );
-    }
-    if (isWindows) {
-      trace(
-        options,
-        "Starting detached julia server through powershell, once transport file exists, server should be running."
-      );
-      runCaptured(
-        "PowerShell",
-        [
-          "-Command",
-          "Start-Process",
+        const qnrLoadable = await runInherited(
           juliaCmd(),
-          "-ArgumentList",
-          powershell_argument_list_to_string(
+          [
             "--startup-file=no",
             `--project=${juliaProject}`,
+            "-e",
+            "using QuartoNotebookRunner"
+          ],
+          // ignore the main env
+          withEnv({ JULIA_LOAD_PATH: isWindows ? "@;@stdlib" : "@:@stdlib" })
+        );
+        if (!qnrLoadable) {
+          throw Error(
+            `Executing \`using QuartoNotebookRunner\` failed with QUARTO_JULIA_PROJECT="${juliaProject}". Ensure that this project exists, has QuartoNotebookRunner installed and is instantiated correctly.`
+          );
+        }
+        trace(
+          options,
+          `QuartoNotebookRunner could be loaded successfully.`
+        );
+      }
+      if (isWindows) {
+        trace(
+          options,
+          "Starting detached julia server through powershell, once transport file exists, server should be running."
+        );
+        runCaptured(
+          "PowerShell",
+          [
+            "-Command",
+            "Start-Process",
+            juliaCmd(),
+            "-ArgumentList",
+            powershell_argument_list_to_string(
+              "--startup-file=no",
+              `--project=${juliaProject}`,
+              join(extensionDir, "quartonotebookrunner.jl"),
+              transportFile,
+              juliaServerLogFile()
+            ),
+            "-WindowStyle",
+            "Hidden"
+          ],
+          withEnv({ JULIA_LOAD_PATH: "@;@stdlib" })
+          // ignore the main env
+        );
+      } else {
+        trace(
+          options,
+          "Starting detached julia server through julia, once transport file exists, server should be running."
+        );
+        runCaptured(
+          juliaCmd(),
+          [
+            "--startup-file=no",
+            join(extensionDir, "start_quartonotebookrunner_detached.jl"),
+            juliaCmd(),
+            juliaProject,
             join(extensionDir, "quartonotebookrunner.jl"),
             transportFile,
             juliaServerLogFile()
-          ),
-          "-WindowStyle",
-          "Hidden"
-        ],
-        withEnv({ JULIA_LOAD_PATH: "@;@stdlib" })
-        // ignore the main env
-      );
-    } else {
-      trace(
-        options,
-        "Starting detached julia server through julia, once transport file exists, server should be running."
-      );
-      runCaptured(
-        juliaCmd(),
-        [
-          "--startup-file=no",
-          join(extensionDir, "start_quartonotebookrunner_detached.jl"),
-          juliaCmd(),
-          juliaProject,
-          join(extensionDir, "quartonotebookrunner.jl"),
-          transportFile,
-          juliaServerLogFile()
-        ],
-        withEnv({ JULIA_LOAD_PATH: "@:@stdlib" })
-        // ignore the main env
-      );
+          ],
+          withEnv({ JULIA_LOAD_PATH: "@:@stdlib" })
+          // ignore the main env
+        );
+      }
     }
-  } else {
+  });
+  if (result.reused) {
     trace(
       options,
-      `Transport file ${transportFile} exists, reusing server.`
+      `Transport file ${transportFile} exists or is being created by another render, reusing server.`
     );
-    return { reused: true };
   }
-  return { reused: false };
+  return result;
 }
 async function ensureQuartoNotebookRunnerEnvironment(options) {
   const runtimeDir = quarto.path.runtime("julia");
   const projectTomlTemplate = join(extensionDir, "Project.toml");
   const projectToml = join(runtimeDir, "Project.toml");
-  writeFileSync(projectToml, readFileSync(projectTomlTemplate));
+  writeFileSync(projectToml, readFileSync2(projectTomlTemplate));
   const success = await runInherited(juliaCmd(), [
     "--startup-file=no",
     `--project=${runtimeDir}`,
@@ -707,22 +804,22 @@ async function ensureQuartoNotebookRunnerEnvironment(options) {
 async function pollTransportFile(options) {
   const transportFile = juliaTransportFile();
   for (let i = 0; i < 15; i++) {
-    if (existsSync(transportFile)) {
+    if (existsSync2(transportFile)) {
       const transportOptions = await readTransportFile(transportFile);
       trace(options, "Transport file read successfully.");
       return transportOptions;
     }
     trace(options, "Transport file did not exist, yet.");
-    await delay(i * 100);
+    await delay2(i * 100);
   }
   return Promise.reject();
 }
 async function readTransportFile(transportFile) {
-  let content = readFileSync(transportFile, "utf8");
+  let content = readFileSync2(transportFile, "utf8");
   let i = 0;
   while (i < 20 && !content.endsWith("\n")) {
-    await delay(100);
-    content = readFileSync(transportFile, "utf8");
+    await delay2(100);
+    content = readFileSync2(transportFile, "utf8");
     i += 1;
   }
   if (!content.endsWith("\n")) {
@@ -739,7 +836,7 @@ async function getReadyServerConnection(transportOptions, executeOptions) {
   );
 }
 async function getJuliaServerConnection(options) {
-  const { reused } = await startOrReuseJuliaServer(options);
+  const { reused, release } = await startOrReuseJuliaServer(options);
   let transportOptions;
   try {
     transportOptions = await pollTransportFile(options);
@@ -753,6 +850,8 @@ async function getJuliaServerConnection(options) {
       quarto.console.info("#### END LOG ####");
     }
     throw err;
+  } finally {
+    release();
   }
   if (!reused) {
     quarto.console.info("Julia server process started.");
@@ -800,7 +899,7 @@ function firstSignificantLine(str, n) {
 }
 function getConsoleColumns() {
   try {
-    return process.stdout.columns ?? null;
+    return process2.stdout.columns ?? null;
   } catch (_error) {
     return null;
   }
@@ -928,6 +1027,9 @@ function juliaRuntimeDir() {
 function juliaTransportFile() {
   return join(juliaRuntimeDir(), "julia_transport.txt");
 }
+function juliaStartLockFile() {
+  return join(juliaRuntimeDir(), "julia_server_start.lock");
+}
 function juliaServerLogFile() {
   return join(juliaRuntimeDir(), "julia_server_log.txt");
 }
@@ -959,7 +1061,7 @@ function populateJuliaEngineCommand(command) {
 }
 async function logStatus() {
   const transportFile = juliaTransportFile();
-  if (!existsSync(transportFile)) {
+  if (!existsSync2(transportFile)) {
     quarto.console.info("Julia control server is not running.");
     return;
   }
@@ -976,7 +1078,7 @@ async function logStatus() {
       transportOptions.key,
       {}
     );
-    process.stdout.write(status);
+    process2.stdout.write(status);
     conn.close();
   } else {
     quarto.console.info(`Found transport file but can't connect to control server.`);
@@ -984,17 +1086,17 @@ async function logStatus() {
 }
 async function killJuliaServer() {
   const transportFile = juliaTransportFile();
-  if (!existsSync(transportFile)) {
+  if (!existsSync2(transportFile)) {
     quarto.console.info("Julia control server is not running.");
     return;
   }
   const transportOptions = await readTransportFile(transportFile);
-  process.kill(transportOptions.pid, "SIGTERM");
+  process2.kill(transportOptions.pid, "SIGTERM");
   quarto.console.info("Sent SIGTERM to server process");
 }
 function printJuliaServerLog() {
-  if (existsSync(juliaServerLogFile())) {
-    process.stdout.write(readFileSync(juliaServerLogFile()));
+  if (existsSync2(juliaServerLogFile())) {
+    process2.stdout.write(readFileSync2(juliaServerLogFile()));
   } else {
     quarto.console.info("Server log file doesn't exist");
   }
@@ -1002,7 +1104,7 @@ function printJuliaServerLog() {
 }
 async function connectAndWriteJuliaCommandToRunningServer(command) {
   const transportFile = juliaTransportFile();
-  if (!existsSync(transportFile)) {
+  if (!existsSync2(transportFile)) {
     throw new Error("Julia control server is not running.");
   }
   const transportOptions = await readTransportFile(transportFile);
@@ -1045,5 +1147,6 @@ export {
   julia_engine_default as default,
   juliaEngineDiscovery,
   juliaServerLogFile,
+  juliaStartLockFile,
   juliaTransportFile
 };
