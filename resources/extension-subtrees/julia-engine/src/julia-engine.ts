@@ -17,6 +17,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 
+import { startOrReuse } from "./start-lock.ts";
+
 // Type imports from Quarto via import map
 import type {
   Command,
@@ -440,109 +442,118 @@ function powershell_argument_list_to_string(...args: string[]): string {
   return `'${inner}'`;
 }
 
+/**
+ * Launches the shared control server unless one is running or being started. The returned
+ * `release` must be called once the transport file has been polled (or the poll failed): until
+ * then the start lock keeps concurrent renders from launching servers of their own.
+ */
 async function startOrReuseJuliaServer(
   options: JuliaExecuteOptions,
-): Promise<{ reused: boolean }> {
+): Promise<{ reused: boolean; release: () => void }> {
   const transportFile = juliaTransportFile();
-  if (!existsSync(transportFile)) {
-    trace(
-      options,
-      `Transport file ${transportFile} doesn't exist`,
-    );
-    quarto.console.info("Starting julia control server process. This might take a while...");
-
-    let juliaProject = process.env.QUARTO_JULIA_PROJECT;
-
-    if (juliaProject === undefined) {
-      await ensureQuartoNotebookRunnerEnvironment(options);
-      juliaProject = quarto.path.runtime("julia");
-    } else {
-      juliaProject = quarto.path.toForwardSlashes(juliaProject);
+  const result = await startOrReuse({
+    transportFile,
+    lockFile: juliaStartLockFile(),
+    start: async () => {
       trace(
         options,
-        `Custom julia project set via QUARTO_JULIA_PROJECT="${juliaProject}". Checking if QuartoNotebookRunner can be loaded.`,
+        `Transport file ${transportFile} doesn't exist`,
       );
-      const qnrLoadable = await runInherited(
-        juliaCmd(),
-        [
-          "--startup-file=no",
-          `--project=${juliaProject}`,
-          "-e",
-          "using QuartoNotebookRunner",
-        ],
-        // ignore the main env
-        withEnv({ JULIA_LOAD_PATH: isWindows ? "@;@stdlib" : "@:@stdlib" }),
-      );
-      if (!qnrLoadable) {
-        throw Error(
-          `Executing \`using QuartoNotebookRunner\` failed with QUARTO_JULIA_PROJECT="${juliaProject}". Ensure that this project exists, has QuartoNotebookRunner installed and is instantiated correctly.`,
+      quarto.console.info("Starting julia control server process. This might take a while...");
+
+      let juliaProject = process.env.QUARTO_JULIA_PROJECT;
+
+      if (juliaProject === undefined) {
+        await ensureQuartoNotebookRunnerEnvironment(options);
+        juliaProject = quarto.path.runtime("julia");
+      } else {
+        juliaProject = quarto.path.toForwardSlashes(juliaProject);
+        trace(
+          options,
+          `Custom julia project set via QUARTO_JULIA_PROJECT="${juliaProject}". Checking if QuartoNotebookRunner can be loaded.`,
         );
-      }
-      trace(
-        options,
-        `QuartoNotebookRunner could be loaded successfully.`,
-      );
-    }
-
-    // We need to spawn the julia server in its own process that can outlive quarto.
-    // Apparently, `run(detach(cmd))` in julia does not do that reliably on Windows,
-    // at least deno never seems to recognize that the spawning julia process has finished,
-    // presumably because it waits for the active child process to exit. Node's spawnSync
-    // waits on the child's pipes the same way. This makes the
-    // tests on windows hang forever if we use the same launching mechanism as for Unix systems.
-    // So we utilize powershell instead which can start completely detached processes with
-    // the Start-Process commandlet.
-    if (isWindows) {
-      trace(
-        options,
-        "Starting detached julia server through powershell, once transport file exists, server should be running.",
-      );
-      runCaptured(
-        "PowerShell",
-        [
-          "-Command",
-          "Start-Process",
+        const qnrLoadable = await runInherited(
           juliaCmd(),
-          "-ArgumentList",
-          powershell_argument_list_to_string(
+          [
             "--startup-file=no",
             `--project=${juliaProject}`,
+            "-e",
+            "using QuartoNotebookRunner",
+          ],
+          // ignore the main env
+          withEnv({ JULIA_LOAD_PATH: isWindows ? "@;@stdlib" : "@:@stdlib" }),
+        );
+        if (!qnrLoadable) {
+          throw Error(
+            `Executing \`using QuartoNotebookRunner\` failed with QUARTO_JULIA_PROJECT="${juliaProject}". Ensure that this project exists, has QuartoNotebookRunner installed and is instantiated correctly.`,
+          );
+        }
+        trace(
+          options,
+          `QuartoNotebookRunner could be loaded successfully.`,
+        );
+      }
+
+      // We need to spawn the julia server in its own process that can outlive quarto.
+      // Apparently, `run(detach(cmd))` in julia does not do that reliably on Windows,
+      // at least deno never seems to recognize that the spawning julia process has finished,
+      // presumably because it waits for the active child process to exit. Node's spawnSync
+      // waits on the child's pipes the same way. This makes the
+      // tests on windows hang forever if we use the same launching mechanism as for Unix systems.
+      // So we utilize powershell instead which can start completely detached processes with
+      // the Start-Process commandlet.
+      if (isWindows) {
+        trace(
+          options,
+          "Starting detached julia server through powershell, once transport file exists, server should be running.",
+        );
+        runCaptured(
+          "PowerShell",
+          [
+            "-Command",
+            "Start-Process",
+            juliaCmd(),
+            "-ArgumentList",
+            powershell_argument_list_to_string(
+              "--startup-file=no",
+              `--project=${juliaProject}`,
+              join(extensionDir, "quartonotebookrunner.jl"),
+              transportFile,
+              juliaServerLogFile(),
+            ),
+            "-WindowStyle",
+            "Hidden",
+          ],
+          withEnv({ JULIA_LOAD_PATH: "@;@stdlib" }), // ignore the main env
+        );
+      } else {
+        trace(
+          options,
+          "Starting detached julia server through julia, once transport file exists, server should be running.",
+        );
+        runCaptured(
+          juliaCmd(),
+          [
+            "--startup-file=no",
+            join(extensionDir, "start_quartonotebookrunner_detached.jl"),
+            juliaCmd(),
+            juliaProject,
             join(extensionDir, "quartonotebookrunner.jl"),
             transportFile,
             juliaServerLogFile(),
-          ),
-          "-WindowStyle",
-          "Hidden",
-        ],
-        withEnv({ JULIA_LOAD_PATH: "@;@stdlib" }), // ignore the main env
-      );
-    } else {
-      trace(
-        options,
-        "Starting detached julia server through julia, once transport file exists, server should be running.",
-      );
-      runCaptured(
-        juliaCmd(),
-        [
-          "--startup-file=no",
-          join(extensionDir, "start_quartonotebookrunner_detached.jl"),
-          juliaCmd(),
-          juliaProject,
-          join(extensionDir, "quartonotebookrunner.jl"),
-          transportFile,
-          juliaServerLogFile(),
-        ],
-        withEnv({ JULIA_LOAD_PATH: "@:@stdlib" }), // ignore the main env
-      );
-    }
-  } else {
+          ],
+          withEnv({ JULIA_LOAD_PATH: "@:@stdlib" }), // ignore the main env
+        );
+      }
+    },
+  });
+  if (result.reused) {
     trace(
       options,
-      `Transport file ${transportFile} exists, reusing server.`,
+      `Transport file ${transportFile} exists or is being created by another render, reusing server.`,
     );
-    return { reused: true };
   }
-  return { reused: false };
+  return result;
 }
 
 async function ensureQuartoNotebookRunnerEnvironment(
@@ -624,7 +635,7 @@ async function getReadyServerConnection(
 async function getJuliaServerConnection(
   options: JuliaExecuteOptions,
 ): Promise<LineConnection> {
-  const { reused } = await startOrReuseJuliaServer(options);
+  const { reused, release } = await startOrReuseJuliaServer(options);
 
   let transportOptions: JuliaTransportFile;
   try {
@@ -639,6 +650,9 @@ async function getJuliaServerConnection(
       quarto.console.info("#### END LOG ####");
     }
     throw err;
+  } finally {
+    // The transport file exists or the wait failed: either way, other renders may proceed.
+    release();
   }
 
   if (!reused) {
@@ -901,6 +915,10 @@ function juliaRuntimeDir(): string {
 
 export function juliaTransportFile() {
   return join(juliaRuntimeDir(), "julia_transport.txt");
+}
+
+export function juliaStartLockFile() {
+  return join(juliaRuntimeDir(), "julia_server_start.lock");
 }
 
 export function juliaServerLogFile() {
