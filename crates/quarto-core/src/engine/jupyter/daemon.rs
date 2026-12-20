@@ -477,13 +477,27 @@ impl JupyterDaemon {
             }
         };
 
-        let iopub_socket =
-            jupyter_zmq_client::create_client_iopub_connection(&connection_info, "", &session_id)
-                .await
-                .map_err(|e| JupyterError::SocketError {
-                    socket_type: "iopub".to_string(),
-                    message: e.to_string(),
-                })?;
+        // The shell connect succeeding does not mean the kernel stays up:
+        // ipykernel binds shell before iopub, so a kernel that loses the iopub
+        // port (taken by a concurrently starting kernel after `peek_ports`
+        // released it) exits after we connected to shell. Without this race
+        // the iopub connect then waits out zeromq's 30s and reports a plain
+        // socket error, which `is_port_conflict` does not recognize, so the
+        // start is neither reported as the kernel's own failure nor retried.
+        let iopub_socket = tokio::select! {
+            connected = jupyter_zmq_client::create_client_iopub_connection(
+                &connection_info,
+                "",
+                &session_id,
+            ) => connected.map_err(|e| JupyterError::SocketError {
+                socket_type: "iopub".to_string(),
+                message: e.to_string(),
+            })?,
+            status = process.wait() => {
+                let _ = std::fs::remove_file(&connection_file);
+                return Err(exited_during_startup(&key.kernel_name, status, &mut process).await);
+            }
+        };
 
         // 7. Create session
         let mut session = KernelSession {
