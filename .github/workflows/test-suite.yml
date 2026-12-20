@@ -464,6 +464,9 @@ jobs:
           # The sandbox copy is the tree the tests use; `~/.TinyTeX` is the cached original.
           du -sh "$HOME/.TinyTeX" ${TINYTEX_DIR:+"$TINYTEX_DIR"} target 2>&1 || true
           du -sh "$HOME/.cache/Tectonic" "${TMPDIR:-/tmp}" 2>&1 || true
+          # Where did tectonic put its bundle? The setup-tex cache step looks in
+          # `~/.cache/Tectonic` and has never found anything there.
+          find "$HOME" /tmp /var/tmp -maxdepth 7 -name 'default_bundle*' 2>/dev/null | head -5 || true
 
       - name: Report the TeX format files after a failed run
         if: failure() && runner.os != 'Windows'

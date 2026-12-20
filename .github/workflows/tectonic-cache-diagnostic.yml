@@ -1,0 +1,104 @@
+# TEMPORARY. Answers one question for the red-main work: where does tectonic put
+# its support bundle on a CI runner, and is that where the "Cache the tectonic
+# support bundle" step in .github/actions/setup-tex looks?
+#
+# That step has never saved anything: restore reports "Cache not found" and the
+# save step warns that the cached paths do not exist, yet the tectonic tests
+# pass, so they must write the bundle somewhere. Delete this workflow once the
+# cache is fixed; it runs only on its own branch and by hand.
+
+name: Tectonic cache diagnostic
+
+on:
+  push:
+    branches: ["diag/tectonic-cache-location"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Keep in step with TECTONIC_VERSION in test-suite.yml.
+  TECTONIC_VERSION: "0.17.0"
+
+jobs:
+  probe:
+    name: Probe tectonic's cache (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      # The same downloads as .github/actions/setup-tex, so the binary and PATH
+      # match what the test jobs get.
+      - name: Set up tectonic (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = "tectonic-$env:TECTONIC_VERSION-x86_64-pc-windows-msvc.zip"
+          curl.exe -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40$env:TECTONIC_VERSION/$zip"
+          $dir = Join-Path $env:RUNNER_TEMP "tectonic"
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+          & "$dir\tectonic.exe" --version
+
+      - name: Set up tectonic
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then target=x86_64-unknown-linux-musl; else target=aarch64-apple-darwin; fi
+          curl -fsSLO "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-${target}.tar.gz"
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "tectonic-${TECTONIC_VERSION}-${target}.tar.gz" -C "$HOME/.local/bin" tectonic
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/tectonic" --version
+
+      - name: The environment tectonic will see
+        shell: bash
+        run: |
+          echo "HOME=$HOME"
+          echo "XDG_CACHE_HOME=${XDG_CACHE_HOME:-<unset>}"
+          echo "TECTONIC_CACHE_DIR=${TECTONIC_CACHE_DIR:-<unset>}"
+          echo "LOCALAPPDATA=${LOCALAPPDATA:-<unset>}"
+          echo "user-cache-dir: $(tectonic -X show user-cache-dir 2>&1)"
+
+      # The document the failing-compile test uses: it fails on purpose, after
+      # tectonic has loaded the format from the bundle.
+      - name: Compile the failing-compile document, then a package-heavy one
+        shell: bash
+        run: |
+          mkdir probe && cd probe
+          printf '\\documentclass{article}\\begin{document}\\q2undefinedmacro\\end{document}\n' > bad.tex
+          cat > heavy.tex <<'EOF'
+          \documentclass{article}
+          \usepackage{amsmath,graphicx,xcolor,booktabs,longtable,hyperref,geometry,fontspec,tcolorbox}
+          \begin{document}
+          Hello \textcolor{red}{x} $e^{i\pi}+1=0$
+          \end{document}
+          EOF
+          echo "::group::tectonic bad.tex (expected to fail)"
+          tectonic bad.tex || echo "exit $? (expected)"
+          echo "::endgroup::"
+          echo "::group::tectonic heavy.tex"
+          tectonic heavy.tex
+          echo "::endgroup::"
+
+      - name: Where the bundle went
+        if: always()
+        shell: bash
+        run: |
+          dir="$(tectonic -X show user-cache-dir 2>&1)"
+          echo "user-cache-dir: $dir"
+          find "$dir" -maxdepth 2 2>&1 | head -20 || true
+          du -sh "$dir" 2>&1 || true
+          echo "--- files named default_bundle* under the usual places"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            find "$LOCALAPPDATA" "$APPDATA" "$USERPROFILE" -maxdepth 7 -name 'default_bundle*' 2>/dev/null | head -10 || true
+          else
+            find "$HOME" /tmp /var/tmp -maxdepth 7 -name 'default_bundle*' 2>/dev/null | head -10 || true
+          fi
+          echo "--- the paths the setup-tex cache step lists"
+          for p in "$HOME/.cache/Tectonic" "$HOME/Library/Caches/Tectonic" "$HOME/AppData/Local/TectonicProject"; do
+            if [ -e "$p" ]; then echo "EXISTS  $p"; du -sh "$p"; else echo "MISSING $p"; fi
+          done
