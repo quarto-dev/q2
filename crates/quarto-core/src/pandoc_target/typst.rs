@@ -7,6 +7,7 @@ use quarto_error_reporting::DiagnosticMessage;
 use quarto_pandoc_types::{ConfigValue, ConfigValueKind};
 
 use super::hooks::{AstPrep, ExtraArgs, OutputPlan, PrepareCx, ResourceNeeds};
+use super::includes::{fold_body_includes, fold_header_includes};
 use crate::pandoc_filters::params::FilterParamsContributor;
 use crate::pandoc_request::{PandocArg, RequestFile};
 use crate::stage::stages::{
@@ -64,9 +65,25 @@ pub fn toc_defaults_yaml(meta: &ConfigValue) -> Option<String> {
 /// The `bibliography`/`csl` paths are rewritten to the root-relative form
 /// `typst compile --root <project>` reads (see
 /// [`root_relative_bibliography_paths`]).
-pub(super) fn prepare_ast(doc: &mut DocumentAst) -> AstPrep {
+///
+/// The resolved `include-in-header`, `include-before-body` and `include-after-body` fold into the
+/// metadata variables the template prints (GH #1665; shared with TeX via [`super::includes`]).
+pub(super) fn prepare_ast(ctx: &StageContext, doc: &mut DocumentAst) -> AstPrep {
     insert_typst_section_numbering(&mut doc.ast.meta);
     root_relative_bibliography_paths(&mut doc.ast.meta);
+    // GH #1665: the template prints `header-includes`, `include-before` and `include-after`.
+    fold_header_includes(
+        &mut doc.ast.meta,
+        Vec::new(),
+        &ctx.includes.header_includes,
+        "typst",
+    );
+    fold_body_includes(
+        &mut doc.ast.meta,
+        &ctx.includes.include_before,
+        &ctx.includes.include_after,
+        "typst",
+    );
     AstPrep {
         shift_heading_level_by: shift_heading_level_by_for(&doc.ast.blocks, &doc.ast.meta),
         ..AstPrep::default()

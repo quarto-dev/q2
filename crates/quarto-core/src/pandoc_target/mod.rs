@@ -13,6 +13,7 @@
 
 mod generic;
 pub mod hooks;
+pub mod includes;
 pub mod tex;
 pub mod tex_koma;
 pub mod tex_pdf_standard;

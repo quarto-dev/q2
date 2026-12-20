@@ -934,3 +934,53 @@ fn render_document_to_file_typst_raw_html_table_long_data_uri_images_reach_media
         .count();
     assert_eq!(n, 2, "expected two mediabag files");
 }
+
+/// GH #1665: `include-in-header`, `include-before-body` and `include-after-body` reach the
+/// `.typ`: the header file before the body, the other two at the start and end of the body.
+#[test]
+fn render_document_to_file_typst_inserts_include_files() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = temp.path().canonicalize().unwrap();
+    let input_path = project_dir.join("f.qmd");
+    write(
+        &project_dir.join("header.typ"),
+        "#let headerflag = \"HEADER-INCLUDED\"\n",
+    );
+    write(&project_dir.join("before.typ"), "BEFORE-BODY-INCLUDED\n");
+    write(&project_dir.join("after.typ"), "AFTER-BODY-INCLUDED\n");
+    write(
+        &input_path,
+        "---\nformat:\n  typst:\n    include-in-header: header.typ\n    include-before-body: before.typ\n    include-after-body: after.typ\n---\n\nBody: `#headerflag`{=typst}.\n",
+    );
+
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let output_path = project_dir.join("f.typ");
+    let options = RenderToFileOptions {
+        output_path: Some(output_path.clone()),
+        ..Default::default()
+    };
+    render_document_to_file(
+        &input_path,
+        "typst",
+        &options,
+        None,
+        runtime,
+        None,
+        None,
+        None,
+    )
+    .expect("typst render should succeed");
+
+    let text = std::fs::read_to_string(&output_path).unwrap();
+    let pos = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` missing from:\n{text}"))
+    };
+    let (h, b, body, a) = (
+        pos("#let headerflag"),
+        pos("BEFORE-BODY-INCLUDED"),
+        pos("Body: #headerflag"),
+        pos("AFTER-BODY-INCLUDED"),
+    );
+    assert!(h < b && b < body && body < a, "wrong order:\n{text}");
+}

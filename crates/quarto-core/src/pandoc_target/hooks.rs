@@ -176,7 +176,7 @@ pub fn prepare_ast(
     doc: &mut DocumentAst,
 ) -> AstPrep {
     match kind(target) {
-        Kind::Typst => super::typst::prepare_ast(doc),
+        Kind::Typst => super::typst::prepare_ast(ctx, doc),
         Kind::Tex => match target {
             Some(PandocTarget::Tex(tex)) => super::tex::prepare_ast(ctx, doc, tex.dispatch.writer),
             _ => AstPrep::default(),
