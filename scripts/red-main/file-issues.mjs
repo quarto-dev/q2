@@ -27,7 +27,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { planIssues } from './extract.mjs';
+import { planIssues, prefixJobLog } from './extract.mjs';
 
 /** Workflows whose red main runs are filed. Test-running ones only. */
 export const WATCHED_WORKFLOWS = ['Test Suite', 'TS Test Suite', 'Hub-Client E2E Tests'];
@@ -187,14 +187,21 @@ function loadRun(repo, id) {
 
 /** The failed jobs' logs, or null when GitHub has none (expired, or a job
  * that died before logging). Without a log every failed job still gets a
- * workflow › job › step issue. */
+ * workflow › job › step issue.
+ *
+ * Fetched per job through the API, not with `gh run view --log-failed`: that
+ * command printed nothing, with exit 0, for several red main runs whose
+ * per-job logs were intact, which turned every issue into a step-level one. */
 function loadLog(repo, run) {
-  try {
-    return gh(['run', 'view', String(run.id), '--repo', repo, '--attempt', String(run.attempt), '--log-failed']);
-  } catch (e) {
-    console.error(`run ${run.id}: no log (${(e.stderr?.toString() || e.message).trim()})`);
-    return null;
+  const parts = [];
+  for (const job of run.jobs.filter((j) => j.conclusion === 'failure')) {
+    try {
+      parts.push(prefixJobLog(job.name, gh(['api', `repos/${repo}/actions/jobs/${job.databaseId}/logs`])));
+    } catch (e) {
+      console.error(`run ${run.id} job ${job.name}: no log (${(e.stderr?.toString() || e.message).trim()})`);
+    }
   }
+  return parts.length ? parts.join('\n') : null;
 }
 
 function loadIssues(repo) {
