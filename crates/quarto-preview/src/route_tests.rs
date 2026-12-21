@@ -512,7 +512,7 @@ async fn a_tex_document_is_rendered_in_place_under_the_latex_pdf_key() {
 #[tokio::test]
 async fn the_tex_family_formats_map_to_their_own_render_format() {
     let fake = install(FakeSeam::default());
-    for (declared, rendered) in [("pdf", "pdf"), ("beamer", "beamer"), ("latex", "pdf")] {
+    for (declared, rendered) in [("pdf", "pdf"), ("beamer", "beamer")] {
         let doc = format!("---\nformat: {declared}\n---\n\nHi\n");
         let (_project, ctx) = build_ctx(&[("doc.qmd", &doc)]).await;
         let response = pdf_handler(State(ctx), pdf_req("doc.qmd", None, None)).await;
@@ -522,6 +522,22 @@ async fn the_tex_family_formats_map_to_their_own_render_format() {
         assert_eq!(call.format, rendered, "{declared}");
         assert_eq!(call.requested_artifact, Some(RequestedArtifact::Pdf));
     }
+}
+
+/// Plan 7.2: the PDF route builds no PDF for `latex`; it answers with a notice and renders nothing.
+#[tokio::test]
+async fn the_latex_format_gets_a_tex_source_only_notice() {
+    let fake = install(FakeSeam::default());
+    let (_project, ctx) = build_ctx(&[("doc.qmd", "---\nformat: latex\n---\n\nHi\n")]).await;
+    let response = pdf_handler(State(ctx), pdf_req("doc.qmd", None, None)).await;
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["tex_source_only"], true);
+    assert!(json["error"].as_str().unwrap().contains("TeX source"));
+    assert!(fake.calls.lock().unwrap().is_empty(), "nothing renders");
 }
 
 #[tokio::test]
@@ -1248,6 +1264,34 @@ fn install_book_recorder() -> Arc<BookRecorder> {
     let recorder = Arc::new(BookRecorder(Mutex::new(Vec::new())));
     set_book_download(Some(Arc::new(recorder.clone())));
     recorder
+}
+
+/// Plan 7.3 (G6): a book whose format is an extension's Typst format downloads as that format,
+/// not as bare `typst`.
+#[tokio::test]
+async fn a_book_download_carries_the_extension_format_key() {
+    let (_project, ctx) = build_ctx(&[
+        (
+            "_quarto.yml",
+            "project:\n  type: book\nformat: acme-typst\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n",
+        ),
+        BOOK[1],
+        BOOK[2],
+    ])
+    .await;
+    install(FakeSeam::default());
+    let recorder = install_book_recorder();
+
+    let response = render_handler(
+        State(ctx),
+        render_req("one.qmd", "typst-pdf", None, scope_metadata("book")),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let requests = recorder.0.lock().unwrap();
+    assert_eq!(requests.len(), 1, "the book branch ran");
+    assert_eq!(requests[0].format, "acme-typst");
+    assert_eq!(requests[0].requested_artifact, Some(RequestedArtifact::Pdf));
 }
 
 #[tokio::test]

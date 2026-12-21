@@ -20,7 +20,10 @@
 use std::path::Path;
 
 use async_trait::async_trait;
-use quarto_config::{MergedConfig, resolve_format_config};
+use quarto_config::{
+    MergedConfig, SCALAR_LIST_KEYS, dedup_scalar_list_keys, normalize_scalar_list_keys,
+    resolve_format_config,
+};
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
 use quarto_system_runtime::SystemRuntime;
@@ -58,16 +61,17 @@ fn prepare_layer(
     // Quarto 1: only that exact entry applies to it, at every layer, and the base entry's
     // settings never do (plan 2.1).
     let base_format = format_key_for_layer(base_format, target_format);
-    eprintln!(
-        "DBG kind={:?} base={base_format} target={target_format}",
-        layer.kind
-    );
+
+    // Q1's `fixupMergeableScalars`: one string at these keys is a one-element
+    // list, per layer and before the layer is flattened, so layers combine
+    // (plan 2.2).
+    let config = normalize_scalar_list_keys(&layer.config, SCALAR_LIST_KEYS);
 
     match layer.kind {
         // Extension metadata fills gaps below the project; its `!path`
         // values are relative to the extension dir.
         LayerKind::ExtensionContribution => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             adjust_paths_to_project_root(&mut flattened, &layer.base_dir, project_dir);
             (flattened, Vec::new())
         }
@@ -76,7 +80,7 @@ fn prepare_layer(
         // rebased exactly once (bd-format-css-not-copied-crn3bjdz;
         // generalized for bd-oejuizi9 / GH #455, see project/format_paths.rs).
         LayerKind::Project => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             adjust_paths_to_project_root(&mut flattened, project_dir, project_dir);
             let _ = mark_format_path_values(&mut flattened, project_dir, project_dir, runtime);
             (flattened, Vec::new())
@@ -84,7 +88,7 @@ fn prepare_layer(
         // Already specific to the target format (looked up by full format
         // name), so not flattened again.
         LayerKind::ExtensionFormat => {
-            let mut config = layer.config.clone();
+            let mut config = config;
             adjust_paths_to_project_root(&mut config, &layer.base_dir, project_dir);
             (config, Vec::new())
         }
@@ -94,7 +98,7 @@ fn prepare_layer(
         // front-matter `!path` is rewritten here so every marked value
         // is in pivot form (bd-okqrjh8v).
         LayerKind::Directory | LayerKind::Document => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             if layer.kind == LayerKind::Document {
                 adjust_paths_to_project_root(&mut flattened, &layer.base_dir, project_dir);
             }
@@ -102,10 +106,7 @@ fn prepare_layer(
                 mark_format_path_values(&mut flattened, &layer.base_dir, project_dir, runtime);
             (flattened, diagnostics)
         }
-        LayerKind::Runtime => (
-            resolve_format_config(&layer.config, base_format),
-            Vec::new(),
-        ),
+        LayerKind::Runtime => (resolve_format_config(&config, base_format), Vec::new()),
     }
 }
 
@@ -351,7 +352,9 @@ impl PipelineStage for MetadataMergeStage {
         // Merge all layers
         let layer_count = layers.len();
         let merged = MergedConfig::new(layers);
-        if let Ok(materialized) = merged.materialize() {
+        if let Ok(mut materialized) = merged.materialize() {
+            // Q1's array merge drops an exact duplicate (plan 2.2).
+            dedup_scalar_list_keys(&mut materialized, SCALAR_LIST_KEYS);
             let has_ext = if has_kind(LayerKind::ExtensionFormat) {
                 " + ext"
             } else {
@@ -2545,7 +2548,12 @@ mod tests {
         let layers = build_metadata_contribution_layers(&[ext], "html", Path::new("/project"));
         assert_eq!(layers.len(), 1);
         assert_eq!(
-            layers[0].get("css").and_then(|v| v.as_str()),
+            // `css` is a scalar-list key: a string is a one-element list (plan 2.2).
+            layers[0]
+                .get("css")
+                .and_then(|v| v.as_array())
+                .and_then(|items| items.first())
+                .and_then(|v| v.as_str()),
             Some("_extensions/meta-ext/assets/extra.css"),
             "Path-kind values rebase ext dir → document dir"
         );
