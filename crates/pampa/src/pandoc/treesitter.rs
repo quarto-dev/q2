@@ -734,16 +734,10 @@ fn process_native_inline<T: Write>(
     }
 }
 
-/// Whether an empty `attribute_specifier` (`{}`) is attached to nothing.
-///
-/// `{}` parses as attribute syntax even in running text. In an inline
-/// container it is a standalone attribute that no element takes, and the
-/// writers drop it, so `An empty dict {} is the default.` lost its braces
-/// silently (GH #1542). It still attaches in three places: after math (`$x$ {}`,
-/// see postprocess.rs) and at the end of a heading or table caption. On a span,
-/// link, image, code span, div or code block the specifier is a child of that
-/// node, not of a container, so it never reaches the check below.
-fn empty_attribute_is_unattached(node: &tree_sitter::Node) -> bool {
+/// Check before inline conversion drops standalone attributes (GH #1444, #1542).
+/// On a span, link, image, code span, div or code block the specifier is a
+/// child of that node, not of an inline container.
+fn attribute_is_unattached(node: &tree_sitter::Node, empty: bool) -> bool {
     const INLINE_CONTAINERS: &[&str] = &[
         "pandoc_paragraph",
         "content", // span, link and image text; quotes; editorial marks
@@ -769,17 +763,28 @@ fn empty_attribute_is_unattached(node: &tree_sitter::Node) -> bool {
 
     // `$x$ {}` / `$x${}`: postprocess wraps the math in a span.
     let mut prev = node.prev_sibling();
+    // Preserve the accepted `*text*{.class}` syntax with no intervening space.
+    if !empty && prev.is_some_and(|p| matches!(p.kind(), "pandoc_emph" | "pandoc_strong")) {
+        return false;
+    }
     if prev.as_ref().is_some_and(is_space) {
         prev = prev.and_then(|p| p.prev_sibling());
     }
-    if prev.is_some_and(|p| p.kind() == "pandoc_math") {
+    if prev.is_some_and(|p| matches!(p.kind(), "pandoc_math" | "pandoc_display_math")) {
         return false;
     }
 
-    // A trailing `{}` belongs to the heading or caption it ends.
-    if matches!(parent_kind, "atx_heading" | "caption") {
+    // Writers collect a trailing run of attributes on paragraphs and list
+    // items (split_trailing_block_attr). Keep warning about literal {} there.
+    let block_attrs = !empty && matches!(parent_kind, "pandoc_paragraph" | "pipe_table_cell");
+    if block_attrs || matches!(parent_kind, "atx_heading" | "caption") {
         let mut next = node.next_sibling();
-        while next.as_ref().is_some_and(|n| is_space(n) || !n.is_named()) {
+        while next.as_ref().is_some_and(|n| {
+            is_space(n)
+                || !n.is_named()
+                || n.kind() == "block_continuation"
+                || (block_attrs && n.kind() == "attribute_specifier")
+        }) {
             next = next.and_then(|n| n.next_sibling());
         }
         if next.is_none() {
@@ -1453,6 +1458,16 @@ fn native_visitor<T: Write>(
             // or IntermediateAttr (with attributes like {python #id .class})
             for (node_name, child) in children {
                 if node_name == "commonmark_specifier" {
+                    if attribute_is_unattached(node, false) {
+                        error_collector.add(
+                            DiagnosticMessageBuilder::error("Unattached attribute")
+                                .with_code("Q-2-66")
+                                .with_location(node_source_info_with_context(node, context))
+                                .problem("This attribute has nothing to attach to.")
+                                .add_hint("To style text, use a span like `[text]{.class}`. To show the braces literally, escape them or use a code span.")
+                                .build(),
+                        );
+                    }
                     return child; // Should be IntermediateAttr
                 } else if node_name == "raw_specifier" {
                     return child; // Should be IntermediateRawFormat
@@ -1463,7 +1478,7 @@ fn native_visitor<T: Write>(
                 }
             }
             // If no commonmark_specifier or raw_specifier found, return empty attr
-            if empty_attribute_is_unattached(node) {
+            if attribute_is_unattached(node, true) {
                 error_collector.add(
                     DiagnosticMessageBuilder::warning("Empty attribute attached to nothing")
                         .with_code("Q-2-64")

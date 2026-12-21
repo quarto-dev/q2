@@ -17,7 +17,7 @@ $x + y$ {.equation}
 Gets transformed to:
 - Math(source_info → "$x + y$")
 - Space (optional)
-- Attr({.equation}, AttrSourceInfo)
+- `Attr({.equation}, AttrSourceInfo)`
 
 → Wrapped in Span with source_info = default() ❌
 

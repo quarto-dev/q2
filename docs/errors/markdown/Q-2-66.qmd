@@ -1,0 +1,22 @@
+---
+title: "Unattached attribute"
+description: "An attribute in running text has nothing to attach to."
+code: Q-2-66
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-66` — Unattached attribute
+
+In `Text {colspan=2} here.`, Quarto reads `{colspan=2}` as an attribute. It cannot attach the attribute to a bare word.
+
+## How to fix it
+
+- To apply an attribute to a phrase, put the phrase in brackets and the attribute immediately after it, as in `[important text]{.highlight}`.
+- To set a list-table cell's width in columns, start the cell with `[]{colspan=2}`.
+- To display the attribute literally, escape the braces as `\{colspan=2\}` or put it in a code span.
+
+An empty pair of braces has a separate [warning (Q-2-64)](Q-2-64.qmd).
