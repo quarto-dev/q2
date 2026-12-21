@@ -1,4 +1,4 @@
-// Tests for Q-2-64: an empty `{}` that is not attached to anything.
+// Tests for unattached attributes: empty (Q-2-64) and non-empty (Q-2-66).
 //
 // `{}` is valid attribute syntax with no attributes. When it follows a
 // heading, a math span, a table caption, a span, a link, an image or a code
@@ -137,10 +137,51 @@ fn attached_or_escaped_empty_braces_do_not_warn() {
         "Escaped \\{\\} braces.\n",
         "Code `{}` span.\n",
         "| a |\n|---|\n| b |\n\n: Caption {}\n",
-        "A [x {.cls} y] non-empty standalone attribute.\n",
         "::: {}\nx\n:::\n",
         "```{}\nx\n```\n",
     ] {
         assert_eq!(q263_count(source), 0, "{source:?}");
+    }
+}
+
+#[test]
+fn attached_attributes_still_parse() {
+    for source in [
+        "Text [here]{.highlight} and $x$ {#eq-x} here.\n",
+        "Paragraph {.one} {#two}\n",
+        "- Item {.extra}\n",
+        "## Heading {#sec-intro}\n",
+        "- # Heading {#sec-intro}\n  Text\n",
+        "| a |\n|---|\n| b {.cell} |\n\n: Caption {#tbl-example}\n",
+    ] {
+        assert!(parse(source).is_ok(), "{source:?}");
+    }
+}
+
+#[test]
+fn unattached_attribute_points_at_the_whole_specifier() {
+    for &(name, template) in UNATTACHED_CONTEXTS {
+        // A non-empty trailing attribute belongs to the paragraph.
+        if matches!(name, "paragraph-end" | "alone-in-paragraph") {
+            continue;
+        }
+        let source = template.replace("{}", "{colspan=2}");
+        let Err(errors) = parse(&source) else {
+            panic!("{name}: expected an unattached attribute error for {source:?}");
+        };
+        let error = errors
+            .iter()
+            .find(|e| e.code.as_deref() == Some("Q-2-66"))
+            .unwrap();
+        let (_, start, end) = error
+            .location
+            .as_ref()
+            .unwrap()
+            .resolve_byte_range()
+            .unwrap();
+        assert_eq!(
+            (start, end),
+            (source.find('{').unwrap(), source.find('}').unwrap() + 1)
+        );
     }
 }

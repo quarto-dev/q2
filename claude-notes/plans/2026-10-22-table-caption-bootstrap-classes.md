@@ -1,7 +1,7 @@
 ---
 title: 'Table caption classes → Bootstrap table-* classes (bd-hfghrqvh)'
 date: 2026-10-22
-description: 'Map Q1''s Bootstrap table shorthands (.striped .hover .sm .responsive-md …) written in a table caption''s attribute block to table-* classes on the `<table>`, for unlabelled, #tbl-labelled and ::: {#tbl-} div-form tables.'
+description: 'Map Q1''s Bootstrap table shorthands (.striped .hover .sm .responsive-md …) written in a table caption''s attribute block to table-* classes on the `<table>`, for unlabelled, #tbl-labelled and `::: {#tbl-}` div-form tables.'
 status: implemented  # PR open; see Implementation notes
 braid:
   strand: bd-hfghrqvh
@@ -25,7 +25,7 @@ rewrites `: caption {.striped .hover}` to
 `<table class="table-striped table-hover …">`. The strand says q2 "drops the
 attribute block entirely".
 
-Acceptance criteria (verbatim): *A caption attribute block {.striped .hover}
+Acceptance criteria (verbatim): *A caption attribute block `{.striped .hover}`
 yields `<table class="… table table-striped table-hover">` with the classes
 removed from the rendered caption; all Q1 shorthands in table-classes.lua are
 mapped; .sm adds small; non-shorthand classes are forwarded verbatim; works for

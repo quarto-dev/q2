@@ -696,13 +696,13 @@ fn test_raw_json_ast_stable_across_generations() {
 // End-to-end from qmd: the issue #11 document
 // ---------------------------------------------------------------------------
 
-/// Parse the exact document from GH issue #11 with the qmd reader — which
-/// produces a standalone `Inline::Attr` — and roundtrip the parser-produced
-/// AST (real Substring/Concat source infos) through raw-json.
+/// Recreate the mid-paragraph attribute from GH #11 as a filter could.
+/// The qmd reader rejects it in source (GH #1444), so join two paragraphs
+/// after parsing to retain real source locations for the roundtrip.
 #[test]
 fn test_raw_json_roundtrip_issue_11_document() {
-    let input = "Hello. {#free-floating-attribute} Here?\n";
-    let (doc, context, diagnostics) = readers::qmd::read(
+    let input = "Hello. {#free-floating-attribute}\n\nHere?\n";
+    let (mut doc, context, diagnostics) = readers::qmd::read(
         input.as_bytes(),
         false,
         "<stdin>",
@@ -717,16 +717,12 @@ fn test_raw_json_roundtrip_issue_11_document() {
         diagnostics
     );
 
-    // Confirm the fixture exercises what we think it does.
-    let has_standalone_attr = doc.blocks.iter().any(|b| match b {
-        Block::Paragraph(p) => p.content.iter().any(|i| matches!(i, Inline::Attr(_))),
-        _ => false,
-    });
-    assert!(
-        has_standalone_attr,
-        "issue #11 fixture should produce a standalone Inline::Attr; blocks: {:?}",
-        doc.blocks
-    );
+    let [Block::Paragraph(first), Block::Paragraph(second)] = doc.blocks.as_mut_slice() else {
+        panic!("expected two paragraphs");
+    };
+    assert!(matches!(first.content.last(), Some(Inline::Attr(_))));
+    first.content.append(&mut second.content);
+    doc.blocks.pop();
 
     assert_roundtrip_identity(&doc, &context);
 }
