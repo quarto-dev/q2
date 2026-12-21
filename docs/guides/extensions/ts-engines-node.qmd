@@ -95,6 +95,37 @@ of these variables. An engine that runs no user code needs nothing.
 The values can include secrets from `_environment.local`, so do not
 log them.
 
+## HTML dependencies in previews
+
+An engine can return HTML dependencies with its output: scripts,
+stylesheets, and the files they load. How a dependency reaches a
+preview depends on how the document was run.
+
+- **`q2 render` and `q2 preview --static`** run your engine for the
+  document and write the dependency files next to the output, as in
+  Quarto 1.
+- **`q2 preview` and the hub viewer** show a document from its
+  execution record, so the dependencies travel inside the record.
+  Quarto 2 reads each dependency file when it builds the record and
+  adds the file's contents to the record, so the preview needs no
+  access to your extension's files. A dependency that is only a script
+  or a stylesheet works with no extra setup.
+- **The editor preview** (`format: q2-html-render`) cannot run engine
+  JavaScript. It sandboxes its preview frame without script
+  permission, so a dependency that needs JavaScript does not run
+  there, whatever the engine returns. Use `q2 preview` or a rendered
+  file to see such output.
+
+An engine that builds no execution record stores its output in the
+older capture format, which carries no dependencies (see
+[`Q-18-15`](../../errors/engine/Q-18-15.qmd)). If your engine builds no
+record, add what the output needs with `include-in-header` instead.
+If your engine returns both a dependency and an `include-in-header`
+entry for the same file, the file loads twice, so keep only one.
+
+If Quarto 2 cannot read a dependency file, it warns and skips that
+file; the render continues.
+
 ## Keeping one bundle for both Quarto 1 and Quarto 2
 
 Quarto 1 still runs engine extensions under Deno 2. An engine that uses
