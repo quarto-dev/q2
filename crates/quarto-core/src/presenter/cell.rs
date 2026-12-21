@@ -158,7 +158,12 @@ fn render_cell_whole(
         String::new()
     };
     let outputs = if visibility.output {
-        format_outputs_with(result, fig, visibility.warning, options, &mut 0, 0)
+        let formatted = format_outputs_with(result, fig, visibility.warning, options, &mut 0, 0);
+        if visibility.output_hidden {
+            hidden_div(&formatted)
+        } else {
+            formatted
+        }
     } else {
         String::new()
     };
@@ -223,7 +228,9 @@ pub fn render_cell_interleaved(
             && a.iter().all(|n| *n <= total)
             && a.iter().any(|n| *n < total)
     });
-    let Some(anchors) = usable.filter(|_| visibility.echo && visibility.output) else {
+    let Some(anchors) =
+        usable.filter(|_| visibility.echo && visibility.output && !visibility.output_hidden)
+    else {
         return render_cell_whole(language, code, result, options, starts, fig, visibility);
     };
     let body = interleave_group(
@@ -466,6 +473,16 @@ fn wrap_cell(options: &CellOptions, body: &str) -> String {
     } else {
         format!("\n{body}")
     }
+}
+
+/// `outputs` inside a `hidden` div (the class Quarto 1 adds, `display: none` under the Bootstrap
+/// theme). For an engine whose outputs are executable the page still runs them; empty
+/// `outputs` stay empty, so a cell with nothing to keep leaves no box.
+fn hidden_div(outputs: &str) -> String {
+    if outputs.trim().is_empty() {
+        return String::new();
+    }
+    format!("::: {{.hidden}}\n\n{outputs}\n:::\n")
 }
 
 /// The markdown a `knit_asis` output (marked `quarto_markdown_passthrough`) is written as.
@@ -1270,6 +1287,7 @@ mod tests {
                 CellVisibility {
                     echo: false,
                     output: false,
+                    output_hidden: false,
                     warning: false,
                 }
             ),

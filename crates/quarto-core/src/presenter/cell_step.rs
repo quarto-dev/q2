@@ -20,7 +20,7 @@ use super::engine_attrs::{cell_engine_attrs, rejection_reasons};
 use super::expansion::{render_expanded_unit, split_expansions};
 use super::figures::FigureSink;
 use super::knitr_inputs::{
-    CellInputs, knitr_header_options, present_with_inputs, presenter_enforces_warning,
+    CellInputs, knitr_header_options, present_with_inputs, visibility_rules,
 };
 use super::options::CellOptions;
 use super::visibility::{CellVisibility, cell_config, resolve_cell_options};
@@ -64,8 +64,8 @@ pub fn present_cell_step(
             .map_err(|e| e.to_string())?;
     let cell_only = cell_config(parsed.options.clone());
     let resolved = resolve_cell_options(scope, parsed.options.clone());
-    let visibility =
-        CellVisibility::resolve(resolved.as_ref(), presenter_enforces_warning(cell, engine));
+    let rules = visibility_rules(cell, engine, target);
+    let visibility = CellVisibility::resolve(resolved.as_ref(), rules);
     let mut options = CellOptions::from_config(resolved.as_ref())
         .forwarding(cell_only.as_ref())
         .with_target(target);
@@ -90,7 +90,7 @@ pub fn present_cell_step(
             visibility,
             &expansions,
             scope,
-            presenter_enforces_warning(cell, engine),
+            rules,
             fig,
         )
         .map(|md| (md, rejected));
@@ -641,6 +641,152 @@ mod tests {
         assert!(held.get("interleaves_output").is_none(), "{held}");
         let back: EngineEntry = serde_json::from_value(held).unwrap();
         assert!(!back.interleaves_output);
+    }
+
+    // === hidesOutputInsteadOfDropping (2026-12-21-engine-runtime-code-outputs.md) ===
+
+    /// An entry whose engine declares (or not) that its output is hidden, not dropped.
+    fn entry_hiding(def: &HashDefinition, hides: bool) -> EngineEntry {
+        RecordBuilder::new(&def.id, def, &[], &AuthorTexts::default())
+            .unwrap()
+            .finish(EngineEntryInput {
+                hides_output_instead_of_dropping: hides,
+                ..Default::default()
+            })
+            .unwrap()
+            .engine
+    }
+
+    #[test]
+    fn the_hide_instead_of_drop_declaration_round_trips_and_defaults_to_dropping() {
+        let def = jupyter_like();
+        let json = serde_json::to_value(entry_hiding(&def, true)).unwrap();
+        assert_eq!(json["hides_output_instead_of_dropping"], json!(true));
+        let dropped = serde_json::to_value(entry_hiding(&def, false)).unwrap();
+        assert!(
+            dropped.get("hides_output_instead_of_dropping").is_none(),
+            "{dropped}"
+        );
+        let back: EngineEntry = serde_json::from_value(dropped).unwrap();
+        assert!(!back.hides_output_instead_of_dropping);
+    }
+
+    /// Where `needle` first occurs in `md`; panics with the markdown when it does not.
+    fn at(md: &str, needle: &str) -> usize {
+        md.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` not in:\n{md}"))
+    }
+
+    #[test]
+    fn output_false_keeps_the_output_in_a_hidden_div_for_an_engine_that_hides_instead_of_dropping()
+    {
+        let def = jupyter_like();
+        let (e, c) = (entry_hiding(&def, true), cell(&def, None));
+        let md = present("#| output: false", &c, Some(&e), None);
+        // The source still shows; the output is kept, inside the hidden div, after it.
+        assert!(
+            at(&md, ".cell-code") < at(&md, "::: {.hidden}"),
+            "source before hidden div: {md}"
+        );
+        assert!(at(&md, "::: {.hidden}") < at(&md, "fine"), "{md}");
+        // `output: false` still silences stderr.
+        assert!(!md.contains("careful"), "{md}");
+    }
+
+    #[test]
+    fn include_false_hides_source_and_output_for_an_engine_that_hides_instead_of_dropping() {
+        let def = jupyter_like();
+        let (e, c) = (entry_hiding(&def, true), cell(&def, None));
+        let md = present("#| include: false", &c, Some(&e), None);
+        assert!(at(&md, "::: {.hidden}") < at(&md, "fine"), "{md}");
+        assert!(
+            !md.contains(".cell-code") && !md.contains("careful"),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn echo_false_is_unaffected_by_hiding_instead_of_dropping() {
+        let def = jupyter_like();
+        let (e, c) = (entry_hiding(&def, true), cell(&def, None));
+        let md = present("#| echo: false", &c, Some(&e), None);
+        assert!(md.contains("fine") && !md.contains(".hidden"), "{md}");
+        assert!(!md.contains(".cell-code"), "{md}");
+    }
+
+    #[test]
+    fn an_engine_that_does_not_hide_instead_of_dropping_still_drops() {
+        let def = jupyter_like();
+        let (e, c) = (entry_hiding(&def, false), cell(&def, None));
+        for options in ["#| output: false", "#| include: false"] {
+            let md = present(options, &c, Some(&e), None);
+            assert!(
+                !md.contains("fine") && !md.contains(".hidden"),
+                "{options}: {md}"
+            );
+        }
+    }
+
+    #[test]
+    fn hiding_instead_of_dropping_applies_to_html_targets_only() {
+        let def = jupyter_like();
+        let (e, c) = (entry_hiding(&def, true), cell(&def, None));
+        for format in ["typst", "pdf", "docx"] {
+            let (md, _) = present_for(format, "#| output: false", &c, Some(&e), None);
+            assert!(
+                !md.contains("fine") && !md.contains(".hidden"),
+                "{format}: {md}"
+            );
+        }
+        for format in ["html", "revealjs"] {
+            let (md, _) = present_for(format, "#| output: false", &c, Some(&e), None);
+            assert!(md.contains("::: {.hidden}"), "{format}: {md}");
+        }
+    }
+
+    #[test]
+    fn hidden_output_is_never_interleaved_with_the_source() {
+        let def = knitr_like();
+        let mut e = entry_with(&def, true, None);
+        e.hides_output_instead_of_dropping = true;
+        let c = anchored(&def, None);
+        let md = present_ab("#| output: false", &c, Some(&e), None);
+        // One source fence holding both lines, then the hidden div holding every output.
+        assert!(md.contains("a\nb\n```"), "{md}");
+        let hidden = at(&md, "::: {.hidden}");
+        assert!(hidden > at(&md, "a\nb\n```"), "{md}");
+        assert!(at(&md, "one") > hidden && at(&md, "two") > hidden, "{md}");
+    }
+
+    #[test]
+    fn an_expansion_with_output_false_keeps_its_output_hidden_for_an_engine_that_hides() {
+        let expanded = |source: &str| {
+            let mut c = cell(&jupyter_like(), None);
+            c.outputs = vec![
+                json!({"output_type": "display_data", "data": {}, "metadata": {},
+                       "quarto_expansion": {"index": 1, "source": source}}),
+                json!({"output_type": "stream", "name": "stdout", "text": ["kept\n"],
+                       "quarto_expansion": {"index": 1}}),
+            ];
+            c
+        };
+        let def = jupyter_like();
+        let c = expanded("#| output: false\nx");
+        let md = present("", &c, Some(&entry_hiding(&def, true)), None);
+        assert!(at(&md, "::: {.hidden}") < at(&md, "kept"), "{md}");
+        let md = present("", &c, Some(&entry_hiding(&def, false)), None);
+        assert!(!md.contains("kept") && !md.contains(".hidden"), "{md}");
+    }
+
+    #[test]
+    fn a_cell_with_recorded_options_keeps_hidden_output_for_an_engine_that_hides() {
+        // `quarto_resolved_options` (knitr) takes the visibility from the engine's own record.
+        let def = knitr_like();
+        let c = cell(&def, Some(json!({"output": false})));
+        let md = present("", &c, Some(&entry_hiding(&def, true)), None);
+        assert!(at(&md, "::: {.hidden}") < at(&md, "fine"), "{md}");
+        let md = present("", &c, Some(&entry_hiding(&def, false)), None);
+        assert!(!md.contains("fine") && !md.contains(".hidden"), "{md}");
     }
 
     #[test]

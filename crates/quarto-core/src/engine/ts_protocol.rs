@@ -594,6 +594,14 @@ pub struct TsRecordInfo {
     /// the presenter reads it. Added for engines whose output is one result per expression.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interleaves_output: bool,
+    /// Whether core hides this engine's output instead of dropping it when `output: false` or
+    /// `include: false` would otherwise drop it. For an engine whose outputs are executable
+    /// (Quarto 1's OJS: the output is the compiled cell the page runs), dropping them breaks
+    /// every cell that depends on a hidden one. Core keeps the outputs and wraps them in a
+    /// `hidden` container. Absent means `false`: the outputs are dropped as for any engine.
+    /// Core stores it on the engine's entry (`hides_output_instead_of_dropping`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_output_instead_of_dropping: bool,
 }
 
 fn is_default_coverage(c: &TsCoverage) -> bool {
@@ -1936,6 +1944,7 @@ mod tests {
                 presented_by: None,
                 dependency_data: None,
                 interleaves_output: false,
+                hides_output_instead_of_dropping: false,
             }),
             ..Default::default()
         };
@@ -1964,6 +1973,7 @@ mod tests {
             presented_by: None,
             dependency_data: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         };
         let v = serde_json::to_value(&info).unwrap();
         assert_eq!(v["hashDefinition"]["presentationCellOptions"][0], "echo");
@@ -1994,6 +2004,21 @@ mod tests {
         assert!(yes.interleaves_output);
         let v = serde_json::to_value(&yes).unwrap();
         assert_eq!(v["interleavesOutput"], true);
+    }
+
+    #[test]
+    fn record_info_hides_output_instead_of_dropping_is_optional_and_roundtrips() {
+        // An engine that predates the field, or drops hidden output as usual, leaves it out.
+        let old: TsRecordInfo = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        assert!(!old.hides_output_instead_of_dropping);
+        let v = serde_json::to_value(&old).unwrap();
+        assert!(v.get("hidesOutputInsteadOfDropping").is_none(), "{v}");
+        // An engine whose outputs must survive `output: false` / `include: false` says so.
+        let yes: TsRecordInfo =
+            serde_json::from_str(r#"{"version":1,"hidesOutputInsteadOfDropping":true}"#).unwrap();
+        assert!(yes.hides_output_instead_of_dropping);
+        let v = serde_json::to_value(&yes).unwrap();
+        assert_eq!(v["hidesOutputInsteadOfDropping"], true);
     }
 
     #[test]
@@ -2143,6 +2168,7 @@ mod tests {
             dependency_data: Some("jupyter-outputs".to_string()),
             // Not the default, which is skipped on the wire: set so the fixture pins the key.
             interleaves_output: true,
+            hides_output_instead_of_dropping: true,
         };
         // `TsUnit` has skipped optionals; the fixture instance is the unit with all of them.
         let full_unit = TsUnit {
