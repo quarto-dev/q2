@@ -61,7 +61,13 @@ use quarto_system_runtime::SystemRuntime;
 /// `contributes.project` fragment table in `crate::project`
 /// (`FRAGMENT_PATH_PATTERNS`), minus `template`/`template-partials`,
 /// which are unconditionally path-valued and handled by
-/// `PATH_VALUED_KEYS` in `crate::extension::read`.
+/// `PATH_VALUED_KEYS` in `crate::extension::read`. It also lists every
+/// other path-valued key of the inventory in
+/// `claude-notes/designs/path-resolution-model.md` (`csl`, `bibliography`,
+/// `highlight-style`, `language`, …); the walk test in this file's `tests`
+/// module fails when a table misses one. Key-based on purpose: a value that
+/// merely equals an existing file name (`title: logo` beside a file named
+/// `logo`) is never rewritten, unlike Quarto 1's by-value rebasing.
 pub(crate) const FORMAT_ASSET_PATTERNS: &[&[&str]] = &[
     &["theme"],
     &["css"],
@@ -69,6 +75,22 @@ pub(crate) const FORMAT_ASSET_PATTERNS: &[&[&str]] = &[
     &["include-before-body"],
     &["include-after-body"],
     &["format-resources"],
+    &["csl"],
+    &["bibliography"],
+    &["reference-doc"],
+    &["epub-cover-image"],
+    &["epub-metadata"],
+    &["epub-embed-font"],
+    &["components"],
+    &["toc-component"],
+    &["font-paths"],
+    &["latex-input-paths"],
+    &["latex-output-dir"],
+    &["highlight-style"],
+    &["language"],
+    &["title-block-banner"],
+    &["logo"],
+    &["brand"],
 ];
 
 /// Walk `value` guided by key-path `patterns`, applying `action` to
@@ -175,4 +197,135 @@ pub(crate) fn mark_bundled_format_assets(
             leaf.value = ConfigValueKind::Path(s.clone());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    //! The path-key-table walk (format-extensions plan 1.4, G20 part a).
+    //!
+    //! Four tables name path-valued keys and they drift apart one key at a
+    //! time (`css:` was fixed while `include-in-header:` stayed broken,
+    //! GH #455 vs PR #524). This test lists the path-valued keys of the
+    //! inventory in `claude-notes/designs/path-resolution-model.md` and
+    //! asserts each sits in the right tables, so adding a key to one table
+    //! and forgetting a sibling fails here.
+    use super::FORMAT_ASSET_PATTERNS;
+    use crate::extension::read::PATH_VALUED_KEYS;
+    use crate::project::FRAGMENT_PATH_PATTERNS;
+    use crate::project::format_paths::format_path_key_names;
+
+    /// Every format-level path-valued key of the inventory. Each must be
+    /// in an extension table (existence-driven `FORMAT_ASSET_PATTERNS`, or
+    /// unconditional `PATH_VALUED_KEYS`) and in the
+    /// `["format", "*", key]` fragment patterns. `highlight-style` and
+    /// `language` are existence-driven: their values are mostly built-in
+    /// names.
+    const FORMAT_PATH_KEYS_OF_THE_INVENTORY: &[&str] = &[
+        "theme",
+        "css",
+        "include-in-header",
+        "include-before-body",
+        "include-after-body",
+        "format-resources",
+        "template",
+        "template-partials",
+        "csl",
+        "bibliography",
+        "reference-doc",
+        "epub-cover-image",
+        "epub-metadata",
+        "epub-embed-font",
+        "components",
+        "toc-component",
+        "font-paths",
+        "latex-input-paths",
+        "latex-output-dir",
+        "highlight-style",
+        "language",
+        "title-block-banner",
+        "logo",
+    ];
+
+    /// Keys marked at the metadata layer by `FORMAT_PATH_KEYS`. The other
+    /// inventory keys are resolved at their consumers from the value's own
+    /// provenance (mechanism 5), so layer marking would only duplicate it.
+    const LAYER_MARKED_KEYS: &[&str] = &[
+        "css",
+        "theme",
+        "include-in-header",
+        "include-before-body",
+        "include-after-body",
+        "epub-cover-image",
+        "epub-metadata",
+        "epub-embed-font",
+        "reference-doc",
+        "template",
+        "bibliography",
+        "csl",
+        "components",
+        "toc-component",
+    ];
+
+    fn in_extension_tables(key: &str) -> bool {
+        FORMAT_ASSET_PATTERNS
+            .iter()
+            .any(|p| p.first() == Some(&key))
+            || PATH_VALUED_KEYS.contains(&key)
+    }
+
+    fn in_fragment_patterns(key: &str) -> bool {
+        FRAGMENT_PATH_PATTERNS
+            .iter()
+            .any(|p| p.len() == 3 && p[0] == "format" && p[1] == "*" && p[2] == key)
+    }
+
+    #[test]
+    fn every_inventory_key_is_in_the_extension_tables() {
+        let missing: Vec<&str> = FORMAT_PATH_KEYS_OF_THE_INVENTORY
+            .iter()
+            .copied()
+            .filter(|k| !in_extension_tables(k))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "path-valued keys missing from FORMAT_ASSET_PATTERNS / PATH_VALUED_KEYS: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn every_inventory_key_is_in_the_fragment_patterns() {
+        let missing: Vec<&str> = FORMAT_PATH_KEYS_OF_THE_INVENTORY
+            .iter()
+            .copied()
+            .filter(|k| !in_fragment_patterns(k))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "path-valued keys missing from FRAGMENT_PATH_PATTERNS: {missing:?}"
+        );
+        assert!(
+            FRAGMENT_PATH_PATTERNS.iter().any(|p| p == &["brand"]),
+            "`brand` must stay a fragment path pattern"
+        );
+    }
+
+    #[test]
+    fn layer_marked_keys_are_in_format_path_keys() {
+        let names = format_path_key_names();
+        let missing: Vec<&str> = LAYER_MARKED_KEYS
+            .iter()
+            .copied()
+            .filter(|k| !names.contains(k))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "keys missing from FORMAT_PATH_KEYS: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn brand_is_in_the_extension_tables() {
+        // `brand` is a top-level key of a format config, not under `format.*`.
+        assert!(in_extension_tables("brand"));
+    }
 }

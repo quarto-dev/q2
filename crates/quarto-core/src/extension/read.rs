@@ -484,7 +484,7 @@ fn embedded_filter_item(
 
 /// Keys in extension format config whose values are file paths relative to
 /// the extension directory.
-const PATH_VALUED_KEYS: &[&str] = &["template", "template-partials", "shortcodes"];
+pub(crate) const PATH_VALUED_KEYS: &[&str] = &["template", "template-partials", "shortcodes"];
 
 /// Reserved filter names that should NOT be marked as Path.
 /// These are special identifiers, not file paths.

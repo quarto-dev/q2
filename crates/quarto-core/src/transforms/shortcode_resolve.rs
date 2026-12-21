@@ -1314,6 +1314,8 @@ impl AstTransform for ShortcodeResolveTransform {
                 ctx.output_path(),
                 self.env_snapshot.clone(),
                 ctx.format.base_format(),
+                &ast.meta,
+                ctx.format,
             );
             match pampa::lua::LuaShortcodeEngine::new_with(
                 &self.target_format,

@@ -537,22 +537,22 @@ pub fn flatten_base_format<'a>(target_format: &str, fallback: &'a str) -> &'a st
     }
 }
 
-/// The `format:` key a metadata layer flattens on: the full `target_format` when it is a
-/// derived name (variants or modifiers, `latex+without`; or an extension format,
-/// `foo-typst`) and the layer declares that exact key, otherwise `base_format`.
+/// The `format:` key a metadata layer flattens on.
 ///
-/// As in Quarto 1, a declared derived key is its own entry: the base entry's settings do
-/// not apply to it (GH #1630). `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`]
-/// both call this, so the two cannot drift.
-pub fn format_key_for_layer<'a>(
-    config: &ConfigValue,
-    base_format: &'a str,
-    target_format: &'a str,
-) -> &'a str {
+/// A derived target (variants or modifiers, `latex+without`, `html-smart`; or an extension
+/// format, `foo-typst`) reads exactly its own `format.<target_format>` entry at every layer,
+/// as in Quarto 1: the base entry's settings never apply to it, and a layer that does not
+/// declare the entry contributes only its top-level keys. Any other target reads the base
+/// key. `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`] both call this, so the
+/// two cannot drift.
+pub fn format_key_for_layer<'a>(base_format: &'a str, target_format: &'a str) -> &'a str {
+    // The preview pseudo-formats (`q2-dashboard` parses as extension `q2` of `dashboard`)
+    // are not derived: users write the base key for them.
+    if builtin_pseudo_format(target_format).is_some() {
+        return base_format;
+    }
     let desc = parse_format_descriptor(target_format);
-    if (desc.extension_name.is_some() || !desc.suffix.is_empty())
-        && config.get_path(&["format", target_format]).is_some()
-    {
+    if desc.extension_name.is_some() || !desc.suffix.is_empty() {
         target_format
     } else {
         base_format

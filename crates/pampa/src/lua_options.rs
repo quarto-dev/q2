@@ -52,6 +52,13 @@ pub struct HostContext {
     /// must still recognize `"dashboard"`. `None` leaves `is_format` to
     /// `FORMAT` alone.
     pub base_format: Option<String>,
+    /// The citation method of the render, Q1's `citeMethod()` (`citeproc`,
+    /// `natbib` or `biblatex`) → `quarto.doc.cite_method()`. `None` is Lua
+    /// `nil`: no bibliography, or no host.
+    pub cite_method: Option<String>,
+    /// The `pdf-engine` in effect → `quarto.doc.pdf_engine()`. `None` means
+    /// no host, and the function then returns Q1's fallback `pdflatex`.
+    pub pdf_engine: Option<String>,
 }
 
 /// The project a document renders inside, as `quarto.project` reports it.

@@ -764,7 +764,7 @@ fn apply_metadata_project_contributions(
 /// bundled file (builtin theme names like `cosmo`, command lines, and
 /// project-relative references simply don't exist under the extension
 /// dir and pass through verbatim).
-const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
+pub(crate) const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
     &["format", "*", "theme"],
     &["format", "*", "css"],
     &["format", "*", "include-in-header"],
@@ -773,6 +773,21 @@ const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
     &["format", "*", "format-resources"],
     &["format", "*", "template"],
     &["format", "*", "template-partials"],
+    &["format", "*", "csl"],
+    &["format", "*", "bibliography"],
+    &["format", "*", "reference-doc"],
+    &["format", "*", "epub-cover-image"],
+    &["format", "*", "epub-metadata"],
+    &["format", "*", "epub-embed-font"],
+    &["format", "*", "components"],
+    &["format", "*", "toc-component"],
+    &["format", "*", "font-paths"],
+    &["format", "*", "latex-input-paths"],
+    &["format", "*", "latex-output-dir"],
+    &["format", "*", "highlight-style"],
+    &["format", "*", "language"],
+    &["format", "*", "title-block-banner"],
+    &["format", "*", "logo"],
     &["project", "pre-render"],
     &["project", "post-render"],
     &["project", "resources"],

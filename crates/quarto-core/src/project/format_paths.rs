@@ -162,6 +162,13 @@ const FORMAT_PATH_KEYS: &[(&str, MarkPolicy, KeyForms)] = &[
     ("toc-component", MarkPolicy::Always, KeyForms::Entries),
 ];
 
+/// The key names of [`FORMAT_PATH_KEYS`], for the path-key-table walk test
+/// in `crate::extension::paths`.
+#[cfg(test)]
+pub(crate) fn format_path_key_names() -> Vec<&'static str> {
+    FORMAT_PATH_KEYS.iter().map(|(k, _, _)| *k).collect()
+}
+
 /// Apply `f` to a value's string-bearing leaves: the scalar forms
 /// directly, or each item of the array form.
 fn for_each_entry_mut(css: &mut ConfigValue, mut f: impl FnMut(&mut ConfigValue)) {
@@ -346,13 +353,17 @@ fn missing_css_diagnostic(declared: &str, entry: &ConfigValue) -> DiagnosticMess
 pub fn missing_project_css_diagnostics(
     project: &ProjectContext,
     base_format: &str,
+    target_format: &str,
     runtime: &dyn SystemRuntime,
 ) -> Vec<DiagnosticMessage> {
     let mut diagnostics = Vec::new();
     let Some(metadata) = project.config.metadata.as_ref() else {
         return diagnostics;
     };
-    let flattened = resolve_format_config(metadata, base_format);
+    let flattened = resolve_format_config(
+        metadata,
+        crate::format::format_key_for_layer(base_format, target_format),
+    );
     let Some(css) = flattened.get("css") else {
         return diagnostics;
     };

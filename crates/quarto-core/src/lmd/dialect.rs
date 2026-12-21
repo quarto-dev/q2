@@ -100,7 +100,8 @@ pub fn lua_options(
 /// [`crate::stage::StageContext::env_snapshot`]; `None` leaves `os.getenv`
 /// to the stdlib. `base_format` is [`crate::format::Format::base_format`],
 /// which `quarto.doc.is_format` also recognizes (a dashboard's `FORMAT` is
-/// `"html"`, its base format `"dashboard"`).
+/// `"html"`, its base format `"dashboard"`). `meta` and `format` feed
+/// `quarto.doc.cite_method()` and `pdf_engine()` (plan 5.2).
 pub fn lua_options_for_document(
     project: &crate::project::ProjectContext,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
@@ -108,6 +109,8 @@ pub fn lua_options_for_document(
     output_file: std::path::PathBuf,
     env_snapshot: Option<Arc<crate::project::environment::EnvSnapshot>>,
     base_format: &str,
+    meta: &quarto_pandoc_types::ConfigValue,
+    format: &crate::format::Format,
 ) -> LuaOptions {
     let mut options = lua_options(project, runtime);
     options.host = HostContext {
@@ -122,6 +125,16 @@ pub fn lua_options_for_document(
             .collect(),
         env: env_snapshot,
         base_format: Some(base_format.to_string()),
+        // A conflicting `citeproc`/`cite-method` is reported by the stages that
+        // consume the method; a filter just sees no method here.
+        cite_method: crate::cite_method::cite_method(
+            meta,
+            crate::cite_method::writer_citeproc_default(format),
+        )
+        .ok()
+        .flatten()
+        .map(|m| m.as_str().to_string()),
+        pdf_engine: Some(crate::cite_method::pdf_engine(meta)),
     };
     options
 }
