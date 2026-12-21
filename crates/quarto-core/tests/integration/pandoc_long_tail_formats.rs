@@ -411,3 +411,77 @@ fn tier_d_smoke_all_variants() {
         );
     }
 }
+
+/// Writers whose default template prints all three of `header-includes`, `include-before`
+/// and `include-after`.
+const INCLUDES_ALL_THREE: &[&str] = &[
+    "s5", "dzslides", "slidy", "slideous", "rst", "org", "muse", "plain", "rtf", "ms", "man",
+    "texinfo",
+];
+
+/// Writers whose default template prints only `include-before` and `include-after`.
+const INCLUDES_BODY_ONLY: &[&str] = &[
+    "mediawiki",
+    "dokuwiki",
+    "zimwiki",
+    "xwiki",
+    "textile",
+    "jira",
+    "tei",
+    "docbook",
+    "docbook4",
+    "docbook5",
+];
+
+/// GH #1665 follow-up: `include-in-header`, `include-before-body` and `include-after-body`
+/// reach the output of every generic writer that prints them, in document order. Each writer
+/// keeps a raw block only when the block's format matches its own, so this fails for a writer
+/// whose fold uses the wrong raw format.
+#[test]
+fn generic_writers_print_include_files() {
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let options = RenderToFileOptions::default();
+    let all = INCLUDES_ALL_THREE.iter().map(|n| (*n, true));
+    let body_only = INCLUDES_BODY_ONLY.iter().map(|n| (*n, false));
+
+    for (name, has_header) in all.chain(body_only) {
+        let temp = TempDir::new().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        std::fs::write(dir.join("header.inc"), "HDRMARK\n").unwrap();
+        std::fs::write(dir.join("before.inc"), "BEFOREMARK\n").unwrap();
+        std::fs::write(dir.join("after.inc"), "AFTERMARK\n").unwrap();
+        let input_path = dir.join("f.qmd");
+        std::fs::write(
+            &input_path,
+            "---\ntitle: T\ninclude-in-header: header.inc\ninclude-before-body: before.inc\ninclude-after-body: after.inc\n---\n\nIncludeBody.\n",
+        )
+        .unwrap();
+
+        let result = render_document_to_file(
+            &input_path,
+            name,
+            &options,
+            None,
+            runtime.clone(),
+            None,
+            None,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("render --to {name} failed: {e}"));
+        let text =
+            String::from_utf8_lossy(&std::fs::read(&result.output_path).unwrap()).into_owned();
+
+        let pos = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{name}: `{needle}` missing from:\n{text}"))
+        };
+        let (before, body, after) = (pos("BEFOREMARK"), pos("IncludeBody"), pos("AFTERMARK"));
+        assert!(
+            before < body && body < after,
+            "{name}: wrong order:\n{text}"
+        );
+        if has_header {
+            assert!(pos("HDRMARK") < body, "{name}: header after body:\n{text}");
+        }
+    }
+}
