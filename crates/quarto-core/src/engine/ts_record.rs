@@ -595,6 +595,7 @@ fn build_record(
             owned_languages: ctx.owned_languages.clone(),
             document_metadata: ctx.document_metadata_json(),
             interleaves_output: info.interleaves_output,
+            hides_output_instead_of_dropping: info.hides_output_instead_of_dropping,
             ..Default::default()
         })
         .map_err(build)?;
@@ -1058,6 +1059,7 @@ z = 3
             presented_by: None,
             dependency_data: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         assert_eq!(record.engine.hash_definition, def);
@@ -1080,6 +1082,7 @@ z = 3
             presented_by: None,
             dependency_data: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         let ids: Vec<_> = record
@@ -1132,6 +1135,7 @@ z = 3
             presented_by: None,
             dependency_data: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         }
     }
 
@@ -1358,6 +1362,7 @@ fenced = 1
             presented_by: None,
             dependency_data: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         }
     }
 
@@ -1999,6 +2004,33 @@ fenced = 1
         assert!(!offers_presentation(&ctx));
         let result = run_julia(&ctx, julia_nb());
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    }
+
+    #[test]
+    fn an_engine_that_hides_instead_of_dropping_says_so_on_its_record_info() {
+        let ctx = ctx_for(JDOC, &["julia"], true);
+        let build = |hides: bool| {
+            let mut info = positional();
+            info.hides_output_instead_of_dropping = hides;
+            let mut result = ExecuteResult::default();
+            attach_record(
+                "julia",
+                JDOC,
+                &ctx,
+                false,
+                Some(notebook(julia_nb())),
+                Some(info),
+                &mut result,
+            );
+            result
+                .record
+                .unwrap()
+                .engine
+                .hides_output_instead_of_dropping
+        };
+        // Absent is false: every engine's output is dropped for `output: false` unless it declares otherwise.
+        assert!(!build(false));
+        assert!(build(true));
     }
 
     #[test]

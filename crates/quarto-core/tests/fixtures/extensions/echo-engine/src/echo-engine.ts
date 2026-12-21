@@ -237,12 +237,20 @@ const echoEngine: ExecutionEngineDiscovery = {
         // core sees fewer annotated units than the engine owns. Neither
         // key is used by any other fixture, so this is dead code for them.
         const recordExtras: Record<string, unknown> = {};
+        // True when core presents from the record, so the engine returns no markdown.
+        let presented = false;
         const meta = opts.format.metadata as Record<string, unknown>;
         const wantsRecord = meta["echo-record"] === true;
         if (wantsRecord) {
           const units = ((opts as unknown as { units?: Array<{ id?: string; owned: boolean }> })
             .units ?? []).filter((u) => u.owned);
           const dropLast = meta["echo-record-mismatch"] === true;
+          // `echo-hides-output: true`: honor core's `presentedBy: "core"` offer (return the
+          // notebook, no markdown) and declare `hidesOutputInsteadOfDropping`, as an engine
+          // whose outputs are executable (OJS) does. Each cell's output is then a marker
+          // `ECHO_HIDDEN_OUT_<n>`, so a test can find where core put it.
+          const hides = meta["echo-hides-output"] === true &&
+            (opts as unknown as { presentedBy?: unknown }).presentedBy === "core";
           const cells = units
             .slice(0, dropLast ? Math.max(units.length - 1, 0) : units.length)
             .map((u, i) => ({
@@ -250,7 +258,11 @@ const echoEngine: ExecutionEngineDiscovery = {
               execution_count: i + 1,
               metadata: { quarto_cell_id: u.id },
               outputs: [
-                { output_type: "stream", name: "stdout", text: ["ECHO_RECORD_OUTPUT\n"] },
+                {
+                  output_type: "stream",
+                  name: "stdout",
+                  text: [hides ? `ECHO_HIDDEN_OUT_${i}\n` : "ECHO_RECORD_OUTPUT\n"],
+                },
               ],
               source: ["engine-side text core must ignore\n"],
             }));
@@ -273,10 +285,16 @@ const echoEngine: ExecutionEngineDiscovery = {
               presentationExecuteKeys: [],
               documentKeys: [],
             },
+            ...(hides
+              ? { presentedBy: "core" as const, hidesOutputInsteadOfDropping: true }
+              : {}),
           };
+          presented = hides;
         }
         return {
-          markdown: executed + contextMarker() + formatMarker(opts) + ownedMarker(opts),
+          markdown: presented
+            ? ""
+            : executed + contextMarker() + formatMarker(opts) + ownedMarker(opts),
           supporting: [],
           filters: [],
           ...recordExtras,

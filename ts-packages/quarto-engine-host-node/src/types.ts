@@ -261,6 +261,12 @@ export interface TsRecordInfo {
    *  for an engine that holds outputs after the source; the author can still set
    *  `output-interleave` either way. */
   interleavesOutput?: boolean;
+  /** When `output: false` or `include: false` would drop this engine's outputs, core keeps them
+   *  and hides them in the page instead. For an engine whose outputs are executable (Quarto 1's
+   *  OJS: the output is the compiled cell the page runs), dropping them breaks every cell that
+   *  depends on a hidden one. The outputs are wrapped in a `hidden` container, and only for
+   *  HTML targets. Omit it for any other engine. */
+  hidesOutputInsteadOfDropping?: boolean;
 }
 
 // ==================== Dependencies options ====================

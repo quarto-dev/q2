@@ -1404,3 +1404,78 @@ fn exr7_unit_count_mismatch_drops_the_record_but_the_render_succeeds() {
         "a warning naming the engine and both counts: {warnings:?}"
     );
 }
+
+// ── hidesOutputInsteadOfDropping: hidden output must reach the page ──────────
+//
+// An engine whose outputs are executable (OJS) declares
+// `recordInfo.hidesOutputInsteadOfDropping`. With front matter `echo-hides-output: true` the
+// echo engine honors core's `presentedBy: "core"` offer and declares it. A cell with
+// `output: false` must keep its output in the page, inside a `hidden` div, so a later cell
+// can depend on it; a visible cell's output stays outside any hidden div.
+
+fn hides_doc(first_cell_options: &str) -> String {
+    format!(
+        "---\ntitle: Hide\nengine: echo\necho-record: true\necho-hides-output: true\n\
+         execute:\n  record: true\n---\n\n\
+         ```{{echo}}\n{first_cell_options}define\n```\n\n```{{echo}}\nuse\n```\n"
+    )
+}
+
+/// The text of every `div.hidden` in `html`.
+fn hidden_div_texts(html: &str) -> Vec<String> {
+    let doc = scraper::Html::parse_document(html);
+    let sel = scraper::Selector::parse("div.hidden").unwrap();
+    doc.select(&sel)
+        .map(|d| d.text().collect::<String>())
+        .collect()
+}
+
+#[test]
+fn output_false_output_of_a_hiding_engine_reaches_the_page_inside_a_hidden_div() {
+    if !node_available_for_tests() {
+        eprintln!("SKIP: node not found — output_false_output_of_a_hiding_engine_reaches_the_page");
+        return;
+    }
+    let tmp = setup_project(&["echo-engine"]);
+    let input = tmp.path().join("hide.qmd");
+    write_file(&input, &hides_doc("#| output: false\n"));
+
+    let html = render_html(&input);
+    let hidden = hidden_div_texts(&html);
+    assert!(
+        hidden.iter().any(|t| t.contains("ECHO_HIDDEN_OUT_0")),
+        "the output: false cell's output is inside a hidden div: {hidden:?}\n{}",
+        body_excerpt(&html)
+    );
+    assert!(
+        html.contains("ECHO_HIDDEN_OUT_1")
+            && !hidden.iter().any(|t| t.contains("ECHO_HIDDEN_OUT_1")),
+        "the visible cell's output is on the page and outside every hidden div: {hidden:?}"
+    );
+}
+
+#[test]
+fn include_false_output_of_a_hiding_engine_reaches_the_page_with_no_source() {
+    if !node_available_for_tests() {
+        eprintln!(
+            "SKIP: node not found — include_false_output_of_a_hiding_engine_reaches_the_page"
+        );
+        return;
+    }
+    let tmp = setup_project(&["echo-engine"]);
+    let input = tmp.path().join("hide.qmd");
+    write_file(&input, &hides_doc("#| include: false\n"));
+
+    let html = render_html(&input);
+    assert!(
+        hidden_div_texts(&html)
+            .iter()
+            .any(|t| t.contains("ECHO_HIDDEN_OUT_0")),
+        "{}",
+        body_excerpt(&html)
+    );
+    assert!(
+        !html.contains(">define<"),
+        "include: false hides the source too"
+    );
+}

@@ -45,7 +45,7 @@ use quarto_core::presenter::document::present_document;
 use quarto_core::presenter::figures::{FigureSink, FsFigureSink};
 use quarto_core::presenter::inline::InlineTarget;
 use quarto_core::presenter::output::{CellOutput, CellResult, ExecuteStatus};
-use quarto_core::presenter::visibility::CellVisibility;
+use quarto_core::presenter::visibility::{CellVisibility, VisibilityRules};
 use quarto_core::project::ProjectContext;
 use quarto_core::record::{
     AuthorTexts, EngineEntryInput, HashDefinition, RecordBuilder, UnitResult, fill_ids,
@@ -441,11 +441,11 @@ fn scope(key: &str, value: bool) -> ConfigValue {
 }
 
 fn visible() -> CellVisibility {
-    CellVisibility::resolve(None, true)
+    CellVisibility::resolve(None, VisibilityRules::dropping(true))
 }
 
 fn hidden() -> CellVisibility {
-    CellVisibility::resolve(Some(&include_false()), true)
+    CellVisibility::resolve(Some(&include_false()), VisibilityRules::dropping(true))
 }
 
 fn include_false() -> ConfigValue {

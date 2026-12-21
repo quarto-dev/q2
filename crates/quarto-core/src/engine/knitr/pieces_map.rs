@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::presenter::options::OutputKind;
 use crate::presenter::output::{CellOutput, CellResult, ExecuteStatus, MimeBundle};
 #[cfg(test)]
-use crate::presenter::visibility::CellVisibility;
+use crate::presenter::visibility::{CellVisibility, VisibilityRules};
 
 use super::types::{KnitrCapturedChunk, KnitrPiece};
 
@@ -577,7 +577,10 @@ mod tests {
     }
 
     fn vis(options: Value) -> CellVisibility {
-        CellVisibility::from_flags(|k| options.get(k).and_then(Value::as_bool), false)
+        CellVisibility::from_flags(
+            |k| options.get(k).and_then(Value::as_bool),
+            VisibilityRules::dropping(false),
+        )
     }
 
     #[test]

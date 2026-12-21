@@ -47,6 +47,29 @@ pub fn resolved_flag(resolved: Option<&ConfigValue>, key: &str, default: bool) -
         .unwrap_or(default)
 }
 
+/// What the engine and target tell the presenter about enforcing visibility.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VisibilityRules {
+    /// Whether the presenter enforces `warning` (the engine declares it display-only). When
+    /// `false`, capture applied it and the stderr that is left is the author's to see.
+    pub presenter_enforces_warning: bool,
+    /// Whether `output: false` and `include: false` keep the outputs, hidden, instead of
+    /// dropping them: the engine declares `hidesOutputInsteadOfDropping` and the target is
+    /// HTML (the caller combines the two; a hidden container means nothing elsewhere).
+    pub hides_output_instead_of_dropping: bool,
+}
+
+impl VisibilityRules {
+    /// Rules for an engine that drops what `output: false` / `include: false` hide, which is
+    /// every engine that does not declare `hidesOutputInsteadOfDropping`.
+    pub const fn dropping(presenter_enforces_warning: bool) -> Self {
+        Self {
+            presenter_enforces_warning,
+            hides_output_instead_of_dropping: false,
+        }
+    }
+}
+
 /// Which parts of a cell reach the output (bd-nn2fou8h).
 ///
 /// Mirrors Q1's `shouldInclude` family (`src/core/jupyter/tags.ts`):
@@ -62,8 +85,12 @@ pub fn resolved_flag(resolved: Option<&ConfigValue>, key: &str, default: bool) -
 pub struct CellVisibility {
     /// Echo the cell's source.
     pub echo: bool,
-    /// Emit the cell's outputs.
+    /// Emit the cell's outputs. `false` drops them.
     pub output: bool,
+    /// Emit the outputs inside a `hidden` container instead of showing them. Only meaningful
+    /// with `output`: an engine whose outputs are executable needs them in the page even when
+    /// the author hides them (see [`VisibilityRules::hides_output_instead_of_dropping`]).
+    pub output_hidden: bool,
     /// Keep stderr-stream outputs (Python warnings land there).
     pub warning: bool,
 }
@@ -74,6 +101,7 @@ impl CellVisibility {
     pub const VISIBLE: Self = Self {
         echo: true,
         output: true,
+        output_hidden: false,
         warning: true,
     };
 
@@ -81,38 +109,47 @@ impl CellVisibility {
     pub const HIDDEN: Self = Self {
         echo: false,
         output: false,
+        output_hidden: false,
         warning: false,
     };
 
     /// The one rule (decision D2, OPR-2), over any source of boolean options. `echo`,
     /// `output` and `include` are always presenter-enforced: hiding what capture already hid
     /// is harmless, and knitr records outputs the presenter must hide. `warning` is read only
-    /// when `presenter_enforces_warning`; otherwise capture applied it and the stderr that is
-    /// left is the author\'s to see. (`message` has no switch: nothing declares it display-only,
+    /// when `rules.presenter_enforces_warning`; otherwise capture applied it and the stderr that
+    /// is left is the author\'s to see. (`message` has no switch: nothing declares it display-only,
     /// and the presenter cannot tell a message from a warning on a bare stderr stream.)
-    pub fn from_flags(
-        flag: impl Fn(&str) -> Option<bool>,
-        presenter_enforces_warning: bool,
-    ) -> Self {
+    ///
+    /// With `rules.hides_output_instead_of_dropping`, what `output: false` and `include: false`
+    /// would drop is kept and marked [`Self::output_hidden`]; the source follows `echo` and
+    /// `include` as before.
+    pub fn from_flags(flag: impl Fn(&str) -> Option<bool>, rules: VisibilityRules) -> Self {
+        let kept_hidden = rules.hides_output_instead_of_dropping;
         if flag("include") == Some(false) {
-            return Self::HIDDEN;
+            return Self {
+                output: kept_hidden,
+                output_hidden: kept_hidden,
+                ..Self::HIDDEN
+            };
         }
-        let output = flag("output") != Some(false);
+        let shown = flag("output") != Some(false);
+        let hidden = !shown && kept_hidden;
         Self {
             echo: flag("echo") != Some(false),
-            output,
+            output: shown || hidden,
+            output_hidden: hidden,
             // Q1 filters stderr under `output: false` too: the option suppresses every
             // output, warnings included.
-            warning: output && !(presenter_enforces_warning && flag("warning") == Some(false)),
+            warning: shown && !(rules.presenter_enforces_warning && flag("warning") == Some(false)),
         }
     }
 
     /// [`Self::from_flags`] over resolved cell options (`None`: neither the cell nor the
     /// document said anything, everything visible).
-    pub fn resolve(resolved: Option<&ConfigValue>, presenter_enforces_warning: bool) -> Self {
+    pub fn resolve(resolved: Option<&ConfigValue>, rules: VisibilityRules) -> Self {
         Self::from_flags(
             |key| resolved.and_then(|r| r.get(key)).and_then(|v| v.as_bool()),
-            presenter_enforces_warning,
+            rules,
         )
     }
 }
@@ -123,7 +160,73 @@ mod tests {
 
     /// The Jupyter case: the presenter enforces `warning`.
     fn resolve(resolved: Option<&ConfigValue>) -> CellVisibility {
-        CellVisibility::resolve(resolved, true)
+        CellVisibility::resolve(
+            resolved,
+            VisibilityRules {
+                presenter_enforces_warning: true,
+                hides_output_instead_of_dropping: false,
+            },
+        )
+    }
+
+    /// The same, for an engine that hides its output instead of dropping it.
+    fn resolve_hiding(resolved: Option<&ConfigValue>) -> CellVisibility {
+        CellVisibility::resolve(
+            resolved,
+            VisibilityRules {
+                presenter_enforces_warning: true,
+                hides_output_instead_of_dropping: true,
+            },
+        )
+    }
+
+    #[test]
+    fn hiding_instead_of_dropping_keeps_the_output_hidden() {
+        let kept_hidden = |echo| CellVisibility {
+            echo,
+            output: true,
+            output_hidden: true,
+            warning: false,
+        };
+        assert_eq!(
+            resolve_hiding(resolved("output: false").as_ref()),
+            kept_hidden(true)
+        );
+        assert_eq!(
+            resolve_hiding(resolved("include: false").as_ref()),
+            kept_hidden(false)
+        );
+        // `include: false` wins over an `output: true` beside it, as before.
+        assert_eq!(
+            resolve_hiding(resolved("include: false\noutput: true").as_ref()),
+            kept_hidden(false)
+        );
+    }
+
+    #[test]
+    fn hiding_instead_of_dropping_changes_nothing_else() {
+        assert_eq!(resolve_hiding(None), CellVisibility::VISIBLE);
+        let echo_off = resolve_hiding(resolved("echo: false").as_ref());
+        assert_eq!(
+            echo_off,
+            CellVisibility {
+                echo: false,
+                ..CellVisibility::VISIBLE
+            }
+        );
+        // Without the declaration the same options still drop.
+        assert_eq!(
+            resolve(resolved("output: false").as_ref()),
+            CellVisibility {
+                output: false,
+                warning: false,
+                ..CellVisibility::VISIBLE
+            }
+        );
+        assert_eq!(
+            resolve(resolved("include: false").as_ref()),
+            CellVisibility::HIDDEN
+        );
     }
 
     // === bd-nn2fou8h: execute-visibility resolution ===

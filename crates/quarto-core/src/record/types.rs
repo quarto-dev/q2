@@ -134,6 +134,15 @@ pub struct EngineEntry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interleaves_output: bool,
 
+    /// Whether the presenter hides this engine's output instead of dropping it when
+    /// `output: false` or `include: false` would drop it. For an engine whose outputs are
+    /// executable (Quarto 1's OJS: the output is the compiled cell the page runs), dropping them
+    /// breaks every cell that depends on a hidden one. The outputs are kept inside a `hidden`
+    /// container, for HTML targets. Absent is `false`: outputs are dropped as for any engine.
+    /// Optional, so `quarto_record_version` stays 1.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_output_instead_of_dropping: bool,
+
     /// What kind of page-dependency data the engine's outputs carry (OPR-7i), a label core maps to
     /// a strategy at present time. The one value today is `"jupyter-outputs"`: the cell outputs
     /// are nbformat outputs, and the page dependencies (requirejs, jQuery, hoisted libraries) are
@@ -362,6 +371,7 @@ mod tests {
             warnings: vec![json!({"title": "w"})],
             known_options: None,
             interleaves_output: false,
+            hides_output_instead_of_dropping: false,
             dependency_data: None,
             html_dependency_files: BTreeMap::new(),
             extra: BTreeMap::new(),
