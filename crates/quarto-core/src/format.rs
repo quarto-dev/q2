@@ -712,8 +712,20 @@ pub fn lua_format_for(target_format: &str) -> &str {
         "dashboard" => "html",
         other if parse_format_descriptor(other).base_format == "dashboard" => "html",
         // Pandoc sets `FORMAT` to the bare writer name: `latex-smart` and `latex+without`
-        // are `latex`, so `isLatexOutput()` stays true in the vendored filters.
-        other => crate::extension::discover::without_format_tokens(other),
+        // are `latex`, so `isLatexOutput()` stays true in the vendored filters. An extension
+        // format (`foo-typst`) is written by its base format's writer, so Lua sees that
+        // base (bd-an083eqw).
+        other => {
+            let desc = parse_format_descriptor(other);
+            match desc.extension_name {
+                // Layout is `<extension>-<base><suffix>`.
+                Some(ext) => {
+                    let start = ext.len() + 1;
+                    &other[start..start + desc.base_format.len()]
+                }
+                None => crate::extension::discover::without_format_tokens(other),
+            }
+        }
     }
 }
 
@@ -2201,13 +2213,29 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(lua_format_for("acm-pdf"), "acm-pdf");
         assert!(is_revealjs_target("revealjs-smart"));
         assert!(is_revealjs_target("demo-revealjs+smart"));
         assert_eq!(
             PipelineProfile::from_format("html+smart"),
             PipelineProfile::HtmlRender
         );
+    }
+
+    /// bd-an083eqw: Quarto 1's `FORMAT` is the pandoc writer name, so an extension
+    /// format (`foo-typst`, `acm-pdf+smart`) reports its base format to Lua.
+    #[test]
+    fn test_extension_formats_use_base_writer_for_lua_format() {
+        for (name, base) in [
+            ("foo-typst", "typst"),
+            ("acm-typst+smart", "typst"),
+            ("acm-pdf", "pdf"),
+            ("acm-pdf+smart", "pdf"),
+            ("acm-latex", "latex"),
+            ("demo-revealjs+smart", "revealjs"),
+            ("acm-html", "html"),
+        ] {
+            assert_eq!(lua_format_for(name), base, "{name}");
+        }
     }
 
     /// For every Pandoc-routed format without a dedicated writer arm, the
