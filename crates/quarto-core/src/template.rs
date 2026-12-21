@@ -127,7 +127,7 @@ impl LinkedResource {
 
 /// Minimal HTML-attribute-value escaping for [`LinkedResource`]
 /// attributes (which are producer-controlled, but escaped anyway).
-fn escape_html_attr(value: &str) -> String {
+pub(crate) fn escape_html_attr(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('"', "&quot;")
