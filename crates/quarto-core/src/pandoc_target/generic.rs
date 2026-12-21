@@ -302,3 +302,56 @@ pub static GENERIC_TARGETS: &[GenericTarget] = &[
 pub fn lookup(id: FormatIdentifier) -> Option<&'static GenericTarget> {
     GENERIC_TARGETS.iter().find(|t| t.id == id)
 }
+
+impl GenericTarget {
+    /// The raw block format in which this writer keeps the folded `rendered.includes.*`, or
+    /// `None` when the writer prints none of `header-includes`, `include-before` and
+    /// `include-after` (so folding would only add metadata keys, as in `json` output).
+    ///
+    /// A pandoc writer keeps a metadata raw block only when its format matches the writer's
+    /// own, as in Quarto 1's `addInclude`: `html` for the HTML-based writers, the writer's
+    /// name otherwise, except `docbook` for the DocBook versions. The rows that pass no
+    /// `--standalone` never apply a template, so they have no raw format either.
+    pub fn include_raw_format(&self) -> Option<&'static str> {
+        match self.writer {
+            "s5" | "dzslides" | "slidy" | "slideous" => Some("html"),
+            "docbook" | "docbook4" | "docbook5" => Some("docbook"),
+            "rst" => Some("rst"),
+            "org" => Some("org"),
+            "muse" => Some("muse"),
+            "plain" => Some("plain"),
+            "rtf" => Some("rtf"),
+            "ms" => Some("ms"),
+            "man" => Some("man"),
+            "texinfo" => Some("texinfo"),
+            "mediawiki" => Some("mediawiki"),
+            "dokuwiki" => Some("dokuwiki"),
+            "zimwiki" => Some("zimwiki"),
+            "xwiki" => Some("xwiki"),
+            "textile" => Some("textile"),
+            "jira" => Some("jira"),
+            "tei" => Some("tei"),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod include_raw_format_tests {
+    use super::*;
+
+    /// A writer that folds includes needs a template, which pandoc applies only with
+    /// `--standalone`.
+    #[test]
+    fn every_folding_row_is_standalone() {
+        for target in GENERIC_TARGETS {
+            if target.include_raw_format().is_some() {
+                assert!(
+                    target.args.contains(&"--standalone"),
+                    "{}: folds includes but passes no --standalone",
+                    target.writer
+                );
+            }
+        }
+    }
+}

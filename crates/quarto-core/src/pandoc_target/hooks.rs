@@ -37,6 +37,7 @@ use quarto_error_reporting::DiagnosticMessage;
 use quarto_pandoc_types::ConfigValue;
 
 use super::PandocTarget;
+use super::includes::{fold_body_includes, fold_header_includes};
 use crate::pandoc_filters::params::{
     BookSingleFileContributor, DocxCalloutIconsContributor, FilterParamsContributor,
 };
@@ -181,7 +182,28 @@ pub fn prepare_ast(
             Some(PandocTarget::Tex(tex)) => super::tex::prepare_ast(ctx, doc, tex.dispatch.writer),
             _ => AstPrep::default(),
         },
-        Kind::Epub | Kind::Plain => AstPrep::default(),
+        Kind::Epub => AstPrep::default(),
+        Kind::Plain => {
+            // A generic writer that prints the include variables gets the folded includes in
+            // its own raw format (see `GenericTarget::include_raw_format`).
+            if let Some(PandocTarget::Generic(g)) = target
+                && let Some(raw_format) = g.include_raw_format()
+            {
+                fold_header_includes(
+                    &mut doc.ast.meta,
+                    Vec::new(),
+                    &ctx.includes.header_includes,
+                    raw_format,
+                );
+                fold_body_includes(
+                    &mut doc.ast.meta,
+                    &ctx.includes.include_before,
+                    &ctx.includes.include_after,
+                    raw_format,
+                );
+            }
+            AstPrep::default()
+        }
     }
 }
 
