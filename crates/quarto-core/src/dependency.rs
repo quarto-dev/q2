@@ -592,7 +592,6 @@ fn reference_warning(dep: &HtmlDependency, stylesheet: &Path, what: &str) -> Dia
 }
 
 /// Inline head text derived from planned dependency files.
-#[allow(dead_code)] // First caller lands in plan 2.2 of the engine-html-dependencies epic.
 #[derive(Debug, Default)]
 pub(crate) struct DependencyHead {
     /// One `<style>` or `<script>` block per presented file, stylesheets
@@ -641,7 +640,6 @@ fn escape_inline_text(text: &str, kind: FileKind) -> String {
 /// (decision 11). A stylesheet with a local `url()` or `@import` adds the
 /// Q-11-8 warning, since inline text has no stored location for the
 /// reference to resolve against.
-#[allow(dead_code)] // First caller lands in plan 2.2 of the engine-html-dependencies epic.
 pub(crate) fn render_dependency_head(
     files: &[PlannedFile],
     read: &mut dyn FnMut(&PlannedFile) -> Option<Vec<u8>>,
