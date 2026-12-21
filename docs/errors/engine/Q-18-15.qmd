@@ -27,7 +27,10 @@ fixing.
 ## What may not work
 
 Features that read execution records, like reusing saved results or sharing them with other
-editors, may not work with this document.
+editors, may not work with this document. The older capture format also carries no
+HTML dependencies, so an engine that relies on them needs `include-in-header` for
+previews; see
+[HTML dependencies in previews](../../guides/extensions/ts-engines-node.qmd#html-dependencies-in-previews).
 
 ## What you can do
 

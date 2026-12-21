@@ -3,7 +3,7 @@ title: 'Engine HTML dependencies in non-static previews (OJS runtime)'
 date: 2026-12-17
 date-modified: 2026-12-21
 description: 'Makes an engine extension''s `htmlDependencies` reach the React preview, the hub-mirror viewer and the hub editor by embedding their bytes in execution records and presenting them as inline head text at splice time.'
-status: draft
+status: done
 ---
 
 **Stacks on:** `experiment/ojs-claimable` (workspace-4). The code was read at 6544526ab.
@@ -140,6 +140,32 @@ an inline `include-in-header` file. Every result below therefore shows what the
 
 ## Design
 
+### Dependency-only baseline and result (plans 0.1 and 4.1, 2026-12-21)
+
+The table above came from an extension that sent the runtime two ways. Plan 0.1 reran
+it with the dependency channel alone (the extension on `execution-records` has no
+`include-in-header`), and plan 4.1 reran it after the change. Probe: Playwright,
+12 s wait, every frame. Fixture: three `{ojs}` cells.
+
+| Mode | Before (0.1): runtime scripts, populated outputs | After (4.1) |
+|---|---|---|
+| `q2 render` | 1 | 1 (no regression, no double load) |
+| `q2 preview --static` | 1, 3 of 3 | 1, 3 of 3 |
+| plain `q2 preview` | 0, 0 of 3 | 1 inline, 3 of 3 |
+| hub editor DOM (`q2-html-render`, local `--ui editor`) | 0, 0 of 3 | 1 inline, 0 of 3 (present but inert) |
+| hub-mirror viewer, fresh hub, `QUARTO_ENGINE_RECORD_WRITE=1` (reported by the 4.1 worker; the owner ran `q2 provide-hub`) | not run | 1 inline, 3 of 3, no page errors |
+| hub editor with a hub record | pending the owner | pending the owner |
+
+- The route is confirmed indirectly: the three `.ojs-cell` blocks in the plain preview
+  frame can only come from `splice_record`.
+- The OJS runtime is one classic script with a singleton guard (`globalThis.__q2ojs`),
+  so the module-ordering concern does not apply and a header re-insert is idempotent.
+  Editing the document in an open preview did not flicker: 36 samples at 100 ms, 3 of 3
+  outputs in every one, edit visible after 620 ms.
+- The editor's `qmd: with groups...` page errors survive a rebuilt bundle, so a stale
+  bundle does not explain them, and they predate this work.
+- The earlier hub's missing record (low priority) was not investigated; it needs a hub.
+
 ### Step 1: present dependencies as head text at splice time
 
 Add a pure function, `pub(crate)`, next to the dependency planner in
@@ -267,6 +293,18 @@ No per-document or per-message limit exists in `quarto-hub`, `quarto-hub-provide
 `quarto-sync-client`. Still unmeasured: the automerge-stored size of such a record and
 a hosted sync server's limits.
 
+**Measured with the change (plans 3.1 and 4.1).** The OJS runtime: `ojs-runtime.js`
+502,181 bytes raw, 177,522 gzipped; `ojs-runtime.css` 2,291 raw, 876 gzipped. The writer
+warns when a record entry's embedded bytes pass 2 MiB (`DEPENDENCY_BYTES_WARN_BYTES`), about
+four times the runtime. In the plain preview, the inlined runtime is 502,178 bytes in the
+frame, and the frame's HTML is 624,197 bytes. It travels twice per update (metadata and
+`ast_json`), about 1 MB; a structured clone of two such strings took 0.28 ms, and the
+measured edit latency was 620 ms end to end. The share of that latency owed to the
+runtime was not isolated. The 4.1 worker reports that the largest document in the fresh hub's automerge storage was
+775,619 bytes, very likely the record (the only large file mentioning `ojs-runtime.js`;
+not decoded). Not measured: a hosted sync server's limits. The owner dropped the
+legacy-arm run (`QUARTO_ENGINE_RECORD_WRITE=0`).
+
 **The legacy capture path.** `capture.result` holds `html_dependencies` with host
 paths and carries no bytes. Decision 7 leaves it alone. The hub provider writes it
 by default, so Phase 5 documents the fallback for extension authors.
@@ -317,15 +355,15 @@ Repeat these steps whenever a phase says "hub". Every step that runs
 Already done in the 2026-12-21 review: the gzip sizes of the runtime, the reading of
 the legacy path, the sandbox history, and the check of overlapping strands.
 
-- [ ] Confirm the route in the browser: with trace logging, or a console probe on the
+- [x] Confirm the route in the browser: with trace logging, or a console probe on the
   `CaptureSpliceStage` call, check that plain `q2 preview` takes `splice_record`.
-- [ ] Run the dependency-only test: an extension variant that returns
+- [x] Run the dependency-only test: an extension variant that returns
   `htmlDependencies` and no `include-in-header`. Record the result in every mode.
   Prediction from the code: no record-route mode loads the runtime today.
-- [ ] Rebuild the editor bundle (`cargo xtask build-hub-client-embed`, then
+- [x] Rebuild the editor bundle (`cargo xtask build-hub-client-embed`, then
   `cargo build --bin q2`) and re-test the editor, to see whether the page errors go
   away.
-- [ ] (Low priority) Find what the earlier session's hub record lacked: its format,
+- [ ] (not done: needs a hub; plan 0.1) (Low priority) Find what the earlier session's hub record lacked: its format,
   or the record-writing gate.
 
 ### Phase 1: tests first (each must fail before its fix)
@@ -337,45 +375,45 @@ Every dependency JSON in these tests carries both `stylesheets` and `scripts` ar
 is not a valid `HtmlDependency`). Derivation tests fail to compile today because the
 function is missing: land a stub signature first so they fail on behavior.
 
-- [ ] Unit test (derivation, in the `dependency.rs` test module): a dependency with a
+- [x] Unit test (derivation, in the `dependency.rs` test module): a dependency with a
   stylesheet, a script and a `type="module"` attribute yields head text with `<style>`
   and `<script>`, stylesheets first, attributes kept.
-- [ ] Unit test (derivation): two dependencies (`ojs` and `ojs-extra`) with scripts
+- [x] Unit test (derivation): two dependencies (`ojs` and `ojs-extra`) with scripts
   declared out of key order come out in the global key order `collect_artifact_urls`
   gives (`ojs-extra` before `ojs`, `10.js` before `2.js`), not declaration order.
-- [ ] Unit test (derivation): a repeated dependency (same name and version) appears
+- [x] Unit test (derivation): a repeated dependency (same name and version) appears
   once; two versions both appear.
-- [ ] Unit test (derivation): a script with `</script` and a JS string literal holding
+- [x] Unit test (derivation): a script with `</script` and a JS string literal holding
   `<!--` is rewritten at the literal level (`<\/script`, `<\!--`), and the result is
   not entity-escaped; a stylesheet with `</style` is rewritten.
-- [ ] Unit test (derivation): an unreadable file adds a warning and does not fail; a
+- [x] Unit test (derivation): an unreadable file adds a warning and does not fail; a
   stylesheet with a local `url()` adds the limit warning; a value that is not a valid
   `HtmlDependency` adds a warning.
-- [ ] Unit test (derivation): a host path with backslashes (a literal string, not built
+- [x] Unit test (derivation): a host path with backslashes (a literal string, not built
   with `join`) plans the same key as the forward-slash form.
-- [ ] Unit test (splice, in `record_splice.rs` tests; helpers `ctx()`, `parse()`,
+- [x] Unit test (splice, in `record_splice.rs` tests; helpers `ctx()`, `parse()`,
   `record_of()`/`splice()`, and `record_splice/tests/page_dependencies.rs`'s
   `splice_of()`): set `record.metadata.quarto_engines[0].html_dependencies` to a
   dependency whose file sits in a tempdir read through `NativeRuntime`, and assert a
   unique marker from the file in `rendered.includes.header`. Fails today because
   `splice_record_with` never reads `html_dependencies`.
-- [ ] Unit test (splice): a non-HTML format (for example `docx`) with the same record
+- [x] Unit test (splice): a non-HTML format (for example `docx`) with the same record
   adds no dependency text.
-- [ ] Integration test: extend `tests/integration/record_preview_splice.rs` (already
+- [x] Integration test: extend `tests/integration/record_preview_splice.rs` (already
   registered in `main.rs`), which has `preview()` (drives `render_qmd_to_preview_ast`
   with `CapturePayload::Record`, returns `ast_json`) and `html_with()` (the editor
   full-HTML route), and `record_with()` to build a record. Assert the marker in both.
   `with_record` in `pipeline.rs` is only `HtmlRenderConfig::with_record`; it is not the
   harness.
-- [ ] Record test (fails today only by not compiling): round-trip an entry with
+- [x] Record test (fails today only by not compiling): round-trip an entry with
   embedded bytes, in the pattern of `every_execute_result_fold_field_round_trips`
   (`freeze_readiness.rs:200`), including a non-UTF-8 file (base64); the map keys use
   forward slashes; a record without the field still reads; the bytes are stable.
-- [ ] Regression guards (these pass today, so they are not fail-first): the golden
+- [x] Regression guards (these pass today, so they are not fail-first): the golden
   record (`the_record_serializes_to_the_checked_in_golden_bytes`) is byte-identical,
   and `document_hash` and `quarto_execution_hash` do not change when the field is
   added.
-- [ ] Writer test: with `want_record` true, recording an engine result with a
+- [x] Writer test: with `want_record` true, recording an engine result with a
   dependency fills the map with stylesheet and script files only. A second test drives
   an engine that builds a record under the default `present_from_record = true` with
   no `want_record` (a `with_present_from_record(false)` test would pass vacuously) and
@@ -384,32 +422,32 @@ function is missing: land a stub signature first so they fail on behavior.
 
 ### Phase 2: Step 1 derivation and hook
 
-- [ ] Make `plan_dependency_files`, `PlannedFile`, `FileKind` and the members the
+- [x] Make `plan_dependency_files`, `PlannedFile`, `FileKind` and the members the
   derivation uses `pub(crate)`; extract the key/path qualifier helper shared with
   `store_html_dependencies`; add the derivation function and its byte-source parameter
   next to them, in `dependency.rs`.
-- [ ] Call it from `splice_record_with` for HTML targets only, reading embedded bytes
+- [x] Call it from `splice_record_with` for HTML targets only, reading embedded bytes
   first and host paths through `ctx.runtime` otherwise.
-- [ ] Run `cargo clippy -p quarto-core --all-targets -- -D warnings`,
+- [x] Run `cargo clippy -p quarto-core --all-targets -- -D warnings`,
   `cargo nextest run -p quarto-core` and `cargo fmt --all -- --check`.
 
 ### Phase 3: Step 2 record field
 
-- [ ] Add the optional map to `EngineEntry` (also the struct literals at
+- [x] Add the optional map to `EngineEntry` (also the struct literals at
   `record/types.rs:296` and `record/builder.rs:205`, and the `EngineEntryInput` mirror
   near `builder.rs:67`), with its writer and reader paths, and the size warning where
   the map is filled or in `gzip_record` (pick the threshold from a measured record).
-- [ ] Pass the runtime into `fold_side_data` and read each planned stylesheet and
+- [x] Pass the runtime into `fold_side_data` and read each planned stylesheet and
   script file there, only when the stage's `want_record` is true.
-- [ ] Record in the EXR-4 notes that the bd-sr73 100 KB CI-fixture budget is advisory
+- [x] Record in the EXR-4 notes that the bd-sr73 100 KB CI-fixture budget is advisory
   (no test or script enforces it) and that a dependency-carrying record exceeds it.
-- [ ] Check that a Positron-cache write (`record/positron_record.rs`) does not copy the
+- [x] Check that a Positron-cache write (`record/positron_record.rs`) does not copy the
   engine entry's embedded bytes.
-- [ ] Update the EXR-4 format notes (`claude-notes/plans/2026-10-28-exr-04-record-format.md`):
+- [x] Update the EXR-4 format notes (`claude-notes/plans/2026-10-28-exr-04-record-format.md`):
   the new field, why `quarto_files` is not reused, and that the version stays 1.
-- [ ] Measure a real record with the runtime embedded (size, gzipped, and as a hub
+- [ ] (raw and gzipped sizes and the frame size measured; the hub-document size is pending the owner) Measure a real record with the runtime embedded (size, gzipped, and as a hub
   document if a hub is available), and record the numbers here.
-- [ ] Run `cargo clippy -p quarto-core --all-targets -- -D warnings`,
+- [x] Run `cargo clippy -p quarto-core --all-targets -- -D warnings`,
   `cargo nextest run -p quarto-core` and the `cargo fmt` check. Run
   `nextest -p` on the direct dependents of `quarto-core` that read records
   (`cargo tree -i quarto-core`), and recommend the wider run in the summary.
@@ -419,40 +457,40 @@ function is missing: land a stub signature first so they fail on behavior.
 For each mode, record the exact invocation, a snippet of the observed output, and a
 note that the output was inspected.
 
-- [ ] Rebuild what a preview serves, or the check runs old code:
+- [x] Rebuild what a preview serves, or the check runs old code:
   `cd hub-client && npm run build:wasm`, `cargo xtask build-q2-preview-spa`,
   `cargo xtask build-hub-client-embed`, then `cargo build --bin q2`. Add
   `cargo xtask build-hub-mcp-bundle` only if the check includes `q2 mcp`.
-- [ ] `q2 render` and `q2 preview --static`: no regression, and no double load from
+- [x] `q2 render` and `q2 preview --static`: no regression, and no double load from
   this change.
-- [ ] Acceptance, with the dependency-only extension: plain `q2 preview` and the
+- [x] (plain `q2 preview` and the editor DOM verified; hub-mirror viewer and hub editor pending the owner) Acceptance, with the dependency-only extension: plain `q2 preview` and the
   hub-mirror viewer show populated outputs; the hub editor's DOM has the runtime
   present (and inert). The hub steps are for the user to run.
-- [ ] Run once with `QUARTO_ENGINE_RECORD_WRITE=0` for the hub provider and confirm the
+- [ ] (pending the owner: needs `q2 provide-hub`) Run once with `QUARTO_ENGINE_RECORD_WRITE=0` for the hub provider and confirm the
   documented legacy behavior (no dependency, include fallback only).
-- [ ] Measure the re-post cost of the inlined runtime on a preview update.
-- [ ] Cross-check Windows:
+- [x] Measure the re-post cost of the inlined runtime on a preview update.
+- [ ] (not runnable from macOS: `aws-lc-sys` fails for the msvc target; a Windows user should run the native check) Cross-check Windows:
   `cargo clippy -p quarto-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
 
 ### Phase 5: documentation and bookkeeping
 
-- [ ] Document the editor limit (`q2-html-render` in the editor cannot run engine
+- [x] Document the editor limit (`q2-html-render` in the editor cannot run engine
   JavaScript) and the legacy fallback (a legacy capture carries no dependencies;
   use `include-in-header`) in `docs/guides/extensions/ts-engines-node.qmd`, the
   engine-extension author page. No page under `docs/` mentions `htmlDependencies` yet.
   Rebuild the docs embed (`cargo xtask build-agents-docs`, then `cargo build --bin q2`)
   if the page changes. If the `Q-18-15` text changes, edit the catalog entry
   (`error_catalog.json:2158`) and `docs/errors/engine/Q-18-15.qmd` together.
-- [ ] File a strand for the editor sandbox (drop `allow-same-origin`, rebuild the
+- [x] File a strand for the editor sandbox (drop `allow-same-origin`, rebuild the
   morph path on `postMessage`), linked to bd-vhd3lugq; it lies outside this plan.
-- [ ] Post the correction on bd-j0tsv4xw. Comment c-ffkikrdp says the extension has
+- [x] Post the correction on bd-j0tsv4xw. Comment c-ffkikrdp says the extension has
   "no other way" to ship the runtime to a replay; the include route works on the React
   viewer, the hub viewer, and the editor's DOM. Include the observed-behavior table.
-- [ ] Link bd-e7b7, bd-1vwtdwtq and bd-vhd3lugq to this plan; close bd-j0tsv4xw when
+- [x] Link bd-e7b7, bd-1vwtdwtq and bd-vhd3lugq to this plan; close bd-j0tsv4xw when
   Phase 4 passes.
-- [ ] Render this plan: `q2 render --strict <this file>`.
-- [ ] Reconcile the checklist with what landed, and set `status:` to match.
-- [ ] Open the stacked PR with `gh stack` on top of workspace-4's branch. Ask before
+- [x] Render this plan: `q2 render --strict <this file>`.
+- [x] Reconcile the checklist with what landed, and set `status:` to match.
+- [ ] (deferred to the owner) Open the stacked PR with `gh stack` on top of workspace-4's branch. Ask before
   pushing.
 
 ## Out of scope
