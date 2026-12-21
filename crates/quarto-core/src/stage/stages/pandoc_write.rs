@@ -1859,8 +1859,9 @@ fn resolve_user_template_path(
     crate::config_paths::resolve_config_path(meta.get("template")?, path_ctx)?.file()
 }
 
-/// `format-typst.ts:82-90`'s `section-numbering: "1.1.a"`, inserted into
-/// the document metadata when `number-sections` is on. A pure
+/// `format-typst.ts:82-95`'s default `section-numbering: "1.1.a"`, inserted
+/// into the document metadata when `number-sections` is on and the user has
+/// not set `section-numbering`. A pure
 /// metadata-flag check with no AST dependency, so — unlike
 /// `shift_heading_level_by_for` — it's safe to compute from any snapshot
 /// of the resolved metadata, including right here at the wire-format
@@ -1891,6 +1892,15 @@ fn insert_docx_toc_title(meta: &mut quarto_pandoc_types::ConfigValue) {
 
 pub(crate) fn insert_typst_section_numbering(meta: &mut quarto_pandoc_types::ConfigValue) {
     if meta.get("number-sections").and_then(|v| v.as_bool()) == Some(true) {
+        // `"1.1.a"` is only a default: Q1 skips it when the user set a
+        // (non-empty) `section-numbering` (`format-typst.ts:92`, GH #1662).
+        let user_set = meta
+            .get("section-numbering")
+            .and_then(|v| v.as_plain_text())
+            .is_some_and(|s| !s.is_empty());
+        if user_set {
+            return;
+        }
         meta.insert_path(
             &["section-numbering"],
             quarto_pandoc_types::ConfigValue::new_string(
@@ -2178,6 +2188,43 @@ mod tests {
                 "expected no section-numbering key for number-sections={value:?}"
             );
         }
+    }
+
+    /// GH #1662: `"1.1.a"` is only a default. A user-set `section-numbering`
+    /// survives, as in Q1 (`format-typst.ts:92`).
+    ///
+    /// Revert hunk: restoring the unconditional insert makes this RED
+    /// (`"I.A."` is overwritten by `"1.1.a"`).
+    #[test]
+    fn test_section_numbering_user_value_wins() {
+        let mut meta = meta_with_number_sections(Some(true));
+        meta.insert_path(
+            &["section-numbering"],
+            ConfigValue::new_string("I.A.", SourceInfo::for_test()),
+        );
+        insert_typst_section_numbering(&mut meta);
+        assert_eq!(
+            meta.get("section-numbering")
+                .and_then(|v| v.as_plain_text()),
+            Some("I.A.".to_string())
+        );
+    }
+
+    /// Q1's guard is a falsy check, so an empty `section-numbering` counts
+    /// as unset and gets the default.
+    #[test]
+    fn test_section_numbering_empty_value_gets_default() {
+        let mut meta = meta_with_number_sections(Some(true));
+        meta.insert_path(
+            &["section-numbering"],
+            ConfigValue::new_string("", SourceInfo::for_test()),
+        );
+        insert_typst_section_numbering(&mut meta);
+        assert_eq!(
+            meta.get("section-numbering")
+                .and_then(|v| v.as_plain_text()),
+            Some("1.1.a".to_string())
+        );
     }
 
     /// T10.1: a zero-exit render whose stderr carries a `[WARNING]` line
