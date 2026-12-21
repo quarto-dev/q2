@@ -97,12 +97,9 @@ number-sections: true
         "{label}: expected the theorem title {THEOREM_TITLE}:
 {heading}"
     );
-    // The proof's title is only checked for presence: how q2 renders a
-    // proof title still differs from Quarto 1 (#1474), for the heading and
-    // the name= form alike.
     assert!(
-        heading.contains("Of the claim"),
-        "{label}: the proof heading text must be kept as its title:
+        heading.contains(PROOF_TITLE),
+        "{label}: expected the proof title {PROOF_TITLE}:
 {heading}"
     );
     assert_eq!(
@@ -115,6 +112,8 @@ number-sections: true
 /// sections.
 const THEOREM_TITLE: &str =
     "<span class=\"theorem-title\"><strong>Theorem 1 (Pythagoras)</strong></span>";
+
+const PROOF_TITLE: &str = r#"<span class="proof-title"><em>Proof</em> (Of the claim). </span>"#;
 
 #[test]
 fn html_leading_heading_is_title() {
