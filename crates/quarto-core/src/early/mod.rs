@@ -211,7 +211,7 @@ impl EarlyMetadata {
         format_key: Option<&str>,
         include_runtime: bool,
     ) -> Option<Resolved<T>> {
-        // The merge stage flattens each layer on the full key when the layer declares it
+        // The merge stage flattens each layer on the full key for a derived target
         // (`foo-typst`, `latex+without`) and on the base format otherwise; so does this lookup.
         let base_key =
             format_key.map(|k| crate::extension::discover::parse_format_descriptor(k).base_format);
@@ -226,7 +226,7 @@ impl EarlyMetadata {
             if field.scope == FieldScope::FormatScoped
                 && let Some((target, base)) = keys
             {
-                let key = crate::format::format_key_for_layer(&layer.config, base, target);
+                let key = crate::format::format_key_for_layer(base, target);
                 let mut path = vec!["format", key];
                 path.extend_from_slice(field.path);
                 candidates.extend(layer.config.get_path(&path));
@@ -382,16 +382,13 @@ mod tests {
     }
 
     #[test]
-    fn an_undeclared_extension_format_reads_the_base_key() {
+    fn an_undeclared_extension_format_ignores_the_base_key() {
         let l = layer(
             LayerKind::Project,
             "format:\n  typst:\n    output-ext: base",
             "proj",
         );
-        assert_eq!(
-            get_ext(vec![l], Some("foo-typst"), true).as_deref(),
-            Some("base")
-        );
+        assert_eq!(get_ext(vec![l], Some("foo-typst"), true), None);
     }
 
     #[test]

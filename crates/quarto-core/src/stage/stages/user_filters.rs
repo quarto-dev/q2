@@ -436,6 +436,8 @@ impl PipelineStage for UserFiltersStage {
             ctx.output_path(),
             Some(ctx.env_snapshot.clone()),
             ctx.format.base_format(),
+            &doc.ast.meta,
+            &ctx.format,
         );
         // Plan 3.1 (D42 reversed): in margin mode on the TeX family, q2's citeproc keeps each
         // resolved `Cite` node, so the vendored `layout/cites.lua` can mark it with a margin

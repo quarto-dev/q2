@@ -46,6 +46,7 @@ pub mod brand_fonts;
 pub mod cell_options;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod child_runner;
+pub mod cite_method;
 pub mod components;
 pub mod config_paths;
 pub mod config_sources;

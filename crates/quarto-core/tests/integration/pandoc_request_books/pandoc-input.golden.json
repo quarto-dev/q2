@@ -1956,24 +1956,6 @@
             }
           },
           "t": "MetaMap"
-        },
-        {
-          "c": {
-            "at": {
-              "c": "post-quarto",
-              "t": "MetaString"
-            },
-            "path": {
-              "c": [
-                {
-                  "c": "<EXT>/orange-book.lua",
-                  "t": "Str"
-                }
-              ],
-              "t": "MetaInlines"
-            }
-          },
-          "t": "MetaMap"
         }
       ],
       "t": "MetaList"
@@ -2592,33 +2574,6 @@
     },
     "template-partials": {
       "c": [
-        {
-          "c": [
-            {
-              "c": "<EXT>/numbering.typ",
-              "t": "Str"
-            }
-          ],
-          "t": "MetaInlines"
-        },
-        {
-          "c": [
-            {
-              "c": "<EXT>/page.typ",
-              "t": "Str"
-            }
-          ],
-          "t": "MetaInlines"
-        },
-        {
-          "c": [
-            {
-              "c": "<EXT>/typst-show.typ",
-              "t": "Str"
-            }
-          ],
-          "t": "MetaInlines"
-        },
         {
           "c": [
             {

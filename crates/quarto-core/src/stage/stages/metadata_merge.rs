@@ -53,11 +53,15 @@ fn prepare_layer(
 ) -> (ConfigValue, Vec<quarto_error_reporting::DiagnosticMessage>) {
     use crate::project::format_paths::mark_format_path_values;
 
-    // A format name with variants or modifiers (`latex+without`, `latex-smart`) or an
+    // A format name with variants or modifiers (`latex+without`, `html-smart`) or an
     // extension prefix (`foo-typst`, GH #1630) is its own entry in a `format:` map, as in
-    // Quarto 1: the base entry's settings do not apply to it. When the layer has no entry
-    // under the full name, flatten on the base as before.
-    let base_format = format_key_for_layer(&layer.config, base_format, target_format);
+    // Quarto 1: only that exact entry applies to it, at every layer, and the base entry's
+    // settings never do (plan 2.1).
+    let base_format = format_key_for_layer(base_format, target_format);
+    eprintln!(
+        "DBG kind={:?} base={base_format} target={target_format}",
+        layer.kind
+    );
 
     match layer.kind {
         // Extension metadata fills gaps below the project; its `!path`
@@ -2368,17 +2372,21 @@ mod tests {
     // === plan 3.5: a format name with variants or modifiers is its own `format:` key ===
 
     #[test]
-    fn a_variant_key_flattens_on_its_own_entry_when_declared() {
-        let cfg =
-            quarto_pandoc_types::ConfigValue::from_path(&["format", "latex+without"], "default");
+    fn a_derived_target_reads_its_own_key_at_every_layer() {
         assert_eq!(
-            format_key_for_layer(&cfg, "latex", "latex+without"),
+            format_key_for_layer("latex", "latex+without"),
             "latex+without"
         );
-        // No entry under the full name: fall back to the base, as before.
-        assert_eq!(format_key_for_layer(&cfg, "latex", "latex-smart"), "latex");
-        assert_eq!(format_key_for_layer(&cfg, "latex", "latex"), "latex");
-        assert_eq!(format_key_for_layer(&cfg, "html", "acm-html"), "html");
+        assert_eq!(format_key_for_layer("latex", "latex-smart"), "latex-smart");
+        assert_eq!(format_key_for_layer("html", "acm-html"), "acm-html");
+        assert_eq!(format_key_for_layer("latex", "latex"), "latex");
+        // Not derived: the preview pseudo-formats keep their base.
+        assert_eq!(format_key_for_layer("html", "q2-preview"), "html");
+        assert_eq!(
+            format_key_for_layer("dashboard", "q2-dashboard"),
+            "dashboard"
+        );
+        assert_eq!(format_key_for_layer("revealjs", "q2-slides"), "revealjs");
     }
 
     /// A document layer whose front matter is `yaml`, prepared for `target`
@@ -2418,14 +2426,46 @@ mod tests {
         assert_eq!(flat.get("keep-typ"), None);
     }
 
+    // Plan 2.1: an undeclared derived key contributes nothing; the base key does not apply.
     #[test]
-    fn an_extension_format_key_is_used_when_declared() {
-        let cfg = quarto_pandoc_types::ConfigValue::from_path(&["format", "foo-typst"], "default");
-        assert_eq!(
-            format_key_for_layer(&cfg, "typst", "foo-typst"),
-            "foo-typst"
+    fn an_undeclared_extension_format_ignores_the_base_key() {
+        let flat = prepare_document_layer(
+            "format:\n  typst:\n    keep-typ: true",
+            "typst",
+            "foo-typst",
         );
-        assert_eq!(format_key_for_layer(&cfg, "html", "foo-html"), "html");
+        assert_eq!(flat.get("keep-typ"), None);
+    }
+
+    // The extension's bundle is `formats[base+modifiers]` else `formats[base]`, never merged.
+    #[test]
+    fn extension_bundle_takes_modifiers_key_else_base_never_merged() {
+        let mut formats = std::collections::HashMap::new();
+        formats.insert(
+            "html".to_string(),
+            config_map(vec![("toc", config_bool(true)), ("a", config_bool(true))]),
+        );
+        formats.insert(
+            "html+draft".to_string(),
+            config_map(vec![("b", config_bool(true))]),
+        );
+        formats.insert(
+            "acme-html".to_string(),
+            config_map(vec![("ignored", config_bool(true))]),
+        );
+        let ext = make_extension("acme", formats);
+        let (draft, _) = extension_format_layer(&[ext.clone()], "acme-html+draft", false).unwrap();
+        assert!(draft.get("b").is_some());
+        assert!(draft.get("a").is_none(), "html+draft replaces html");
+        let (plain, _) = extension_format_layer(&[ext.clone()], "acme-html", false).unwrap();
+        assert!(plain.get("a").is_some());
+        assert!(
+            plain.get("ignored").is_none(),
+            "<ext>-<base> key is never read"
+        );
+        // An unlisted modifier falls back to the base key.
+        let (other, _) = extension_format_layer(&[ext], "acme-html+other", false).unwrap();
+        assert!(other.get("a").is_some());
     }
 
     // === extension `contributes.metadata` layers (bd-ad7i1pc6 Phase 5) ===

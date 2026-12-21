@@ -15,11 +15,13 @@
 //! 1. [`LayerKind::ExtensionContribution`]: extension `contributes.metadata`
 //!    (one per extension, `project` key stripped). Only when extensions are
 //!    passed.
-//! 2. [`LayerKind::Project`]: `_quarto.yml` (already including profiles,
+//! 2. [`LayerKind::ExtensionFormat`]: the extension's format metadata for the
+//!    target format. Only when extensions *and* a target format are passed.
+//!    Below the project, as in Quarto 1 (writer defaults, extension, then
+//!    the user's project, directory and document settings).
+//! 3. [`LayerKind::Project`]: `_quarto.yml` (already including profiles,
 //!    `_quarto-<name>.yml` and `_quarto.yml.local`, merged by
 //!    `ProjectContext::parse_config`).
-//! 3. [`LayerKind::ExtensionFormat`]: the extension's format metadata for the
-//!    target format. Only when extensions *and* a target format are passed.
 //! 4. [`LayerKind::Directory`]: the `_metadata.yml` chain, root to leaf.
 //!    For a single-file project, only the document's own directory.
 //! 5. [`LayerKind::Document`]: the document's front matter.
@@ -48,8 +50,8 @@ use crate::project::{ProjectContext, directory_metadata_for_document};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LayerKind {
     ExtensionContribution,
-    Project,
     ExtensionFormat,
+    Project,
     Directory,
     Document,
     Runtime,
@@ -109,15 +111,6 @@ pub fn collect_metadata_layers(inputs: &LayerInputs<'_>) -> Vec<MetadataLayer> {
         layers.extend(extension_contribution_layers(extensions));
     }
 
-    if let Some(metadata) = project.config.metadata.as_ref() {
-        layers.push(MetadataLayer {
-            kind: LayerKind::Project,
-            source: project.config.config_path.clone(),
-            config: metadata.clone(),
-            base_dir: project.dir.clone(),
-        });
-    }
-
     if let (Some(extensions), Some(target_format)) = (inputs.extensions, inputs.target_format)
         && let Some((config, ext_dir)) =
             extension_format_layer(extensions, target_format, inputs.is_book)
@@ -127,6 +120,15 @@ pub fn collect_metadata_layers(inputs: &LayerInputs<'_>) -> Vec<MetadataLayer> {
             source: Some(ext_dir.clone()),
             config,
             base_dir: ext_dir,
+        });
+    }
+
+    if let Some(metadata) = project.config.metadata.as_ref() {
+        layers.push(MetadataLayer {
+            kind: LayerKind::Project,
+            source: project.config.config_path.clone(),
+            config: metadata.clone(),
+            base_dir: project.dir.clone(),
         });
     }
 
@@ -316,23 +318,16 @@ pub(crate) fn extension_format_layer(
     let ext_name = desc.extension_name.as_deref()?;
     let ext = find_extension(ext_name, extensions)?;
 
-    // Look up format metadata: try base format first, then exact match
-    let base_meta = ext.contributes.formats.get(&desc.base_format);
-
-    // Also check for exact format name match (e.g., "acm-html" as a key)
-    let exact_meta = ext.contributes.formats.get(target_format);
-
-    let config = match (base_meta, exact_meta) {
-        (Some(base), Some(exact)) => {
-            // Merge: base is lower priority, exact match is higher
-            let layers: Vec<&ConfigValue> = vec![base, exact];
-            let merged = quarto_config::MergedConfig::new(layers);
-            Some(merged.materialize().unwrap_or_else(|_| exact.clone()))
-        }
-        (Some(base), None) => Some(base.clone()),
-        (None, Some(exact)) => Some(exact.clone()),
-        (None, None) => None,
-    };
+    // Quarto 1 (`readExtensionFormat`): `formats[base+modifiers]` if present, else
+    // `formats[base]`. The two are never merged, and an `<ext>-<base>` key inside the
+    // extension is never read.
+    let with_modifiers = format!("{}{}", desc.base_format, desc.modifiers);
+    let config = ext
+        .contributes
+        .formats
+        .get(&with_modifiers)
+        .or_else(|| ext.contributes.formats.get(&desc.base_format))
+        .cloned();
 
     config.map(|cv| (cv, ext.path.clone()))
 }
@@ -519,8 +514,8 @@ mod tests {
             kinds(&layers),
             [
                 LayerKind::ExtensionContribution,
-                LayerKind::Project,
                 LayerKind::ExtensionFormat,
+                LayerKind::Project,
                 LayerKind::Directory,
                 LayerKind::Directory,
                 LayerKind::Document,

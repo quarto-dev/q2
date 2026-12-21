@@ -2489,6 +2489,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             crate::project::format_paths::missing_project_css_diagnostics(
                 self.project,
                 self.format.identifier.as_str(),
+                &self.format.target_format,
                 self.runtime.as_ref(),
             ),
         );

@@ -65,7 +65,7 @@ fn every_layer_fixture() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
     );
     write(
         &root.join("_quarto.yml"),
-        "project:\n  type: default\nprobe-project: p\nwinner: project\nformat:\n  html:\n    probe-project-html: ph\n",
+        "project:\n  type: default\nprobe-project: p\nwinner: project\nformat:\n  acme-html:\n    probe-project-html: ph\n",
     );
     write(
         &root.join("_quarto.yml.local"),
@@ -73,7 +73,7 @@ fn every_layer_fixture() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
     );
     write(
         &root.join("chapters/_metadata.yml"),
-        "probe-dir1: d1\nwinner: dir1\nformat:\n  html:\n    probe-dir1-html: d1h\n",
+        "probe-dir1: d1\nwinner: dir1\nformat:\n  acme-html:\n    probe-dir1-html: d1h\n",
     );
     write(
         &root.join("chapters/intro/_metadata.yml"),
@@ -82,7 +82,7 @@ fn every_layer_fixture() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
     let doc = root.join("chapters/intro/doc.qmd");
     write(
         &doc,
-        "---\nprobe-doc: doc\nwinner: doc\nformat:\n  html:\n    probe-doc-fmt: df\n---\n\nBody\n",
+        "---\nprobe-doc: doc\nwinner: doc\nformat:\n  acme-html:\n    probe-doc-fmt: df\n---\n\nBody\n",
     );
     (tmp, root, doc)
 }
