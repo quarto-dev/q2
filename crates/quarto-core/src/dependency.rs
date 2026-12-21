@@ -190,7 +190,6 @@ pub fn store_html_dependencies(
 }
 
 /// The planned files of a record's dependencies, plus warnings.
-#[allow(dead_code)] // First callers land in plans 2.1b and 3.1 of the engine-html-dependencies epic.
 #[derive(Debug, Default)]
 pub(crate) struct RecordDependencyPlan {
     pub(crate) files: Vec<PlannedFile>,
@@ -235,7 +234,6 @@ fn version_qualifiers(dep: &HtmlDependency) -> (String, String) {
 /// the planned files are sorted by key (last wins on a duplicate key, as
 /// `ArtifactStore::store` does). The `css:`, `js:` and `res:` prefixes make
 /// that stylesheets, then scripts, then resources.
-#[allow(dead_code)] // First callers land in plans 2.1b and 3.1 of the engine-html-dependencies epic.
 pub(crate) fn plan_record_dependencies(values: &[serde_json::Value]) -> RecordDependencyPlan {
     let mut warnings = Vec::new();
     let mut planned: Vec<PlannedFile> = Vec::new();

@@ -221,6 +221,25 @@ pub fn capture_doc_size_warning(gzipped_len: usize) -> Option<String> {
     })
 }
 
+/// Warn threshold for the raw bytes of embedded dependency files in one engine entry.
+pub const DEPENDENCY_BYTES_WARN_BYTES: usize = 2 * 1024 * 1024;
+
+/// The warning to log when the embedded dependency bytes total `raw_len`.
+///
+/// Measured on the OJS runtime (`ojs-runtime.js` plus `.css`): 504 KB raw, 178 KB gzipped, so
+/// the threshold is about four times a real runtime. The embedded bytes ride in every record
+/// the preview and hub store, so a much larger set slows syncing.
+pub fn dependency_bytes_size_warning(raw_len: usize) -> Option<String> {
+    (raw_len > DEPENDENCY_BYTES_WARN_BYTES).then(|| {
+        format!(
+            "embedded HTML dependency files total {:.1} MB (> {} MB): the execution record \
+             carries them, so storing and syncing it may be slow",
+            raw_len as f64 / (1024.0 * 1024.0),
+            DEPENDENCY_BYTES_WARN_BYTES / (1024 * 1024),
+        )
+    })
+}
+
 /// Serialize + gzip an `EngineCapture` sequence — the shared wire
 /// format of the capture binary doc (`application/x-engine-capture+gzip`).
 /// Single implementation for the three capture writers

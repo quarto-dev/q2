@@ -278,6 +278,18 @@ Notebook `metadata` (flat keys, all optional unless noted):
   cross-engine merge is needed.
 - `quarto_files`: map from doc-relative forward-slash path to `{data, size}`
   (`data` base64): the supporting files that today ride in `CaptureFile`s.
+- `html_dependency_files` (on each `quarto_engines` entry, plan 3.1 of the engine HTML
+  dependencies epic): map from a dependency file's `libs/<name>[/<version>]/<output path>`
+  (forward slashes, unique across dependencies) to `{data, encoding}`, where `encoding` is
+  `utf8` (valid UTF-8, stored as text) or `base64`. It holds the stylesheet and script files the
+  entry's `html_dependencies` name, read while the host files exist, so a non-static preview can
+  present them without the engine's files. The stage fills it only when a record was requested
+  (`want_record`), so a plain `q2 render` reads no dependency file. `quarto_files` is not reused:
+  it is notebook-level, keyed by doc-relative path, and carries supporting files the document
+  links to, not engine-registered dependencies the splice presents as inline text. The field is
+  outside the hash definition and optional, so `quarto_record_version` stays 1 and an older
+  reader keeps it in `extra`. A size warning fires past 2 MiB of raw embedded bytes (the OJS
+  runtime is 504 KB raw, 178 KB gzipped).
 - `quarto_execution_hash`: a hash over the ordered per-engine `document_hash` values of
   `quarto_engines` (each of which covers that engine's document-level inputs plus its
   ordered unit hashes, below). This is the value record-level staleness compares
@@ -598,7 +610,9 @@ plus `cargo nextest run -p quarto-core` (Phase 6 adds the WASM compile).
   | ipynb gzipped | 22689 |
   | ratio ipynb.gz / capture.gz | 0.93 |
 
-  Both are about 0.2% of the 10 MB warning and a quarter of bd-sr73's 100 KB CI-fixture budget. The
+  Both are about 0.2% of the 10 MB warning and a quarter of bd-sr73's 100 KB CI-fixture budget.
+  That budget is advisory: no test enforces it, and a record that embeds dependency files
+  (`html_dependency_files`, about 180 KB gzipped for the OJS runtime) exceeds it. The
   ipynb is a lower bound for a record: the record adds source lines, hashes and the engine entry
   (a few KB), and a PNG compresses only by its base64 overhead, so the figure count is what scales
   the size (roughly 20 KB gzipped per figure of this kind; 10 MB is about 450 of them). Note
