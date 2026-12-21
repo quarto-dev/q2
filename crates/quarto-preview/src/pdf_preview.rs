@@ -40,7 +40,7 @@ use serde::Deserialize;
 use tokio::sync::Notify;
 
 use crate::render_helper::{
-    CancelOnDrop, RenderJob, RenderOutcome, locate, may_render_book, note_stale_scope,
+    CancelOnDrop, PdfRoute, RenderJob, RenderOutcome, locate, may_render_book, note_stale_scope,
     outcome_response, pdf_route_key, render_blocking, request_metadata, resolve_all_captures,
     resolve_captures,
 };
@@ -209,13 +209,29 @@ pub async fn pdf_handler(
     // The key follows the document's resolved selection (D32): the TeX family renders
     // `latex-pdf`, anything else the typst PDF. Front matter only, but file I/O, so off the
     // async threads.
-    let format_key = {
+    let route = {
         let (path, content, metadata) = (abs_path.clone(), body.content.clone(), metadata.clone());
         tokio::task::spawn_blocking(move || {
             pdf_route_key(&path, content.as_deref(), metadata.as_ref())
         })
         .await
-        .unwrap_or(quarto_core::pandoc_request::formats::TYPST_PDF_KEY)
+        .unwrap_or(PdfRoute::Key(
+            quarto_core::pandoc_request::formats::TYPST_PDF_KEY,
+        ))
+    };
+    // `latex` builds TeX source only (plan 7.2): a notice, no render.
+    let format_key = match route {
+        PdfRoute::Key(key) => key,
+        PdfRoute::TexSourceOnly => {
+            return (
+                StatusCode::NOT_IMPLEMENTED,
+                Json(serde_json::json!({
+                    "error": "The latex format builds TeX source only, so there is no PDF to preview. Use the pdf format for a PDF.",
+                    "tex_source_only": true,
+                })),
+            )
+                .into_response();
+        }
     };
     // Captures come from the sidecar entry of this path only (E10).
     let captures = resolve_captures(&ctx, &body.path).await;

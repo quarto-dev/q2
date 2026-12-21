@@ -94,6 +94,7 @@ pub mod footnotes_dedup;
 pub mod format_css;
 pub mod format_path_keys;
 pub mod format_resolution;
+pub mod format_scalar_list_keys;
 pub mod format_target_attachment;
 pub mod front_matter_provenance;
 pub mod get_config_merge;

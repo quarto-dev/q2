@@ -47,8 +47,7 @@ pub enum WatchFilter {
     ///   - `_metadata.yml` / `_metadata.yaml` (section config)
     ///   - `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp` (media)
     ///   - `.tsx` (custom React components)
-    /// `_extensions/**` is intentionally *not* expanded yet — see
-    /// `claude-notes/plans/2026-05-13-q2-preview-phase-b.md` Q-B1.
+    ///   - every file under an `_extensions/` directory
     PreviewBroad,
     /// Every path surfaces. For consumers that classify changes
     /// themselves against state the watcher cannot see — `q2 preview
@@ -296,14 +295,25 @@ fn is_source_file(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("qmd") || ext.eq_ignore_ascii_case("md"))
 }
 
+/// Whether any ancestor directory of `path` is named `_extensions`.
+fn in_extensions_dir(path: &Path) -> bool {
+    path.parent().is_some_and(|p| {
+        p.components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("_extensions"))
+    })
+}
+
 /// Check if a path matches the [`WatchFilter::PreviewBroad`] allow-list.
 ///
-/// Acceptance is decided by the file's basename / extension only — the
-/// containing directory is irrelevant. That keeps the predicate cheap
-/// and makes it tolerant of nested project layouts (e.g. a sub-section
+/// Acceptance is decided by the file's basename / extension, with one
+/// directory rule: every file under an `_extensions/` directory is
+/// accepted (an `_extension.yml`, partial, filter or class file edit
+/// must re-render), the same rule `q2 preview --static` applies. Other
+/// directories are irrelevant, which keeps the predicate cheap and
+/// tolerant of nested project layouts (e.g. a sub-section
 /// `posts/_metadata.yml`).
 fn is_preview_relevant(path: &Path) -> bool {
-    if is_source_file(path) {
+    if is_source_file(path) || in_extensions_dir(path) {
         return true;
     }
 
@@ -427,6 +437,23 @@ mod tests {
         // `theme:` SCSS files and their partials.
         assert!(f.accepts(Path::new("custom.scss")));
         assert!(f.accepts(Path::new("styles/_vars.scss")));
+    }
+
+    /// Plan 7.1 (G12): every file under an `_extensions/` directory is
+    /// preview-relevant, matching the `--static` watcher's `is_config_like`.
+    #[test]
+    fn test_watch_filter_preview_broad_accepts_extension_files() {
+        let f = WatchFilter::PreviewBroad;
+        assert!(f.accepts(Path::new("_extensions/acme/_extension.yml")));
+        assert!(f.accepts(Path::new("_extensions/acme/_extension.yaml")));
+        assert!(f.accepts(Path::new("_extensions/acme/typst-show.typ")));
+        assert!(f.accepts(Path::new("_extensions/acme/filter.lua")));
+        assert!(f.accepts(Path::new("_extensions/acme/elsarticle.cls")));
+        assert!(f.accepts(Path::new("proj/_extensions/org/acme/partials/p.tex")));
+        // Outside `_extensions/` the old rule stands.
+        assert!(!f.accepts(Path::new("template.typ")));
+        assert!(!f.accepts(Path::new("filters/filter.lua")));
+        assert!(!f.accepts(Path::new("my_extensions/acme/filter.lua")));
     }
 
     #[test]

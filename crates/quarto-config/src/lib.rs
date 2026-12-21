@@ -60,7 +60,9 @@ pub use merged::{
 
 pub use materialize::{MaterializeOptions, merge_with_diagnostics};
 
-pub use format::resolve_format_config;
+pub use format::{
+    SCALAR_LIST_KEYS, dedup_scalar_list_keys, normalize_scalar_list_keys, resolve_format_config,
+};
 
 pub use website::resolve_website_value;
 

@@ -522,7 +522,8 @@ fn overlay_runtime(
 // what `q2 preview --to <format>` asked for.
 
 /// The TeX-family format the document's own selection names, as the format to render for the
-/// `latex-pdf` key: `pdf`, `beamer` or `context`; `latex` builds no PDF, so it renders as `pdf`.
+/// `latex-pdf` key: `pdf`, `beamer` or `context`. `latex` (bare or `<ext>-latex`) builds TeX
+/// source only, so it is `None` here (plan 7.2) and the PDF route answers with a notice.
 /// An extension's format (`<ext>-pdf`, `<ext>-beamer`, `<ext>-context`) is returned as itself, so
 /// the extension's template and metadata apply. `None` when the selection is not a TeX-family
 /// format.
@@ -547,13 +548,12 @@ fn tex_render_format(
     )
     .ok()?;
     let bare = match format.identifier {
-        Id::Pdf | Id::Latex => "pdf",
+        Id::Pdf => "pdf",
         Id::Beamer => "beamer",
         Id::Context => "context",
         _ => return None,
     };
-    // An extension's `latex` format builds no PDF, so it keeps the bare fallback.
-    if format.extension_name.is_some() && format.identifier != Id::Latex {
+    if format.extension_name.is_some() {
         Some(selection.key)
     } else {
         Some(bare.to_string())
@@ -581,17 +581,27 @@ fn typst_render_format(
         .then_some(selection.key)
 }
 
+/// What `/api/preview/pdf` does for a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfRoute {
+    /// Render this artifact key to a PDF.
+    Key(&'static str),
+    /// The selection is `latex` (bare or `<ext>-latex`): it builds TeX source only, as in
+    /// Quarto 1, so the route renders nothing and answers with a notice (plan 7.2).
+    TexSourceOnly,
+}
+
 /// The artifact key `/api/preview/pdf` renders for a document, from its resolved selection
-/// (D32): the TeX family gives `latex-pdf`, anything else the typst PDF (what the route has
-/// always rendered). Reads the front matter only.
+/// (D32): the TeX family gives `latex-pdf`, `latex` gives no PDF, anything else the typst PDF
+/// (what the route has always rendered). Reads the front matter only.
 pub fn pdf_route_key(
     abs_path: &Path,
     content: Option<&str>,
     metadata: Option<&serde_json::Value>,
-) -> &'static str {
+) -> PdfRoute {
     let (runtime, active) = overlay_runtime(abs_path, content, metadata);
     let Ok(project) = ProjectContext::discover(abs_path, runtime.as_ref()) else {
-        return TYPST_PDF_KEY;
+        return PdfRoute::Key(TYPST_PDF_KEY);
     };
     let selection = resolve_document_format(
         &project,
@@ -605,8 +615,11 @@ pub fn pdf_route_key(
         &selection.key,
         &quarto_core::early::EarlySettings::default(),
     ) {
-        Ok(f) if is_tex_family(f.identifier) => LATEX_PDF_KEY,
-        _ => TYPST_PDF_KEY,
+        Ok(f) if f.identifier == quarto_core::format::FormatIdentifier::Latex => {
+            PdfRoute::TexSourceOnly
+        }
+        Ok(f) if is_tex_family(f.identifier) => PdfRoute::Key(LATEX_PDF_KEY),
+        _ => PdfRoute::Key(TYPST_PDF_KEY),
     }
 }
 
@@ -733,7 +746,10 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
             let request = BookDownloadRequest {
                 path: active.clone(),
                 content: job.content,
-                format: job.format_key.clone(),
+                // The document's own selection when it is an extension's format (plan 7.3, G6).
+                format: selected_key
+                    .clone()
+                    .unwrap_or_else(|| job.format_key.clone()),
                 requested_artifact,
                 request_dir,
                 hub_root: job.hub_root.clone(),
@@ -926,9 +942,51 @@ mod render_format_tests {
     #[test]
     fn the_bare_tex_formats_render_as_themselves() {
         assert_eq!(tex_format("format: pdf").as_deref(), Some("pdf"));
-        assert_eq!(tex_format("format: latex").as_deref(), Some("pdf"));
         assert_eq!(tex_format("format: beamer").as_deref(), Some("beamer"));
         assert_eq!(tex_format("format: html").as_deref(), None);
+    }
+
+    /// Plan 7.2: `latex` and `<ext>-latex` build TeX source only, so neither maps to a PDF
+    /// render format (no bare `pdf` fallback).
+    #[test]
+    fn the_latex_formats_have_no_pdf_render_format() {
+        assert_eq!(tex_format("format: latex"), None);
+        assert_eq!(tex_format("format: acme-latex"), None);
+    }
+
+    /// `pdf_route_key` for a document whose front matter is `front`.
+    fn route(front: &str) -> PdfRoute {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let content = format!("---\ntitle: T\n{front}\n---\n\nHello.\n");
+        let path = root.join("doc.qmd");
+        std::fs::write(&path, &content).unwrap();
+        pdf_route_key(&path, Some(&content), None)
+    }
+
+    #[test]
+    fn the_latex_formats_get_the_tex_source_only_route() {
+        assert_eq!(route("format: latex"), PdfRoute::TexSourceOnly);
+        assert_eq!(route("format: acme-latex"), PdfRoute::TexSourceOnly);
+    }
+
+    #[test]
+    fn the_other_tex_formats_keep_the_latex_pdf_route() {
+        for f in [
+            "pdf",
+            "beamer",
+            "context",
+            "acme-pdf",
+            "acme-beamer",
+            "acme-context",
+        ] {
+            assert_eq!(
+                route(&format!("format: {f}")),
+                PdfRoute::Key(LATEX_PDF_KEY),
+                "{f}"
+            );
+        }
+        assert_eq!(route("format: typst"), PdfRoute::Key(TYPST_PDF_KEY));
     }
 
     /// An extension's LaTeX format renders as itself, so the extension's template and
