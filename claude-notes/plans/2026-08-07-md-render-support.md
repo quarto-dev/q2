@@ -271,7 +271,8 @@ findings, with the surprises flagged:
   follow-up if ever requested. (Q1 supports it but its cell check misses it,
   suggesting no real usage.)
 - **D2 — "Explicit inclusion" = matched by any positive render pattern** (option
-  (a)): `render: ["chapters/*"]` picks up `chapters/notes.md`. Accepted
+  (a)) — **amended 2026-12-21 (#1545):** a *bare directory* entry now selects
+  `.qmd` only; see `2026-12-21-render-folder-entry-qmd-only.md`: `render: ["chapters/*"]` picks up `chapters/notes.md`. Accepted
   conditional on the default render list being articulable as an actual render
   list a user could have written — which S2′ makes literally true
   (`render: ["**/*.qmd"]`). The opt-in moment is writing a `project.render` key

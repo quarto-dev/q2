@@ -86,6 +86,14 @@ This is a per-consumer option (`GlobOptions::directory_rule`), on for every
 consumer today, because "this literal string is a directory prefix" is a policy
 choice rather than a property of glob syntax.
 
+A second option, `GlobOptions::directory_rule_extension`, narrows the rule for
+**positive** entries: with `Some("qmd")`, `posts` matches `posts/**/*.qmd`
+instead of `posts/**`. Only `project.render` sets it. The default render set is
+`**/*.qmd` and nothing else, so a folder entry must not admit `.py`, `.ipynb` or
+`.md` through the back door (#1545); those need a pattern that names them
+(`posts/**/*.md`) or a literal path. Negated entries keep the full `posts/**`,
+so `!posts` still excludes every type beneath it.
+
 ### Failure modes
 
 Three ways a pattern can fail, all reported rather than silently dropped:

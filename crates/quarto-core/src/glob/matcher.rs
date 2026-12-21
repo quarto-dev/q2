@@ -132,7 +132,7 @@ impl PatternSet {
         let mut entries = Vec::with_capacity(globs.len());
         for glob in globs {
             entries.push(Entry {
-                alternatives: compile_alternatives(&glob.pattern, options)?,
+                alternatives: compile_alternatives(&glob.pattern, glob.negated, options)?,
                 negated: glob.negated,
             });
         }
@@ -192,8 +192,14 @@ impl PatternSet {
 /// pattern rather than by string-prefix comparison: a literal
 /// `posts` also matches as `posts/**`. Trailing slashes are trimmed
 /// first, so `posts/` and `posts` behave identically.
+///
+/// When [`GlobOptions::directory_rule_extension`] is set, a *positive*
+/// entry's directory alternative is `posts/**/*.<ext>` instead of
+/// `posts/**`. Negated entries keep the full `posts/**`, so an
+/// exclusion removes everything beneath the directory.
 fn compile_alternatives(
     pattern: &str,
+    negated: bool,
     options: &GlobOptions,
 ) -> Result<Vec<Pattern>, GlobCompileError> {
     let literal = pattern.trim_end_matches('/');
@@ -201,7 +207,10 @@ fn compile_alternatives(
         vec![Pattern::new(literal).map_err(|e| GlobCompileError::new(literal, e))?];
 
     if options.directory_rule && !literal.is_empty() && !has_metacharacters(literal) {
-        let beneath = format!("{literal}/**");
+        let beneath = match options.directory_rule_extension {
+            Some(ext) if !negated => format!("{literal}/**/*.{ext}"),
+            _ => format!("{literal}/**"),
+        };
         alternatives.push(Pattern::new(&beneath).map_err(|e| GlobCompileError::new(&beneath, e))?);
     }
 
@@ -306,6 +315,33 @@ mod tests {
         let s = PatternSet::compile(&[GlobPattern::positive("posts")], &opts).unwrap();
         assert!(!s.matches("posts/a.qmd"));
         assert!(s.matches("posts"));
+    }
+
+    #[test]
+    fn directory_rule_extension_narrows_positive_entries_only() {
+        let opts = GlobOptions {
+            directory_rule_extension: Some("qmd"),
+            ..GlobOptions::default()
+        };
+        let positive = PatternSet::compile(&[GlobPattern::positive("apps")], &opts).unwrap();
+        assert!(positive.matches("apps/a.qmd"));
+        assert!(positive.matches("apps/demo/index.qmd"));
+        assert!(!positive.matches("apps/demo/app.py"));
+        assert!(!positive.matches("apps/demo/nb.ipynb"));
+        // A pattern that names a type, or a literal file, is unaffected.
+        let named = PatternSet::compile(&[GlobPattern::positive("apps/**/*.py")], &opts).unwrap();
+        assert!(named.matches("apps/demo/app.py"));
+        let literal = PatternSet::compile(&[GlobPattern::positive("apps/a.py")], &opts).unwrap();
+        assert!(literal.matches("apps/a.py"));
+        // A negated directory still excludes every type beneath it.
+        let negated = PatternSet::compile(
+            &[GlobPattern::positive("**/*"), GlobPattern::negated("apps")],
+            &opts,
+        )
+        .unwrap();
+        assert!(!negated.matches("apps/demo/app.py"));
+        assert!(!negated.matches("apps/a.qmd"));
+        assert!(negated.matches("other/a.py"));
     }
 
     // ── negation (D3) ───────────────────────────────────────────
