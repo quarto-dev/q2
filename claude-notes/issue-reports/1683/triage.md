@@ -108,3 +108,10 @@ q2-preview-spa).
 - #1518 / bd-2x4y6d5g: grid cards, including the same misplaced classes
 - bd-x7c196m3: port of Quarto 1's default and grid card structure
 - bd-d5gss9pz, bd-5kf2dnw4: heading anchors and the `anchored` class
+
+## Resolution
+
+Fixed on this branch as proposed: line 28 of `item-default.template`, both
+`listing_titles` helpers, and the assertion. The regression test is
+`default_listing_linked_title_classes_are_on_the_heading` in
+`listing_title_markup.rs`.
