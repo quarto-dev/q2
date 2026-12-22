@@ -484,6 +484,16 @@ pub trait ProjectType {
     #[cfg(not(target_arch = "wasm32"))]
     fn defer_search(&mut self, _slot: super::search::DeferredSearch) {}
 
+    /// Ask this project type to leave the website search index alone in
+    /// this render: neither planned nor built. For a render whose caller
+    /// renders the whole project right afterwards
+    /// ([`ProjectPipeline::with_exact_subset`]): planning reads every
+    /// page's cached capture, which on a large site costs more than
+    /// rendering the one page did. The default ignores the request, as
+    /// for [`Self::defer_search`].
+    #[cfg(not(target_arch = "wasm32"))]
+    fn leave_search_out(&mut self) {}
+
     /// llms companion writes (bd-llms-txt-unimplemented-oih6z6j7)
     /// refuse to overwrite anything they didn't generate (Q-5-28),
     /// which is only sound once resource copies have landed.
@@ -526,6 +536,9 @@ pub struct WebsiteProjectType {
     /// [`ProjectType::defer_search`].
     #[cfg(not(target_arch = "wasm32"))]
     deferred_search: Option<super::search::DeferredSearch>,
+    /// See [`ProjectType::leave_search_out`].
+    #[cfg(not(target_arch = "wasm32"))]
+    search_left_out: bool,
 }
 
 #[async_trait(?Send)]
@@ -541,6 +554,11 @@ impl ProjectType for WebsiteProjectType {
     #[cfg(not(target_arch = "wasm32"))]
     fn defer_search(&mut self, slot: super::search::DeferredSearch) {
         self.deferred_search = Some(slot);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn leave_search_out(&mut self) {
+        self.search_left_out = true;
     }
 
     /// Run the website post-render hooks.
@@ -695,27 +713,29 @@ impl ProjectType for WebsiteProjectType {
             // wanted) the Quarto 1-shaped `search.json`, from the captures
             // `SearchCaptureStage` deposited. Same late slot as llms:
             // every page has rendered and every resource has landed.
-            let lib_dir = self.lib_dir();
-            // Planning is the cheap, render-bound half (capture cache);
-            // the job is the build and write, which a caller may have
-            // asked to run itself, after this render returns.
-            let job = time_step("post_resources.search_plan", runtime, || {
-                super::search::writer::plan_search_index(
-                    project,
-                    index,
-                    project_artifacts,
-                    &lib_dir,
-                    runtime,
-                    diagnostics,
-                )
-            })?;
-            match &self.deferred_search {
-                Some(slot) => slot.put(job),
-                None => {
-                    if let Some(job) = job {
-                        time_step("post_resources.search", runtime, || {
-                            job.run(runtime, diagnostics)
-                        })?;
+            if !self.search_left_out {
+                let lib_dir = self.lib_dir();
+                // Planning is the render-bound half (capture cache); the
+                // job is the build and write, which a caller may have
+                // asked to run itself, after this render returns.
+                let job = time_step("post_resources.search_plan", runtime, || {
+                    super::search::writer::plan_search_index(
+                        project,
+                        index,
+                        project_artifacts,
+                        &lib_dir,
+                        runtime,
+                        diagnostics,
+                    )
+                })?;
+                match &self.deferred_search {
+                    Some(slot) => slot.put(job),
+                    None => {
+                        if let Some(job) = job {
+                            time_step("post_resources.search", runtime, || {
+                                job.run(runtime, diagnostics)
+                            })?;
+                        }
                     }
                 }
             }
@@ -1296,6 +1316,9 @@ pub struct ProjectPipeline<'a, R: Pass2Renderer> {
     /// Stop after Pass 1 and `pre_render`, report every diagnostic, and
     /// write nothing (`q2 render --dry-run`). See [`Self::with_dry_run`].
     dry_run: bool,
+    /// Render exactly the pages [`RenderMode::Subset`] names, without
+    /// their always-render dependents. See [`Self::with_exact_subset`].
+    exact_subset: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2226,6 +2249,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             dry_run: false,
             jobs: None,
             audience: RenderAudience::default(),
+            exact_subset: false,
         }
     }
 
@@ -2289,6 +2313,25 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_deferred_search(mut self, slot: super::search::DeferredSearch) -> Self {
         self.project_type.defer_search(slot);
+        self
+    }
+
+    /// Under [`RenderMode::Subset`], render exactly the named pages and
+    /// leave their always-render dependents (a listing that includes the
+    /// page, say) as they are on disk.
+    ///
+    /// That leaves the output directory inconsistent, so it is only for
+    /// a caller that renders the whole project right afterwards: the
+    /// static preview's first render, which exists to put one page in
+    /// front of the reader (bd-static-first-page-rgtdljr8).
+    ///
+    /// The same caller gets the search index from that second render:
+    /// this one neither plans nor builds it
+    /// ([`ProjectType::leave_search_out`]).
+    pub fn with_exact_subset(mut self) -> Self {
+        self.exact_subset = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.project_type.leave_search_out();
         self
     }
 
@@ -3116,8 +3159,11 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             &merged_meta,
             &mut graph_diags,
         );
-        let augmented_relatives =
-            graph.augment_targets_with_always_render(target_relatives.iter().map(|p| p.as_path()));
+        let augmented_relatives = if self.exact_subset {
+            target_relatives.iter().cloned().collect()
+        } else {
+            graph.augment_targets_with_always_render(target_relatives.iter().map(|p| p.as_path()))
+        };
 
         // Translate back to the absolute paths Pass-2 filters on.
         // Look each augmented project-relative path up in

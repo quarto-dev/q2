@@ -108,6 +108,8 @@ impl PreviewLauncher for StaticPreviewLauncher {
                 text,
             }),
             // The page reloads itself, and refreshes its search index, over SSE.
+            // The extension opens its own view, at the ready event's URL.
+            SessionEvent::Listening(_) => {}
             SessionEvent::Render(ReloadEvent::Reload { .. } | ReloadEvent::SearchIndex) => {}
         });
 

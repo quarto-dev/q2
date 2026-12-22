@@ -74,6 +74,7 @@ fn router(root: PathBuf, default_file: Option<&str>) -> (Router, ReloadHub) {
             pdfjs: None,
             page_lookup: None,
             search_gate: None,
+            site_gate: None,
         },
         hub.clone(),
     );
@@ -92,6 +93,7 @@ fn router_with_page_requests(root: PathBuf) -> (Router, tokio::sync::mpsc::Recei
             pdfjs: None,
             page_lookup: None,
             search_gate: None,
+            site_gate: None,
         },
         ReloadHub::new(),
     );
@@ -595,6 +597,7 @@ fn router_with_search_gate(root: PathBuf) -> (Router, quarto_preview::static_mod
             pdfjs: None,
             page_lookup: None,
             search_gate: Some(gate.clone()),
+            site_gate: None,
         },
         ReloadHub::new(),
     );
@@ -686,6 +689,203 @@ async fn a_search_gate_without_an_index_dir_holds_back_nothing() {
     }
 }
 
+// ── Serving before the render is done (bd-static-first-page-rgtdljr8) ──
+
+use quarto_preview::static_mode::{OPEN_PATH, ServedSite, SiteGate};
+
+fn gated_router(gate: &SiteGate) -> Router {
+    build_router(
+        StaticServerConfig {
+            // Ignored: the gate says what to serve, once it knows.
+            root: PathBuf::from("unused-until-the-gate-opens"),
+            default_file: None,
+            page_requests: None,
+            pdfjs: None,
+            page_lookup: None,
+            search_gate: None,
+            site_gate: Some(gate.clone()),
+        },
+        ReloadHub::new(),
+    )
+}
+
+fn site(root: PathBuf, requested_page: Option<&str>) -> ServedSite {
+    ServedSite {
+        root,
+        requested_page: requested_page.map(str::to_string),
+        default_file: None,
+    }
+}
+
+/// Let a spawned request reach its wait before the test moves on.
+async fn settle_tasks() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+/// The port is open before the first render ends. A request made then
+/// is not refused and not answered 404: it waits, and gets the page.
+#[tokio::test]
+async fn a_request_made_before_the_first_render_waits_for_it() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = full_site(&temp);
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, "/about.html").await }
+    });
+    settle_tasks().await;
+    assert!(!pending.is_finished(), "nothing is known to serve yet");
+
+    gate.serve(site(root, None), false);
+    let (status, _headers, body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(text(&body).contains("About us."));
+}
+
+/// The browser is opened on `OPEN_PATH` before anyone knows which file
+/// the requested page renders to; it lands there once the render says.
+#[tokio::test]
+async fn the_open_url_redirects_to_the_requested_page_once_known() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = full_site(&temp);
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, OPEN_PATH).await }
+    });
+    settle_tasks().await;
+    assert!(!pending.is_finished());
+
+    // The site has an index.html, and the session was asked for another page.
+    gate.serve(site(root, Some("sub/index.html")), false);
+    let (status, headers, _body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::FOUND);
+    // Relative, so it stays under a path-stripping proxy's prefix.
+    assert_eq!(header_str(&headers, "location"), "../sub/index.html");
+
+    // Without a requested page it goes to the site root, whatever `/`
+    // would fall back to in a site that had no index.html.
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    gate.serve(
+        ServedSite {
+            default_file: Some("about.html".to_string()),
+            ..site(full_site(&temp), None)
+        },
+        false,
+    );
+    let (status, headers, _body) = get(&app, OPEN_PATH).await;
+    assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(header_str(&headers, "location"), "../");
+}
+
+/// After the first page is up, the rest of the project is still
+/// rendering. A file that is not there yet may be about to be written:
+/// the request waits for that render instead of answering 404.
+#[tokio::test]
+async fn while_the_project_settles_a_missing_file_waits_and_is_then_served() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = full_site(&temp);
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    gate.serve(site(root.clone(), None), true);
+
+    // What exists is served at once.
+    let (status, _headers, _body) = get(&app, "/about.html").await;
+    assert_eq!(status, StatusCode::OK);
+
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, "/later.html").await }
+    });
+    settle_tasks().await;
+    assert!(!pending.is_finished(), "the page may still be rendered");
+
+    write(
+        &root.join("later.html"),
+        b"<html><body>Later.</body></html>",
+    );
+    gate.settled();
+    let (status, _headers, body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(text(&body).contains("Later."));
+}
+
+#[tokio::test]
+async fn a_file_still_missing_once_the_project_settled_is_a_404() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    gate.serve(site(full_site(&temp), None), true);
+
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, "/never.html").await }
+    });
+    settle_tasks().await;
+    assert!(!pending.is_finished());
+    gate.settled();
+    let (status, _headers, body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(text(&body).contains("Custom missing page."));
+
+    // Settled: a missing file is answered at once.
+    let (status, _headers, _body) = get(&app, "/never.html").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// A session that ends (or whose first render aborts) must not leave
+/// requests waiting forever: graceful shutdown waits for them.
+#[tokio::test]
+async fn closing_the_gate_releases_waiting_requests_with_503() {
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, "/about.html").await }
+    });
+    settle_tasks().await;
+    gate.close();
+    let (status, _headers, _body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    // A session that ends because its first render could not run says
+    // why, to the tab that was opened ahead of that render.
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, OPEN_PATH).await }
+    });
+    settle_tasks().await;
+    gate.fail("YAML Syntax Error in <_quarto.yml>".to_string());
+    let (status, _headers, body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let page = text(&body);
+    assert!(
+        page.contains("YAML Syntax Error in &lt;_quarto.yml&gt;"),
+        "{page}"
+    );
+
+    // And one waiting on a settling project gets its 404.
+    let temp = tempfile::TempDir::new().unwrap();
+    let gate = SiteGate::new();
+    let app = gated_router(&gate);
+    gate.serve(site(full_site(&temp), None), true);
+    let pending = tokio::spawn({
+        let app = app.clone();
+        async move { get(&app, "/never.html").await }
+    });
+    settle_tasks().await;
+    gate.close();
+    let (status, _headers, _body) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 // ── pdf.js viewer for PDF output (hub-parity Plan 8) ─────────────────
 
 const NAVIGATE: [(&str, &str); 2] = [
@@ -727,6 +927,7 @@ fn pdf_router(
             pdfjs,
             page_lookup: None,
             search_gate: None,
+            site_gate: None,
         },
         ReloadHub::new(),
     );

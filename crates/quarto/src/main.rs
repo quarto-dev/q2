@@ -2038,6 +2038,7 @@ fn run() -> Result<()> {
             audience: quarto_core::project::drafts::RenderAudience::Reading,
             // `q2 render` builds the search index before it returns.
             deferred_search: None,
+            first_page: None,
             dry_run,
             verbose: cli.verbose,
         }),

@@ -90,7 +90,7 @@ Reference: `external-sources/quarto-cli/src/command/preview/{cmd,preview}.ts`,
 | Q1 | This design | Why |
 |---|---|---|
 | Lazy per-request render with an md5/mtime hash check (`serve/render.ts`); config change ⇒ reload only, page re-renders on next request | Eager: input ⇒ `RenderMode::Subset`, config/resource ⇒ `RenderMode::Full`, then reload | Full re-render is sub-second for a 300-page site here. Eager keeps the served tree consistent (sitemap, listings, sidebars) instead of Q1's "always fully re-render before deploying" caveat. |
-| Startup renders only stale inputs (`isModifiedAfter`) unless `--render` | Startup always renders fully | Simpler and honest; a stale-only startup is a follow-up once someone needs it. |
+| Startup renders only stale inputs (`isModifiedAfter`) unless `--render` | Startup always renders fully | Simpler and honest; a stale-only startup is a follow-up once someone needs it. (Since bd-static-first-page-rgtdljr8 the full render runs behind the first page rather than in front of it; see `2026-12-22-preview-static-first-page-latency.md`.) |
 | Polling watcher over explicit file lists (200 ms+) | `notify`-based recursive watch via the existing `quarto_hub::watch::FileWatcher` | Already in tree and used by the hub preview. |
 | WebSocket devserver channel; every log line streamed to the browser; React progress dialog with an ANSI terminal | Server-sent events (`axum::response::sse`); a small vanilla-JS client with a status badge and an error panel showing the plain-text diagnostics | No new features on axum; `EventSource` auto-reconnects for free (so a restarted server reloads the page); no React in a Rust crate. |
 | IDE control channel (`QUARTO_RENDER_TOKEN`, RStudio render URL), `--timeout`, external `preview.serve.cmd`, PDF via pdf.js, presentations\' `postMessage` bridge | Out of scope | Nothing consumes them yet. Listed in § Deferred. |
@@ -635,6 +635,11 @@ Commit at each clean phase boundary per `CLAUDE.md` § Git Workflow.
 - [x] Implement the loop: `render_once` → `build_router` → bind/print/
   open browser → `FileWatcher` → classify/coalesce → `spawn_blocking`
   re-render (holding `kernel_scope()` for the session) → broadcast.
+  (Superseded by bd-static-first-page-rgtdljr8, plan
+  `2026-12-22-preview-static-first-page-latency.md`: signal handlers →
+  bind → serve behind a gate → first-page render → watcher → open the gate
+  → render the rest → loop. What follows describes the order as first
+  built.)
   (Startup order as built: boot render → watcher → signal handlers →
   bind → print URL → serve → loop. The watcher and the handlers must
   exist before the port opens: macOS FSEvents only reports changes

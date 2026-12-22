@@ -59,6 +59,7 @@ use tokio_stream::wrappers::{BroadcastStream, WatchStream};
 
 use super::page_lookup::{LookupError, PAGE_PATH, PageLookup, PageStatus};
 use super::reload::ReloadHub;
+use super::site_gate::{Closed, Site, SiteGate};
 use crate::PdfjsTree;
 
 /// Path of the server-sent-events endpoint. The `/__q2-preview/`
@@ -76,6 +77,11 @@ pub const VIEWER_PATH: &str = "/__q2-preview/pdfjs/web/viewer.html";
 /// The reload client as an external script: the viewer page's CSP (`script-src 'self'`) blocks
 /// the inline copy every other page gets.
 pub const CLIENT_PATH: &str = "/__q2-preview/client.js";
+
+/// Where a session opens the browser when it starts serving before its
+/// first render is done: answered, once the render has said which file
+/// the requested page became, with a redirect to it.
+pub const OPEN_PATH: &str = "/__q2-preview/open";
 
 /// The injected browser script. Embedded inline in a `<script>` tag,
 /// so it must never contain the closing tag (pinned by a test).
@@ -139,6 +145,11 @@ pub struct StaticServerConfig {
     /// Holds back the website search index while the session is building
     /// or writing it; `None` serves whatever is on disk.
     pub search_gate: Option<SearchGate>,
+    /// For a server started before the render that decides what it
+    /// serves: `root` and `default_file` above are then ignored, and
+    /// requests wait until the gate supplies them. `None` serves `root`
+    /// from the first request.
+    pub site_gate: Option<SiteGate>,
 }
 
 /// Whether the website search index can be served right now
@@ -240,6 +251,10 @@ fn search_building_response(is_head: bool) -> Response {
 
 #[derive(Clone)]
 struct StaticState {
+    gate: SiteGate,
+    /// The site of the request being answered: filled in from `gate`
+    /// per request (see `serve_path`), so that one request sees one
+    /// root however the gate moves meanwhile.
     root: Arc<Path>,
     default_file: Option<Arc<str>>,
     hub: ReloadHub,
@@ -278,7 +293,11 @@ fn is_pdf(path: &Path) -> bool {
 /// Build the router: the SSE endpoint, the client script, and a fallback that serves
 /// `config.root` (and the pdf.js tree under [`PDFJS_PREFIX`]).
 pub fn build_router(config: StaticServerConfig, hub: ReloadHub) -> Router {
+    let gate = config
+        .site_gate
+        .unwrap_or_else(|| SiteGate::open(config.root.clone(), config.default_file.clone()));
     let state = StaticState {
+        gate,
         root: Arc::from(config.root),
         default_file: config.default_file.map(Into::into),
         hub,
@@ -288,7 +307,8 @@ pub fn build_router(config: StaticServerConfig, hub: ReloadHub) -> Router {
     };
     let mut router = Router::new()
         .route(EVENTS_PATH, get(events))
-        .route(CLIENT_PATH, get(client_script));
+        .route(CLIENT_PATH, get(client_script))
+        .route(OPEN_PATH, get(open_requested_page));
     if let Some(lookup) = config.page_lookup {
         router = router.route(
             PAGE_PATH,
@@ -421,6 +441,40 @@ pub async fn serve(
         .await
 }
 
+/// The answer when the session ends with nothing to serve: not a 404,
+/// which would say the page does not exist. A session whose first
+/// render could not run says why.
+fn closed_response(closed: &Closed, is_head: bool) -> Response {
+    match &closed.0 {
+        Some(reason) => html_response(
+            render_start_failure(reason).into_bytes(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            is_head,
+        ),
+        None => bytes_response(
+            b"The preview is shutting down.\n".to_vec(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+            is_head,
+        ),
+    }
+}
+
+/// [`OPEN_PATH`]: where the browser is opened before the first render
+/// has said which file the requested page became. Waits for that, then
+/// redirects there (or to the site root when no page was requested).
+async fn open_requested_page(State(state): State<StaticState>) -> Response {
+    let site = match state.gate.site().await {
+        Ok(site) => site,
+        Err(closed) => return closed_response(&closed, false),
+    };
+    let location = match &site.requested_page {
+        Some(file) => format!("/{}", encode_path(file)),
+        None => "/".to_string(),
+    };
+    redirect(StatusCode::FOUND, &relative_url(OPEN_PATH, &location))
+}
+
 async fn serve_path(State(state): State<StaticState>, req: Request) -> Response {
     let is_head = match *req.method() {
         Method::GET => false,
@@ -428,8 +482,43 @@ async fn serve_path(State(state): State<StaticState>, req: Request) -> Response 
         _ => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
     };
     let raw_path = req.uri().path().to_string();
-    let is_cors_fetch = req
-        .headers()
+    let headers = req.headers().clone();
+
+    // Nothing to serve until the first render reports (see `SiteGate`).
+    let site = match state.gate.site().await {
+        Ok(site) => site,
+        Err(closed) => return closed_response(&closed, is_head),
+    };
+    let response = serve_from(&state, &site, is_head, &raw_path, &headers).await;
+    if response.status() != StatusCode::NOT_FOUND || !state.gate.is_settling() {
+        return response;
+    }
+    // Not there, and the rest of the project is still rendering: the
+    // file may be on its way. Wait for that render and look once more.
+    state.gate.wait_settled().await;
+    match state.gate.site().await {
+        Ok(site) => serve_from(&state, &site, is_head, &raw_path, &headers).await,
+        // The session ended while this request waited; what it found
+        // before is still the truth.
+        Err(_) => response,
+    }
+}
+
+/// Answer one request from `site`.
+async fn serve_from(
+    state: &StaticState,
+    site: &Site,
+    is_head: bool,
+    raw_path: &str,
+    headers: &axum::http::HeaderMap,
+) -> Response {
+    let state = StaticState {
+        root: site.root.clone(),
+        default_file: site.default_file.clone(),
+        ..state.clone()
+    };
+    let raw_path = raw_path.to_string();
+    let is_cors_fetch = headers
         .get("sec-fetch-mode")
         .is_some_and(|v| v.as_bytes() == b"cors");
 
@@ -451,7 +540,7 @@ async fn serve_path(State(state): State<StaticState>, req: Request) -> Response 
     {
         return search_building_response(is_head);
     }
-    let is_navigation = is_document_navigation(req.headers());
+    let is_navigation = is_document_navigation(headers);
     let full = segments
         .iter()
         .fold(state.root.to_path_buf(), |p, s| p.join(s));
@@ -664,6 +753,19 @@ fn render_failure(text: &str) -> String {
          <h1>The render failed</h1>\n<p>Nothing was rendered. Fix the \
          errors below; this page reloads when a render succeeds.</p>\n\
          <pre>{}</pre>\n</body>\n</html>\n",
+        escape_html(text)
+    )
+}
+
+/// The page of a session that ended without serving anything. It has
+/// no reload client: there is no session left to hear from.
+fn render_start_failure(text: &str) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\
+         <title>q2 preview: could not start</title></head>\n<body>\n\
+         <h1>The preview could not start</h1>\n<p>The render stopped with \
+         the error below, and the preview has ended. Fix it and start \
+         the preview again.</p>\n<pre>{}</pre>\n</body>\n</html>\n",
         escape_html(text)
     )
 }

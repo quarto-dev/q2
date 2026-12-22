@@ -463,6 +463,57 @@ fn mode_b_pulls_in_always_render_dependents() {
     );
 }
 
+/// The static preview's first render (bd-static-first-page-rgtdljr8):
+/// exactly the page the browser asked for, not the pages that depend on
+/// it. A full render follows at once, so the dependents are only late.
+#[test]
+fn an_exact_subset_renders_the_target_without_its_dependents() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    write(
+        &project_dir.join("_quarto.yml"),
+        "project:\n  type: website\n  output-dir: _site\n",
+    );
+    write(&project_dir.join("a.qmd"), "---\ntitle: A\n---\n\nFoo.\n");
+    write(
+        &project_dir.join("q.qmd"),
+        "---\ntitle: Q\nproject:\n  always-render: true\n---\n\nSee [a](a.qmd).\n",
+    );
+    let runtime = runtime_with_cache(&project_dir);
+
+    // On a project that has never rendered: the target alone, with what
+    // it needs to display (its libs), and a sidebar-free site is still a
+    // page that links to its stylesheet.
+    let mut project =
+        ProjectContext::discover(&project_dir, runtime.as_ref()).expect("discover project");
+    let options = RenderToFileOptions::default();
+    let project_type = project_type_for(&project);
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        Format::html(),
+        "html",
+        &options,
+        runtime.clone(),
+    )
+    .with_mode(RenderMode::Subset(std::collections::HashSet::from([
+        project_dir.join("a.qmd"),
+    ])))
+    .with_exact_subset();
+    let summary = pollster::block_on(pipeline.run()).expect("project render");
+
+    assert_eq!(summary.outputs.len(), 1, "only the target renders");
+    assert!(project_dir.join("_site/a.html").is_file());
+    assert!(
+        !project_dir.join("_site/q.html").exists(),
+        "the always-render dependent waits for the full render"
+    );
+    assert!(
+        project_dir.join("_site/site_libs").is_dir(),
+        "the page's libraries are flushed with it"
+    );
+}
+
 #[test]
 fn mode_b_sitemap_preserves_untouched_entries_lastmod() {
     // Phase 8.3 (bd-pphv): the sitemap merge should preserve the

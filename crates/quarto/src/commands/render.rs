@@ -48,6 +48,66 @@ use quarto_error_reporting::{
 use quarto_source_map::SourceContext;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
+/// The first render of a `q2 preview --static` session
+/// (bd-static-first-page-rgtdljr8): the one page the browser is about to
+/// ask for, so that it can be shown while the rest of the project
+/// renders. The page is rendered alone, without the pages that depend
+/// on it, which leaves the output directory incomplete: the caller
+/// renders the whole project right afterwards.
+///
+/// Which page that is can only be decided once the project is
+/// discovered, so the render decides ([`first_page_of`]), and it renders
+/// the whole project after all when one page first would be no gain or
+/// not safe. The report's [`RenderTarget`] says which happened.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FirstPage {
+    /// The page the session was started on. `None` is the page `/`
+    /// shows: the project's root `index`, else its first file.
+    pub requested: Option<PathBuf>,
+}
+
+/// The page a [`FirstPage`] render renders alone, or `None` to render
+/// the whole project:
+///
+/// - a project with render scripts, when they run (`run_scripts`): they
+///   run once per render, and the full render that follows would run
+///   them a second time;
+/// - a book or a manuscript, whose pages are not rendered one by one;
+/// - a requested page that is not an input of the project;
+/// - a project of one page.
+fn first_page_of(
+    project: &ProjectContext,
+    first: &FirstPage,
+    run_scripts: bool,
+) -> Option<PathBuf> {
+    let has_scripts = !project.config.pre_render_scripts.is_empty()
+        || !project.config.post_render_scripts.is_empty();
+    if run_scripts && has_scripts {
+        return None;
+    }
+    if !matches!(
+        project.project_kind(),
+        ProjectKind::Website | ProjectKind::Default
+    ) {
+        return None;
+    }
+    if project.files.len() < 2 {
+        return None;
+    }
+    let mut inputs = project.files.iter().map(|f| &f.input);
+    match &first.requested {
+        Some(page) => inputs.find(|input| *input == page).cloned(),
+        None => inputs
+            .clone()
+            .find(|input| {
+                input.parent() == Some(project.dir.as_path())
+                    && input.file_stem().is_some_and(|stem| stem == "index")
+            })
+            .or_else(|| inputs.next())
+            .cloned(),
+    }
+}
+
 /// Arguments for the render command.
 #[derive(Debug, Default, Clone)]
 pub struct RenderArgs {
@@ -125,6 +185,10 @@ pub struct RenderArgs {
     /// --static` serves the pages first and runs the job behind them.
     /// Not a CLI flag.
     pub deferred_search: Option<quarto_core::project::search::DeferredSearch>,
+    /// Render one page of the project named by `inputs` instead of all
+    /// of it, when the project has one worth rendering alone: see
+    /// [`FirstPage`]. Not a CLI flag.
+    pub first_page: Option<FirstPage>,
     /// `-M/--metadata KEY:VALUE` arguments, unparsed. Parsed by
     /// [`quarto_core::metadata_flag`] into the render's runtime overlay.
     pub metadata: Vec<String>,
@@ -1255,7 +1319,25 @@ fn render_project(
         })
         .context("Failed to discover project context")
         .map_err(RenderAbort::Other)?;
-    echo_active_profiles(&project);
+    // A dry run never runs scripts: they are arbitrary user code that may
+    // write files (bd-render-dry-run-dyiq7d08).
+    let run_scripts = !args.no_render_scripts && !args.dry_run;
+    // The static preview's first render: one page, when there is one
+    // worth rendering alone. The full render that follows says
+    // everything this one would say about the project, so this one says
+    // nothing (`announce`).
+    let first_page = match (&targets, &args.first_page) {
+        (None, Some(first)) => first_page_of(&project, first, run_scripts),
+        _ => None,
+    };
+    let announce = first_page.is_none();
+    let targets = match &first_page {
+        Some(page) => Some(vec![page.clone()]),
+        None => targets,
+    };
+    if announce {
+        echo_active_profiles(&project);
+    }
     // Captured before the pipeline mutably borrows `project`; used to
     // restore config-anchored source snippets at print time. Manifests
     // included: merged values can anchor in an extension's
@@ -1288,6 +1370,9 @@ fn render_project(
             .collect();
     quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
         .apply(&mut config_diagnostics);
+    if !announce {
+        config_diagnostics.clear();
+    }
     for diagnostic in config_diagnostics {
         // `emit_cli_diagnostic` guards both forms. The text form passes
         // `None` as its `SourceContext`, which never reaches a renderer,
@@ -1311,9 +1396,6 @@ fn render_project(
     // the project so script-created inputs and config edits are
     // picked up. `project.type` / `project.output-dir` changes are
     // forbidden (Q1-compatible mutation guard).
-    // A dry run never runs scripts: they are arbitrary user code that may
-    // write files (bd-render-dry-run-dyiq7d08).
-    let run_scripts = !args.no_render_scripts && !args.dry_run;
     let render_all = targets.is_none();
     let target = match &targets {
         None => RenderTarget::FullProject {
@@ -1369,7 +1451,7 @@ fn render_project(
     }
 
     quarto_util::user_status!(
-        args.console_quiet(),
+        args.console_quiet() || !announce,
         "{} project: {} (type: {})",
         if args.dry_run {
             "Checking"
@@ -1413,6 +1495,9 @@ fn render_project(
     }
     if let Some(slot) = &args.deferred_search {
         pipeline = pipeline.with_deferred_search(slot.clone());
+    }
+    if first_page.is_some() {
+        pipeline = pipeline.with_exact_subset();
     }
 
     // bd-hxhnnlzs: one kernel scope for the whole project render, so any
@@ -3824,6 +3909,129 @@ mod render_once_tests {
 
     fn quiet_presenter() -> impl FnMut(&RenderReport) {
         |_| {}
+    }
+
+    // ── The static preview's first render (bd-static-first-page-rgtdljr8) ──
+
+    fn first_page_args(dir: &Path, requested: Option<PathBuf>) -> RenderArgs {
+        RenderArgs {
+            first_page: Some(FirstPage { requested }),
+            ..args_for(dir)
+        }
+    }
+
+    fn discovered(dir: &Path) -> ProjectContext {
+        ProjectContext::discover(dir, &NativeRuntime::new()).expect("discover")
+    }
+
+    #[test]
+    fn a_first_page_render_writes_the_root_index_and_nothing_else() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        let report =
+            render_once(&first_page_args(&dir, None), &mut quiet_presenter()).expect("render ok");
+
+        assert_eq!(
+            report.target,
+            RenderTarget::Subset {
+                project_dir: dir.clone(),
+                targets: vec![dir.join("index.qmd")],
+            },
+            "the report says which page was chosen"
+        );
+        assert_eq!(
+            report.outputs(),
+            vec![(dir.join("index.qmd"), dir.join("_site/index.html"))]
+        );
+        assert!(!dir.join("_site/about.html").exists());
+        assert_eq!(
+            report.inputs.len(),
+            2,
+            "the report still lists every input of the project"
+        );
+    }
+
+    #[test]
+    fn a_first_page_render_writes_the_requested_page() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        let args = first_page_args(&dir, Some(dir.join("about.qmd")));
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+
+        assert_eq!(
+            report.outputs(),
+            vec![(dir.join("about.qmd"), dir.join("_site/about.html"))]
+        );
+        assert!(!dir.join("_site/index.html").exists());
+    }
+
+    /// `/` then redirects to the first page rendered, so that is the one
+    /// to render first.
+    #[test]
+    fn without_a_root_index_the_first_page_is_the_projects_first_file() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        std::fs::remove_file(dir.join("index.qmd")).unwrap();
+        write(&dir.join("sub/index.qmd"), "---\ntitle: Sub\n---\n\nSub.\n");
+        let project = discovered(&dir);
+        let first = project.files[0].input.clone();
+
+        assert_eq!(
+            first_page_of(&project, &FirstPage::default(), true),
+            Some(first),
+            "an index in a subdirectory is not the site's index"
+        );
+    }
+
+    /// Where one page first is no gain or not safe, the render is whole,
+    /// and its report says so.
+    #[test]
+    fn a_first_page_render_is_whole_when_one_page_first_would_not_do() {
+        // A page that is not one of the project's inputs.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(&dir.join("_draft.qmd"), "Not rendered.\n");
+        let args = first_page_args(&dir, Some(dir.join("_draft.qmd")));
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+        assert!(matches!(report.target, RenderTarget::FullProject { .. }));
+        assert_eq!(report.outputs().len(), 2);
+
+        // Render scripts run once per render: a second render right after
+        // the first would run them twice.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: website\n  post-render: finish.py\n",
+        );
+        let project = discovered(&dir);
+        assert_eq!(first_page_of(&project, &FirstPage::default(), true), None);
+        assert_eq!(
+            first_page_of(&project, &FirstPage::default(), false),
+            Some(dir.join("index.qmd")),
+            "with scripts turned off there is nothing to run twice"
+        );
+
+        // A book is rendered as a whole.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - about.qmd\n",
+        );
+        assert_eq!(
+            first_page_of(&discovered(&dir), &FirstPage::default(), true),
+            None
+        );
+
+        // One page: the whole project is that page.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        std::fs::remove_file(dir.join("about.qmd")).unwrap();
+        assert_eq!(
+            first_page_of(&discovered(&dir), &FirstPage::default(), true),
+            None
+        );
     }
 
     #[test]

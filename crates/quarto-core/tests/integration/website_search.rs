@@ -1247,6 +1247,56 @@ fn a_deferred_rerender_reports_whether_the_index_would_change() {
     assert!(job.unwrap().changed());
 }
 
+/// The static preview's first render is of one page, and the render of
+/// the whole project follows it at once. Planning the index reads every
+/// page's cached capture, which on a large site costs more than the one
+/// page did; the render that follows does it anyway.
+#[test]
+fn an_exact_subset_render_leaves_the_search_index_to_the_render_that_follows() {
+    let dir = fresh_project(search_site);
+    let render = |exact: bool| {
+        let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+        let mut project = ProjectContext::discover(&dir, runtime.as_ref()).unwrap();
+        let options = RenderToFileOptions::default();
+        let project_type = project_type_for(&project);
+        let slot = DeferredSearch::default();
+        let mut pipeline = ProjectPipeline::new(
+            &mut project,
+            project_type,
+            Format::html(),
+            "html",
+            &options,
+            runtime.clone(),
+        )
+        .with_deferred_search(slot.clone());
+        if exact {
+            pipeline = pipeline
+                .with_mode(RenderMode::Subset(std::collections::HashSet::from([
+                    dir.join("index.qmd")
+                ])))
+                .with_exact_subset();
+        }
+        let summary = pollster::block_on(pipeline.run()).expect("pipeline should succeed");
+        assert_clean(&summary);
+        slot.take()
+    };
+
+    assert!(render(true).is_none(), "no job from the one-page render");
+    assert!(dir.join("_site/index.html").is_file());
+    assert!(
+        dir.join("_site/site_libs/quarto-search/quarto-search.js")
+            .is_file(),
+        "the page still has its search box"
+    );
+    assert!(
+        !dir.join(".quarto/search").exists(),
+        "nothing of the index's state was touched"
+    );
+
+    let job = render(false).expect("the full render plans the index");
+    assert!(job.changed());
+}
+
 #[test]
 fn a_deferred_render_with_search_off_hands_back_no_job() {
     let dir = fresh_project(|dir| {

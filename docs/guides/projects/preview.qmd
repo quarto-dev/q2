@@ -259,9 +259,16 @@ q2 preview --static posts/one.qmd  # the whole project, opened on that page
 q2 preview --static notes.qmd      # a lone document
 ```
 
-`--static` first renders everything to disk, exactly as `q2 render`
-does, then serves the output directory (`_site` for a website) on a
-local port and opens the browser. It then watches your files:
+`--static` renders everything to disk, exactly as `q2 render` does,
+serves the output directory (`_site` for a website) on a local port, and
+opens the browser. It does these in the order that shows you a page
+soonest: the browser opens at once, the page it is about to show is
+rendered first, and the rest of the project renders behind it. A link
+to a page that is not rendered yet waits for that page instead of
+failing. A book, and a project with pre-render or post-render scripts,
+renders whole before its first page is shown.
+
+It then watches your files:
 
 - Saving a page re-renders that page (and any page that depends on it,
   such as a listing that includes it) and reloads the browser, opening

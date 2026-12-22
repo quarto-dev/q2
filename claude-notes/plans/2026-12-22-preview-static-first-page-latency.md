@@ -2,7 +2,7 @@
 title: '`q2 preview --static`: time to first page'
 date: 2026-12-22
 description: 'Restructures the static preview boot and the project render tail so the requested page is served as soon as it is complete, instead of after the whole project render.'
-status: in-progress  # approved 2026-12-22; Phases 0 and 1 done, Phase 2 next
+status: in-progress  # approved 2026-12-22; Phases 0-3 done and measured; Phase 4 awaits a decision
 braid:
   strand: bd-static-first-page-rgtdljr8
   priority: P2
@@ -139,6 +139,51 @@ with no index and no caches, one page open throughout:
 The devtools and extension browsers were unavailable in this session, so
 the check was scripted; nobody has looked at the card's appearance.
 
+### Phases 2 and 3 result
+
+Release build of this branch, `claude-notes`, 2026-12-22. "First page" is
+the wall time from spawning `q2` to the last byte of the page a browser
+sent to the open URL receives.
+
+| | baseline | Phase 1 | Phases 2 and 3 |
+|---|---:|---:|---:|
+| first page, warm, directory argument | 7.70 s | 2.20 s | 0.43, 0.44 s |
+| first page, warm, file argument | not measured | not measured | 0.39, 0.42 s |
+| first page, no caches and no output directory | not measured | 3.2 s | 1.33 s |
+| whole project rendered (`settled_ms`), warm | 7.7 s | 2.2 s | 2.49–2.68 s |
+| search index written, warm | 7.7 s | 7.3–7.6 s | 7.9–8.2 s |
+
+Where the 0.4 s goes (one run, 373 ms to ready): 145 ms before the port
+opens, 190 ms for the one-page render and the watcher, 37 ms hashing every
+input for the change tracker. The one-page render is classify 49, discovery
+41, Pass 1 74 and Pass 2 47 ms. With no caches Pass 1 is about 850 ms, which
+is the floor of the cold figure.
+
+Two things were found by measuring and are part of the figures above:
+
+- Planning the search index took 261 ms of a 470 ms one-page render (it
+  reads every page's cached capture). A first-page render no longer plans
+  it; the full render behind it does. That moved the first page from 0.85 s
+  to 0.43 s.
+- The first measurement of a new binary on macOS includes seconds of
+  first-exec overhead. Every figure here is from a second or later run.
+
+Checked in Chromium (Playwright, headless), the browser sent to the open URL
+as soon as the port accepted a connection:
+
+1. `claude-notes`, file argument: the page was loaded and styled 0.43 s
+   after the spawn, with no failed request.
+2. The same on a copy with an empty output directory: the same, and a
+   navigation made at once to another page waited 2.04 s (until the project
+   was rendered) and then loaded with no failed request.
+3. In both, nothing reloaded the page in the four seconds after the project
+   had finished rendering.
+
+Not checked in a browser: a save made while the rest of the project is
+rendering, a listing landing page, and a page with executable code. The
+first is covered by the session and e2e tests; the lazy-execution e2e test
+needs Jupyter and passed here.
+
 ## Assessment
 
 - The requested page is on disk within 0.3–2 s. The wait is 7–18 s because the
@@ -243,27 +288,92 @@ Two things this phase found and fixed in passing:
 One behaviour change to know about: in the static preview a post-render
 script runs before that render's search index is written.
 
-### Phase 2: bind before rendering; hold requests
+### Phase 2: bind before rendering; hold requests (as built)
 
-Bind the port, install signals, start the watcher and open the browser right
-after config resolution. A request for a page that is not complete waits
-instead of receiving 404. This needs the URL of every input before Pass 2;
-Pass 1 knows it, so `PageIndex` is filled from the project index rather than
-from the finished `RenderReport`.
+The session binds its port and starts the server before anything renders,
+and tells its host so with a new event, `SessionEvent::Listening`. The
+terminal host opens the browser on it, at `/__q2-preview/open`: before the
+render nobody knows which file the requested page becomes, so that URL
+waits and then redirects there. `SessionEvent::Ready` still means "pages
+are served" and still carries the page's URL; the banner prints on it, and
+`q2 lsp` keeps using it.
 
-The current ordering comments ("the port opens last", tracker seed) record
-real races. The new order must keep both guarantees: the watcher exists
-before a client can cause an edit, and the tracker baseline predates any edit.
+What the server serves is decided by a `SiteGate` the session holds
+(`quarto-preview/src/static_mode/site_gate.rs`):
 
-### Phase 3: prioritized boot with the existing render modes
+- **Booting**: nothing to serve. Every request waits.
+- **Settling** (Phase 3): one page is up and the rest of the project is
+  rendering. Files that exist are served. A request that would be answered
+  404 waits for that render and is then answered.
+- **Open**: the ordinary static server.
+- **Closed**: the session is ending. Waiting requests are released (503);
+  when the first render aborted, with a page that carries the error, for the
+  browser tab that was opened ahead of the render.
 
-Boot with `Subset({requested page})` plus the page-critical tail and release
-the held request. Then run `Full` in the background, and reload the browser
-only if the served page's bytes changed. A request for an unrendered page
-during the background render queues another prioritized subset through the
-same `pending` / `in_flight` machinery an edit uses.
+Differences from the draft of this phase:
 
-Cost: the priority page renders twice, and Pass 1 runs twice.
+- Requests are not answered 404 early for paths that are not inputs. That
+  needed the Pass 1 index in the server; holding every request is simpler
+  and costs nothing, since nothing can be served before the first render
+  anyway.
+- The watcher and the tracker seed still come after the first render (they
+  need its report) and before the gate opens. The guarantee the old
+  ordering comments recorded is kept in the form "nothing is served before
+  the watcher exists and the baseline is taken", rather than "nothing can
+  connect".
+- A `Serving` guard closes the gate, ends the SSE streams and stops the
+  server on every way out of `run_session`. Before, the port did not exist
+  until start-up could no longer fail; now a session that fails early inside
+  a long-lived host (`q2 lsp`) would otherwise leave it open.
+
+### Phase 3: prioritized boot (as built)
+
+A project session's first render is of one page: the file the session was
+started on, else the project's root `index`, else its first file (the page
+`/` leads to). The render chooses it (`RenderArgs::first_page`,
+`first_page_of` in `render.rs`), because it can only be chosen once the
+project is discovered, and it renders that page alone
+(`ProjectPipeline::with_exact_subset`: no always-render dependents, no
+search planning). The gate opens on it, and the whole project renders
+behind it as the first pass of the session loop.
+
+The render falls back to the whole project, and the session then starts as
+it did before, when one page first is not safe or no gain:
+
+- render scripts would run (they run once per render, and the full render
+  would run them again);
+- the project is a book or a manuscript;
+- the requested file is not an input of the project;
+- the project has one page;
+- the one page failed to render (the session renders the project and lets
+  that render report why).
+
+What the second render changes for the browser:
+
+- Nothing, usually. A page rendered alone is byte-for-byte the page of the
+  full render (checked on a listing page of `docs/` as well), so no reload
+  is sent. The session hashes each page it serves while the project
+  settles and reloads only if one of them came out different, which
+  happens for a stale page left by an earlier session.
+- The first render is not printed in the terminal: the full render reports
+  the same page again with everything else. So diagnostics now appear after
+  the banner rather than before it.
+- A page viewed while the project settles executes its code afterwards, as
+  a first view always does.
+- A page lookup (`q2 lsp`, `q2 preview-page`) that arrives while the project
+  settles waits for it, instead of answering from one page.
+- `--no-watch`: an edit made before a page is first rendered is what gets
+  rendered. Once a page is rendered it is never re-rendered, as before.
+
+Cost: Pass 1 runs twice and the first page renders twice, 0.2 s on
+`claude-notes`. The whole project is ready about 0.3 s later than after
+Phase 1, and so is the search index.
+
+Not done, from the draft: a request for an unrendered page during the
+second render does not queue its own prioritized render. It waits for the
+render in flight, at most the 2 s that render takes on `claude-notes`.
+Jumping the queue needs renders that can be reordered while running, which
+is Phase 4.
 
 ### Phase 4 (conditional): streaming, reorderable Pass 2
 
@@ -279,7 +389,9 @@ seam keeps its serial default so the WASM path is untouched.
 Answered by Carlos on 2026-12-22.
 
 1. **The first paint may be provisional.** A listing may show fallback
-   previews and reload when its siblings finish.
+   previews and reload when its siblings finish. (As built, the first paint
+   has not been seen to differ from the final page; the reload exists for
+   the cases where it does.)
 2. **Search may be unavailable or stale** for some seconds after the first
    page appears. The output directory carries no "half-built" marker; the
    server answers search requests with a distinguishable status and the
@@ -337,29 +449,51 @@ Answered by Carlos on 2026-12-22.
 
 ### Phase 2: early bind and held requests
 
-- [ ] Test first: a request made before the boot render finishes is answered
-      with the page, not 404, once the page is complete.
-- [ ] Test first: a request for a path that is not an input gets 404 without
-      waiting for the render.
-- [ ] Test first: an edit made immediately after the port opens triggers a
-      re-render (the bd-tp0yym04 scenario, under the new order).
-- [ ] Fill `PageIndex` from the Pass 1 index; add a per-page readiness signal
-      to the static server.
-- [ ] Reorder boot: bind, signals, watcher, tracker seed, browser, render.
-- [ ] Measure and record.
+- [x] Test first: a request made before the first render reports waits and
+      is then answered with the page (`static_mode.rs`,
+      `a_request_made_before_the_first_render_waits_for_it`).
+- [x] Test first: the open URL redirects to the requested page once it is
+      known, relative so that it survives a path-stripping proxy.
+- [x] Test first: closing the gate releases waiting requests; a first
+      render that aborted tells them why.
+- [x] Test first: a session sends `Listening` before `Ready`, and a request
+      to the open URL made on `Listening` lands on the session's page.
+- [x] Test first: a session whose first render aborts ends with the same
+      error as before and closes its port.
+- [x] Implement `SiteGate`, `OPEN_PATH`, `SessionEvent::Listening`, the
+      `Serving` guard; reorder `run_session`.
+- [x] Dropped: 404 without waiting for a path that is not an input, and
+      `PageIndex` from the Pass 1 index (§ Phase 2, differences).
+- [x] The bd-tp0yym04 scenario under the new order: covered by the existing
+      e2e tests, which edit immediately after the banner (78 of 78, three
+      runs).
 
 ### Phase 3: prioritized boot
 
-- [ ] Test first: with a file argument, the session serves that page before
-      any other page has rendered.
-- [ ] Test first: after the background full render, the served tree equals a
-      plain `q2 render` of the project.
-- [ ] Test first: a request for an unrendered page during the background
-      render is served before that render finishes.
-- [ ] Test first: the browser reloads after the background render only when
-      the served page changed.
-- [ ] Implement the subset-then-full boot and request-driven subset queueing.
-- [ ] Measure and record; decide on Phase 4.
+- [x] Test first: an exact subset renders its target without its
+      always-render dependents (`incremental_rebuild.rs`), and leaves the
+      search index to the render that follows (`website_search.rs`).
+- [x] Test first: a first-page render writes the root index, or the
+      requested page, and nothing else; without a root index the first page
+      is the project's first file; scripts, books, a file outside the
+      project and a one-page project render whole (`render.rs`).
+- [x] Test first: a project session serves its first page, serves a page
+      of the rest once it exists, answers 404 only once the project is
+      rendered, sends the browser nothing for the second render, and then
+      re-renders on an edit as before.
+- [x] Test first: a lookup made while the project renders is answered from
+      the whole project.
+- [x] Test first: the reload decision compares bytes shown with bytes now
+      (`SettleViews`).
+- [x] Implement the first-page render and the settling pass of the loop.
+- [x] Not done: request-driven prioritized renders during the second
+      render (§ Phase 3, not done).
+- [x] E2e expectations that changed with the behaviour: the project is not
+      wholly on disk when the banner prints; boot diagnostics follow the
+      banner; a quiet-channel check ignores `search-index`; the `--no-watch`
+      test edits after the page is first rendered.
+- [x] Measure and record (§ Phases 2 and 3 result).
+- [ ] Decide on Phase 4 (§ What is left).
 
 ### Phase 4: streaming Pass 2 (only if needed)
 
@@ -367,15 +501,50 @@ Answered by Carlos on 2026-12-22.
 
 ### Verification and close
 
-- [ ] End-to-end in a real browser on `claude-notes`: file argument, directory
-      argument, a listing landing page, a save during the background render.
+- [x] End-to-end in a browser on `claude-notes`: file argument, empty output
+      directory, navigation while the project settles (§ Phases 2 and 3
+      result). A listing landing page and a save during the second render
+      were not driven in a browser.
 - [ ] `cargo xtask verify`; cross-check `quarto` and `quarto-preview` for
       `x86_64-pc-windows-msvc`.
-- [ ] Update `2026-09-22-q2-preview-static.md` where it says startup always
+- [x] Update `2026-09-22-q2-preview-static.md` where it says startup always
       renders fully before serving.
 - [ ] Set `status: done`.
 
-## Expected result
+## What is left
+
+Measured after Phase 3, in order of size:
+
+1. **Project discovery runs three times before the port opens** (145 ms of
+   the 373 ms to the first page): the servable-format gate classifies and
+   discovers the project, the engine-policy and preview-defaults readers
+   read it again, and the render then does all of it once more. Discovering
+   once and handing the result to the gate and the render would take the
+   first page to roughly 0.25 s. Strand bd-preview-one-discovery-wyyrsen8.
+2. **A page other than the first, asked for in the first 2.5 s, waits for
+   the whole second render.** That is the case Phase 4 exists for. It is
+   now a 2 s wait that happens only to someone who navigates within 2 s of
+   the first page appearing, on a 2169-page site.
+3. **Pass 1 with no caches** (about 850 ms) is the floor of a cold start. It
+   parses every file to build the project index; nothing in this plan
+   shortens it.
+
+Recommendation: do item 1, and leave Phase 4 until someone reports the
+wait in item 2. Phase 4 changes how Pass 2 schedules and flushes every
+page, for a window of 2 s.
+
+Found on the way and filed, not fixed here:
+
+- bd-preview-lost-reload-2jry8640: a reload sent before a freshly loaded
+  page has connected its event stream is lost. It predates this work; the
+  second render makes the window more likely to matter on a small site
+  whose first page does change.
+- bd-preview-last-render-subset-hddd3tt5: after a subset re-render the
+  session remembers only that render's pages, so the first view of another
+  page with code no longer executes it. Read from the code, not reproduced.
+
+## Expected result (as projected before the work)
+
 
 Projections from the timeline above, not measurements:
 
