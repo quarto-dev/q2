@@ -22,7 +22,7 @@ use quarto_system_runtime::SystemRuntime;
 use serde::{Deserialize, Serialize};
 
 use crate::pandoc::ast_context::ASTContext;
-use crate::pandoc::{Block, Div, Inline, Inlines, Pandoc};
+use crate::pandoc::{Block, Div, Header, Inline, Inlines, Pandoc};
 use crate::unified_filter::CiteprocFilterError;
 use quarto_pandoc_types::custom::Slot;
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
@@ -88,7 +88,8 @@ pub struct ChapterCitationManifest {
 /// 1. Extracts configuration from document metadata
 /// 2. Loads the CSL style and bibliography references
 /// 3. Processes all Cite inlines in the document
-/// 4. Appends a bibliography section (unless suppressed)
+/// 4. Appends a bibliography section (unless suppressed), headed by
+///    `reference-section-title` for formats Pandoc writes
 ///
 /// `base_dir` is the directory relative `bibliography`/`csl` declarations
 /// resolve against (bd-oqoozmtr): the caller must pass the *declaration
@@ -260,6 +261,11 @@ pub fn apply_citeproc_filter_with(
     if !config.suppress_bibliography {
         let bib_blocks = generate_bibliography(&mut processor)?;
         if !bib_blocks.is_empty() {
+            if !is_native_html_target(target_format) && !contains_refs_div(&pandoc.blocks) {
+                pandoc
+                    .blocks
+                    .extend(reference_section_heading(&pandoc.meta));
+            }
             insert_bibliography(&mut pandoc.blocks, bib_blocks);
             if style_has_hanging_indent(&processor) {
                 mark_hanging_indent(&mut pandoc.blocks);
@@ -1658,6 +1664,11 @@ struct RenderedCitations {
 /// every other target gets the rendered text in place of the `Cite` node,
 /// the shape Q2 has always handed Pandoc writers.
 fn keeps_resolved_cite_nodes(target_format: &str) -> bool {
+    is_native_html_target(target_format)
+}
+
+/// Whether Q2's own HTML writers, not Pandoc, write `target_format`.
+fn is_native_html_target(target_format: &str) -> bool {
     matches!(target_format, "html" | "revealjs")
 }
 
@@ -2283,6 +2294,40 @@ pub fn insert_bibliography(blocks: &mut Vec<Block>, bib_blocks: Vec<Block>) {
         attr_source: crate::pandoc::AttrSourceInfo::empty(),
     }));
     blocks.push(refs_div);
+}
+
+/// The `reference-section-title` heading for a bibliography appended to a
+/// document without a `#refs` div, with the level, id, and class Pandoc's
+/// citeproc gives it (issue #1674). `None` when the title is unset or blank.
+///
+/// Not for HTML: there the appendix (`quarto-core`'s `appendix.rs`) reads the
+/// option and writes the heading.
+fn reference_section_heading(meta: &ConfigValue) -> Option<Block> {
+    let title = meta.get("reference-section-title")?;
+    let text = title.as_plain_text()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    // Front matter is parsed as markdown; a `_quarto.yml` string is literal.
+    let content = match &title.value {
+        ConfigValueKind::PandocInlines(inlines) => inlines.clone(),
+        _ => vec![Inline::Str(crate::pandoc::Str {
+            text,
+            source_info: title.source_info.clone(),
+        })],
+    };
+    Some(Block::Header(Box::new(Header {
+        level: 1,
+        attr: (
+            "bibliography".to_string(),
+            vec!["unnumbered".to_string()],
+            hashlink::LinkedHashMap::new(),
+        )
+            .into(),
+        content,
+        source_info: quarto_source_map::SourceInfo::generated(quarto_source_map::By::citeproc()),
+        attr_source: crate::pandoc::AttrSourceInfo::empty(),
+    })))
 }
 
 /// Whether the processor's CSL style sets its bibliography with a hanging
@@ -5758,6 +5803,122 @@ mod tests {
             apply_citeproc_filter(pandoc, ASTContext::new(), "html", Path::new("/mem"), &rt)
                 .unwrap();
         out
+    }
+
+    /// Run the filter for `target_format` on a citing paragraph followed by
+    /// `tail`, with `reference-section-title: title`, and describe each
+    /// output block after the paragraph.
+    fn blocks_after_citation(
+        target_format: &str,
+        title: ConfigValue,
+        extra_meta: Vec<(&str, ConfigValue)>,
+        tail: Vec<Block>,
+    ) -> Vec<String> {
+        let rt = MemRuntime::new(&[("/mem/refs.bib", MEM_BIB)]);
+        let mut meta = vec![
+            ("bibliography", meta_string("refs.bib")),
+            ("reference-section-title", title),
+        ];
+        meta.extend(extra_meta);
+        let mut pandoc = cite_pandoc(meta_map(meta));
+        pandoc.blocks.extend(tail);
+        let (out, _, _, _) = apply_citeproc_filter(
+            pandoc,
+            ASTContext::new(),
+            target_format,
+            Path::new("/mem"),
+            &rt,
+        )
+        .unwrap();
+        out.blocks[1..]
+            .iter()
+            .map(|block| match block {
+                Block::Header(h) => format!(
+                    "h{} #{} .{} {}",
+                    h.level,
+                    h.attr.0,
+                    h.attr.1.join("."),
+                    inlines_to_text(&h.content)
+                ),
+                Block::Div(d) => format!("div #{} ({})", d.attr.0, d.content.len()),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    /// `reference-section-title` heads the bibliography citeproc appends, as
+    /// in Pandoc (issue #1674).
+    #[test]
+    fn reference_section_title_heads_an_appended_bibliography() {
+        for format in ["docx", "typst", "latex", "epub"] {
+            assert_eq!(
+                blocks_after_citation(format, meta_string("Sources"), vec![], vec![]),
+                ["h1 #bibliography .unnumbered Sources", "div #refs (1)"],
+                "{format}"
+            );
+        }
+    }
+
+    /// A title from front matter keeps its markup, as in Pandoc.
+    #[test]
+    fn reference_section_title_keeps_inline_markup() {
+        let emph = Inline::Emph(crate::pandoc::Emph {
+            content: vec![str_inline("Sources")],
+            source_info: si(),
+        });
+        let meta = meta_map(vec![(
+            "reference-section-title",
+            meta_inlines(vec![emph.clone()]),
+        )]);
+        let Some(Block::Header(header)) = reference_section_heading(&meta) else {
+            panic!("expected a heading");
+        };
+        assert_eq!(header.content, vec![emph]);
+    }
+
+    /// Q2's HTML appendix writes this heading itself.
+    #[test]
+    fn reference_section_title_adds_no_heading_for_html() {
+        for format in ["html", "revealjs"] {
+            assert_eq!(
+                blocks_after_citation(format, meta_string("Sources"), vec![], vec![]),
+                ["div #refs (1)"],
+                "{format}"
+            );
+        }
+    }
+
+    /// The author who places `#refs` writes the heading too.
+    #[test]
+    fn reference_section_title_adds_no_heading_to_an_authored_refs_div() {
+        let refs = Block::Div(Box::new(crate::pandoc::Div {
+            attr: ("refs".to_string(), vec![], hashlink::LinkedHashMap::new()).into(),
+            content: vec![],
+            source_info: si(),
+            attr_source: crate::pandoc::AttrSourceInfo::empty(),
+        }));
+        assert_eq!(
+            blocks_after_citation("docx", meta_string("Sources"), vec![], vec![refs]),
+            ["div #refs (1)"]
+        );
+    }
+
+    #[test]
+    fn reference_section_title_adds_no_heading_without_a_bibliography() {
+        let suppress = vec![(
+            "suppress-bibliography",
+            ConfigValue::new_bool(true, quarto_source_map::SourceInfo::for_test()),
+        )];
+        assert!(blocks_after_citation("docx", meta_string("Sources"), suppress, vec![]).is_empty());
+    }
+
+    /// A blank title counts as unset, as it does in the HTML appendix.
+    #[test]
+    fn blank_reference_section_title_adds_no_heading() {
+        assert_eq!(
+            blocks_after_citation("docx", meta_string("  "), vec![], vec![]),
+            ["div #refs (1)"]
+        );
     }
 
     /// The bibliography entries (`ref-<id>` Divs) in output order, with
