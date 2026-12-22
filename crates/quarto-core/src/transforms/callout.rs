@@ -689,6 +689,27 @@ mod tests {
         assert_eq!(attr.2.get("data-foo").map(String::as_str), Some("bar"));
     }
 
+    // GH #1655: like `title=`, the `appearance`, `icon`, and `collapse`
+    // options are consumed into classes and structure; Q1 does not emit
+    // them on the rendered div (they would become `data-*` in HTML).
+    #[tokio::test]
+    async fn consumed_options_are_not_kept_on_the_rendered_div() {
+        for src in [
+            "::: {.callout-note appearance=\"minimal\" data-foo=\"bar\"}\nBody.\n:::\n",
+            "::: {.callout-tip icon=false data-foo=\"bar\"}\nBody.\n:::\n",
+            "::: {.callout-warning collapse=\"true\" data-foo=\"bar\"}\n## T\n\nBody.\n:::\n",
+        ] {
+            let attr = resolved_outer_attr(src).await;
+            for key in ["appearance", "icon", "collapse"] {
+                assert!(
+                    attr.2.get(key).is_none(),
+                    "{key}= leaked onto the .callout div for {src:?}: {attr:?}"
+                );
+            }
+            assert_eq!(attr.2.get("data-foo").map(String::as_str), Some("bar"));
+        }
+    }
+
     #[tokio::test]
     async fn empty_attribute_title_falls_back_to_heading() {
         let (ast, _diags, _ctx) =

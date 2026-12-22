@@ -1954,6 +1954,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             .map_err(|e| QuartoError::other(format!("pre_render failed: {e}")))?;
 
         let book_items = self.project.book_render_items.clone().unwrap_or_default();
+        self.project.copy_ledger = Some(Arc::default());
         let render_result = crate::project::book::single_file_render::render_book_single_file(
             self.project,
             &book_items,
@@ -1963,6 +1964,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             self.renderer.options,
         )
         .await;
+        self.project.copy_ledger = None;
 
         let (outputs, pass2_failures) = match render_result {
             Ok(r) => (vec![r], Vec::new()),
@@ -2090,6 +2092,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         let book_items = self.project.book_render_items.clone().unwrap_or_default();
         let format_override = self.renderer.format_override();
         let options = self.renderer.options;
+        self.project.copy_ledger = Some(Arc::default());
         let render_result = crate::project::book::multi_file_html::render_book_multi_file_html(
             self.project,
             &book_items,
@@ -2102,6 +2105,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             self.fail_fast,
         )
         .await;
+        self.project.copy_ledger = None;
 
         let (outputs, pass2_failures, mut project_diagnostics) = match render_result {
             Ok((outputs, failures, aggregate_diagnostics)) => {
@@ -3222,8 +3226,12 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // across rayon workers (bd-3gj56); the WASM hub-client and the
         // default trait impl run it serially. Either way, outputs come
         // back in `docs` (= `project.files`) order.
+        //
+        // The pages share one copy ledger, so a file they all use is
+        // copied once. It must not reach the next render.
+        self.project.copy_ledger = Some(Arc::default());
         let step = super::perf_steps::StepClock::start("pass2", self.runtime.as_ref());
-        let result = self
+        let results = self
             .renderer
             .render_batch(
                 &docs,
@@ -3238,7 +3246,8 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             )
             .await;
         step.stop(self.runtime.as_ref());
-        result
+        self.project.copy_ledger = None;
+        results
     }
 }
 

@@ -774,10 +774,28 @@ tappend(quarto_filter_list, quarto_post_filters)
 table.insert(quarto_filter_list, { name = "post-render", filter = {} }) -- entry point for user filters
 table.insert(quarto_filter_list, { name = "pre-finalize", filter = {} }) -- entry point for user filters
 tappend(quarto_filter_list, quarto_finalize_filters)
+-- QUARTO2-PATCH (GH #1650): Pandoc's docx writer turns every metadata key
+-- it doesn't map to a core property into a custom document property, so the
+-- keys q2 and these filters set for their own use are dropped before it runs.
+-- This filter is the post-finalize entry point's own, which runs after every
+-- user filter injected there, so nothing later re-adds them.
+local quarto2_docx_internal_meta = {
+  "biblio-config", "format", "header-includes", "include-after",
+  "include-before", "labels", "listing-item", "pagetitle", "quarto",
+  "quarto-template-params", "rendered",
+}
 table.insert(quarto_filter_list, { name = "post-finalize", filter = {
   -- Pandoc = function(doc)
   --   quarto_prof.stop()
   -- end
+  Meta = function(meta)
+    if _quarto.format.isDocxOutput() then
+      for _, key in ipairs(quarto2_docx_internal_meta) do
+        meta[key] = nil
+      end
+      return meta
+    end
+  end
 } }) -- entry point for user filters
 
 -- now inject user-defined filters on appropriate positions

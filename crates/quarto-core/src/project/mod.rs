@@ -1965,6 +1965,11 @@ pub struct ProjectContext {
     /// browser's pandoc request renders alone though the book does not list
     /// it. Empty for every native render.
     pub extra_render_files: Vec<PathBuf>,
+    /// Finished resource copies, shared by the pages of the pass 2 that is
+    /// running so each shared file is copied once. The orchestrator sets it
+    /// for each pass 2 and clears it afterwards; `None` means every page
+    /// makes its own copies.
+    pub copy_ledger: Option<Arc<crate::copy_ledger::CopyLedger>>,
 }
 
 /// What [`ProjectContext::apply_project_profiles`] resolved: the
@@ -2297,6 +2302,7 @@ impl ProjectContext {
             tabled_engines,
             book_render_items: None,
             extra_render_files: Vec::new(),
+            copy_ledger: None,
         })
     }
 
@@ -2343,6 +2349,7 @@ impl ProjectContext {
             tabled_engines: std::collections::HashSet::new(),
             book_render_items: None,
             extra_render_files: Vec::new(),
+            copy_ledger: None,
         })
     }
 
