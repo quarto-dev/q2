@@ -1105,6 +1105,12 @@ fn fallback_extension(input_path: &Path, format: &str) -> String {
                         let project =
                             quarto_core::project::ProjectContext::discover(input_path, &runtime)
                                 .ok();
+                        // The project may be absent; extensions are discovered only with one.
+                        let discovered = project.as_ref().map(|project| {
+                            quarto_core::extension::discover_document_extensions(
+                                input_path, project, &runtime,
+                            )
+                        });
                         quarto_core::early::resolve(
                             project
                                 .as_ref()
@@ -1115,7 +1121,7 @@ fn fallback_extension(input_path: &Path, format: &str) -> String {
                                 }),
                             &content,
                             Some(&parsed.target_format),
-                            None,
+                            discovered.as_ref().map(|d| d.extensions.as_slice()),
                         )
                         .output_ext
                     });

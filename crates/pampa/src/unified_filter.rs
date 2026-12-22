@@ -47,6 +47,9 @@ pub struct FilterOutput {
     /// (`bd-o8pr` Phase 3). Only populated by Lua filters.
     #[cfg(feature = "lua-filter")]
     pub resources: Vec<PathBuf>,
+    /// Paths registered via `quarto.doc.add_format_resource(path)` (plan 5.4).
+    #[cfg(feature = "lua-filter")]
+    pub format_resources: Vec<PathBuf>,
     /// Virtual files `pandoc.read` minted during Lua filters (GH #884), already
     /// registered in `context.source_context`. Only populated by Lua filters.
     #[cfg(feature = "lua-filter")]
@@ -295,6 +298,8 @@ pub async fn apply_filter_with(
                 #[cfg(feature = "lua-filter")]
                 resources: Vec::new(),
                 #[cfg(feature = "lua-filter")]
+                format_resources: Vec::new(),
+                #[cfg(feature = "lua-filter")]
                 read_sources: Vec::new(),
                 citation_manifest,
             })
@@ -319,6 +324,7 @@ pub async fn apply_filter_with(
                 html_dependencies: lua_output.html_dependencies,
                 text_includes: lua_output.text_includes,
                 resources: lua_output.resources,
+                format_resources: lua_output.format_resources,
                 read_sources: lua_output.read_sources,
                 citation_manifest: None,
             })
@@ -344,6 +350,8 @@ pub async fn apply_filter_with(
                 text_includes: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 resources: Vec::new(),
+                #[cfg(feature = "lua-filter")]
+                format_resources: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 read_sources: Vec::new(),
                 citation_manifest: None,
@@ -413,6 +421,8 @@ pub async fn apply_filters_with(
     #[cfg(feature = "lua-filter")]
     let mut all_resources = Vec::new();
     #[cfg(feature = "lua-filter")]
+    let mut all_format_resources = Vec::new();
+    #[cfg(feature = "lua-filter")]
     let mut all_read_sources = Vec::new();
     let mut citation_manifest = None;
 
@@ -438,6 +448,8 @@ pub async fn apply_filters_with(
         #[cfg(feature = "lua-filter")]
         all_resources.extend(output.resources);
         #[cfg(feature = "lua-filter")]
+        all_format_resources.extend(output.format_resources);
+        #[cfg(feature = "lua-filter")]
         all_read_sources.extend(output.read_sources);
         if output.citation_manifest.is_some() {
             citation_manifest = output.citation_manifest;
@@ -454,6 +466,8 @@ pub async fn apply_filters_with(
         text_includes: all_text_includes,
         #[cfg(feature = "lua-filter")]
         resources: all_resources,
+        #[cfg(feature = "lua-filter")]
+        format_resources: all_format_resources,
         #[cfg(feature = "lua-filter")]
         read_sources: all_read_sources,
         citation_manifest,

@@ -137,10 +137,17 @@ pub async fn render_pandoc_request(
         ));
     }
     let compile_typst = format_key == TYPST_PDF_KEY;
-    let format = match Format::resolve(
-        if compile_typst { "typst" } else { format_key },
-        &crate::early::EarlySettings::default(),
-    ) {
+    // The early fields come from the document's own extensions (plan 3.2): an extension format
+    // (`acme-typst`) that sets `output-ext` resolves with it.
+    let resolve_key = if compile_typst { "typst" } else { format_key };
+    let early = crate::early::resolve_discovering(
+        project,
+        runtime.as_ref(),
+        path,
+        std::str::from_utf8(content).unwrap_or_default(),
+        resolve_key,
+    );
+    let format = match Format::resolve(resolve_key, &early) {
         Ok(f) => f,
         Err(e) => return PandocRequestOutcome::failed(e.to_string()),
     };

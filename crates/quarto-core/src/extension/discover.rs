@@ -7,7 +7,7 @@
 
 //! Extension discovery from `_extensions/` directories.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use quarto_system_runtime::{PathKind, SystemRuntime};
 
@@ -32,8 +32,54 @@ pub fn discover_extensions(
     builtin_extension_roots: &[&Path],
     runtime: &dyn SystemRuntime,
 ) -> (Vec<Extension>, Vec<DiagnosticMessage>) {
+    let found =
+        discover_extensions_with_failures(input, project_dir, builtin_extension_roots, runtime);
+    (found.extensions, found.diagnostics)
+}
+
+/// An extension directory whose manifest failed to load (Q-16-1).
+///
+/// Names the extension the way a `format:` value would: `name`, with the
+/// `organization` when the directory layout is `<org>/<name>/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedExtension {
+    pub organization: Option<String>,
+    pub name: String,
+    pub manifest: PathBuf,
+}
+
+impl FailedExtension {
+    /// Whether a name as written after parsing a format (`acme` or
+    /// `org/acme`) refers to this extension, by [`find_extension`]'s rule.
+    pub fn matches(&self, name: &str) -> bool {
+        match name.split_once('/') {
+            Some((org, n)) => self.name == n && self.organization.as_deref() == Some(org),
+            None => self.name == name,
+        }
+    }
+}
+
+/// What [`discover_extensions_with_failures`] found.
+#[derive(Debug, Default, Clone)]
+pub struct DiscoveredExtensions {
+    pub extensions: Vec<Extension>,
+    pub diagnostics: Vec<DiagnosticMessage>,
+    /// Extensions whose manifest failed to load; one Q-16-1 diagnostic each.
+    pub failed: Vec<FailedExtension>,
+}
+
+/// [`discover_extensions`] plus the list of extensions that failed to load,
+/// so a render that names one can say "installed but failed to load"
+/// instead of "not installed".
+pub fn discover_extensions_with_failures(
+    input: &Path,
+    project_dir: Option<&Path>,
+    builtin_extension_roots: &[&Path],
+    runtime: &dyn SystemRuntime,
+) -> DiscoveredExtensions {
     let mut extensions = Vec::new();
     let mut diagnostics = Vec::new();
+    let mut failed = Vec::new();
     let mut dirs_to_search = Vec::new();
 
     // Built-in extensions first (lowest priority), each root in order.
@@ -42,7 +88,13 @@ pub fn discover_extensions(
             .path_exists(builtin_dir, Some(PathKind::Directory))
             .unwrap_or(false)
         {
-            scan_extensions_dir(builtin_dir, runtime, &mut extensions, &mut diagnostics);
+            scan_extensions_dir(
+                builtin_dir,
+                runtime,
+                &mut extensions,
+                &mut diagnostics,
+                &mut failed,
+            );
         }
     }
 
@@ -76,10 +128,20 @@ pub fn discover_extensions(
             continue;
         }
 
-        scan_extensions_dir(ext_dir, runtime, &mut extensions, &mut diagnostics);
+        scan_extensions_dir(
+            ext_dir,
+            runtime,
+            &mut extensions,
+            &mut diagnostics,
+            &mut failed,
+        );
     }
 
-    (extensions, diagnostics)
+    DiscoveredExtensions {
+        extensions,
+        diagnostics,
+        failed,
+    }
 }
 
 /// Discover extensions visible at **project-config** time (bd-ad7i1pc6).
@@ -113,7 +175,13 @@ pub fn discover_project_extensions(
             .path_exists(builtin_dir, Some(PathKind::Directory))
             .unwrap_or(false)
         {
-            scan_extensions_dir(builtin_dir, runtime, &mut extensions, &mut diagnostics);
+            scan_extensions_dir(
+                builtin_dir,
+                runtime,
+                &mut extensions,
+                &mut diagnostics,
+                &mut Vec::new(),
+            );
         }
     }
 
@@ -122,7 +190,13 @@ pub fn discover_project_extensions(
         .path_exists(&ext_dir, Some(PathKind::Directory))
         .unwrap_or(false)
     {
-        scan_extensions_dir(&ext_dir, runtime, &mut extensions, &mut diagnostics);
+        scan_extensions_dir(
+            &ext_dir,
+            runtime,
+            &mut extensions,
+            &mut diagnostics,
+            &mut Vec::new(),
+        );
     }
 
     (extensions, diagnostics)
@@ -141,7 +215,13 @@ pub fn read_extensions_dir(
 ) -> (Vec<Extension>, Vec<DiagnosticMessage>) {
     let mut extensions = Vec::new();
     let mut diagnostics = Vec::new();
-    scan_extensions_dir(ext_dir, runtime, &mut extensions, &mut diagnostics);
+    scan_extensions_dir(
+        ext_dir,
+        runtime,
+        &mut extensions,
+        &mut diagnostics,
+        &mut Vec::new(),
+    );
     (extensions, diagnostics)
 }
 
@@ -151,6 +231,7 @@ fn scan_extensions_dir(
     runtime: &dyn SystemRuntime,
     extensions: &mut Vec<Extension>,
     diagnostics: &mut Vec<DiagnosticMessage>,
+    failed: &mut Vec<FailedExtension>,
 ) {
     let entries = match runtime.dir_list(ext_dir) {
         Ok(entries) => entries,
@@ -158,7 +239,7 @@ fn scan_extensions_dir(
     };
 
     for entry in entries {
-        scan_extension_entry(&entry, runtime, extensions, diagnostics);
+        scan_extension_entry(&entry, runtime, extensions, diagnostics, failed);
     }
 }
 
@@ -171,6 +252,7 @@ fn scan_extension_entry(
     runtime: &dyn SystemRuntime,
     extensions: &mut Vec<Extension>,
     diagnostics: &mut Vec<DiagnosticMessage>,
+    failed: &mut Vec<FailedExtension>,
 ) {
     let ext_file = entry.join("_extension.yml");
 
@@ -181,7 +263,17 @@ fn scan_extension_entry(
     {
         match read_extension(&ext_file, runtime) {
             Ok(ext) => extensions.push(ext),
-            Err(e) => diagnostics.push(extension_not_loaded_diagnostic(&ext_file, &e)),
+            Err(e) => {
+                diagnostics.push(extension_not_loaded_diagnostic(&ext_file, &e));
+                failed.push(FailedExtension {
+                    organization: None,
+                    name: entry
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                    manifest: ext_file.clone(),
+                });
+            }
         }
         return;
     }
@@ -202,7 +294,17 @@ fn scan_extension_entry(
         {
             match read_extension_with_org(&sub_ext_file, org_name.as_deref(), runtime) {
                 Ok(ext) => extensions.push(ext),
-                Err(e) => diagnostics.push(extension_not_loaded_diagnostic(&sub_ext_file, &e)),
+                Err(e) => {
+                    diagnostics.push(extension_not_loaded_diagnostic(&sub_ext_file, &e));
+                    failed.push(FailedExtension {
+                        organization: org_name.clone(),
+                        name: sub_entry
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                        manifest: sub_ext_file.clone(),
+                    });
+                }
             }
         }
     }
@@ -246,6 +348,25 @@ pub fn find_extension<'a>(name: &str, extensions: &'a [Extension]) -> Option<&'a
     } else {
         extensions.iter().rfind(|e| e.id.name == name)
     }
+}
+
+/// A format string that names a custom-writer format of an installed extension (plan 3.4).
+///
+/// Quarto 1 lets an extension contribute a format whose key ends in `.lua` (`pub.lua`), which
+/// renders through Pandoc's custom writer. The string is `<ext>-<key>`; `<ext>` may contain
+/// `-`, so each extension is tried by name rather than by splitting. Returns the extension
+/// name and the format key. q2 has no custom writers, so callers report Q-16-19.
+pub fn custom_writer_format(format: &str, extensions: &[Extension]) -> Option<(String, String)> {
+    extensions.iter().find_map(|ext| {
+        let rest = format
+            .strip_prefix(ext.id.name.as_str())?
+            .strip_prefix('-')?;
+        ext.contributes
+            .formats
+            .keys()
+            .any(|k| k.ends_with(".lua") && k == rest)
+            .then(|| (ext.id.name.clone(), rest.to_string()))
+    })
 }
 
 /// Parse a format string into extension name and base format.

@@ -130,6 +130,8 @@ pub struct FilterOutput {
     /// (`bd-o8pr` Phase 3). The orchestrator resolves each path
     /// against the project root and the document's parent dir.
     pub resources: Vec<std::path::PathBuf>,
+    /// Paths collected via `quarto.doc.add_format_resource(path)` (plan 5.4).
+    pub format_resources: Vec<std::path::PathBuf>,
     /// The virtual files `pandoc.read` minted while the filter ran (GH #884),
     /// already registered in `context.source_context`. A host that keeps
     /// another `SourceContext` for the same document registers them there
@@ -422,6 +424,7 @@ async fn apply_lua_filter_inner(
     let html_dependencies = super::quarto_doc::extract_html_dependencies(&lua)?;
     let text_includes = super::quarto_doc::extract_text_includes(&lua)?;
     let resources = super::quarto_doc::extract_resources(&lua)?;
+    let format_resources = super::quarto_doc::extract_format_resources(&lua)?;
     let read_sources = super::take_read_sources(&lua);
     let mut context = context.clone();
     super::register_read_sources(&mut context.source_context, &read_sources);
@@ -433,6 +436,7 @@ async fn apply_lua_filter_inner(
         html_dependencies,
         text_includes,
         resources,
+        format_resources,
         read_sources,
     })
 }
@@ -480,6 +484,7 @@ pub async fn apply_lua_filters_with(
     let mut all_html_dependencies = Vec::new();
     let mut all_text_includes = Vec::new();
     let mut all_resources = Vec::new();
+    let mut all_format_resources = Vec::new();
     let mut all_read_sources = Vec::new();
 
     for filter_path in filter_paths {
@@ -499,6 +504,7 @@ pub async fn apply_lua_filters_with(
         all_html_dependencies.extend(output.html_dependencies);
         all_text_includes.extend(output.text_includes);
         all_resources.extend(output.resources);
+        all_format_resources.extend(output.format_resources);
         all_read_sources.extend(output.read_sources);
     }
 
@@ -509,6 +515,7 @@ pub async fn apply_lua_filters_with(
         html_dependencies: all_html_dependencies,
         text_includes: all_text_includes,
         resources: all_resources,
+        format_resources: all_format_resources,
         read_sources: all_read_sources,
     })
 }

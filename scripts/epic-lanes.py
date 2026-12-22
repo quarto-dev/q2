@@ -1230,10 +1230,33 @@ def closeout_sources(st, limit=3):
     return sorted(deepest, key=natural)
 
 
+def chain_edges(st):
+    """The hot-file waits worth drawing: each plan to the next one in its chain (earlier ones follow by transitivity),
+    skipping a pair that `depends-on` already orders, since the solid edges show that wait."""
+    def reaches(a, b):   # does b depend, directly or not, on a?
+        seen, todo = set(), [b]
+        while todo:
+            x = todo.pop()
+            for d in st.deps.get(x, ()):
+                if d == a:
+                    return True
+                if d not in seen:
+                    seen.add(d)
+                    todo.append(d)
+        return False
+    pairs = set()
+    for seq in st.chains.values():
+        known = [p for p in seq if p in st.plans]
+        pairs.update(zip(known, known[1:]))
+    return sorted((a, b) for a, b in pairs if not reaches(a, b))
+
+
 def dag_dot(st, note=""):
     """The plan DAG as Graphviz DOT: left to right, columns are dependency depth, fill is state.
     A closeout plan (`depends-on: all`) does not draw its edge from every plan:
-    it draws a dashed edge from each of the few final plans (`closeout_sources`), which stand for the rest."""
+    it draws a dashed edge from each of the few final plans (`closeout_sources`), which stand for the rest.
+    A hot-file chain wait that no dependency implies is a dotted red edge (`chain_edges`) with constraint=false:
+    it never changes a node's column, even when both plans share one (a flat edge), but it may reorder nodes within a column."""
     kinds = {pid: st.kind(pid) for pid in st.plans}
     counts = {k: sum(1 for x in kinds.values() if x == k) for k in KINDS}
     busy = counts["in-progress"] + counts["orphaned"]
@@ -1261,6 +1284,9 @@ def dag_dot(st, note=""):
         for d in sorted(st.deps[pid], key=natural):
             if d in st.plans:
                 out.append("  %s -> %s;" % (dot_quote(d), dot_quote(pid)))
+    for a, b in chain_edges(st):
+        out.append("  %s -> %s [style=dotted, color=\"#c0504d\", constraint=false, arrowsize=0.5, penwidth=0.9];"
+                   % (dot_quote(a), dot_quote(b)))
     for pid in sorted(st.deps, key=natural):
         if st.plans[pid]["closeout"]:
             for d in closeout_sources(st):

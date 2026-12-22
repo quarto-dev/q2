@@ -2155,6 +2155,46 @@ pub(crate) fn resolve_format(format_str: &str) -> Result<Format> {
         .map_err(|e| anyhow::anyhow!("{}", e))
 }
 
+/// The error for a format string that does not parse (plan 3.4). When it names a
+/// `.lua` format key of an extension visible to a rendered document (the per-document list,
+/// not the project's), the error is Q-16-19; otherwise it is the resolver's own `err`. The
+/// resolver itself stays extension-free.
+fn custom_writer_error(
+    project: &ProjectContext,
+    key: &str,
+    documents: &[PathBuf],
+    runtime: &dyn SystemRuntime,
+    err: anyhow::Error,
+) -> anyhow::Error {
+    // With no named document the project's own directory stands in as the input.
+    let fallback = [project.dir.join("_quarto.yml")];
+    let inputs = if documents.is_empty() {
+        &fallback[..]
+    } else {
+        documents
+    };
+    for input in inputs {
+        let discovered =
+            quarto_core::extension::discover_document_extensions(input, project, runtime);
+        if let Some((extension, format_key)) =
+            quarto_core::extension::custom_writer_format(key, &discovered.extensions)
+        {
+            let diagnostic = quarto_error_reporting::DiagnosticMessageBuilder::error(
+                "Custom writer formats are not supported",
+            )
+            .with_code("Q-16-19")
+            .problem(format!(
+                "The extension '{extension}' provides the format `{format_key}`, which uses a \
+                 custom Lua writer. Quarto 2 does not support custom writer formats yet."
+            ))
+            .add_hint("Choose another format the extension provides, or a built-in format.")
+            .build();
+            return anyhow::anyhow!("{}", diagnostic.to_text(None));
+        }
+    }
+    err
+}
+
 /// What the format resolver decided for one render (F5a-D1).
 struct ResolvedRender {
     /// The dispatch format: the project's for a whole-book render, otherwise
@@ -2216,7 +2256,18 @@ fn resolve_render_formats(
     let mut judged: Vec<&FormatResolution> = vec![&dispatch];
     judged.extend(documents.iter());
     for resolution in judged {
-        let format = resolve_format(&resolution.key).map_err(RenderAbort::Other)?;
+        let format = match resolve_format(&resolution.key) {
+            Ok(format) => format,
+            Err(err) => {
+                return Err(RenderAbort::Other(custom_writer_error(
+                    project,
+                    &resolution.key,
+                    &named,
+                    runtime,
+                    err,
+                )));
+            }
+        };
         // Native formats (HTML, revealjs) render in-process. Every
         // pandoc-hybrid format (`FormatIdentifier::is_pandoc_hybrid`) routes
         // through Pandoc via `render_qmd_to_pandoc`. Only non-hybrid,

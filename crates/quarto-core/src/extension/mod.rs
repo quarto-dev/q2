@@ -27,7 +27,9 @@ pub mod types;
 pub mod build;
 
 pub use discover::{
-    discover_extensions, discover_project_extensions, find_extension, read_extensions_dir,
+    DiscoveredExtensions, FailedExtension, custom_writer_format, discover_extensions,
+    discover_extensions_with_failures, discover_project_extensions, find_extension,
+    read_extensions_dir,
 };
 pub use read::read_extension;
 pub use types::{Contributes, Extension, ExtensionFilter, ExtensionId};
@@ -184,6 +186,42 @@ pub fn all_builtin_extension_roots(
     }
     roots.extend(builtin_extension_subtree_roots(runtime));
     roots
+}
+
+/// Discover the extensions a document sees: the built-in roots, then every `_extensions/`
+/// directory from the document's own directory up to the project root (Q1's walk,
+/// `extension.ts` `extensions()`), so an `_extensions/` in a document subdirectory is found
+/// even though the project-level list (`ProjectContext.extensions`) misses it.
+///
+/// This is the one per-document discovery (plan 3.1a, G2): render entry points call it once
+/// and hand the result to early resolution and to the pipeline
+/// ([`crate::stage::StageContext::new_with_extensions`]).
+///
+/// The project's own discovery already reported its Q-16-1 diagnostics through
+/// `config_diagnostics`; any diagnostic equal to one of those is dropped here, so a broken
+/// manifest warns once per render instead of once per pass.
+pub fn discover_document_extensions(
+    input: &std::path::Path,
+    project: &crate::project::ProjectContext,
+    runtime: &dyn quarto_system_runtime::SystemRuntime,
+) -> DiscoveredExtensions {
+    let builtin_roots = all_builtin_extension_roots(runtime);
+    let builtin_root_refs: Vec<&std::path::Path> =
+        builtin_roots.iter().map(|p| p.as_path()).collect();
+    let mut found = discover_extensions_with_failures(
+        input,
+        if project.is_single_file {
+            None
+        } else {
+            Some(&project.dir)
+        },
+        &builtin_root_refs,
+        runtime,
+    );
+    found
+        .diagnostics
+        .retain(|d| !project.config.config_diagnostics.contains(d));
+    found
 }
 
 #[cfg(test)]

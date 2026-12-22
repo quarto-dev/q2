@@ -217,6 +217,9 @@ pub async fn record_capture_run(
     let captured = collector.handle();
     let recorded = collector.record_handle();
 
+    // Extension discovery (plan 3.1b, G2): this is its own entry point with no render above it
+    // to share a list with, so `StageContext::new` discovers once per call; the failed-load ids
+    // it returns are not used here.
     let mut ctx = StageContext::new(runtime, format, project.clone(), document)?
         .with_observer(Arc::new(collector));
     // Apply the engine registry override when supplied (test seam); otherwise
@@ -400,6 +403,9 @@ pub async fn compute_source_inputs_with(
         PipelineError::other(format!("Failed to construct {format_name} format: {e}"))
     })?;
 
+    // Extension discovery (plan 3.1b, G2): this is its own entry point with no render above it
+    // to share a list with, so `StageContext::new` discovers once per call; the failed-load ids
+    // it returns are not used here.
     let mut ctx = StageContext::new(runtime, format, project.clone(), document)?;
     if let Some(registry) = options.registry {
         ctx.registry = registry;

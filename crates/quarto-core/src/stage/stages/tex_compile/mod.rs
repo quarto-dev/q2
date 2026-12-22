@@ -27,6 +27,7 @@ mod config_map;
 mod context;
 mod diagnostics;
 mod exec_adapter;
+pub(crate) mod format_resources;
 mod output;
 pub(crate) mod pandoc_route;
 mod policy;
@@ -218,6 +219,26 @@ impl PipelineStage for TexCompileStage {
         let request = opt_ins.apply(request, &doc_dir);
 
         let (request, config) = ctx.tex_policy.cap(request, config);
+        // The selected extension's class and style files (plan 5.1). Merged after the cap and
+        // from the extension's own bundle, so a shared host's replacement of the document's
+        // `latex-input-paths` does not drop them and a document cannot add to them.
+        let is_book = ctx.project.config.project_kind == crate::project::ProjectKind::Book;
+        let mut resources = format_resources::selected_resources(
+            &ctx.extensions,
+            &ctx.format.target_format,
+            is_book,
+        );
+        // Files a Lua filter registered with `quarto.doc.add_format_resource` (plan 5.4).
+        resources.extend(
+            ctx.filter_format_resources
+                .iter()
+                .map(|p| format_resources::Resource {
+                    raw: p.display().to_string(),
+                    path: p.clone(),
+                }),
+        );
+        let extension_dirs = format_resources::input_dirs(&resources);
+        let request = format_resources::merge_input_dirs(request, &extension_dirs);
         let tectonic = engine == Engine::Tectonic;
         let shared = matches!(ctx.tex_policy, TexPolicy::Shared(_));
         let (compiler, package_manager, tex_root) = locate_compiler(config).map_err(|e| {

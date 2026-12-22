@@ -228,6 +228,8 @@ fn early_output_ext(
     content: &str,
     key: &str,
 ) -> Option<String> {
+    // Discovered from the document's directory up (plan 3.1a, G2), as the render itself does.
+    let discovered = quarto_core::extension::discover_document_extensions(path, project, runtime);
     quarto_core::early::resolve(
         Some(quarto_core::early::DocumentLocation {
             project,
@@ -236,7 +238,7 @@ fn early_output_ext(
         }),
         content,
         Some(key),
-        None,
+        Some(&discovered.extensions),
     )
     .output_ext
 }

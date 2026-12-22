@@ -15,12 +15,12 @@ categories:
 
 ## What this means
 
-`format-resources` lists files to copy next to the output. Quarto applies it for Typst output. It cannot apply it for output that Pandoc builds directly as TeX, or for formats other than Typst. Quarto ignores the listed files and warns you.
+An extension format lists files under `format-resources`. Quarto 2 applies them for Typst output, which copies them next to the generated file for the compile, and for PDF output that Quarto's own LaTeX loop builds, where an extension's `.cls`, `.sty`, and `.bst` files go on the TeX search path. It cannot apply them for PDF output that Pandoc builds (`latex-auto-mk: false`), or for formats such as HTML. Quarto ignores the listed files and warns you.
 
 ## How to fix
 
 - Remove `format-resources` from formats that cannot use it.
-- For Typst output, set it under the Typst format.
+- For PDF output, leave `latex-auto-mk` unset so that Quarto's own LaTeX loop builds the PDF.
 
 ## Related errors
 

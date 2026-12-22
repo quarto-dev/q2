@@ -75,6 +75,7 @@ pub mod lmd;
 pub mod math_method;
 pub mod metadata;
 pub mod metadata_flag;
+pub mod metadata_includes;
 pub mod metadata_layers;
 pub mod output_ext;
 pub mod output_sink;

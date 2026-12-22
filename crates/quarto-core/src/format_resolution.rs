@@ -295,6 +295,7 @@ pub fn resolve_document_format(
         }),
         content,
         None,
+        None,
     );
     select_from_layers(
         early.layers(),
@@ -460,6 +461,7 @@ pub fn resolve_render_scope(
                     path,
                 }),
                 &content,
+                None,
                 None,
             )
         }

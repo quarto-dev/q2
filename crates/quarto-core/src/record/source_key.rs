@@ -182,6 +182,7 @@ pub fn resolve_record_sources(
         }),
         content,
         None,
+        None,
     );
     let include_runtime = matches!(trust, Trust::Override);
     let found = early.get(&RECORD_SOURCES, None, include_runtime);

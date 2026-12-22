@@ -112,7 +112,7 @@ pub fn collect_metadata_layers(inputs: &LayerInputs<'_>) -> Vec<MetadataLayer> {
     }
 
     if let (Some(extensions), Some(target_format)) = (inputs.extensions, inputs.target_format)
-        && let Some((config, ext_dir)) =
+        && let ExtensionFormatLookup::Found(config, ext_dir) =
             extension_format_layer(extensions, target_format, inputs.is_book)
     {
         layers.push(MetadataLayer {
@@ -166,7 +166,9 @@ pub fn collect_metadata_layers(inputs: &LayerInputs<'_>) -> Vec<MetadataLayer> {
         });
     }
 
-    layers
+    // `metadata-files` / `metadata-file` includes become layers of their own, below the layer
+    // that names them (plan 3.2).
+    crate::metadata_includes::expand_includes(layers, project, inputs.runtime)
 }
 
 /// The highest layer that sets the key at `path` (for example
@@ -309,14 +311,20 @@ pub(crate) fn extension_format_layer(
     extensions: &[Extension],
     target_format: &str,
     is_book: bool,
-) -> Option<(ConfigValue, PathBuf)> {
+) -> ExtensionFormatLookup {
     let desc = crate::extension::discover::with_typst_book_default(
         parse_format_descriptor(target_format),
         is_book,
     );
 
-    let ext_name = desc.extension_name.as_deref()?;
-    let ext = find_extension(ext_name, extensions)?;
+    let Some(ext_name) = desc.extension_name.as_deref() else {
+        return ExtensionFormatLookup::NoExtensionNamed;
+    };
+    let Some(ext) = find_extension(ext_name, extensions) else {
+        return ExtensionFormatLookup::NotInstalled {
+            name: ext_name.to_string(),
+        };
+    };
 
     // Quarto 1 (`readExtensionFormat`): `formats[base+modifiers]` if present, else
     // `formats[base]`. The two are never merged, and an `<ext>-<base>` key inside the
@@ -329,7 +337,49 @@ pub(crate) fn extension_format_layer(
         .or_else(|| ext.contributes.formats.get(&desc.base_format))
         .cloned();
 
-    config.map(|cv| (cv, ext.path.clone()))
+    match config {
+        Some(cv) => ExtensionFormatLookup::Found(cv, ext.path.clone()),
+        None => {
+            let mut offered: Vec<String> = ext.contributes.formats.keys().cloned().collect();
+            offered.sort();
+            ExtensionFormatLookup::FormatAbsent {
+                name: ext_name.to_string(),
+                requested: with_modifiers,
+                offered,
+            }
+        }
+    }
+}
+
+/// The outcome of [`extension_format_layer`]: Quarto 1's single lookup, with
+/// the two failure cases kept apart so the merge stage can report them
+/// (plan 2.4: G1 and decision 14).
+#[derive(Debug, Clone)]
+pub(crate) enum ExtensionFormatLookup {
+    /// The target names no extension (`html`, `typst`).
+    NoExtensionNamed,
+    /// The target names an extension that discovery did not return.
+    NotInstalled { name: String },
+    /// The extension is installed but offers neither `formats[base+modifiers]`
+    /// nor `formats[base]`. `offered` is sorted.
+    FormatAbsent {
+        name: String,
+        requested: String,
+        offered: Vec<String>,
+    },
+    /// The extension's format bundle and the extension's directory.
+    Found(ConfigValue, PathBuf),
+}
+
+#[cfg(test)]
+impl ExtensionFormatLookup {
+    /// The bundle and directory, if the lookup found one.
+    pub(crate) fn into_found(self) -> Option<(ConfigValue, PathBuf)> {
+        match self {
+            Self::Found(cv, dir) => Some((cv, dir)),
+            _ => None,
+        }
+    }
 }
 
 /// The layers from extension `contributes.metadata` (bd-ad7i1pc6 Phase 5,

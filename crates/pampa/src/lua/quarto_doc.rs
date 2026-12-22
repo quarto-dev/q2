@@ -469,6 +469,8 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     // `quarto.doc.add_resource(path)` and entries are drained back
     // out via `extract_resources(&lua)` after each filter pass.
     doc.set("_resources", lua.create_table()?)?;
+    // Plan 5.4: files registered with `quarto.doc.add_format_resource(path)`.
+    doc.set("_format_resources", lua.create_table()?)?;
 
     // quarto.doc.is_format(fmt) — alias-based format matching
     let is_format_fn = lua.create_function(|lua, fmt: String| {
@@ -709,6 +711,68 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     let add_resource_fn: mlua::Function = doc.get("add_resource")?;
     doc.set("addResource", add_resource_fn)?;
 
+    // quarto.doc.add_format_resource(path) — plan 5.4.
+    //
+    // Q1 carries the file beside the rendered source. Here the host puts the
+    // file's directory on the TeX search path (plan 5.1's mechanism); other
+    // routes warn (Q-16-17). A relative path resolves against the calling
+    // script, as in Q1 (`resolvePathExt`).
+    doc.set(
+        "add_format_resource",
+        lua.create_function(|lua, path: String| {
+            if path.is_empty() {
+                return Err(mlua::Error::runtime(
+                    "add_format_resource: path must be a non-empty string",
+                ));
+            }
+            let resolved = resolve_dep_path(lua, &path)?;
+            let quarto: Table = lua.globals().get("quarto")?;
+            let doc_table: Table = quarto.get("doc")?;
+            let list: Table = doc_table.get("_format_resources")?;
+            list.set(list.raw_len() + 1, resolved.to_string_lossy().to_string())?;
+            Ok(())
+        })?,
+    )?;
+    let f: mlua::Function = doc.get("add_format_resource")?;
+    doc.set("addFormatResource", f)?;
+
+    // quarto.doc.include_file(location, path) — plan 5.4.
+    //
+    // Reads the file now (relative to the calling script) and records its
+    // contents as a text include at `location`.
+    doc.set(
+        "include_file",
+        lua.create_function(|lua, (location, path): (String, String)| {
+            let loc = match location.as_str() {
+                "in-header" | "before-body" | "after-body" => location.clone(),
+                _ => {
+                    return Err(mlua::Error::runtime(format!(
+                        "include_file: invalid location '{}', must be 'in-header', 'before-body', or 'after-body'",
+                        location
+                    )));
+                }
+            };
+            let resolved = resolve_dep_path(lua, &path)?;
+            let text = std::fs::read_to_string(&resolved).map_err(|e| {
+                mlua::Error::runtime(format!(
+                    "include_file: cannot read '{}': {}",
+                    resolved.display(),
+                    e
+                ))
+            })?;
+            let quarto: Table = lua.globals().get("quarto")?;
+            let doc_table: Table = quarto.get("doc")?;
+            let includes: Table = doc_table.get("_text_includes")?;
+            let entry = lua.create_table()?;
+            entry.set("location", loc)?;
+            entry.set("text", text)?;
+            includes.set(includes.raw_len() + 1, entry)?;
+            Ok(())
+        })?,
+    )?;
+    let f: mlua::Function = doc.get("include_file")?;
+    doc.set("includeFile", f)?;
+
     quarto.set("doc", doc)?;
     Ok(())
 }
@@ -802,6 +866,20 @@ pub fn extract_resources(lua: &Lua) -> Result<Vec<PathBuf>> {
     let mut result = Vec::new();
     for i in 1..=resources.raw_len() {
         let path: String = resources.get(i)?;
+        result.push(PathBuf::from(path));
+    }
+    Ok(result)
+}
+
+/// Paths the filter passed to `quarto.doc.add_format_resource(...)` (plan 5.4), resolved
+/// against the calling script's directory when one was known.
+pub fn extract_format_resources(lua: &Lua) -> Result<Vec<PathBuf>> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let doc: Table = quarto.get("doc")?;
+    let list: Table = doc.get("_format_resources")?;
+    let mut result = Vec::new();
+    for i in 1..=list.raw_len() {
+        let path: String = list.get(i)?;
         result.push(PathBuf::from(path));
     }
     Ok(result)
@@ -1715,6 +1793,78 @@ mod tests {
 
         let includes = extract_text_includes(&lua).unwrap();
         assert_eq!(includes.len(), 1);
+    }
+
+    // =====================================================================
+    // add_format_resource / include_file (plan 5.4)
+    // =====================================================================
+
+    /// Q1 (`init.lua`): `add_format_resource(path)` resolves against the calling script.
+    #[test]
+    fn test_add_format_resource_resolves_against_the_script_directory() {
+        let lua = create_test_lua_with_format("pdf");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(r#"quarto.doc.add_format_resource("res.cls")"#)
+            .exec()
+            .unwrap();
+        assert_eq!(
+            extract_format_resources(&lua).unwrap(),
+            vec![PathBuf::from("/ext").join("res.cls")]
+        );
+        // Not confused with `add_resource`.
+        assert!(extract_resources(&lua).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_add_format_resource_camel_case_alias_and_empty_path() {
+        let lua = create_test_lua_with_format("pdf");
+        push_script_dir(&lua, "/ext").unwrap();
+        lua.load(r#"quarto.doc.addFormatResource("a.sty")"#)
+            .exec()
+            .unwrap();
+        assert_eq!(extract_format_resources(&lua).unwrap().len(), 1);
+        assert!(
+            lua.load(r#"quarto.doc.add_format_resource("")"#)
+                .exec()
+                .is_err()
+        );
+    }
+
+    /// `include_file` reads the file (relative to the script) into a text include.
+    #[test]
+    fn test_include_file_reads_the_file_as_a_text_include() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("h.html"), "<meta name='f'>").unwrap();
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, dir.path().to_str().unwrap()).unwrap();
+        lua.load(r#"quarto.doc.include_file("in-header", "h.html")"#)
+            .exec()
+            .unwrap();
+        lua.load(r#"quarto.doc.includeFile("after-body", "h.html")"#)
+            .exec()
+            .unwrap();
+        let includes = extract_text_includes(&lua).unwrap();
+        assert_eq!(includes.len(), 2);
+        assert_eq!(includes[0].content, "<meta name='f'>");
+        assert_eq!(includes[0].location, IncludeLocation::InHeader);
+        assert_eq!(includes[1].location, IncludeLocation::AfterBody);
+    }
+
+    #[test]
+    fn test_include_file_rejects_bad_location_and_missing_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let lua = create_test_lua_with_format("html");
+        push_script_dir(&lua, dir.path().to_str().unwrap()).unwrap();
+        assert!(
+            lua.load(r#"quarto.doc.include_file("nowhere", "h.html")"#)
+                .exec()
+                .is_err()
+        );
+        let err = lua
+            .load(r#"quarto.doc.include_file("in-header", "missing.html")"#)
+            .exec()
+            .unwrap_err();
+        assert!(err.to_string().contains("missing.html"), "{err}");
     }
 
     // =====================================================================

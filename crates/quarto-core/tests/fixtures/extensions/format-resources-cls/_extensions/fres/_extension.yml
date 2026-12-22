@@ -1,0 +1,8 @@
+title: Format resources class
+version: 1.0.0
+contributes:
+  formats:
+    pdf:
+      documentclass: fresclass
+      format-resources:
+        - fresclass.cls

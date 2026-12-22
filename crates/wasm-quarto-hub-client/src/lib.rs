@@ -887,7 +887,14 @@ pub async fn parse_qmd_to_ast_with_attribution(
     let binaries = BinaryDependencies::new();
 
     let format_str = front_matter_format(content);
-    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
+    let early = quarto_core::early::resolve_discovering(
+        &project,
+        get_runtime(),
+        path,
+        content,
+        &format_str,
+    );
+    let format = match Format::resolve(&format_str, &early) {
         Ok(f) => f,
         Err(e) => {
             return ast_response_to_js(AstResponse {
@@ -2590,7 +2597,14 @@ async fn render_single_doc_to_response(
             detected
         }
     };
-    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
+    let early = quarto_core::early::resolve_discovering(
+        project,
+        runtime_arc.as_ref(),
+        path,
+        content_str,
+        &format_str,
+    );
+    let format = match Format::resolve(&format_str, &early) {
         Ok(f) => f,
         Err(e) => return error_response(e.to_string()),
     };
@@ -2792,7 +2806,14 @@ async fn render_project_active_page_to_response(
     } else {
         detected
     };
-    let format = match Format::resolve(&format_str, &quarto_core::early::EarlySettings::default()) {
+    let early = quarto_core::early::resolve_discovering(
+        &project,
+        runtime_arc.as_ref(),
+        active_path,
+        content_str,
+        &format_str,
+    );
+    let format = match Format::resolve(&format_str, &early) {
         Ok(f) => f,
         Err(e) => return error_response(e.to_string()),
     };
