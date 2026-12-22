@@ -154,7 +154,7 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
 
 **Format for entries:** List items must be shaped exactly as `` - `<path/from/repo/root>` — description `` (backtick immediately after `- `) so the `cargo xtask lint` rule `vendored-pandoc-filters` can verify the path exists. The rule checks that every path listed here actually exists on disk.
 
-- `resources/pandoc-filters/filters/main.lua` — patched four times, independently.
+- `resources/pandoc-filters/filters/main.lua` — patched five times, independently.
   (0) bd-2uva9urq: the `pre-shortcodes-filter` entry's flag is changed from
   `has_shortcodes` to `q2_lua_shortcodes_disabled` (never set), marked
   `QUARTO2-PATCH`. The `shortcodes_filter()` call stays, since
@@ -175,6 +175,15 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   (c1800b927; not in any tag through the v1.11.6 pin): the
   `post-render-docx-fixups` entry after `post-render-latex-fixups`, marked
   `QUARTO-PATCH`. Drop on a re-vendor to a tag that contains #15077.
+  (4) GH #1650 (bd-xhf16265; ours, no upstream PR — marked
+  `QUARTO2-PATCH`): the `post-finalize` entry point's own filter gets a
+  docx-only `Meta` handler that removes the metadata keys q2 and these
+  filters set for their own use (`biblio-config`, `format`,
+  `header-includes`, `include-after`, `include-before`, `labels`,
+  `listing-item`, `pagetitle`, `quarto`, `quarto-template-params`,
+  `rendered`), so Pandoc's docx writer doesn't write them as custom
+  document properties. User filters injected at `post-finalize` run before
+  it. Test: `crates/quarto-core/tests/integration/docx_custom_properties.rs`.
 - `resources/pandoc-filters/filters/quarto-post/docx.lua` — patched (backport
   of upstream PR quarto-dev/quarto-cli#15077, c1800b927, marked
   `QUARTO-PATCH`; bd-ykjwiqcc). Appends `render_docx_fixups()`, which folds
