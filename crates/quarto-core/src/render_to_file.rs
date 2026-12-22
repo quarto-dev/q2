@@ -715,7 +715,8 @@ pub(crate) fn finalize_rendered_output(
     // Construct it from the resolver's declared output roots so
     // any escape (e.g. an absolute artifact path that bypassed
     // `scope_root.join`) is refused before the disk is touched.
-    let mut sink = OutputSink::new(resolver.allowed_output_roots());
+    let mut sink = OutputSink::new(resolver.allowed_output_roots())
+        .with_copy_ledger(ctx.project.copy_ledger.clone());
 
     // Phase 5: enqueue Page-scoped artifacts at their per-doc
     // locations. Project-scoped artifacts are drained out of the
