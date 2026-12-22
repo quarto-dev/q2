@@ -1,0 +1,7 @@
+---
+title: Blog
+listing:
+  type: default
+  contents: posts/*.qmd
+  fields: [date, title, description]
+---

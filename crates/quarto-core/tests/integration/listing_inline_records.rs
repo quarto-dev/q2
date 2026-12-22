@@ -88,13 +88,20 @@ fn html_for(outputs: &[RenderToFileResult], relative_output: &str) -> String {
     read(&out.output_path)
 }
 
-/// Titles of the listing items in a rendered page, in DOM order.
+/// Titles of the listing items in a rendered page, in DOM order. A linked
+/// default title is `<h3 class="… listing-title"><a …>Title</a></h3>`, so a
+/// link right after the marker is skipped.
 fn listing_titles(html: &str) -> Vec<String> {
     let mut titles = Vec::new();
     let marker = "listing-title\">";
     let mut rest = html;
     while let Some(i) = rest.find(marker) {
         rest = &rest[i + marker.len()..];
+        if rest.starts_with("<a ")
+            && let Some(end) = rest.find('>')
+        {
+            rest = &rest[end + 1..];
+        }
         if let Some(end) = rest.find('<') {
             titles.push(rest[..end].to_string());
         }
@@ -175,7 +182,7 @@ fn mixed_record_and_glob_keep_declared_order() {
 /// custom doctemplate reading them flat.
 ///
 /// Note `listing_titles` scans for the literal `listing-title">`, which
-/// matches an unlinked heading only because `class` is the last attribute
+/// matches a heading only because `class` is the last attribute
 /// the HTML writer emits (`pampa/src/writers/html.rs:505-532` orders
 /// `id`, `class`, then key-value attrs). If a heading ever gains a kv
 /// attribute this returns `[]` and the assertion below fails opaquely —
@@ -196,8 +203,8 @@ fn link_only_records_render_unlinked_cards_and_custom_template_reads_flat_keys()
     let host = html_for(&outputs, "index.html");
     assert_eq!(listing_titles(&host), vec!["Get started"]);
     assert!(
-        !host.contains("no-external listing-title"),
-        "an unlinked title must not render as the anchor form: {host}"
+        !host.contains("listing-title\"><a "),
+        "a title without a `path:` must not contain a link: {host}"
     );
     assert!(
         host.contains("href=\"https://positron.posit.co/rstudio-rosetta-stone.html\""),

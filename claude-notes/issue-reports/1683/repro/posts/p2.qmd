@@ -1,0 +1,6 @@
+---
+title: "A *styled* title with `code` and C#"
+date: 2018-09-20
+---
+
+Another first paragraph.

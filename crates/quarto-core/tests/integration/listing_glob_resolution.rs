@@ -101,13 +101,20 @@ fn html_for(outputs: &[RenderToFileResult], relative_output: &str) -> String {
     read(&out.output_path)
 }
 
-/// Titles of the listing items in a rendered page, in DOM order.
+/// Titles of the listing items in a rendered page, in DOM order. A linked
+/// default title is `<h3 class="… listing-title"><a …>Title</a></h3>`, so a
+/// link right after the marker is skipped.
 fn listing_titles(html: &str) -> Vec<String> {
     let mut titles = Vec::new();
     let marker = "listing-title\">";
     let mut rest = html;
     while let Some(i) = rest.find(marker) {
         rest = &rest[i + marker.len()..];
+        if rest.starts_with("<a ")
+            && let Some(end) = rest.find('>')
+        {
+            rest = &rest[end + 1..];
+        }
         if let Some(end) = rest.find('<') {
             titles.push(rest[..end].to_string());
         }

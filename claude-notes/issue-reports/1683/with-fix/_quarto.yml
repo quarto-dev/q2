@@ -1,0 +1,3 @@
+quarto-required: "^2"   # remove this line to render with Quarto 1
+project:
+  type: website
