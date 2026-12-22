@@ -13,7 +13,7 @@
 //! navigation chrome — exactly the content a reader searches for, and
 //! nothing else. The record goes into the artifact store as a
 //! path-less, Project-scoped artifact (see `project::search::capture`
-//! for the record and the key); `write_search_index` consumes it in
+//! for the record and the key); `plan_search_index` consumes it in
 //! `WebsiteProjectType::post_resources`.
 //!
 //! Native-only: the index is a whole-site post-render product, and the

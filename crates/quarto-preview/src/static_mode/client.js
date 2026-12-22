@@ -172,6 +172,14 @@
     }
   });
 
+  // The website search index was replaced on disk. The page's search
+  // script (quarto-search.js) listens for this and drops the Pagefind
+  // instance it loaded from the old index. A page without search
+  // ignores it.
+  source.addEventListener("search-index", function () {
+    window.dispatchEvent(new CustomEvent("quarto:search-index-changed"));
+  });
+
   source.addEventListener("reload", function (e) {
     var d = parse(e);
     // A root-relative output path such as /posts/foo.html: re-anchor it

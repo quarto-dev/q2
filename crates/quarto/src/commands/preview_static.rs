@@ -18,6 +18,18 @@
 //! success, `reload` — with the changed page as the navigation target
 //! when exactly one input changed and `--no-navigate` is not set.
 //!
+//! Start-up is ordered for the time to the first page, not for the time
+//! to the whole project (plan
+//! `claude-notes/plans/2026-12-22-preview-static-first-page-latency.md`).
+//! The port opens before anything renders, and the host is told to send
+//! the browser at once ([`SessionEvent::Listening`]); requests wait at
+//! the server's [`SiteGate`]. In a project, the first render is of the
+//! one page the browser is about to ask for ([`FirstPage`]); the gate
+//! opens on it ([`SessionEvent::Ready`]) and the whole project renders
+//! behind it, as the first pass of the loop below. While that render
+//! runs, a request for a file that does not exist yet waits for it. The
+//! search index follows all of it ([`search_indexer`]).
+//!
 //! Code execution is lazy (plan § Lazy code execution): every render
 //! runs with `ExecutionPolicy::Only(executed)`, the set of pages the
 //! user has viewed. The server reports each page view; the first view
@@ -50,17 +62,23 @@ use quarto_preview::config::{
 };
 use quarto_preview::render_flags::native_runtime_for;
 use quarto_preview::static_mode::{
-    ADVERT_VERSION, Action, ContentTracker, PAGE_PATH, PageAnswer, PageLookup, PageRequest,
-    PageStatus, ReloadEvent, ReloadHub, SessionAdvert, StaticServerConfig, WatchContext,
-    build_router, classify, encode_path, is_config_like, is_input_extension, serve,
+    ADVERT_VERSION, Action, ContentTracker, OPEN_PATH, PAGE_PATH, PageAnswer, PageLookup,
+    PageRequest, PageStatus, ReloadEvent, ReloadHub, ServedSite, SessionAdvert, SiteGate,
+    StaticServerConfig, WatchContext, build_router, classify, encode_path, is_config_like,
+    is_input_extension, serve,
 };
 use quarto_system_runtime::SystemRuntime;
 use tracing::{debug, info, warn};
 
+mod search_indexer;
+
+use search_indexer::SearchIndexer;
+
 use super::preview::spawn_browser_open_when_ready;
 use super::render::{
-    RenderAbort, RenderArgs, RenderReport, RenderTarget, classify_inputs, exit_with_abort,
-    find_project_root_upward, present_report, render_once, resolve_format, strip_ansi_escapes,
+    FirstPage, RenderAbort, RenderArgs, RenderReport, RenderTarget, classify_inputs,
+    exit_with_abort, find_project_root_upward, present_report, render_once, resolve_format,
+    strip_ansi_escapes,
 };
 
 /// Concrete shape passed through from clap (`Commands::Preview` with
@@ -244,9 +262,9 @@ pub fn execute(args: StaticArgs) -> Result<()> {
     runtime.block_on(run_cli(args))
 }
 
-/// The terminal host of a session: OS signals stop it, its ready event
-/// prints the banner and opens the browser, and a boot-render abort
-/// exits the way `q2 render` does.
+/// The terminal host of a session: OS signals stop it, its listening
+/// event opens the browser, its ready event prints the banner, and a
+/// boot-render abort exits the way `q2 render` does.
 async fn run_cli(args: StaticArgs) -> Result<()> {
     // Installed before anything renders or binds, so a signal that
     // arrives the instant a client can connect is caught rather than
@@ -254,18 +272,22 @@ async fn run_cli(args: StaticArgs) -> Result<()> {
     // render it ends the session (`run_session` races the two).
     let mut shutdown = ShutdownSignal::install()?;
     let browser = args.browser.clone();
-    let sink: EventSink = Arc::new(move |event| {
-        if let SessionEvent::Ready(ready) = event {
-            print_banner(&ready);
-            if ready.open_browser {
+    let sink: EventSink = Arc::new(move |event| match event {
+        // The browser is sent on its way before the first render: its
+        // start-up overlaps the render, and the page it asks for waits
+        // at the server until there is one.
+        SessionEvent::Listening(listening) => {
+            if listening.open_browser {
                 spawn_browser_open_when_ready(
-                    ready.host.clone(),
-                    ready.port,
-                    ready.url.clone(),
+                    listening.host,
+                    listening.port,
+                    listening.url,
                     browser.clone(),
                 );
             }
         }
+        SessionEvent::Ready(ready) => print_banner(&ready),
+        SessionEvent::Render(_) => {}
     });
     let stop = async move {
         shutdown.wait().await;
@@ -300,10 +322,28 @@ fn print_banner(ready: &SessionReady) {
 /// preview launcher; plan `2026-11-17-q2-vscode-extension.md` D-E).
 #[derive(Debug, Clone)]
 pub(crate) enum SessionEvent {
-    /// The boot render finished and the server is listening.
+    /// The port is open and the first render is about to start. Nothing
+    /// can be served yet: a request waits for [`Self::Ready`].
+    Listening(SessionListening),
+    /// The session serves pages: the first render finished. In a project
+    /// that may be the render of one page, with the rest of the project
+    /// still rendering; a request for a page of the rest waits for it.
     Ready(SessionReady),
     /// What the render loop also sends the browser over SSE.
     Render(ReloadEvent),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SessionListening {
+    pub host: String,
+    pub port: u16,
+    /// Where to send a browser now, before anyone knows which file the
+    /// requested page renders to: the server answers it, once it does
+    /// know, with a redirect to that page.
+    pub url: String,
+    /// Whether the flags and `_quarto.yml` ask for a browser tab. The
+    /// session never opens one itself.
+    pub open_browser: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -317,10 +357,8 @@ pub(crate) struct SessionReady {
     /// The project (or document) root the session serves.
     pub input: PathBuf,
     pub watching: bool,
-    /// Whether the flags and `_quarto.yml` ask for a browser tab. The
-    /// session never opens one itself.
-    pub open_browser: bool,
-    /// Every page of the latest successful render.
+    /// Every page rendered so far. Shared with the session, which adds
+    /// to it: at [`SessionEvent::Ready`] it may hold one page.
     pub pages: PageIndex,
     /// Asks the session which page a source file is, rendering it first
     /// when asked to (bd-0eu69rf6). The HTTP route holds a clone.
@@ -372,10 +410,16 @@ enum RenderOutcome {
 }
 
 /// Run `render_once` on a blocking thread, presenting to the terminal
-/// exactly as `q2 render` does.
+/// exactly as `q2 render` does. A [`FirstPage`] render that rendered its
+/// one page is not presented: the render of the whole project follows
+/// it and reports that page again, with everything else.
 async fn render_blocking(args: RenderArgs) -> RenderOutcome {
     let join = tokio::task::spawn_blocking(move || {
-        render_once(&args, &mut |report| present_report(report, &args))
+        render_once(&args, &mut |report| {
+            if !is_first_page_render(&args, report) {
+                present_report(report, &args);
+            }
+        })
     });
     match join.await {
         Ok(Ok(report)) => RenderOutcome::Report(Box::new(report)),
@@ -391,6 +435,95 @@ async fn render_blocking(args: RenderArgs) -> RenderOutcome {
             };
             RenderOutcome::Panicked(message)
         }
+    }
+}
+
+/// Whether `report` is of a [`FirstPage`] render that chose one page
+/// (and not the whole project, which it falls back to).
+fn is_first_page_render(args: &RenderArgs, report: &RenderReport) -> bool {
+    args.first_page.is_some() && matches!(report.target, RenderTarget::Subset { .. })
+}
+
+/// The page a [`FirstPage`] render wrote, if it wrote it.
+fn first_page_output(args: &RenderArgs, report: &RenderReport) -> Option<PathBuf> {
+    if !is_first_page_render(args, report) {
+        return None;
+    }
+    let RenderTarget::Subset { targets, .. } = &report.target else {
+        return None;
+    };
+    targets.first().and_then(|page| output_of(report, page))
+}
+
+/// Pages shown while the rest of the project was still rendering, with
+/// the bytes each had when it was first shown. That render rewrites
+/// every page; the browser is told to reload only if one it showed came
+/// out different (a stale page of an earlier session, say). The page
+/// rendered first comes out the same, so the usual session has no
+/// reload at all.
+#[derive(Default)]
+struct SettleViews {
+    outputs: BTreeSet<PathBuf>,
+    shown: ContentTracker,
+}
+
+impl SettleViews {
+    fn note(&mut self, output: &Path) {
+        if self.outputs.insert(output.to_path_buf()) {
+            self.shown.seed([output.to_path_buf()]);
+        }
+    }
+
+    fn outputs(&self) -> impl Iterator<Item = &PathBuf> {
+        self.outputs.iter()
+    }
+
+    /// Whether a noted page's bytes differ now from when it was noted.
+    fn any_changed(&mut self) -> bool {
+        self.outputs.iter().any(|output| self.shown.changed(output))
+    }
+}
+
+/// The server, from the moment the port opens. Every way out of the
+/// session goes through [`Self::signal`], by [`Self::shut_down`] or by
+/// drop: a request waiting at the gate is released, the SSE streams end,
+/// and the server stops. Without it a session that ended early would
+/// leave its port open in a host that lives on (`q2 lsp`).
+struct Serving {
+    gate: SiteGate,
+    hub: ReloadHub,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    server: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+}
+
+impl Serving {
+    fn signal(&mut self) {
+        self.gate.close();
+        self.hub.shutdown();
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+
+    /// Stop serving and wait, within reason, for the server to finish
+    /// the responses it owes.
+    async fn shut_down(mut self) {
+        self.signal();
+        let Some(server) = self.server.take() else {
+            return;
+        };
+        match tokio::time::timeout(Duration::from_secs(5), server).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(e))) => warn!(error = %e, "server error during shutdown"),
+            Ok(Err(e)) => warn!(error = %e, "server task failed"),
+            Err(_) => warn!("server did not finish shutting down within 5s; exiting anyway"),
+        }
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.signal();
     }
 }
 
@@ -681,6 +814,33 @@ fn lookup_step(path: &Path, may_render: bool, pages: &PageIndex, last: &LastRend
     LookupStep::Render(action)
 }
 
+/// Answer `request` from what is rendered, or hand back the action that
+/// renders its page; the reply then waits in `waiters` for the render
+/// that runs it.
+fn answer_lookup(
+    request: PageRequest,
+    watching: bool,
+    pages: &PageIndex,
+    last: &LastRender,
+    waiters: &mut LookupWaiters,
+) -> Option<Action> {
+    // Canonical, to match the index and the watch context; a path that
+    // does not resolve is not a file of ours.
+    let path =
+        quarto_system_runtime::canonicalize(&request.path).unwrap_or_else(|_| request.path.clone());
+    match lookup_step(&path, request.wait && watching, pages, last) {
+        LookupStep::Answer(answer) => {
+            let _ = request.reply.send(answer);
+            None
+        }
+        LookupStep::Render(action) => {
+            info!(page = %path.display(), "rendering a page a lookup asked for");
+            waiters.pending.push((path, request.reply));
+            Some(action)
+        }
+    }
+}
+
 /// Lookups waiting for a render: those whose action is in `pending`, and
 /// those whose action is the render in flight. A lookup only rides on a
 /// render that *started* after it arrived, so the render it is answered
@@ -713,8 +873,28 @@ impl LookupWaiters {
     }
 }
 
-/// Run one static-preview session until `stop` resolves: boot render,
-/// serve, watch and re-render. Host-agnostic: it writes nothing to
+/// Record one of the session's latencies as a [`perf_steps`] step, and
+/// print it at once under `QUARTO_PERF_STATS=1`: a preview ends with
+/// Ctrl-C, so there is no end-of-command moment to print it at.
+///
+/// [`perf_steps`]: quarto_core::project::perf_steps
+fn record_latency(step: &'static str, label: &str, since: std::time::Instant) {
+    record_latency_value(step, label, since.elapsed());
+}
+
+fn record_latency_value(step: &'static str, label: &str, elapsed: Duration) {
+    quarto_core::project::perf_steps::record_step(
+        step,
+        u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX),
+    );
+    if std::env::var_os("QUARTO_PERF_STATS").is_some_and(|v| v == "1") {
+        eprintln!("perf.preview {label}={}", elapsed.as_millis());
+    }
+}
+
+/// Run one static-preview session until `stop` resolves: listen, render
+/// the first page, serve, render the rest, watch and re-render (the
+/// module docs have the order and why). Host-agnostic: it writes nothing to
 /// stdout, never exits the process and installs no signal handlers;
 /// everything a host needs arrives through `sink`.
 pub(crate) async fn run_session(
@@ -723,6 +903,10 @@ pub(crate) async fn run_session(
     stop: impl std::future::Future<Output = ()>,
 ) -> std::result::Result<(), SessionError> {
     let mut stop = std::pin::pin!(stop);
+    // Time to ready and to the first page are measured from here: what
+    // the user waits through after typing the command, less process
+    // start-up.
+    let session_start = std::time::Instant::now();
     let raw = args
         .path
         .clone()
@@ -730,7 +914,14 @@ pub(crate) async fn run_session(
     let path = quarto_system_runtime::canonicalize(&raw)
         .with_context(|| format!("resolving {}", raw.display()))?;
 
-    let base_args = args.base_render_args();
+    // Pages are served before the website search index is built: every
+    // render leaves its search job with the indexer, which runs it
+    // behind the session (bd-static-first-page-rgtdljr8).
+    let mut indexer = SearchIndexer::new();
+    let base_args = RenderArgs {
+        deferred_search: Some(indexer.slot()),
+        ..args.base_render_args()
+    };
     let full_input = session_root(&path, &args.profile);
 
     // The resolved format decides whether this can be served, before any
@@ -784,69 +975,11 @@ pub(crate) async fn run_session(
     // Pages the user has viewed; the only ones that execute code.
     let mut executed: BTreeSet<PathBuf> = BTreeSet::new();
 
-    // ── Boot render ────────────────────────────────────────────────
-    let boot_args = render_args_for(
-        &Action::Full,
-        &full_input,
-        &base_args,
-        false,
-        policy_for(&executed, engine_off),
-    );
-    let outcome = tokio::select! {
-        outcome = render_blocking(boot_args.clone()) => outcome,
-        // Stopped mid-boot: the render thread finishes on its own; its
-        // output is left as is.
-        () = &mut stop => return Ok(()),
-    };
-    let report = match outcome {
-        RenderOutcome::Report(report) => *report,
-        RenderOutcome::Abort(abort) => {
-            return Err(SessionError::BootAbort {
-                abort,
-                args: boot_args,
-            });
-        }
-        RenderOutcome::Panicked(message) => {
-            return Err(anyhow::anyhow!("render panicked: {message}").into());
-        }
-    };
-    if report.exit_nonzero {
-        // Per-page failures are not fatal: the pages that rendered are
-        // served and the browser panel shows the diagnostics (plan
-        // § Error handling matrix, Q5).
-        warn!("the initial render reported errors; serving what rendered");
-    }
-
-    // ── Watcher and signals, before anyone can connect ─────────────
-    // Order matters: the port opens last. A client that connects the
-    // moment the port is up may edit a file at once, and macOS FSEvents
-    // only reports changes made after the stream exists; likewise a
-    // Ctrl-C right after connecting must find its handler installed.
-    let mut watcher = if watching {
-        Some(start_watcher(&report, &args.profile)?)
-    } else {
-        None
-    };
-    // Events are not edits: a render reading a file raises one on Linux
-    // (`notify` subscribes to inotify OPEN), and editors touch files
-    // without changing them. Seed with what the boot render read so its
-    // own reads never trigger the first re-render. Seeding is part of
-    // the before-anyone-can-connect setup: an edit that lands before
-    // the seed would become the baseline, and its event would then
-    // compare equal and be dropped (bd-tp0yym04).
-    let mut tracker = ContentTracker::default();
-    tracker.seed(
-        report
-            .inputs
-            .iter()
-            .chain(report.config_sources.iter())
-            .cloned(),
-    );
-
-    // ── Server ─────────────────────────────────────────────────────
-    // Bind first, print second: the listener is ours, so there is no
+    // ── Server, before anything renders ────────────────────────────
+    // Bind first, announce second: the listener is ours, so there is no
     // probe-then-rebind gap for another process to slip into (the
     // hub-mode preview has to probe because the hub binds internally).
+    // Nothing is served until the gate opens, below.
     let requested_port = args.port.or(defaults.port).unwrap_or(0);
     let listener = match tokio::net::TcpListener::bind((host.as_str(), requested_port)).await {
         Ok(listener) => listener,
@@ -867,7 +1000,145 @@ pub(crate) async fn run_session(
         .local_addr()
         .context("local_addr of the bound listener")?
         .port();
-    // Where the browser opens: the requested page's output when a file
+    let hub = ReloadHub::new();
+    let gate = SiteGate::new();
+    let pages = PageIndex::default();
+    let (page_tx, mut page_rx) = tokio::sync::mpsc::channel::<PathBuf>(64);
+    let (lookup_tx, mut lookup_rx) = tokio::sync::mpsc::channel::<PageRequest>(64);
+    let page_lookup = PageLookup::new(lookup_tx);
+    let router = build_router(
+        StaticServerConfig {
+            // The gate supplies both, once the first render reports.
+            root: PathBuf::new(),
+            default_file: None,
+            page_requests: Some(page_tx),
+            pdfjs: quarto_preview::embedded_pdfjs_tree(),
+            page_lookup: Some(page_lookup.clone()),
+            search_gate: Some(indexer.gate()),
+            site_gate: Some(gate.clone()),
+        },
+        hub.clone(),
+    );
+    let (stop_server_tx, stop_server_rx) = tokio::sync::oneshot::channel::<()>();
+    let serving = Serving {
+        gate: gate.clone(),
+        hub: hub.clone(),
+        stop: Some(stop_server_tx),
+        server: Some(tokio::spawn(serve(router, listener, async move {
+            let _ = stop_server_rx.await;
+        }))),
+    };
+    record_latency("preview.listening", "listening_ms", session_start);
+    info!(%host, port, "q2 preview --static is listening; rendering the first page");
+    sink(SessionEvent::Listening(SessionListening {
+        host: host.clone(),
+        port,
+        url: format!("http://{host}:{port}{OPEN_PATH}"),
+        open_browser,
+    }));
+
+    // ── First render ───────────────────────────────────────────────
+    // Of a project: the one page the browser is about to ask for, when
+    // the render finds one worth rendering alone (`FirstPage`); the rest
+    // of the project then renders behind it, as the loop's first pass.
+    // Otherwise, and for a single document: everything.
+    let mut boot_args = RenderArgs {
+        first_page: Some(FirstPage {
+            requested: path.is_file().then(|| path.clone()),
+        }),
+        ..render_args_for(
+            &Action::Full,
+            &full_input,
+            &base_args,
+            false,
+            policy_for(&executed, engine_off),
+        )
+    };
+    let (report, first_page) = loop {
+        let outcome = tokio::select! {
+            outcome = render_blocking(boot_args.clone()) => outcome,
+            // Stopped mid-boot: the render thread finishes on its own; its
+            // output is left as is.
+            () = &mut stop => return Ok(()),
+        };
+        let report = match outcome {
+            RenderOutcome::Report(report) => *report,
+            RenderOutcome::Abort(abort) => {
+                // A browser tab opened ahead of this render is waiting
+                // at the gate: it is told why no page is coming.
+                gate.fail(strip_ansi_escapes(
+                    &abort.user_message(&quarto_error_reporting::TextRenderOptions::plain()),
+                ));
+                serving.shut_down().await;
+                return Err(SessionError::BootAbort {
+                    abort,
+                    args: boot_args,
+                });
+            }
+            RenderOutcome::Panicked(message) => {
+                return Err(anyhow::anyhow!("render panicked: {message}").into());
+            }
+        };
+        let first_page = first_page_output(&boot_args, &report);
+        if first_page.is_none() && is_first_page_render(&boot_args, &report) {
+            // The one page did not render. There is nothing to show
+            // ahead of the project, and the whole render says why.
+            debug!("the first page did not render; rendering the whole project");
+            boot_args.first_page = None;
+            continue;
+        }
+        break (report, first_page);
+    };
+    // `Some`: one page is rendered and the rest of the project is not.
+    let mut settle = first_page.as_ref().map(|page| {
+        // The page the browser opens on is shown, as far as what
+        // follows is concerned, before it loads. Nothing is rendering,
+        // so these are the bytes it will get.
+        let mut views = SettleViews::default();
+        views.note(page);
+        views
+    });
+    // A first-page render leaves the search index to the render of the
+    // whole project that follows it.
+    if settle.is_none() {
+        indexer.after_render(true);
+        if report.exit_nonzero {
+            // Per-page failures are not fatal: the pages that rendered are
+            // served and the browser panel shows the diagnostics (plan
+            // § Error handling matrix, Q5).
+            warn!("the initial render reported errors; serving what rendered");
+        }
+    }
+
+    // ── Watcher and signals, before anything is served ─────────────
+    // Order matters: the gate opens last. A client that gets a page may
+    // edit a file at once, and macOS FSEvents only reports changes made
+    // after the stream exists; likewise a Ctrl-C right after connecting
+    // must find its handler installed.
+    let mut watcher = if watching {
+        Some(start_watcher(&report, &args.profile)?)
+    } else {
+        None
+    };
+    // Events are not edits: a render reading a file raises one on Linux
+    // (`notify` subscribes to inotify OPEN), and editors touch files
+    // without changing them. Seed with every input of the project (the
+    // report lists them all, whatever it rendered) so that no render's
+    // own reads trigger a re-render. Seeding is part of the
+    // before-anything-is-served setup: an edit that lands before the
+    // seed would become the baseline, and its event would then compare
+    // equal and be dropped (bd-tp0yym04).
+    let mut tracker = ContentTracker::default();
+    tracker.seed(
+        report
+            .inputs
+            .iter()
+            .chain(report.config_sources.iter())
+            .cloned(),
+    );
+
+    // ── Open the gate ──────────────────────────────────────────────
+    // Where the browser lands: the requested page's output when a file
     // was named, else the root (which serves index.html or, failing
     // that, redirects to the first rendered page).
     let requested_page = if path.is_file() {
@@ -879,36 +1150,17 @@ pub(crate) async fn run_session(
         .outputs()
         .first()
         .and_then(|(_, o)| output_rel(&report.output_dir, o));
-    let default_file = requested_page.clone().or(first_output);
-    let hub = ReloadHub::new();
+    let landing_page = requested_page.clone().filter(|p| p != "index.html");
     record_failure(&hub, &report);
-    let pages = PageIndex::default();
     pages.update(&report);
-    let (page_tx, mut page_rx) = tokio::sync::mpsc::channel::<PathBuf>(64);
-    let (lookup_tx, mut lookup_rx) = tokio::sync::mpsc::channel::<PageRequest>(64);
-    let page_lookup = PageLookup::new(lookup_tx);
-    let router = build_router(
-        StaticServerConfig {
-            root: report.output_dir.clone(),
-            default_file,
-            page_requests: Some(page_tx),
-            pdfjs: quarto_preview::embedded_pdfjs_tree(),
-            page_lookup: Some(page_lookup.clone()),
-        },
-        hub.clone(),
-    );
     let url = format!(
         "http://{host}:{port}/{}",
-        requested_page
-            .as_deref()
-            .filter(|p| *p != "index.html")
-            .map(encode_path)
-            .unwrap_or_default()
+        landing_page.as_deref().map(encode_path).unwrap_or_default()
     );
     info!(%url, "starting q2 preview --static server");
     // The render loop's browser events, for the host too. Subscribed
-    // before the first render can start; ends when the hub's last sender
-    // drops at shutdown.
+    // before the first render of the loop can start; ends when the hub's
+    // last sender drops at shutdown.
     let mut render_events = hub.subscribe();
     // Tell tools that hold a source file and no LSP connection where this
     // session is (bd-0eu69rf6). A project that cannot be written to only
@@ -936,6 +1188,15 @@ pub(crate) async fn run_session(
             }
         }
     });
+    gate.serve(
+        ServedSite {
+            root: report.output_dir.clone(),
+            requested_page: landing_page,
+            default_file: requested_page.clone().or(first_output),
+        },
+        settle.is_some(),
+    );
+    record_latency("preview.ready", "ready_ms", session_start);
     sink(SessionEvent::Ready(SessionReady {
         url: url.clone(),
         host: host.clone(),
@@ -944,14 +1205,8 @@ pub(crate) async fn run_session(
         project_dir: report.project_dir.clone(),
         input: full_input.clone(),
         watching,
-        open_browser,
         pages: pages.clone(),
         page_lookup,
-    }));
-
-    let (stop_server_tx, stop_server_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(serve(router, listener, async move {
-        let _ = stop_server_rx.await;
     }));
 
     // ── Loop ───────────────────────────────────────────────────────
@@ -960,11 +1215,37 @@ pub(crate) async fn run_session(
     let mut in_flight: Option<Action> = None;
     let (done_tx, mut done_rx) = tokio::sync::mpsc::channel::<(Action, RenderOutcome)>(1);
     let mut waiters = LookupWaiters::default();
+    let mut first_page_seen = false;
+    // Lookups that arrived while the rest of the project was rendering:
+    // answered once it has, from the whole project.
+    let mut settle_lookups: Vec<PageRequest> = Vec::new();
 
+    if settle.is_some() {
+        // The rest of the project, behind the page that is being
+        // served. Not announced to the browser as a re-render: it is
+        // the end of start-up, and the page on show does not change.
+        info!("rendering the rest of the project");
+        in_flight = Some(Action::Full);
+        let args = render_args_for(
+            &Action::Full,
+            &full_input,
+            &base_args,
+            last.consolidating_book,
+            policy_for(&executed, engine_off),
+        );
+        let done_tx = done_tx.clone();
+        tokio::spawn(async move {
+            let outcome = render_blocking(args).await;
+            let _ = done_tx.send((Action::Full, outcome)).await;
+        });
+    }
     // The page the browser opens on counts as viewed before it loads:
     // when it has code, its execution starts now, and the browser
     // either gets the executed page or an inert one plus a reload.
-    if !engine_off
+    // (With the project still rendering, that waits for it: see the
+    // end of that render, below.)
+    if settle.is_none()
+        && !engine_off
         && let Some(page) = &requested_page
         && let Some(input) = last.input_for_output(&report.output_dir.join(page))
         && last.unexecuted.contains(&input)
@@ -989,6 +1270,13 @@ pub(crate) async fn run_session(
         tokio::select! {
             () = &mut stop => break,
             Some(output) = page_rx.recv() => {
+                if !first_page_seen {
+                    first_page_seen = true;
+                    record_latency("preview.first_page", "first_page_ms", session_start);
+                }
+                if let Some(views) = &mut settle {
+                    views.note(&output);
+                }
                 // First view of a page the last render left inert: it
                 // joins the executed set and re-renders. Anything else
                 // (no code, already executed, unknown output) is free.
@@ -1059,33 +1347,34 @@ pub(crate) async fn run_session(
                 }
             }
             Some(request) = lookup_rx.recv() => {
-                // Canonical, to match the index and the watch context; a
-                // path that does not resolve is not a file of ours.
-                let path = quarto_system_runtime::canonicalize(&request.path)
-                    .unwrap_or_else(|_| request.path.clone());
-                match lookup_step(&path, request.wait && watching, &pages, &last) {
-                    LookupStep::Answer(answer) => {
-                        let _ = request.reply.send(answer);
-                    }
-                    LookupStep::Render(action) => {
-                        info!(page = %path.display(), "rendering a page a lookup asked for");
-                        waiters.pending.push((path, request.reply));
-                        pending = std::mem::replace(&mut pending, Action::Ignore).merge(action);
-                        if in_flight.is_none() {
-                            start_render(
-                                &mut pending,
-                                &mut in_flight,
-                                &full_input,
-                                &base_args,
-                                last.consolidating_book,
-                                policy_for(&executed, engine_off),
-                                &hub,
-                                &done_tx,
-                            );
-                            waiters.started();
-                        }
+                if settle.is_some() {
+                    // One page is rendered; which pages the project has
+                    // is known when the rest is.
+                    settle_lookups.push(request);
+                    continue;
+                }
+                if let Some(action) = answer_lookup(request, watching, &pages, &last, &mut waiters) {
+                    pending = std::mem::replace(&mut pending, Action::Ignore).merge(action);
+                    if in_flight.is_none() {
+                        start_render(
+                            &mut pending,
+                            &mut in_flight,
+                            &full_input,
+                            &base_args,
+                            last.consolidating_book,
+                            policy_for(&executed, engine_off),
+                            &hub,
+                            &done_tx,
+                        );
+                        waiters.started();
                     }
                 }
+            }
+            ok = indexer.job_ended() => {
+                if ok {
+                    hub.send(ReloadEvent::SearchIndex);
+                }
+                indexer.after_job(ok);
             }
             Some((ran, outcome)) = done_rx.recv() => {
                 in_flight = None;
@@ -1093,8 +1382,85 @@ pub(crate) async fn run_session(
                     RenderOutcome::Report(report) => report.exit_nonzero,
                     RenderOutcome::Abort(_) | RenderOutcome::Panicked(_) => true,
                 };
-                finish_render(&ran, outcome, navigate, &hub, &pages, &mut last);
-                waiters.finished(&pages, failed);
+                if let Some(mut views) = settle.take() {
+                    // The rest of the project is rendered: start-up is
+                    // over. Views the server reported and the loop has
+                    // not yet read belong to it.
+                    while let Ok(output) = page_rx.try_recv() {
+                        if !first_page_seen {
+                            first_page_seen = true;
+                            record_latency("preview.first_page", "first_page_ms", session_start);
+                        }
+                        views.note(&output);
+                    }
+                    // As after a first render of the whole project: its
+                    // index is built even if pages failed.
+                    indexer.after_render(matches!(outcome, RenderOutcome::Report(_)));
+                    let reload = match outcome {
+                        RenderOutcome::Report(report) => {
+                            if report.exit_nonzero {
+                                warn!("the initial render reported errors; serving what rendered");
+                            }
+                            record_failure(&hub, &report);
+                            pages.update(&report);
+                            last = LastRender::from_report(&report);
+                            views.any_changed()
+                        }
+                        // Reported as a failed re-render is, to the
+                        // terminal and the browser. The page rendered
+                        // first is still served.
+                        failure => {
+                            finish_render(&ran, failure, navigate, &hub, &pages, &mut last);
+                            false
+                        }
+                    };
+                    record_latency("preview.settled", "settled_ms", session_start);
+                    // A request waiting for a page of the rest gets it
+                    // now, or its 404.
+                    gate.settled();
+                    // Pages shown meanwhile were shown inert, and the
+                    // render that could say which of them have code had
+                    // not run: they execute now.
+                    if !engine_off {
+                        let viewed: BTreeSet<PathBuf> = views
+                            .outputs()
+                            .filter_map(|output| last.input_for_output(output))
+                            .filter(|input| last.unexecuted.contains(input))
+                            .filter(|input| executed.insert(input.clone()))
+                            .collect();
+                        if !viewed.is_empty() {
+                            pending = std::mem::replace(&mut pending, Action::Ignore)
+                                .merge(Action::Subset(viewed));
+                        }
+                    }
+                    if reload {
+                        info!("a page on show changed in the full render; reloading");
+                        hub.send(ReloadEvent::Reload { target: None });
+                    }
+                    for request in settle_lookups.drain(..) {
+                        if let Some(action) =
+                            answer_lookup(request, watching, &pages, &last, &mut waiters)
+                        {
+                            pending =
+                                std::mem::replace(&mut pending, Action::Ignore).merge(action);
+                        }
+                    }
+                } else {
+                    // Before the browser hears of the render, so that by
+                    // the time a reload is visible the search job it left
+                    // has been queued or dropped.
+                    match &outcome {
+                        RenderOutcome::Report(report) if report.exit_nonzero => {
+                            indexer.after_failed_render();
+                        }
+                        RenderOutcome::Report(_) => indexer.after_render(true),
+                        RenderOutcome::Abort(_) | RenderOutcome::Panicked(_) => {
+                            indexer.after_render(false);
+                        }
+                    }
+                    finish_render(&ran, outcome, navigate, &hub, &pages, &mut last);
+                    waiters.finished(&pages, failed);
+                }
                 if pending != Action::Ignore {
                     start_render(
                         &mut pending,
@@ -1117,15 +1483,8 @@ pub(crate) async fn run_session(
         warn!(error = %e, "could not remove the session's advertisement");
     }
     drop(watcher);
-    hub.shutdown();
     forwarder.abort();
-    let _ = stop_server_tx.send(());
-    match tokio::time::timeout(Duration::from_secs(5), server).await {
-        Ok(Ok(Ok(()))) => {}
-        Ok(Ok(Err(e))) => warn!(error = %e, "server error during shutdown"),
-        Ok(Err(e)) => warn!(error = %e, "server task failed"),
-        Err(_) => warn!("server did not finish shutting down within 5s; exiting anyway"),
-    }
+    serving.shut_down().await;
     if in_flight.is_some() {
         info!("a render was still running; its output is left as is");
     }
@@ -1376,7 +1735,6 @@ mod tests {
         };
         assert_eq!(ready.input, root);
         assert!(ready.watching);
-        assert!(!ready.open_browser);
         let port = ready.port;
         let page = tokio::task::spawn_blocking(move || http_get(port, "/index.html"))
             .await
@@ -1456,6 +1814,443 @@ mod tests {
                 .unwrap()
                 .expect("a clean stop");
         }
+    }
+
+    /// Phase 0 of bd-static-first-page-rgtdljr8: the two latencies the
+    /// work is judged by are recorded as steps, once each. A second page
+    /// view is not a second "first page".
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_records_time_to_ready_and_to_the_first_page_view() {
+        use quarto_core::project::perf_steps::step_stats;
+        let calls = |name: &str| {
+            step_stats()
+                .iter()
+                .find(|s| s.name == name)
+                .map_or(0, |s| s.calls)
+        };
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), true).await;
+        assert_eq!(calls("preview.ready"), 1);
+        assert_eq!(calls("preview.first_page"), 0, "nothing was requested yet");
+
+        let port = session.ready.port;
+        for _ in 0..2 {
+            let page = tokio::task::spawn_blocking(move || http_get(port, "/index.html"))
+                .await
+                .unwrap();
+            assert!(page.contains("Home"), "{page}");
+        }
+        // The view reaches the session loop through a channel.
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while calls("preview.first_page") == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the first page view was never recorded"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        session.stop().await;
+        assert_eq!(calls("preview.first_page"), 1);
+        assert_eq!(calls("preview.ready"), 1);
+    }
+
+    // ── Phases 2 and 3 of bd-static-first-page-rgtdljr8 ────────────
+
+    /// Every event a session sent, and what stops it.
+    struct Recorded {
+        events: Arc<std::sync::Mutex<Vec<SessionEvent>>>,
+        stop: Option<tokio::sync::oneshot::Sender<()>>,
+        task: tokio::task::JoinHandle<std::result::Result<(), SessionError>>,
+    }
+
+    impl Recorded {
+        fn start(path: PathBuf) -> Self {
+            let events: Arc<std::sync::Mutex<Vec<SessionEvent>>> = Arc::default();
+            let seen = events.clone();
+            let sink: EventSink = Arc::new(move |e| seen.lock().unwrap().push(e));
+            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let args = StaticArgs {
+                path: Some(path),
+                port: Some(0),
+                host: None,
+                no_browser: true,
+                browser: None,
+                no_watch: false,
+                no_navigate: false,
+                to: None,
+                metadata: Vec::new(),
+                profile: Vec::new(),
+            };
+            let task = tokio::spawn(run_session(args, sink, async move {
+                let _ = stop_rx.await;
+            }));
+            Self {
+                events,
+                stop: Some(stop_tx),
+                task,
+            }
+        }
+
+        fn events(&self) -> Vec<SessionEvent> {
+            self.events.lock().unwrap().clone()
+        }
+
+        /// The first event `pick` accepts, waiting for it.
+        async fn wait_for<T>(&self, what: &str, pick: impl Fn(&SessionEvent) -> Option<T>) -> T {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            loop {
+                if let Some(found) = self.events().iter().find_map(&pick) {
+                    return found;
+                }
+                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
+        async fn listening(&self) -> SessionListening {
+            self.wait_for("listening", |e| match e {
+                SessionEvent::Listening(l) => Some(l.clone()),
+                _ => None,
+            })
+            .await
+        }
+
+        async fn ready(&self) -> SessionReady {
+            self.wait_for("ready", |e| match e {
+                SessionEvent::Ready(r) => Some(r.clone()),
+                _ => None,
+            })
+            .await
+        }
+
+        async fn stop(mut self) {
+            let _ = self.stop.take().unwrap().send(());
+            tokio::time::timeout(Duration::from_secs(30), self.task)
+                .await
+                .expect("the session stops")
+                .unwrap()
+                .expect("a clean stop");
+        }
+    }
+
+    async fn get(port: u16, path: &'static str) -> String {
+        tokio::task::spawn_blocking(move || http_get(port, path))
+            .await
+            .unwrap()
+    }
+
+    fn step_calls(name: &str) -> u64 {
+        quarto_core::project::perf_steps::step_stats()
+            .iter()
+            .find(|s| s.name == name)
+            .map_or(0, |s| s.calls)
+    }
+
+    async fn wait_until_settled() {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while step_calls("preview.settled") == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the project never finished rendering"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn three_page_website() -> (tempfile::TempDir, PathBuf) {
+        let (temp, root) = project("project:\n  type: website\nwebsite:\n  title: Site\n");
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout zeppelins.\n",
+        );
+        write(
+            &root,
+            "notes/deep.qmd",
+            "---\ntitle: Deep\n---\n\nDeep notes.\n",
+        );
+        (temp, root)
+    }
+
+    /// The port is open, and the host is told where to send a browser,
+    /// before the first render reports: the browser's start-up overlaps
+    /// the render instead of following it. The URL it is sent to waits
+    /// for the render and lands on the page the session was started on.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_listens_before_it_renders_and_sends_the_browser_to_its_page() {
+        let (_temp, root) = three_page_website();
+        let session = Recorded::start(root.join("notes/deep.qmd"));
+
+        let listening = session.listening().await;
+        assert!(
+            listening.url.ends_with("/__q2-preview/open"),
+            "{}",
+            listening.url
+        );
+        assert!(!listening.open_browser, "--no-browser");
+        // Asked at once, with the render in whatever state it is in.
+        let answer = get(listening.port, "/__q2-preview/open").await;
+        assert!(answer.starts_with("HTTP/1.0 302"), "{answer}");
+        assert!(
+            answer
+                .to_lowercase()
+                .contains("location: ../notes/deep.html"),
+            "{answer}"
+        );
+
+        let events = session.events();
+        let at = |pred: &dyn Fn(&SessionEvent) -> bool| events.iter().position(pred);
+        let listening_at = at(&|e| matches!(e, SessionEvent::Listening(_))).unwrap();
+        let ready_at = at(&|e| matches!(e, SessionEvent::Ready(_))).expect("ready by now");
+        assert!(listening_at < ready_at);
+        let ready = session.ready().await;
+        assert_eq!(ready.port, listening.port);
+        assert!(ready.url.ends_with("/notes/deep.html"), "{}", ready.url);
+        session.stop().await;
+    }
+
+    /// A project session renders the page the browser is about to ask
+    /// for, serves it, and renders the rest behind it. Nothing of that
+    /// second render reaches the browser: the page it shows did not
+    /// change. A page of the rest is served as soon as it exists.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_project_session_serves_its_first_page_and_renders_the_rest_behind_it() {
+        let (_temp, root) = three_page_website();
+        let session = Recorded::start(root.clone());
+        let ready = session.ready().await;
+        assert_eq!(step_calls("preview.ready"), 1);
+
+        assert!(get(ready.port, "/").await.contains("Home"));
+        // Whether or not it is rendered yet: a request for a page that
+        // is on its way waits for it.
+        assert!(
+            get(ready.port, "/notes/deep.html")
+                .await
+                .contains("Deep notes.")
+        );
+        assert!(get(ready.port, "/about.html").await.contains("zeppelins"));
+        wait_until_settled().await;
+        assert_eq!(step_calls("preview.settled"), 1);
+        assert!(
+            get(ready.port, "/nowhere.html")
+                .await
+                .starts_with("HTTP/1.0 404"),
+            "once the project is rendered a missing page is just missing"
+        );
+        assert_eq!(
+            ready.pages.page_of(&root.join("about.qmd")).as_deref(),
+            Some("/about.html"),
+            "the host's page index fills in"
+        );
+        let render_events = |session: &Recorded| {
+            session
+                .events()
+                .into_iter()
+                .filter_map(|e| match e {
+                    SessionEvent::Render(e) if e != ReloadEvent::SearchIndex => Some(e),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            render_events(&session),
+            Vec::new(),
+            "the first page is the same page in the full render: no reload"
+        );
+
+        // From here on it is the session it always was.
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout dirigibles.\n",
+        );
+        session
+            .wait_for("the edit's reload", |e| match e {
+                SessionEvent::Render(ReloadEvent::Reload { target }) => Some(target.clone()),
+                _ => None,
+            })
+            .await;
+        assert!(get(ready.port, "/about.html").await.contains("dirigibles"));
+        session.stop().await;
+    }
+
+    /// A lookup that arrives while the rest of the project renders waits
+    /// for it, instead of answering from the one page rendered so far.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lookup_made_while_the_project_renders_is_answered_from_the_whole_project() {
+        let (_temp, root) = three_page_website();
+        let session = Recorded::start(root.clone());
+        let ready = session.ready().await;
+        let answer = ready
+            .page_lookup
+            .ask(root.join("notes/deep.qmd"), false)
+            .await
+            .expect("the session answers");
+        assert_eq!(answer, PageAnswer::rendered("/notes/deep.html".into()));
+        session.stop().await;
+    }
+
+    /// The first render of a session that cannot render at all ends it,
+    /// as before, and the port that was opened ahead of it is closed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_whose_first_render_aborts_ends_and_closes_its_port() {
+        let (_temp, root) = three_page_website();
+        write(&root, "_quarto.yml", "project: [unclosed\n");
+        let mut session = Recorded::start(root.clone());
+        let listening = session.listening().await;
+        let ended = tokio::time::timeout(Duration::from_secs(60), &mut session.task)
+            .await
+            .expect("the session ends")
+            .unwrap();
+        assert!(
+            matches!(ended, Err(SessionError::BootAbort { .. })),
+            "{ended:?}"
+        );
+        assert!(
+            std::net::TcpStream::connect(("127.0.0.1", listening.port)).is_err(),
+            "nothing listens any more"
+        );
+        assert!(
+            !session
+                .events()
+                .iter()
+                .any(|e| matches!(e, SessionEvent::Ready(_)))
+        );
+    }
+
+    #[test]
+    fn settle_views_report_a_page_whose_bytes_changed_since_it_was_shown() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().to_path_buf();
+        write(&root, "a.html", "one");
+        write(&root, "b.html", "two");
+        let mut views = SettleViews::default();
+        views.note(&root.join("a.html"));
+        views.note(&root.join("b.html"));
+        assert!(!views.any_changed(), "nothing was rewritten");
+
+        // Rewritten with the same bytes, as a full render rewrites the
+        // page that was rendered first.
+        write(&root, "a.html", "one");
+        assert!(!views.any_changed());
+
+        write(&root, "b.html", "two, executed");
+        assert!(views.any_changed());
+
+        // A page shown twice keeps the bytes of its first showing.
+        let mut views = SettleViews::default();
+        views.note(&root.join("a.html"));
+        write(&root, "a.html", "one, changed");
+        views.note(&root.join("a.html"));
+        assert!(views.any_changed());
+        assert_eq!(views.outputs().count(), 1);
+    }
+
+    /// Phase 1 of bd-static-first-page-rgtdljr8: a website session
+    /// serves its pages without waiting for the search index, builds the
+    /// index behind them, and rebuilds it only when an edit changes what
+    /// the index covers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_website_session_builds_its_search_index_behind_the_pages() {
+        use quarto_core::project::perf_steps::step_stats;
+        let searches = || {
+            step_stats()
+                .iter()
+                .find(|s| s.name == "preview.search")
+                .map_or(0, |s| s.calls)
+        };
+        let wait_until = |what: &str, cond: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while !cond() {
+                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let (_temp, root) = project("project:\n  type: website\nwebsite:\n  title: Site\n");
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout zeppelins.\n",
+        );
+
+        let events: Arc<std::sync::Mutex<Vec<SessionEvent>>> = Arc::default();
+        let seen = events.clone();
+        let sink: EventSink = Arc::new(move |e| seen.lock().unwrap().push(e));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let args = StaticArgs {
+            path: Some(root.clone()),
+            port: Some(0),
+            host: None,
+            no_browser: true,
+            browser: None,
+            no_watch: false,
+            no_navigate: false,
+            to: None,
+            metadata: Vec::new(),
+            profile: Vec::new(),
+        };
+        let session = tokio::spawn(run_session(args, sink, async move {
+            let _ = stop_rx.await;
+        }));
+        let reloads = || {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| matches!(e, SessionEvent::Render(ReloadEvent::Reload { .. })))
+                .count()
+        };
+        let mut port = 0;
+        wait_until("ready", &|| {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, SessionEvent::Ready(_)))
+        });
+        for e in events.lock().unwrap().iter() {
+            if let SessionEvent::Ready(ready) = e {
+                port = ready.port;
+            }
+        }
+
+        // The page is there; the index follows on its own.
+        assert!(http_get(port, "/about.html").contains("zeppelins"));
+        wait_until("the first index", &|| searches() == 1);
+        let manifest = "/site_libs/quarto-search/manifest.json";
+        assert!(root.join("_site/site_libs/quarto-search/pagefind").is_dir());
+        assert!(http_get(port, manifest).starts_with("HTTP/1.0 200"));
+
+        // An edit that changes no indexed text re-renders the page and
+        // leaves the index alone. The job is queued or dropped before
+        // the reload is announced, so there is nothing to wait out.
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout zeppelins.\n\n\n",
+        );
+        wait_until("the first reload", &|| reloads() == 1);
+        wait_until("the indexer to settle", &|| {
+            http_get(port, manifest).starts_with("HTTP/1.0 200")
+        });
+        assert_eq!(searches(), 1, "nothing the index covers changed");
+
+        // An edit to the text rebuilds it.
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout dirigibles.\n",
+        );
+        wait_until("the second reload", &|| reloads() == 2);
+        wait_until("the second index", &|| searches() == 2);
+        assert!(http_get(port, manifest).starts_with("HTTP/1.0 200"));
+
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), session)
+            .await
+            .expect("the session stops")
+            .unwrap()
+            .expect("a clean stop");
     }
 
     fn no_page(status: PageStatus) -> PageAnswer {
