@@ -1209,14 +1209,21 @@ pub fn collect_static_resources_with_diagnostics(
 /// Copy resolved resources into `output_dir`, preserving each entry's
 /// project-relative output path. Creates parent directories as
 /// needed. Skips entries whose source equals their destination
-/// (degenerate case for `output_dir` inside the project).
+/// (degenerate case for `output_dir` inside the project), and entries
+/// whose destination already got the same source: pages that inherit a
+/// `resources:` entry from `_metadata.yml` each contribute one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn copy_resources_to_output_dir(
     resources: &[ResolvedResource],
     output_dir: &Path,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
 ) -> crate::Result<()> {
+    let mut copied: std::collections::HashMap<&str, &Path> = std::collections::HashMap::new();
     for entry in resources {
+        let previous = copied.insert(&entry.output_relative, &entry.source);
+        if previous == Some(entry.source.as_path()) {
+            continue;
+        }
         let dst = output_dir.join(&entry.output_relative);
         // Source missing? Convert to a clear error before file_copy
         // produces a less-friendly one.

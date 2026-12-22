@@ -772,13 +772,15 @@ impl WasmPassTwoOutput {
 /// `Q-5-7` error (bd-bxrkxblx).
 fn flush_resource_copies(
     copies: Vec<crate::render::ResourceCopyIntent>,
+    project: &ProjectContext,
     resolver: &ResourceResolverContext,
     runtime: &dyn quarto_system_runtime::SystemRuntime,
 ) -> Result<Vec<DiagnosticMessage>> {
     if copies.is_empty() {
         return Ok(Vec::new());
     }
-    let mut sink = crate::output_sink::OutputSink::new(resolver.allowed_output_roots());
+    let mut sink = crate::output_sink::OutputSink::new(resolver.allowed_output_roots())
+        .with_copy_ledger(project.copy_ledger.clone());
     let warnings =
         crate::resource_copy_diagnostics::enqueue_resource_copies(copies, &mut sink, runtime)?;
     // This sink holds only resource copies, so any flush failure is
@@ -1000,6 +1002,7 @@ impl Pass2Renderer for RenderToHtmlRenderer {
         // website that's `{output_dir}/<page_relative>/<url>`).
         let copy_warnings = flush_resource_copies(
             std::mem::take(&mut ctx.resource_copies),
+            project,
             &resolver,
             runtime.as_ref(),
         )?;
@@ -1336,6 +1339,7 @@ impl Pass2Renderer for RenderToPreviewAstRenderer {
         // bd-cfl67: see the matching comment in the HTML renderer.
         let copy_warnings = flush_resource_copies(
             std::mem::take(&mut ctx.resource_copies),
+            project,
             &resolver,
             runtime.as_ref(),
         )?;

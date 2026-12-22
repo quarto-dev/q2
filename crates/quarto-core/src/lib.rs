@@ -49,6 +49,7 @@ pub mod child_runner;
 pub mod components;
 pub mod config_paths;
 pub mod config_sources;
+pub mod copy_ledger;
 pub mod crossref;
 pub mod css_refs;
 pub mod dashboard;
