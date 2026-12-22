@@ -86,13 +86,16 @@ export function formatByKey(key: string): DownloadFormat | undefined {
  * downloads its typst source under that literal extension (Q1: `output-ext: typst` -> `doc.typst`);
  * Rust reports it as `extension` on the resolved entry. Every other case is the table row unchanged.
  * Applied where a download starts, so the menu, the own-format button and the whole-book download
- * all name the file the same way.
+ * all name the file the same way. An extension's Typst format also carries its declared format (`declared`),
+ * which the request build sends back so the extension's template and partials apply.
  */
 export function withOutputExt(format: DownloadFormat, resolved: ResolvePandocFormatsResponse | null | undefined): DownloadFormat {
   if (!resolved || !resolved.success) return format;
-  const entry = resolved.formats.find((f) => f.key === format.key && f.extension);
-  if (!entry?.extension) return format;
-  return { ...format, extension: entry.extension, label: format.label.replace(`(.${format.extension})`, `(.${entry.extension})`) };
+  const entry = resolved.formats.find((f) => f.key === format.key && (f.extension || f.declared));
+  if (!entry) return format;
+  const declared = entry.declared ? { declared: entry.declared } : {};
+  if (!entry.extension) return { ...format, ...declared };
+  return { ...format, ...declared, extension: entry.extension, label: format.label.replace(`(.${format.extension})`, `(.${entry.extension})`) };
 }
 
 let cachedTree: ShareTree | undefined;
@@ -157,6 +160,7 @@ function wasmDeps(defaults: RenderMetadata | undefined, runners: ChainRunners = 
         capturesByPath: extra?.capturesByPath,
         captureGzJson: extra?.captureGzJson,
         onProgress: extra?.onProgress,
+        declaredFormat: extra?.declaredFormat,
       });
     },
     fetchCaptures: (docIds, signal) => fetchChapterCaptures(docIds, signal),

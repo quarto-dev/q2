@@ -39,6 +39,7 @@ fn render_as(
     let project = ProjectContext::discover(path, runtime.as_ref()).unwrap();
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: None,
             captures_by_path: Default::default(),
             capture_error: None,
@@ -231,6 +232,7 @@ fn render_chapter_with_gz(path: &Path, qmd: &str, gz: &[u8]) -> PandocRequestOut
         quarto_core::pandoc_request::captures::parse_capture_payload(Some(gz), "doc.qmd").unwrap();
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: None,
             captures_by_path: Default::default(),
             capture_error: None,

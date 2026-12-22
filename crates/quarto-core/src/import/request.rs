@@ -164,6 +164,7 @@ pub fn prepare_import(file_name: &str, size: u64, sha256_hex: &str) -> PrepareIm
             size,
         }],
         collect_dirs: vec![extract_dir()],
+        extension_typst_packages: Vec::new(),
     };
     request.job_id = request.compute_job_id();
 

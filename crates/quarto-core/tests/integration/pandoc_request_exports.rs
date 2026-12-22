@@ -42,6 +42,7 @@ fn render(
     let content = std::fs::read(path).unwrap();
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: None,
             captures_by_path: Default::default(),
             capture_error: None,
@@ -162,6 +163,7 @@ fn typst_available_fonts_are_echoed() {
     let project = ProjectContext::discover(&doc, runtime.as_ref()).unwrap();
     let out = pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: None,
             captures_by_path: Default::default(),
             capture_error: None,
@@ -274,6 +276,7 @@ fn render_with_attribution(path: &Path, qmd: &str) -> PandocRequestOutcome {
     let project = ProjectContext::discover(path, runtime.as_ref()).unwrap();
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: Some(Arc::new(
                 quarto_core::attribution::PreBuiltAttributionProvider::new(json),
             )),

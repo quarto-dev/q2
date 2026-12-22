@@ -36,6 +36,8 @@ export interface DownloadFormat {
   /** No dot. */
   extension: string;
   mime: string;
+  /** The document's own extension format (`acme-typst`) this artifact is built from; sent as the request's `declaredFormat`. */
+  declared?: string;
 }
 
 /** Which chapter a whole-book render is on (`onProgress`'s arguments; `index` is 1-based). */
@@ -128,6 +130,8 @@ export interface BuildRequestExtra {
   capturesByPath?: Record<string, Uint8Array>;
   /** Called before each chapter of a whole-book render. */
   onProgress?: (index: number, total: number, file: string) => void;
+  /** The document's own extension format (`acme-typst`), so a `typst-pdf` request builds it and not the bare `typst`. */
+  declaredFormat?: string;
 }
 
 /** What `fetchCaptures` returns: the bytes that arrived, and the chapter paths that did not. */
@@ -486,6 +490,7 @@ export class DownloadController {
       }
     }
 
+    if (format.declared) extra = { ...extra, declaredFormat: format.declared };
     const envelope = extra
       ? await buildRequest(path, format.key, sourceDateEpoch, own.signal, families, extra)
       : pdf
@@ -562,7 +567,15 @@ export class DownloadController {
       ...typstFiles.filter((f) => f.path !== main),
       { path: main, bytes: concat(prelude, outcome.output) },
     ];
-    const { vendoredPackages, fonts } = typst.assets();
+    const assets = typst.assets();
+    const { fonts } = assets;
+    // The owning extension's packages (plan 6.4) follow the vendored ones: the store merges files per
+    // package and a later file of the same path wins, so an extension's copy overrides a vendored one.
+    // Copies, because the runner transfers the buffers.
+    const vendoredPackages: TypstFile[] = [
+      ...assets.vendoredPackages,
+      ...(request.extension_typst_packages ?? []).map((f) => ({ path: f.path, bytes: f.bytes.slice() })),
+    ];
     if (this.deps.overlap === true) {
       // The stage gate: a run whose compile a newer run has already passed (submitted, or shown) ends silently,
       // so an older render that finishes its pandoc leg late cannot queue a compile ahead of a newer one's.

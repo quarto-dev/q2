@@ -108,6 +108,13 @@ pub struct PandocRequest {
     /// run. Empty, and absent from the JSON, for writer requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collect_dirs: Vec<String>,
+    /// The Typst packages of the extension that owns the selected format, for the browser's
+    /// PDF compile (plan 6.4): paths relative to a package cache root
+    /// (`<namespace>/<name>/<version>/<file>`), not absolute. The host adds them to the vendored
+    /// packages, and an extension's file overrides a vendored one of the same path. Empty, and
+    /// absent from the JSON, for every request but a `typst-pdf` one whose extension ships packages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extension_typst_packages: Vec<RequestFile>,
 }
 
 impl PandocRequest {
@@ -191,6 +198,10 @@ impl PandocRequest {
                 .map(|i| (rooted(&i.path), i.sha256.as_str()))
                 .collect();
             value["host_inputs"] = json!(inputs);
+        }
+        // Likewise for the extension's packages: they change the compiled PDF.
+        if !self.extension_typst_packages.is_empty() {
+            value["extension_typst_packages"] = hashes(&self.extension_typst_packages);
         }
         let mut canonical = String::new();
         write_canonical(&value, &mut canonical);

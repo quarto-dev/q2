@@ -38,7 +38,7 @@
       "default": "pandoc"
     },
     "job_id": {
-      "description": "Opaque to TS, computed by Rust: first 16 hex digits of sha256 over the canonical JSON (keys sorted, no whitespace) of {schema_version, tool: expected_pandoc_wasm_sha256, argv[1..], env minus SOURCE_DATE_EPOCH, files: {path: sha256}, resource_refs: {path: sha256}, share_tree: share_tree_version}, plus post when not none and host_inputs: {path: sha256} when non-empty.",
+      "description": "Opaque to TS, computed by Rust: first 16 hex digits of sha256 over the canonical JSON (keys sorted, no whitespace) of {schema_version, tool: expected_pandoc_wasm_sha256, argv[1..], env minus SOURCE_DATE_EPOCH, files: {path: sha256}, resource_refs: {path: sha256}, share_tree: share_tree_version}, plus post when not none, host_inputs: {path: sha256} when non-empty and extension_typst_packages: {path: sha256} when non-empty.",
       "type": "string",
       "pattern": "^[0-9a-f]{16}$"
     },
@@ -126,6 +126,11 @@
       "description": "Directories whose regular files, after a successful run, come back in ExecuteSuccess.collected (sorted by path, subject to the collected_* limits). A directory pandoc never creates yields nothing. Absent for writer requests.",
       "type": "array",
       "items": { "$ref": "#/$defs/path" }
+    },
+    "extension_typst_packages": {
+      "description": "The Typst packages of the extension that owns the selected format, for the browser's PDF compile: every file of the extension's typst/packages, with paths relative to a package cache root (<namespace>/<name>/<version>/<file>). The host adds them to the vendored packages after the vendored ones, so an extension's file overrides a vendored file of the same path. Only for a compile_typst request whose extension ships packages; absent otherwise. Part of job_id when non-empty.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/packageFile" }
     }
   },
   "$defs": {
@@ -148,6 +153,19 @@
         "path": { "$ref": "#/$defs/path" },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "packageFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes"],
+      "properties": {
+        "path": {
+          "description": "Relative to a package cache root: <namespace>/<name>/<version>/<file>, '/'-separated, no leading slash, no '..' segment.",
+          "type": "string",
+          "pattern": "^[^/\\\\][^\\\\]*/[^\\\\]+/[^\\\\]+/[^\\\\]+$"
+        },
+        "bytes": { "$ref": "#/$defs/bytes" }
       }
     },
     "file": {

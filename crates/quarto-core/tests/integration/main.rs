@@ -222,6 +222,8 @@ pub mod pandoc_request_contract;
 pub mod pandoc_request_execute;
 pub mod pandoc_request_exports;
 pub mod pandoc_request_extension_filters;
+pub mod pandoc_request_extension_packages;
+pub mod pandoc_request_extension_typst;
 pub mod pandoc_request_prepare;
 pub mod pandoc_request_projects;
 pub mod pandoc_request_typst;

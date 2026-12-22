@@ -37,6 +37,13 @@ export interface PandocRequest {
   host_inputs?: { path: string; sha256: string; size: number }[];
   /** Directories whose files come back in `ExecuteSuccess.collected` after a successful run. */
   collect_dirs?: string[];
+  /**
+   * The Typst packages of the extension that owns the selected format (a `compile_typst` request
+   * only): paths relative to a package cache root (`<namespace>/<name>/<version>/<file>`). The
+   * caller adds them to the Typst host's `vendoredPackages` after the vendored ones, so an
+   * extension's file overrides a vendored file of the same path.
+   */
+  extension_typst_packages?: RequestFile[];
 }
 
 /** The share tree the main thread reads from the Rust export once per `share_tree_version`. */
