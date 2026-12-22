@@ -232,12 +232,6 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   Figure floats (plan 3.6, `QUARTO2-PATCH` in `route_float_ref_target`): for
   LaTeX output an image caption equal to the float caption is cleared, as
   Quarto 1's `parsefiguredivs.lua:508` does, so it is not written as `alt=`.
-- `resources/pandoc-filters/filters/layout/pandoc3_figure.lua` — patched
-  (ours, plan 3.6 of the LaTeX fix plans, `QUARTO2-PATCH` in `figure_renderer`).
-  Before `image.caption` is overwritten with the figure caption, an image alt
-  that differs from the caption (q2's alt normalization puts an implicit
-  figure's `fig-alt` there) is kept as the `alt` attribute, so
-  `\includegraphics[alt=...]` is written for a figure with `fig-alt` and no id.
 - `resources/pandoc-filters/filters/quarto2-shim-probe.lua` — new (ours, P5
   Task 1). A test-only observer `-L` filter appended after `main.lua` by the
   harness's `run_main_lua_capturing_ast`, capturing the post-filter AST for

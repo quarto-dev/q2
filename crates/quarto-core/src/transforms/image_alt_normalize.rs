@@ -349,6 +349,7 @@ mod tests {
             ImageContext {
                 float: None,
                 standalone: false,
+                figure_alt: false,
             },
         );
         assert_eq!(
