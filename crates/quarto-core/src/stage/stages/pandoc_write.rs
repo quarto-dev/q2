@@ -804,23 +804,20 @@ impl PandocWriteStage {
             // `quarto-post/typst.lua`'s margin-citation `Cite` handler:
             // whether to use pre-rendered citeproc bibliography entries
             // in the margin note, or emit a bare native
-            // `#cite(<id>, form: "full")`. Unlike the LaTeX-only
-            // `cite-method` consumers in `bibliography.lua`/`meta.lua`
-            // (which default to `'citeproc'` when unset, since Pandoc's
-            // own citeproc pass is the ordinary default there), margin
-            // citations default to *native* Typst rendering — confirmed
-            // by `citation-margin-basic.qmd` (no `citeproc` key, asserts
-            // native `#cite(..., form: "full")` output) vs.
-            // `citation-margin-citeproc.qmd` (`citeproc: true`, asserts
-            // citeproc-rendered text). So only emit this key when the
-            // doc opts in explicitly; leaving it unset preserves the
-            // existing native-by-default margin behavior.
-            cite_method: doc
-                .ast
-                .meta
-                .get("citeproc")
-                .and_then(|value| value.as_bool())
-                .and_then(|is_citeproc| is_citeproc.then(|| "citeproc".to_string())),
+            // `#cite(<id>, form: "full")`. It is Quarto 1's `citeMethod()`
+            // (`crate::cite_method`) with the Typst writer's own default,
+            // `citeproc: false` (`format-typst.ts` line 67), so a
+            // bibliography alone gives nothing and margin citations stay
+            // native (`citation-margin-basic.qmd`), while `citeproc: true`
+            // gives `citeproc` (`citation-margin-citeproc.qmd`). A
+            // conflicting `cite-method` is reported by `UserFiltersStage`.
+            cite_method: crate::cite_method::cite_method(
+                &doc.ast.meta,
+                crate::cite_method::writer_citeproc_default(&ctx.format),
+            )
+            .ok()
+            .flatten()
+            .map(|m| m.as_str().to_string()),
             code_block_bg,
             asset_files: [light.as_ref(), dark.as_ref()]
                 .into_iter()

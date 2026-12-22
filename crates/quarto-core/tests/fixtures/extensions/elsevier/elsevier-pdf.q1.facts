@@ -1,0 +1,14 @@
+# Facts captured from Quarto 1 by `cargo xtask capture-extension-facts`.
+# format: elsevier-pdf (Tex)
+# quarto --version: 99.9.9
+# binary: /Users/gordon/src/quarto-cli/package/dist/bin/quarto
+# git describe: v1.12.3-100-gfff52fa75
+# commit: fff52fa75ca5089c566929e7ff75c09d3fd77de3 2026-12-18T19:14:26+01:00
+# extension: quarto-journals/elsevier@b766702f8a0b625eefa78c23c5137c37ff84a43c
+# captured: 2026-12-22
+tex: \bibliographystyle{elsarticle-harv}
+tex: \documentclass[ authoryear, preprint]{elsarticle}
+tex: \usepackage[T1]{fontenc}
+tex: \usepackage[]{microtype}
+tex: \usepackage[]{natbib}
+tex: \usepackage[utf8]{inputenc}

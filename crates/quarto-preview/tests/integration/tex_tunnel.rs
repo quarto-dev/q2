@@ -21,10 +21,10 @@ use super::render_routes_support::have;
 const DOC: &str = "---\ntitle: T\nformat: pdf\n---\n\nHello across the tunnel.\n";
 
 /// A shared host plus a guest port in front of it. Dropping it aborts the server.
-struct Shared {
-    host_port: u16,
+pub(super) struct Shared {
+    pub(super) host_port: u16,
     guest: std::net::SocketAddr,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     _handle: tokio::task::JoinHandle<anyhow::Result<()>>,
     _client: quarto_p2p::TunnelClientHandle,
     _host: quarto_p2p::TunnelHostHandle,
@@ -37,7 +37,7 @@ fn free_port() -> u16 {
     l.local_addr().unwrap().port()
 }
 
-async fn share_boot(files: &[(&str, &str)]) -> Shared {
+pub(super) async fn share_boot(files: &[(&str, &str)]) -> Shared {
     let project = tempfile::TempDir::with_prefix("q2-tex-tunnel-proj-").unwrap();
     let root = project.path().canonicalize().unwrap();
     for (name, content) in files {

@@ -1275,6 +1275,12 @@ async fn a_book_download_carries_the_extension_format_key() {
             "_quarto.yml",
             "project:\n  type: book\nformat: acme-typst\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - one.qmd\n",
         ),
+        // The extension must be installed: an uninstalled name is not an extension format
+        // (plan 3.3).
+        (
+            "_extensions/acme/_extension.yml",
+            "title: Acme\ncontributes:\n  formats:\n    typst:\n      output-ext: pdf\n",
+        ),
         BOOK[1],
         BOOK[2],
     ])

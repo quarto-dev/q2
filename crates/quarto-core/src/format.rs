@@ -3161,6 +3161,21 @@ mod tests {
         assert_eq!(f.output_extension, "html");
     }
 
+    /// G11: the resolved format of an extension's key carries the extension's name; a plain
+    /// format carries none.
+    #[test]
+    fn a_resolved_format_carries_its_extension_name() {
+        for (key, ext) in [
+            ("acme-html", Some("acme")),
+            ("acme-typst", Some("acme")),
+            ("html", None),
+            ("typst", None),
+        ] {
+            let f = Format::from_format_string(key).unwrap();
+            assert_eq!(f.extension_name.as_deref(), ext, "{key}");
+        }
+    }
+
     #[test]
     fn test_dashboard_pipeline_profile() {
         assert_eq!(

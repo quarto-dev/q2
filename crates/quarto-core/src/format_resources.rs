@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Posit, PBC
  *
  * Plan 5.1 of the format-extensions epic: an extension's `format-resources` on the TeX route.
+ * Plan 5.5: lives at the crate root, not under `tex_compile`, so the wasm32 build sees it.
  */
 
 //! An extension's `.cls`, `.sty` and `.bst` files reach the TeX compile through the
@@ -14,8 +15,6 @@
 //! shared-host rule does not apply to it.
 
 use std::path::PathBuf;
-
-use tinytex::CompileRequest;
 
 use crate::extension::Extension;
 use crate::pandoc_target::PandocTarget;
@@ -66,6 +65,9 @@ pub(crate) fn selected_resources(
         .iter()
         .filter_map(|item| item.as_plain_text())
         .map(|raw| {
+            // An extension manifest entry resolves against the extension directory, the
+            // directory of the file that declared it (path-resolution-model.md).
+            // lint:allow(config-path-base)
             let p = PathBuf::from(&raw);
             let path = if p.is_absolute() { p } else { ext_dir.join(p) };
             Resource { raw, path }
@@ -85,17 +87,6 @@ pub(crate) fn input_dirs(resources: &[Resource]) -> Vec<PathBuf> {
         }
     }
     dirs
-}
-
-/// Append `dirs` to the request's input paths, skipping any already present. Called right after
-/// `TexPolicy::cap`, so the extension's directories survive the shared-host replacement.
-pub(crate) fn merge_input_dirs(mut request: CompileRequest, dirs: &[PathBuf]) -> CompileRequest {
-    for d in dirs {
-        if !request.input_paths.contains(d) {
-            request.input_paths.push(d.clone());
-        }
-    }
-    request
 }
 
 /// Whether the route the target selects applies `format-resources`.
@@ -121,12 +112,10 @@ mod tests {
     use super::*;
     use crate::extension::types::{Contributes, ExtensionId};
     use crate::pandoc_target::TexTarget;
-    use crate::stage::stages::tex_compile::{HostTexSettings, TexPolicy};
     use crate::tex_dispatch::{TexDispatch, TexRoute};
     use quarto_pandoc_types::ConfigValue;
     use quarto_source_map::SourceInfo;
     use std::collections::HashMap;
-    use tinytex::Config;
 
     fn s(v: &str) -> ConfigValue {
         ConfigValue::new_string(v, SourceInfo::for_test())
@@ -208,34 +197,6 @@ mod tests {
         let r = selected_resources(&[e], "acme-pdf", false);
         assert_eq!(r[0].raw, "res/missing.cls");
         assert!(input_dirs(&r).is_empty());
-    }
-
-    fn request_with(paths: &[&str]) -> CompileRequest {
-        let mut r = CompileRequest::default();
-        r.input_paths = paths.iter().map(PathBuf::from).collect();
-        r
-    }
-
-    #[test]
-    fn merged_after_the_cap_under_both_policies() {
-        let dirs = vec![PathBuf::from("/ext/acme")];
-        // Permissive: the document's own paths stay, the extension's are appended.
-        let (req, _) = TexPolicy::default().cap(request_with(&["/doc/dir"]), Config::default());
-        let req = merge_input_dirs(req, &dirs);
-        assert_eq!(
-            req.input_paths,
-            vec![PathBuf::from("/doc/dir"), PathBuf::from("/ext/acme")]
-        );
-        // Shared host: the cap replaces the document's paths (here `/etc`) with the host's
-        // (none), and the extension's directory is still there afterward.
-        let shared = TexPolicy::Shared(HostTexSettings::default());
-        let (req, _) = shared.cap(request_with(&["/etc"]), Config::default());
-        assert!(req.input_paths.is_empty());
-        let req = merge_input_dirs(req, &dirs);
-        assert_eq!(req.input_paths, vec![PathBuf::from("/ext/acme")]);
-        // No duplicates.
-        let req = merge_input_dirs(req, &dirs);
-        assert_eq!(req.input_paths.len(), 1);
     }
 
     #[test]

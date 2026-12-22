@@ -62,6 +62,7 @@ Plans that can start at once (no dependency): 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 4.1,
 | [5.2](05.2-cite-method-function.md) | One cite-method function and the Lua members that expose it | nothing. |
 | [5.3](05.3-cite-method-consumers.md) | Switch the cite-method consumers to the shared function | [5.2](05.2-cite-method-function.md). |
 | [5.4](05.4-quarto-doc-members.md) | The quarto.doc members that real extensions call | [5.1](05.1-tex-format-resources.md), [5.2](05.2-cite-method-function.md). |
+| [5.5](05.5-format-resources-wasm.md) | Make the format-resources helpers build for wasm32 | [5.1](05.1-tex-format-resources.md), [5.4](05.4-quarto-doc-members.md). |
 
 ## Block 6: Typst
 
@@ -69,7 +70,7 @@ Plans that can start at once (no dependency): 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 4.1,
 |---|---|---|
 | [6.1](06.1-typst-package-staging.md) | Stage an extension's own Typst packages | [1.1](01.1-error-catalog-entries.md). |
 | [6.2](06.2-typst-format-resources-copy.md) | Copy an extension's format-resources beside the Typst file | [1.1](01.1-error-catalog-entries.md), [1.2](01.2-read-core.md). |
-| [6.3](06.3-browser-extension-typst-format.md) | The browser builds an extension Typst format | [3.2](03.2-early-fields-read-extension.md), [3.3](03.3-replace-name-helpers.md). |
+| [6.3](06.3-browser-extension-typst-format.md) | The browser builds an extension Typst format | [3.2](03.2-early-fields-read-extension.md), [3.3](03.3-replace-name-helpers.md), [5.5](05.5-format-resources-wasm.md). |
 | [6.4](06.4-browser-typst-packages.md) | The browser receives the owning extension's Typst packages | [6.1](06.1-typst-package-staging.md), [6.2](06.2-typst-format-resources-copy.md), [6.3](06.3-browser-extension-typst-format.md). |
 
 ## Block 7: Preview and downloads

@@ -1,0 +1,27 @@
+document = "doc.qmd"
+extension = "quarto-journals/elsevier@b766702f8a0b625eefa78c23c5137c37ff84a43c"
+
+[[output]]
+to = "elsevier-html"
+kind = "html"
+facts = "elsevier-html.q1.facts"
+# `elsevier.scss` is empty upstream, so the HTML cannot discriminate on styling.
+# Compare what the extension's common filter and `date-format` produce: the
+# title block, the author markup and the citations.
+keep = [
+  "class: quarto-title",
+  "class: author",
+  "class: abstract",
+  "class: citation",
+  "class: references",
+  "class: csl-",
+]
+
+[[output]]
+to = "elsevier-pdf"
+kind = "tex"
+facts = "elsevier-pdf.q1.facts"
+# The document class and the natbib wiring are the extension's effects. The
+# caption package and the `footnotehyper` block are not (Quarto 1 versus Q2
+# differences unrelated to extensions).
+keep = ["tex: \\documentclass", "tex: \\usepackage[", "tex: \\bibliographystyle"]

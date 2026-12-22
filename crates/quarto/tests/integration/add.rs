@@ -38,7 +38,7 @@ use crate::archive_server::{TestServer, tar_gz};
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
 
 /// Run `q2 add <args...>` from `cwd`, never interactively.
-fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
+pub(crate) fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(Q2_BIN);
     cmd.current_dir(cwd);
     cmd.arg("add");
@@ -50,15 +50,15 @@ fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
     cmd.output().expect("spawn q2 binary")
 }
 
-fn stdout_str(out: &std::process::Output) -> String {
+pub(crate) fn stdout_str(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn stderr_str(out: &std::process::Output) -> String {
+pub(crate) fn stderr_str(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn assert_succeeded(out: &std::process::Output) {
+pub(crate) fn assert_succeeded(out: &std::process::Output) {
     assert!(
         out.status.success(),
         "expected success.\nstdout: {}\nstderr: {}",
@@ -89,7 +89,7 @@ fn write_tree(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn tree(files: &[(&str, &str)]) -> TempDir {
+pub(crate) fn tree(files: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().unwrap();
     write_tree(dir.path(), files);
     dir
@@ -111,7 +111,7 @@ fn demo_source(version: &str) -> TempDir {
     ])
 }
 
-fn project() -> TempDir {
+pub(crate) fn project() -> TempDir {
     tree(&[
         ("_quarto.yml", "project:\n  type: website\n"),
         ("index.qmd", "# Hi\n"),

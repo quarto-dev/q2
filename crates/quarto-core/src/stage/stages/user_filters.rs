@@ -214,7 +214,13 @@ impl PipelineStage for UserFiltersStage {
             && !ctx.defer_citeproc
             && let Some(defaults) = citeproc_defaults(ctx)
         {
-            crate::filter_resolve::apply_citeproc_default(&mut doc.ast.meta, defaults);
+            // `citeproc: true` with `cite-method: natbib|biblatex` is an error
+            // for every format (Q1's `citeMethod()`).
+            crate::filter_resolve::apply_citeproc_default(&mut doc.ast.meta, defaults).map_err(
+                |diagnostic| {
+                    PipelineError::stage_error_with_diagnostics(self.name(), vec![diagnostic])
+                },
+            )?;
         }
         if matches!(self.position, FilterPosition::Pre)
             && links_citations_by_default(ctx, &doc.ast.meta)
@@ -535,7 +541,7 @@ impl PipelineStage for UserFiltersStage {
         // Plan 5.4: `quarto.doc.add_format_resource`. Only the TeX route carries these (their
         // directories join the compile's input path); any other route cannot apply them.
         if !output.format_resources.is_empty() {
-            use crate::stage::stages::tex_compile::format_resources::{Applies, applies};
+            use crate::format_resources::{Applies, applies};
             if applies(ctx.format.pandoc_target) == Applies::Unapplied {
                 let listed = output
                     .format_resources

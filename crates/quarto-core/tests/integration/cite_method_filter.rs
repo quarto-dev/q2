@@ -120,3 +120,51 @@ fn typst_defaults_citeproc_off_and_reports_pdflatex() {
     let out = probe("bibliography: refs.bib\nkeep-typ: true\n", "typst");
     assert!(out.contains("CM=nil;ALIAS=nil;ENGINE=pdflatex;"), "{out}");
 }
+
+/// Plan 5.3: the Typst blob keeps its value. Only `citeproc: true` gives `citeproc` for
+/// Typst, because Quarto 1's Typst writer defaults `citeproc: false`
+/// (`format-typst.ts` line 67).
+#[test]
+fn typst_citeproc_true_gives_citeproc() {
+    let out = probe(
+        "bibliography: refs.bib\nciteproc: true\nkeep-typ: true\n",
+        "typst",
+    );
+    assert!(
+        out.contains("CM=citeproc;ALIAS=citeproc;ENGINE=pdflatex;"),
+        "{out}"
+    );
+}
+
+/// Plan 5.3: `citeproc: true` together with an explicit `cite-method` is an error for every
+/// format, as in Quarto 1 (`bibEngine`, `config/pdf.ts` lines 20-31, has no format gating).
+#[test]
+fn citeproc_true_with_an_engine_is_an_error_for_every_format() {
+    for format in ["html", "typst"] {
+        let temp = TempDir::new().unwrap();
+        let dir = quarto_system_runtime::canonicalize(temp.path()).unwrap();
+        write(&dir.join("refs.bib"), BIB);
+        let input = dir.join("doc.qmd");
+        write(
+            &input,
+            "---\ntitle: T\nbibliography: refs.bib\nciteproc: true\ncite-method: natbib\n---\n\nBody.\n",
+        );
+        let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+        let result = render_document_to_file(
+            &input,
+            format,
+            &RenderToFileOptions::default(),
+            None,
+            runtime,
+            None,
+            None,
+            None,
+        );
+        let err = result.expect_err(&format!("{format} should fail on the conflict"));
+        let text = format!("{err:?}");
+        assert!(
+            text.contains("Conflicting citation settings"),
+            "{format}: {text}"
+        );
+    }
+}

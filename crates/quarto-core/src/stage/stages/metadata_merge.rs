@@ -646,9 +646,7 @@ fn check_format_resources(
     target_format: &str,
     is_book: bool,
 ) -> Result<(), PipelineError> {
-    use crate::stage::stages::tex_compile::format_resources::{
-        Applies, applies, selected_resources,
-    };
+    use crate::format_resources::{Applies, applies, selected_resources};
 
     let resources = selected_resources(&ctx.extensions, target_format, is_book);
     if resources.is_empty() {

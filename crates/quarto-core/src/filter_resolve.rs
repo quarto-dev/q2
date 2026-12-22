@@ -96,35 +96,22 @@ pub struct CiteprocDefaults {
     pub before_quarto: bool,
 }
 
-/// Whether `meta` names a bibliography: a non-empty `bibliography` or
-/// `references` value, the keys Q1's `citeMethod()` checks.
-fn has_bibliography(meta: &ConfigValue) -> bool {
-    ["bibliography", "references"].iter().any(|key| {
-        meta.get(key).is_some_and(|v| match v.as_array() {
-            Some(items) => !items.is_empty(),
-            None => v.as_plain_text().is_none_or(|s| !s.is_empty()),
-        })
-    })
-}
-
-/// Whether `meta` picks a LaTeX bibliography engine (`cite-method:
-/// natbib` or `biblatex`), which replaces citeproc in Q1.
-fn has_non_citeproc_cite_method(meta: &ConfigValue) -> bool {
-    meta.get("cite-method")
-        .and_then(|v| v.as_plain_text())
-        .is_some_and(|m| m != "citeproc")
-}
-
 /// Add the `"citeproc"` entry to `meta["filters"]` that
 /// [`resolve_filters`] reads, when the render's citation settings call for
-/// citeproc. Returns `true` when the metadata was changed.
+/// citeproc. Returns `true` when the metadata was changed, and the
+/// both-set error from [`crate::cite_method::cite_method`] when it applies.
 ///
-/// Citeproc is called for, as in Q1's `citeMethod()`, when
+/// Citeproc is called for when [`crate::cite_method::cite_method`] (Quarto 1's
+/// `citeMethod()`) answers `citeproc`, that is when
 /// - `citeproc: true` is set, or
-/// - `defaults.from_bibliography` holds, `meta` names a bibliography
-///   ([`has_bibliography`]), and no LaTeX bibliography engine is chosen
-///   (GH #1026: before this, an HTML document with `bibliography:` left
-///   every citation as literal `@key`).
+/// - `defaults.from_bibliography` holds, `meta` names a bibliography, and
+///   no LaTeX bibliography engine is chosen (GH #1026: before this, an HTML
+///   document with `bibliography:` left every citation as literal `@key`).
+///
+/// Where `defaults.from_bibliography` does not hold, the writer's own
+/// default is `citeproc: false`, so a bibliography alone adds nothing.
+/// `citeproc: true` together with `cite-method: natbib` or `biblatex` is an
+/// error for every format, as in Q1.
 ///
 /// `citeproc: false` always wins, as does an explicit `filters` list that
 /// already names `"citeproc"` (its position stays the user's choice). In
@@ -137,20 +124,17 @@ fn has_non_citeproc_cite_method(meta: &ConfigValue) -> bool {
 /// before the sentinel instead, into the pre-crossref group; there
 /// `UserFiltersStage` drops the unknown-key warnings citeproc raises for
 /// `@fig-x` crossref keys, and crossref still resolves them afterwards.
-pub fn apply_citeproc_default(meta: &mut ConfigValue, defaults: CiteprocDefaults) -> bool {
+pub fn apply_citeproc_default(
+    meta: &mut ConfigValue,
+    defaults: CiteprocDefaults,
+) -> Result<bool, quarto_error_reporting::DiagnosticMessage> {
     use quarto_pandoc_types::config_value::ConfigValueKind;
 
-    let explicit = meta.get("citeproc").and_then(|v| v.as_bool());
-    let wanted = match explicit {
-        Some(enabled) => enabled,
-        None => {
-            defaults.from_bibliography
-                && has_bibliography(meta)
-                && !has_non_citeproc_cite_method(meta)
-        }
-    };
+    let writer_default = (!defaults.from_bibliography).then_some(false);
+    let wanted = crate::cite_method::cite_method(meta, writer_default)?
+        == Some(crate::cite_method::CiteMethod::Citeproc);
     if !wanted || (defaults.margin_handled_elsewhere && margin_citations(meta)) {
-        return false;
+        return Ok(false);
     }
     let si = meta
         .get("citeproc")
@@ -168,7 +152,7 @@ pub fn apply_citeproc_default(meta: &mut ConfigValue, defaults: CiteprocDefaults
             .any(|i| i.as_plain_text().is_some_and(|s| s == name))
     };
     if listed("citeproc") {
-        return false;
+        return Ok(false);
     }
     if defaults.before_quarto {
         // Before the sentinel when there is one; with no sentinel every
@@ -185,7 +169,7 @@ pub fn apply_citeproc_default(meta: &mut ConfigValue, defaults: CiteprocDefaults
         items.push(ConfigValue::new_string("citeproc", si.clone()));
     }
     meta.insert_path(&["filters"], ConfigValue::new_array(items, si));
-    true
+    Ok(true)
 }
 
 /// Entry points recognized by TS Quarto, in canonical execution order.
@@ -706,7 +690,7 @@ mod tests {
     #[test]
     fn citeproc_true_adds_post_group_citeproc() {
         let mut meta = cv_map(vec![("citeproc", cv_true())]);
-        assert!(apply_citeproc_default(&mut meta, TYPST));
+        assert!(apply_citeproc_default(&mut meta, TYPST).unwrap());
         assert_eq!(filter_names(&meta), vec!["quarto", "citeproc"]);
         let result = resolve(&meta, &[], &TestRuntime::new());
         assert!(result.pre.is_empty());
@@ -716,7 +700,7 @@ mod tests {
     #[test]
     fn before_quarto_puts_citeproc_in_the_pre_group() {
         let mut meta = cv_map(vec![("bibliography", cv_str("refs.bib"))]);
-        assert!(apply_citeproc_default(&mut meta, HTML_BOOK));
+        assert!(apply_citeproc_default(&mut meta, HTML_BOOK).unwrap());
         assert_eq!(filter_names(&meta), vec!["citeproc"]);
         let result = resolve(&meta, &[], &TestRuntime::new());
         assert_eq!(result.pre, vec![FilterSpec::Citeproc]);
@@ -732,7 +716,7 @@ mod tests {
                 cv_array(vec![cv_str("a.lua"), cv_str("quarto"), cv_str("b.lua")]),
             ),
         ]);
-        assert!(apply_citeproc_default(&mut meta, HTML_BOOK));
+        assert!(apply_citeproc_default(&mut meta, HTML_BOOK).unwrap());
         assert_eq!(
             filter_names(&meta),
             vec!["a.lua", "citeproc", "quarto", "b.lua"]
@@ -748,14 +732,14 @@ mod tests {
                 cv_array(vec![cv_str("quarto"), cv_str("citeproc")]),
             ),
         ]);
-        assert!(!apply_citeproc_default(&mut listed, HTML_BOOK));
+        assert!(!apply_citeproc_default(&mut listed, HTML_BOOK).unwrap());
         assert_eq!(filter_names(&listed), vec!["quarto", "citeproc"]);
 
         let mut off = cv_map(vec![
             ("bibliography", cv_str("refs.bib")),
             ("citeproc", cv_false()),
         ]);
-        assert!(!apply_citeproc_default(&mut off, HTML_BOOK));
+        assert!(!apply_citeproc_default(&mut off, HTML_BOOK).unwrap());
         assert!(off.get("filters").is_none());
     }
 
@@ -768,7 +752,7 @@ mod tests {
                 cv_array(vec![cv_str("a.lua"), cv_str("quarto"), cv_str("b.lua")]),
             ),
         ]);
-        assert!(apply_citeproc_default(&mut meta, TYPST));
+        assert!(apply_citeproc_default(&mut meta, TYPST).unwrap());
         assert_eq!(
             filter_names(&meta),
             vec!["a.lua", "quarto", "b.lua", "citeproc"]
@@ -778,25 +762,25 @@ mod tests {
     #[test]
     fn citeproc_default_is_noop_when_unset_false_listed_or_margin() {
         let mut unset = cv_map(vec![]);
-        assert!(!apply_citeproc_default(&mut unset, HTML));
+        assert!(!apply_citeproc_default(&mut unset, HTML).unwrap());
         assert!(unset.get("filters").is_none());
 
         let mut off = cv_map(vec![("citeproc", cv_false())]);
-        assert!(!apply_citeproc_default(&mut off, HTML));
+        assert!(!apply_citeproc_default(&mut off, HTML).unwrap());
         assert!(off.get("filters").is_none());
 
         let mut listed = cv_map(vec![
             ("citeproc", cv_true()),
             ("filters", cv_array(vec![cv_str("citeproc")])),
         ]);
-        assert!(!apply_citeproc_default(&mut listed, HTML));
+        assert!(!apply_citeproc_default(&mut listed, HTML).unwrap());
         assert_eq!(filter_names(&listed), vec!["citeproc"]);
 
         let mut margin = cv_map(vec![
             ("citeproc", cv_true()),
             ("citation-location", cv_str("margin")),
         ]);
-        assert!(!apply_citeproc_default(&mut margin, TYPST));
+        assert!(!apply_citeproc_default(&mut margin, TYPST).unwrap());
         assert!(margin.get("filters").is_none());
     }
 
@@ -806,14 +790,14 @@ mod tests {
     #[test]
     fn bibliography_alone_implies_citeproc() {
         let mut meta = cv_map(vec![("bibliography", cv_str("refs.bib"))]);
-        assert!(apply_citeproc_default(&mut meta, HTML));
+        assert!(apply_citeproc_default(&mut meta, HTML).unwrap());
         assert_eq!(filter_names(&meta), vec!["quarto", "citeproc"]);
 
         let mut list = cv_map(vec![(
             "bibliography",
             cv_array(vec![cv_str("a.bib"), cv_str("b.bib")]),
         )]);
-        assert!(apply_citeproc_default(&mut list, HTML));
+        assert!(apply_citeproc_default(&mut list, HTML).unwrap());
         assert_eq!(filter_names(&list), vec!["quarto", "citeproc"]);
     }
 
@@ -824,7 +808,7 @@ mod tests {
             "references",
             cv_array(vec![cv_map(vec![("id", cv_str("doe2020"))])]),
         )]);
-        assert!(apply_citeproc_default(&mut meta, HTML));
+        assert!(apply_citeproc_default(&mut meta, HTML).unwrap());
         assert_eq!(filter_names(&meta), vec!["quarto", "citeproc"]);
     }
 
@@ -835,18 +819,33 @@ mod tests {
             ("bibliography", cv_str("refs.bib")),
             ("citeproc", cv_false()),
         ]);
-        assert!(!apply_citeproc_default(&mut off, HTML));
+        assert!(!apply_citeproc_default(&mut off, HTML).unwrap());
         assert!(off.get("filters").is_none());
 
         // Typst's format default is `citeproc: false`.
         let mut typst = cv_map(vec![("bibliography", cv_str("refs.bib"))]);
-        assert!(!apply_citeproc_default(&mut typst, TYPST));
+        assert!(!apply_citeproc_default(&mut typst, TYPST).unwrap());
         assert!(typst.get("filters").is_none());
 
-        // An empty bibliography list names no bibliography.
+        // Q1's `citeMethod()` tests `metadata[kBibliography]` for truthiness, and an
+        // empty list is truthy in JS, so it names a bibliography (plan 5.3 changed this
+        // from "an empty list names none").
         let mut empty = cv_map(vec![("bibliography", cv_array(vec![]))]);
-        assert!(!apply_citeproc_default(&mut empty, HTML));
-        assert!(empty.get("filters").is_none());
+        assert!(apply_citeproc_default(&mut empty, HTML).unwrap());
+        assert_eq!(filter_names(&empty), vec!["quarto", "citeproc"]);
+    }
+
+    /// `citeproc: true` with an explicit engine is an error for every format (Q1).
+    #[test]
+    fn citeproc_true_with_an_engine_is_an_error() {
+        for defaults in [HTML, HTML_BOOK, TYPST] {
+            let mut meta = cv_map(vec![
+                ("citeproc", cv_true()),
+                ("cite-method", cv_str("natbib")),
+            ]);
+            let err = apply_citeproc_default(&mut meta, defaults).unwrap_err();
+            assert!(err.title.contains("Conflicting citation settings"));
+        }
     }
 
     /// A LaTeX bibliography engine (`cite-method: natbib|biblatex`) replaces
@@ -859,14 +858,17 @@ mod tests {
                 ("bibliography", cv_str("refs.bib")),
                 ("cite-method", cv_str(engine)),
             ]);
-            assert!(!apply_citeproc_default(&mut meta, HTML), "{engine}");
+            assert!(
+                !apply_citeproc_default(&mut meta, HTML).unwrap(),
+                "{engine}"
+            );
             assert!(meta.get("filters").is_none(), "{engine}");
         }
         let mut spelled_out = cv_map(vec![
             ("bibliography", cv_str("refs.bib")),
             ("cite-method", cv_str("citeproc")),
         ]);
-        assert!(apply_citeproc_default(&mut spelled_out, HTML));
+        assert!(apply_citeproc_default(&mut spelled_out, HTML).unwrap());
     }
 
     /// The margin exemption exists for Typst's Lua margin handler. HTML
@@ -878,7 +880,7 @@ mod tests {
             ("bibliography", cv_str("refs.bib")),
             ("citation-location", cv_str("margin")),
         ]);
-        assert!(apply_citeproc_default(&mut meta, HTML));
+        assert!(apply_citeproc_default(&mut meta, HTML).unwrap());
         assert_eq!(filter_names(&meta), vec!["quarto", "citeproc"]);
     }
 
