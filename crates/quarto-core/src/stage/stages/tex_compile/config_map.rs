@@ -19,7 +19,7 @@
 //! Pandoc-built route, not `Driver::Latexmk`. `on_bib_failure` is `Warn` because Quarto 1
 //! continues when a bibliography tool fails (`pdf.ts:427-453` at `v1.12.3`).
 
-use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
+use quarto_error_reporting::DiagnosticMessage;
 use quarto_pandoc_types::ConfigValue;
 use tinytex::compile::IndexEngine;
 use tinytex::{
@@ -67,35 +67,21 @@ fn flag(meta: &ConfigValue, key: &str) -> Option<bool> {
 }
 
 /// The explicit bibliography engine the document asks for: `natbib` is `bibtex`, `biblatex` is
-/// `biber` (D24). `citeproc` and an absent key are not an engine.
+/// `biber` (D24). `citeproc` and no method at all are not an engine. The method is the shared
+/// [`crate::cite_method::cite_method`] (plan 5.3), so a document with no bibliography names none.
 fn explicit_bib_engine(meta: &ConfigValue) -> Option<Bib> {
-    match meta.get("cite-method")?.as_plain_text()?.as_str() {
-        "natbib" => Some(Bib::Bibtex),
-        "biblatex" => Some(Bib::Biber),
-        _ => None,
+    match crate::cite_method::cite_method(meta, None).ok().flatten()? {
+        crate::cite_method::CiteMethod::Natbib => Some(Bib::Bibtex),
+        crate::cite_method::CiteMethod::Biblatex => Some(Bib::Biber),
+        crate::cite_method::CiteMethod::Citeproc => None,
     }
 }
 
 /// Quarto 1's validation error: `citeproc: true` together with an explicit bibliography engine
-/// (`citeMethod()` in `filters.ts:812-850` at `v1.12.3`).
+/// (`citeMethod()` in `filters.ts:812-850` at `v1.12.3`), now raised from the shared function
+/// for every format (`UserFiltersStage`); the TeX compile still checks, ahead of its build.
 pub(super) fn check_cite_method(meta: &ConfigValue) -> Result<(), DiagnosticMessage> {
-    let citeproc = flag(meta, "citeproc") == Some(true);
-    let Some(engine) = meta
-        .get("cite-method")
-        .and_then(|v| v.as_plain_text())
-        .filter(|m| m == "natbib" || m == "biblatex")
-    else {
-        return Ok(());
-    };
-    if citeproc {
-        return Err(DiagnosticMessageBuilder::error("Conflicting citation settings")
-            .problem(format!(
-                "The bibliography engine '{engine}' was set when 'citeproc' was also explicitly requested."
-            ))
-            .add_hint("Remove `citeproc: true` or `cite-method`.")
-            .build());
-    }
-    Ok(())
+    crate::cite_method::cite_method(meta, None).map(|_| ())
 }
 
 /// Everything [`build`] reads besides the metadata.
@@ -331,8 +317,11 @@ mod tests {
     #[test]
     fn cite_method_becomes_an_explicit_bib() {
         let bib = |m: serde_json::Value, resolved| build_with(&meta(m), resolved, false).0.bib;
-        assert_eq!(bib(json!({"cite-method": "natbib"}), false), Bib::Bibtex);
-        assert_eq!(bib(json!({"cite-method": "biblatex"}), false), Bib::Biber);
+        let with_bib = |engine: &str| json!({"bibliography": "r.bib", "cite-method": engine});
+        assert_eq!(bib(with_bib("natbib"), false), Bib::Bibtex);
+        assert_eq!(bib(with_bib("biblatex"), false), Bib::Biber);
+        // Edge case 2 (plan 5.3): an engine with no bibliography is no method (Q1).
+        assert_eq!(bib(json!({"cite-method": "natbib"}), false), Bib::Infer);
         assert_eq!(bib(json!({"cite-method": "citeproc"}), true), Bib::Skip);
         assert_eq!(bib(json!({}), true), Bib::Skip);
         assert_eq!(bib(json!({}), false), Bib::Infer);

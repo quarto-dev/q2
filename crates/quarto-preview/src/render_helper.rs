@@ -577,8 +577,20 @@ fn typst_render_format(
         crate::render_flags::get().to.as_deref(),
         runtime,
     );
-    quarto_core::pandoc_request::formats::is_extension_typst(&selection.key)
-        .then_some(selection.key)
+    // An extension's Typst format, from the resolved `Format` and the discovered extensions.
+    let discovered = std::cell::OnceCell::new();
+    quarto_core::pandoc_request::formats::extension_format(&selection.key, || {
+        Some(
+            discovered
+                .get_or_init(|| {
+                    quarto_core::extension::discover_document_extensions(active, project, runtime)
+                        .extensions
+                })
+                .as_slice(),
+        )
+    })
+    .is_some_and(|f| f.identifier == quarto_core::format::FormatIdentifier::Typst)
+    .then_some(selection.key)
 }
 
 /// What `/api/preview/pdf` does for a document.

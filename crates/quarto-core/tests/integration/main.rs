@@ -87,6 +87,7 @@ pub mod extension_discovery_once;
 pub mod extension_embedded;
 pub mod extension_facts;
 pub mod extension_facts_acm;
+pub mod extension_facts_elsevier;
 pub mod extension_facts_ieee;
 pub mod extension_format_lookup;
 pub mod extension_metadata;

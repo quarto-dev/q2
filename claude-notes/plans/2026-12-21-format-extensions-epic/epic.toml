@@ -38,6 +38,7 @@ plan = [
   "cargo clippy -p <each crate you touched> --all-targets -- -D warnings",
   "cargo nextest run -p <each crate you touched>   # plus the plan's own named tests",
   "cargo fmt --all -- --check",
+  "(cd crates/wasm-quarto-hub-client && CC_wasm32_unknown_unknown=<LLVM clang> CFLAGS_wasm32_unknown_unknown=\"-isystem $PWD/wasm-sysroot\" cargo check --target wasm32-unknown-unknown)   # if you touched quarto-core or pampa; native clippy cannot see wasm32 cfg breaks (plan 5.5)",
   "q2 render --strict <each claude-notes file you changed>   # one call, only if you changed notes",
 ]
 block = [

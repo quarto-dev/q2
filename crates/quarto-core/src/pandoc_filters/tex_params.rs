@@ -22,8 +22,10 @@ pub struct TexFilterParamsContributor {
     /// `code-annotations` as written: a string (`none`, `hover`, ...) or `false`
     /// (`filters.ts:679`; `quarto-pre/code-annotation.lua` compares with `'none'` and `false`).
     pub code_annotations: Option<Value>,
-    /// `cite-method` as written: `quarto.doc.cite_method()` reads it through `param()`
-    /// (`init.lua`) and defaults to `citeproc` when unset.
+    /// The derived citation method (`crate::cite_method`, Quarto 1's `citeMethod()`):
+    /// `quarto.doc.cite_method()` reads it through `param()` (`init.lua`). `None` sends
+    /// nothing; so does a `citeproc`/`cite-method` conflict, which the stages that consume the
+    /// method report.
     pub cite_method: Option<String>,
     /// `number-sections` and `number-depth`, carried for `beamer` only (plan 7.2): Quarto 1's
     /// `sections.lua` prepends the section number to a beamer frame or block title when
@@ -60,7 +62,10 @@ impl TexFilterParamsContributor {
                 super::typst_highlight::highlight_choice(meta, false),
                 super::typst_highlight::HighlightChoice::None
             ),
-            cite_method: text("cite-method"),
+            cite_method: crate::cite_method::cite_method(meta, None)
+                .ok()
+                .flatten()
+                .map(|m| m.as_str().to_string()),
             section_numbering: None,
             code_annotations: meta.get("code-annotations").and_then(|v| {
                 v.as_bool()
@@ -195,13 +200,40 @@ mod tests {
         assert!(!blob_for("title: T\n").contains_key("pdf-engine"));
     }
 
+    /// Plan 5.3: the blob carries the derived method (`citeMethod()`, `filters.ts` lines
+    /// 813-850 at Quarto 1 99.9.9), not the key as written.
     #[test]
     fn cite_method_reaches_the_blob() {
-        for method in ["citeproc", "natbib", "biblatex"] {
-            let blob = blob_for(&format!("cite-method: {method}\n"));
+        for method in ["natbib", "biblatex"] {
+            let blob = blob_for(&format!("bibliography: r.bib\ncite-method: {method}\n"));
             assert_eq!(blob["cite-method"], Value::String(method.into()));
         }
+        assert_eq!(
+            blob_for("bibliography: r.bib\ncite-method: citeproc\n")["cite-method"],
+            Value::String("citeproc".into())
+        );
         assert!(!blob_for("title: T\n").contains_key("cite-method"));
+    }
+
+    /// Edge case 1 (plan 5.3): a bibliography and no `cite-method` gives `citeproc` (Q1);
+    /// `citeproc: true` alone does too.
+    #[test]
+    fn a_bibliography_alone_gives_citeproc_in_the_blob() {
+        assert_eq!(
+            blob_for("bibliography: r.bib\n")["cite-method"],
+            Value::String("citeproc".into())
+        );
+        assert_eq!(
+            blob_for("citeproc: true\n")["cite-method"],
+            Value::String("citeproc".into())
+        );
+        assert!(!blob_for("bibliography: r.bib\nciteproc: false\n").contains_key("cite-method"));
+    }
+
+    /// Edge case 2 (plan 5.3): `cite-method: natbib` with no bibliography gives none (Q1).
+    #[test]
+    fn natbib_without_a_bibliography_gives_no_method_in_the_blob() {
+        assert!(!blob_for("cite-method: natbib\n").contains_key("cite-method"));
     }
 
     #[test]

@@ -182,9 +182,11 @@ impl FixupFlags {
     /// Read the flags from the document's merged metadata.
     pub fn from_meta(meta: &ConfigValue) -> Self {
         let text = |key: &str| meta.get(key).and_then(|v| v.as_plain_text());
-        let cite_method = match text("cite-method").as_deref().map(str::trim) {
-            Some("natbib") => CiteMethod::Natbib,
-            Some("biblatex") => CiteMethod::Biblatex,
+        // The shared rule (`crate::cite_method`). With no method (no bibliography), or a
+        // conflict that `tex_compile` reports, the fixups keep their citeproc default.
+        let cite_method = match crate::cite_method::cite_method(meta, None) {
+            Ok(Some(crate::cite_method::CiteMethod::Natbib)) => CiteMethod::Natbib,
+            Ok(Some(crate::cite_method::CiteMethod::Biblatex)) => CiteMethod::Biblatex,
             _ => CiteMethod::Citeproc,
         };
         let bibliography = match meta.get("bibliography") {
