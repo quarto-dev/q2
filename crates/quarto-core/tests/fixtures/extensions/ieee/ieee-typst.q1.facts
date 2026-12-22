@@ -1,0 +1,103 @@
+# Facts captured from Quarto 1 by `cargo xtask capture-extension-facts`.
+# format: ieee-typst (Typst)
+# quarto --version: 99.9.9
+# binary: /Users/gordon/src/quarto-cli/package/dist/bin/quarto
+# git describe: v1.12.3-100-gfff52fa75
+# commit: fff52fa75ca5089c566929e7ff75c09d3fd77de3 2026-12-18T19:14:26+01:00
+# extension: quarto-ext/typst-templates@79fcc3a4cd1b59543d962367c6d6d257c7beab56
+# captured: 2026-12-22
+line: A typesetting system to untangle the scientific
+line: A. Paper overview
+line: Abstract—The process of scientific writing is often tangled
+line: Berlin, Germany
+line: By leveraging advanced algorithms and a user-friendly
+line: Co-Founder
+line: Fusce id risus mauris. Morbi tincidunt interdum odio, a
+line: I. Introduction
+line: II. Methods
+line: In the following sections, we will introduce Typst in more
+line: In this paper we introduce Typst, a new typesetting
+line: Index Terms—Scientific writing, Typesetting, Document
+line: L. Morris [1]
+line: Laurenz Mädje
+line: Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+line: Martin Haug
+line: Mauris egestas laoreet aliquam. Integer non convallis
+line: Overall, we believe that Typst represents a significant step
+line: Praesent aliquam, lorem id ullamcorper rutrum, nunc orci
+line: Proceedings, vol. 61, pp. 192–219, 2020.
+line: References
+line: Scientific writing is a crucial part of the research process,
+line: Sed vehicula metus id faucibus tempus. Etiam at laoreet
+line: To demonstrate the potential of Typst, we conducted a se-
+line: Typst GmbH
+line: Typst, a new typesetting system designed specifically for
+line: Vestibulum accumsan elementum vehicula.
+line: Vestibulum dapibus dictum leo, vel molestie felis hendrerit
+line: Vivamus eleifend imperdiet magna quis pellentesque. Pellen-
+line: [1] R. Astley and L. Morris, “At-scale impact of the Net Wok: A culinarically
+line: a popular choice for scientific writing due to its power
+line: advanced features for experienced users, allowing for greater
+line: advantages, including faster document creation, simplified
+line: allowing researchers to compose papers faster. In a series
+line: allowing researchers to share their findings with the wider
+line: alternative to existing systems. Our goal is to shake up the
+line: and flexibility. However, it also comes with a steep learning
+line: and provide researchers with a fast, efficient, and easy-to-use
+line: and wasted time for researchers. In this paper, we introduce
+line: at. In diam nisl, rhoncus dapibus facilisis at, laoreet ac nunc.
+line: consuming affair, particularly when using outdated tools
+line: creation, Syntax
+line: curve, complex syntax, and long compile times, leading to
+line: customization and flexibility in document creation.
+line: detail and provide evidence for its superiority over other
+line: dictumst. Phasellus massa mauris, tincidunt sed facilisis eu,
+line: elit at orci accumsan, vitae volutpat dui scelerisque. Pellen-
+line: felis eget sem tincidunt, at vulputate urna mattis. Aenean nec
+line: for novice users who may struggle with the complexities
+line: forward in the field of scientific writing and typesetting,
+line: frustration and despair for many researchers. R. Astley and
+line: haug\@typst.app
+line: holistic investigation of distributed dumplings,” Armenian Journal of
+line: iaculis nisi. Fusce at arcu enim. In ipsum massa, pretium
+line: interface, Typst offers several advantages over existing
+line: lacinia ex, ac sollicitudin tortor tempus id. Morbi dictum
+line: laoreet sem pulvinar condimentum. Integer suscipit lobortis
+line: libero condimentum, posuere tellus eget, ultrices dui. In quis
+line: ligula. Donec laoreet ligula hendrerit velit tempus porttitor.
+line: maedje\@typst.app
+line: magna ac metus facilisis porta. Integer et massa dignissim,
+line: metus est, ultricies et ipsum ac, volutpat lobortis turpis.
+line: nec facilisis ac, ultricies vitae orci. In hac habitasse platea
+line: of LaTeX. Additionally, we demonstrate that Typst offers
+line: of experiments we demonstrate that Typst offers several
+line: offers several benefits for scientific writing, particularly
+line: orci, mattis efficitur sem. Aenean eu malesuada nisl. Mauris
+line: posuere nulla, id fermentum mi erat a justo. Sed ut sapien
+line: providing researchers with a valuable tool to streamline their
+line: quam vitae hendrerit. Duis nec convallis mi. Etiam cursus
+line: ries of experiments comparing it to other popular typesetting
+line: risus. Ut eu felis ut augue ultricies tempus. Integer posuere
+line: scientific community. However, the process of typesetting
+line: scientific documents can often be a frustrating and time-
+line: scientific writing.
+line: scientific writing. Typst untangles the typesetting process,
+line: simplified syntax, and increased ease-of-use.
+line: status quo and offer researchers a better way to approach
+line: such as LaTeX. Despite being over 30 years old, it remains
+line: syntax, and increased ease-of-use.
+line: system designed to streamline the scientific writing process
+line: systems, including LaTeX. Our findings suggest that Typst
+line: tempor pulvinar magna, eu tempus felis aliquet nec. In nec
+line: tempus massa quis, feugiat ante. Aliquam a tortor ligula.
+line: tesque blandit congue nisi ac ultricies. Sed velit ante, pretium
+line: tesque vitae lectus id nisl posuere placerat pharetra nec
+line: typesetting systems in a variety of scenarios.
+line: typesetting systems, including faster document creation,
+line: up with the intricacies of typesetting, leading to frustration
+line: venenatis a leo.
+line: vitae pharetra in, vulputate vel felis.
+line: vulputate, elementum ante ac, maximus lorem. Phasellus
+line: workflow and focus on what really matters: their research.
+line: writing process
+line: 𝑎 + 𝑏 = 𝑔𝑎𝑚𝑚𝑎

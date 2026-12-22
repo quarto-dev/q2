@@ -314,10 +314,29 @@ pub(super) fn resource_needs(cx: &PrepareCx<'_>, doc: &DocumentAst) -> ResourceN
     for key in ["bibliography", "csl"] {
         files.extend(meta_path_files(&doc.ast.meta, key, &path_ctx));
     }
+    // The selected extension's `format-resources` (plan 6.2): the compile reads them beside
+    // the `.typ`, so they travel in the request like `bibliography` and `csl`.
+    files.extend(selected_extension_resources(cx));
     ResourceNeeds {
         images: true,
         files,
     }
+}
+
+/// The `format-resources` files of the extension the render's format selects (empty for a
+/// built-in format).
+fn selected_extension_resources(cx: &PrepareCx<'_>) -> Vec<PathBuf> {
+    let Some(ext) = cx
+        .ctx
+        .format
+        .extension_name
+        .as_deref()
+        .and_then(|name| crate::extension::discover::find_extension(name, &cx.ctx.extensions))
+    else {
+        return Vec::new();
+    };
+    let desc = crate::extension::discover::parse_format_descriptor(&cx.ctx.format.target_format);
+    crate::typst_format_resources::extension_format_resources(ext, &desc.base_format)
 }
 
 #[cfg(test)]

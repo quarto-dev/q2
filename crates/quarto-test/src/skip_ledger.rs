@@ -98,6 +98,21 @@ pub fn gate_or_skip(
     }
 }
 
+/// The gate for a test that needs `typst`: `true` to run, `false` after ledgering a
+/// `typst-gate` skip.
+///
+/// [`crate::typst_gate::typst_gate`] already panics under `QUARTO_REQUIRE_TYPST=1`, so the
+/// skip here happens only when the variable is unset; the ledger still records it.
+pub fn typst_gate_or_skip() -> bool {
+    match crate::typst_gate::typst_gate() {
+        crate::typst_gate::TypstGate::Run => true,
+        crate::typst_gate::TypstGate::Skip { reason } => {
+            record(ledger_from_env().as_deref(), "typst-gate", &reason);
+            false
+        }
+    }
+}
+
 /// Append `gate=<gate> <reason>` to `ledger`, if there is one.
 ///
 /// A `gate` that is empty or holds whitespace or `=` would break the token, so it panics even

@@ -93,6 +93,14 @@ fn on_path(path_dirs: &[PathBuf], name: &str) -> bool {
     path_dirs.iter().any(|d| d.join(exe(name)).is_file())
 }
 
+/// Whether a `typst` executable is on `PATH` (the Typst preflight of `verify`, plan 8.1).
+pub(crate) fn typst_on_path() -> bool {
+    let dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    on_path(&dirs, "typst")
+}
+
 /// Probe an explicit environment (testable against temporary layouts): the
 /// distribution `find_with` picks under `cfg` and `host`, else `PATH`.
 pub(crate) fn detect_in(

@@ -21,8 +21,8 @@ use std::path::Path;
 
 use async_trait::async_trait;
 use quarto_config::{
-    MergedConfig, SCALAR_LIST_KEYS, dedup_scalar_list_keys, normalize_scalar_list_keys,
-    resolve_format_config,
+    LIST_JOIN_KEYS, MergedConfig, SCALAR_LIST_KEYS, coerce_list_join_keys, coerce_list_join_layers,
+    dedup_scalar_list_keys, normalize_scalar_list_keys, resolve_format_config,
 };
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
@@ -66,6 +66,9 @@ fn prepare_layer(
     // list, per layer and before the layer is flattened, so layers combine
     // (plan 2.2).
     let config = normalize_scalar_list_keys(&layer.config, SCALAR_LIST_KEYS);
+    // Q1's array rule for `theme`: a string beside a list in one layer joins
+    // it (plan 2.3).
+    let config = coerce_list_join_keys(&config, LIST_JOIN_KEYS);
 
     match layer.kind {
         // Extension metadata fills gaps below the project; its `!path`
@@ -123,13 +126,15 @@ fn site_html_theme(
     runtime: &dyn SystemRuntime,
 ) -> Option<ConfigValue> {
     let html = crate::format::FormatIdentifier::Html.as_str();
-    let prepared: Vec<ConfigValue> = collected
+    let mut prepared: Vec<ConfigValue> = collected
         .iter()
         .map(|layer| prepare_layer(layer, html, html, project_dir, runtime).0)
         .collect();
-    let merged = MergedConfig::new(prepared.iter().collect())
+    coerce_list_join_layers(&mut prepared, LIST_JOIN_KEYS);
+    let mut merged = MergedConfig::new(prepared.iter().collect())
         .materialize()
         .ok()?;
+    dedup_scalar_list_keys(&mut merged, LIST_JOIN_KEYS);
     merged.get("theme").cloned()
 }
 
@@ -318,7 +323,7 @@ impl PipelineStage for MetadataMergeStage {
         // surfaced through this document's own diagnostics
         // (bd-format-css-not-copied-crn3bjdz; bd-oejuizi9).
         let mut css_diagnostics: Vec<quarto_error_reporting::DiagnosticMessage> = Vec::new();
-        let prepared: Vec<(LayerKind, ConfigValue)> = collected
+        let mut prepared: Vec<(LayerKind, ConfigValue)> = collected
             .iter()
             .map(|layer| {
                 let (config, diagnostics) = prepare_layer(
@@ -342,6 +347,15 @@ impl PipelineStage for MetadataMergeStage {
         #[cfg(target_arch = "wasm32")]
         drop(css_diagnostics);
 
+        // Q1's array rule for `theme` across layers: a string beside a list in
+        // any layer joins it, lowest layer first (plan 2.3).
+        {
+            let mut configs: Vec<ConfigValue> = prepared.iter().map(|(_, c)| c.clone()).collect();
+            coerce_list_join_layers(&mut configs, LIST_JOIN_KEYS);
+            for ((_, slot), config) in prepared.iter_mut().zip(configs) {
+                *slot = config;
+            }
+        }
         let has_kind = |kind: LayerKind| prepared.iter().any(|(k, _)| *k == kind);
         let layers: Vec<&ConfigValue> = prepared.iter().map(|(_, c)| c).collect();
         let dir_layer_count = prepared
@@ -355,6 +369,7 @@ impl PipelineStage for MetadataMergeStage {
         if let Ok(mut materialized) = merged.materialize() {
             // Q1's array merge drops an exact duplicate (plan 2.2).
             dedup_scalar_list_keys(&mut materialized, SCALAR_LIST_KEYS);
+            dedup_scalar_list_keys(&mut materialized, LIST_JOIN_KEYS);
             let has_ext = if has_kind(LayerKind::ExtensionFormat) {
                 " + ext"
             } else {
