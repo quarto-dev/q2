@@ -16,7 +16,7 @@ the deterministic parts live in `scripts/`:
 | `select_candidates.py` | Lists open issues and drops those whose author or last editor isn't a posit-dev member, and those that are on the local skip list, assigned, labelled question/wontfix/duplicate/invalid/cannot-repro, closed by an open PR, cited by a non-closed braid strand, or carrying a current gate marker with no member activity since. For each candidate it writes a member-only copy of the issue to `.worktrees/autofix-issues/<N>.md`. `test_select_candidates.py` checks the trust filter. |
 | `pr_status.py` | Sorts the bot's open PRs into needs_repair / blocked_shared / awaiting_approval / pending / green / needs_human, counting the bot's own `<!-- q2-autofix repair n=K -->` and `<!-- q2-autofix needs-human -->` markers. Older PRs labelled `autofix` but opened from a maintainer's account go to needs_human. `test_pr_status.py` checks it. With `--shared` (which the workflow always passes) it also runs `ci_failures.py`. |
 | `ci_failures.py` | Detects **shared failures**: CI failures that are the test's fault, not the PR's. It samples finished failed runs from the autofix PRs, a few other recent PRs, and the last few `main` commits, then parses the failing nextest tests (or job/step for other jobs) from `--log-failed`. A failure is *suspect* when it fails on `main` and on a PR, or on 2 or more PRs that don't touch the test's crate (3 or more PRs for coarse job/step keys). `test_ci_failures.py` checks the classification. |
-| `housekeeping.sh` | Stops the run unless `gh` is logged in as the bot and the bot's fork exists, and adds the `fork` remote. Resets `.worktrees/autofix` to a fresh detached `origin/main` (stashing orphaned changes, never discarding them), prunes branches of the bot's merged PRs, runs `cargo clean` there when disk is low, and says when to abort. It never cleans the main checkout or other worktrees; it only reports their sizes. |
+| `housekeeping.sh` | Stops the run unless `gh` is logged in as the bot, the bot's fork exists, and `rustfmt` runs, and adds the `fork` remote. Resets `.worktrees/autofix` to a fresh detached `origin/main` (stashing orphaned changes, never discarding them), prunes branches of the bot's merged PRs, runs `cargo clean` there when disk is low, and says when to abort. It never cleans the main checkout or other worktrees; it only reports their sizes. |
 
 ## Trusted authors
 
@@ -117,7 +117,8 @@ failure) and `GATE_VERSION` in the workflow script, together.
 3. **Preflight.** `gh api user --jq .login` prints `cscheid-autofix-bot`
    (if it prints anything else, stop: the sweep must not run with a
    maintainer's credentials; housekeeping would abort anyway),
-   `braid list` prints strands,
+   `braid list` prints strands, `rustfmt --version` works (housekeeping
+   would abort without it),
    and `.worktrees/autofix` either doesn't exist or `git -C
    .worktrees/autofix status --porcelain` is empty (if it isn't, say so;
    housekeeping will stash the changes). Report anything odd, but don't
@@ -203,8 +204,10 @@ One-time setup (the maintainer, on the Mac that runs the sweep):
    `/opt/homebrew/opt/rustup/bin`. And `/etc/zprofile`'s `path_helper` moves
    `/opt/homebrew/bin` (and Homebrew's `node`) back in front in login shells,
    so a `~/.zprofile` must restore the order. Then run `cargo xtask
-   dev-setup`, and check `command -v cargo node && node --version` from a new
-   terminal. Claude Code keeps the `PATH` of the shell that started it, so
+   dev-setup`, and check `command -v cargo rustfmt node && rustfmt --version
+   && node --version` from a new terminal. A missing `rustfmt` fails
+   quietly: the format-on-edit hook does nothing and fix PRs go red on
+   CI's fmt check. Claude Code keeps the `PATH` of the shell that started it, so
    restart it from a new terminal after changing these files.
 4. **`gh auth login` as the bot:** HTTPS, browser login in a window
    signed in to cscheid-autofix-bot. Then `gh auth setup-git`.

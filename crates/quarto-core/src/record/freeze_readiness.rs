@@ -224,6 +224,36 @@ fn every_execute_result_fold_field_round_trips() {
 }
 
 #[test]
+fn embedded_dependency_files_round_trip_with_stable_bytes() {
+    use crate::record::DependencyBytes;
+
+    let (rec, _units) = build(DOC, &Variant::default());
+    let mut entry = rec.metadata.quarto_engines[0].clone();
+    entry.html_dependency_files = BTreeMap::from([
+        (
+            "site_libs/d-1.2/d.css".to_string(),
+            DependencyBytes::from_bytes(b".a { color: red }\r\n"),
+        ),
+        (
+            "site_libs/d-1.2/d.js".to_string(),
+            DependencyBytes::from_bytes(&[0xff, 0x00, 0x9f]),
+        ),
+    ]);
+    let mut with_files = rec.clone();
+    with_files.metadata.quarto_engines = vec![entry.clone()];
+
+    let bytes = write_record(&with_files).unwrap();
+    let back = read_record(&bytes).unwrap();
+    assert_eq!(back.metadata.quarto_engines, vec![entry]);
+    assert_eq!(back, with_files);
+    assert_eq!(
+        write_record(&back).unwrap(),
+        bytes,
+        "and the bytes are stable"
+    );
+}
+
+#[test]
 fn rendered_units_carry_quarto_format_and_raw_units_carry_none() {
     use crate::record::QUARTO_MARKDOWN_MIME;
 

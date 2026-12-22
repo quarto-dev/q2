@@ -23809,7 +23809,7 @@
     "state": 3892,
     "sym": "_commonmark_single_quote_string_token3",
     "errorInfo": {
-      "code": "Q-2-66",
+      "code": "Q-2-67",
       "title": "Attribute List After Code Block Language",
       "message": "I didn't expect this after the code block's language.",
       "captures": [
@@ -23834,7 +23834,7 @@
       "desynchronizes": false,
       "suggestion": "language-with-attributes"
     },
-    "name": "Q-2-66/simple"
+    "name": "Q-2-67/simple"
   },
   {
     "column": 9,
@@ -23842,7 +23842,7 @@
     "state": 3892,
     "sym": "{",
     "errorInfo": {
-      "code": "Q-2-66",
+      "code": "Q-2-67",
       "title": "Attribute List After Code Block Language",
       "message": "I didn't expect this after the code block's language.",
       "captures": [
@@ -23867,7 +23867,7 @@
       "desynchronizes": false,
       "suggestion": "language-with-attributes"
     },
-    "name": "Q-2-66/no-space"
+    "name": "Q-2-67/no-space"
   },
   {
     "column": 1,

@@ -30,7 +30,7 @@ use super::cell::{
 use super::figures::FigureSink;
 use super::options::{CellOptions, OutputKind, config_to_json};
 use super::output::{CellOutput, CellResult};
-use super::visibility::CellVisibility;
+use super::visibility::{CellVisibility, VisibilityRules};
 
 /// The cell-metadata keys this reader consumes.
 pub const ECHOED_CODE_KEY: &str = "quarto_echoed_code";
@@ -81,6 +81,10 @@ pub struct CellInputs {
     /// The engine\'s declaration puts `warning` in the hash, so capture enforced it and the
     /// presenter leaves stderr alone (D2). `false`, the default, is presenter enforcement.
     pub capture_enforced_warning: bool,
+    /// The engine declares `hidesOutputInsteadOfDropping`: `output: false` and `include: false`
+    /// keep its outputs, hidden (the target decides whether that applies; see
+    /// [`visibility_rules`]). `false`, the default, drops them.
+    pub hides_output_instead_of_dropping: bool,
 }
 
 impl CellInputs {
@@ -114,6 +118,8 @@ impl CellInputs {
             known_options: engine.and_then(|e| e.known_options.clone()),
             original_chunk,
             capture_enforced_warning: !presenter_enforces_warning(cell, engine),
+            hides_output_instead_of_dropping: engine
+                .is_some_and(|e| e.hides_output_instead_of_dropping),
         }
     }
 }
@@ -126,6 +132,22 @@ pub fn presenter_enforces_warning(cell: &RecordCell, engine: Option<&EngineEntry
         e.hash_definition
             .presenter_enforces(cell.metadata.quarto_hash_rule.as_deref(), "warning")
     })
+}
+
+/// The visibility rules for `cell`: who enforces `warning` (D2), and whether `output: false` /
+/// `include: false` keep the output hidden instead of dropping it. The latter needs the
+/// engine's declaration and an HTML target: a `hidden` container means nothing to the other
+/// writers, which would print what the author hid.
+pub fn visibility_rules(
+    cell: &RecordCell,
+    engine: Option<&EngineEntry>,
+    target: super::inline::InlineTarget,
+) -> VisibilityRules {
+    VisibilityRules {
+        presenter_enforces_warning: presenter_enforces_warning(cell, engine),
+        hides_output_instead_of_dropping: target.to_html
+            && engine.is_some_and(|e| e.hides_output_instead_of_dropping),
+    }
 }
 
 /// Present one cell from its outputs and `inputs`.
@@ -165,7 +187,11 @@ pub fn present_with_inputs(
                     .with_target(target),
                 CellVisibility::from_flags(
                     |k| m.get(k).and_then(Value::as_bool),
-                    !inputs.capture_enforced_warning,
+                    VisibilityRules {
+                        presenter_enforces_warning: !inputs.capture_enforced_warning,
+                        hides_output_instead_of_dropping: target.to_html
+                            && inputs.hides_output_instead_of_dropping,
+                    },
                 ),
             )
         }
@@ -483,6 +509,12 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Jupyter case: the presenter enforces `warning`; outputs are dropped as usual.
+    const ENFORCES_WARNING: VisibilityRules = VisibilityRules {
+        presenter_enforces_warning: true,
+        hides_output_instead_of_dropping: false,
+    };
     use crate::cell_options::partition_cell_options;
     use crate::presenter::figures::FsFigureSink;
     use crate::presenter::visibility::resolve_cell_options;
@@ -504,7 +536,10 @@ mod tests {
     ) -> Option<String> {
         let inputs = CellInputs::from_cell(cell, engine, original);
         inputs.resolved_options.as_ref()?;
-        let fallback = (CellOptions::default(), CellVisibility::resolve(None, true));
+        let fallback = (
+            CellOptions::default(),
+            CellVisibility::resolve(None, ENFORCES_WARNING),
+        );
         Some(present_with_inputs(
             language, code, cell, &inputs, header, fallback, true, fig,
         ))
@@ -1100,7 +1135,7 @@ mod tests {
             None,
             (
                 CellOptions::from_knitr(&fallback),
-                CellVisibility::resolve(None, true),
+                CellVisibility::resolve(None, ENFORCES_WARNING),
             ),
             true,
             &mut fig,

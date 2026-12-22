@@ -127,8 +127,50 @@ pub(crate) fn splice_record_with(
             ..Default::default()
         },
     );
+    append_dependency_head(record, &mut doc, ctx);
     fold_warnings(record, ctx);
     (doc, report)
+}
+
+/// Plan 2.2: derive inline head text from the engines' `html_dependencies` and append it to the
+/// header includes, for HTML formats only (this splice also runs in the non-HTML Pandoc prefix).
+/// Each file is read from the entry's embedded `html_dependency_files` (keyed by output path)
+/// first and from the host path through the runtime second. Never stored in the record.
+fn append_dependency_head(record: &Record, doc: &mut DocumentAst, ctx: &mut StageContext) {
+    if !InlineTarget::from_format(&ctx.format.identifier.to_string()).to_html {
+        return;
+    }
+    let entries = &record.metadata.quarto_engines;
+    let values: Vec<Value> = entries
+        .iter()
+        .flat_map(|e| e.html_dependencies.iter().cloned())
+        .collect();
+    if values.is_empty() {
+        return;
+    }
+    let plan = crate::dependency::plan_record_dependencies(&values);
+    let runtime = ctx.runtime.clone();
+    let mut read = |file: &crate::dependency::PlannedFile| -> Option<Vec<u8>> {
+        entries
+            .iter()
+            .find_map(|e| e.html_dependency_files.get(&file.rel_path))
+            .and_then(|embedded| embedded.to_bytes().ok())
+            .or_else(|| runtime.file_read(&file.source).ok())
+    };
+    let head = crate::dependency::render_dependency_head(&plan.files, &mut read);
+    for warning in plan.warnings.into_iter().chain(head.warnings) {
+        ctx.add_diagnostic(warning);
+    }
+    if head.blocks.is_empty() {
+        return;
+    }
+    super::include_resolve::append_pandoc_includes(
+        &mut doc.ast.meta,
+        &crate::stage::data::PandocIncludes {
+            header_includes: head.blocks,
+            ..Default::default()
+        },
+    );
 }
 
 thread_local! {
@@ -1286,6 +1328,7 @@ mod tests {
         fixture::assert_rich(&text);
     }
 
+    mod html_dependencies;
     mod layering;
     mod opr_pinning;
     mod option_sweep;

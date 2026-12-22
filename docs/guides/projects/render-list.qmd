@@ -19,7 +19,9 @@ project:
 Each entry is a glob, matched against paths relative to the project
 root. Entries starting with `!` are exclusions; an exclusion applies
 to the whole list, wherever it appears. A bare directory name means
-everything renderable beneath it.
+every `.qmd` file beneath it, the same set the default admits. To
+render another type from a directory, name the type:
+`apps/**/*.ipynb`.
 
 ## The default
 
@@ -46,6 +48,11 @@ type must be listed:
 | `.ipynb` | only when a pattern matches it |
 | `.py` / `.R` scripts | only when a pattern matches it |
 | file types added by an extension | only when a pattern matches it |
+
+A bare directory entry follows the same rule: `apps` renders the
+`.qmd` files under `apps/` and leaves its `.py` and `.ipynb` files
+alone. List them with a pattern that names the type, such as
+`apps/**/*.py`.
 
 A positive pattern replaces the default; it does not add to it. Keep
 `"**/*.qmd"` in any list you write, or your `.qmd` files stop
@@ -76,9 +83,10 @@ project:
     - "!news/NEWS.md"
 ```
 
-Any pattern you write can opt them in — `chapters/*`, a literal
-`notes.md`, or an extension glob all work. What never opts them in is
-the default: a project without a `render:` key renders `.qmd` only.
+A pattern that names `.md` files opts them in: `chapters/*.md`,
+`chapters/**/*.md`, `**/*.md`, or a literal `notes.md`. A bare directory
+(`chapters`) does not, because it matches `.qmd` only. Neither does the
+default: a project without a `render:` key renders `.qmd` only.
 
 Because `.md` files never execute code, an `engine:` specification in
 a `.md` file's front matter has no effect. Quarto warns about it

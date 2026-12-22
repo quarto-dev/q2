@@ -73,6 +73,18 @@ pub(crate) const EXIT_ENV: &str = "QUARTO_FAKE_KERNEL_EXIT";
 /// a port, later ones serve (bd-e87d5tmn).
 pub(crate) const FAIL_FIRST_ENV: &str = "QUARTO_FAKE_KERNEL_FAIL_FIRST";
 
+/// Like [`FAIL_FIRST_ENV`] (same `<n>:<path>` value and spawn counting), but the
+/// failing kernels lose a port the way ipykernel does when it is the *iopub*
+/// port: they bind the shell port, stay up long enough for the client to
+/// connect to it, then exit with the port-conflict message, never having bound
+/// iopub. The client's shell connect has succeeded by then, so only the connect
+/// that follows it (iopub) can notice the kernel died.
+pub(crate) const LOSE_IOPUB_ENV: &str = "QUARTO_FAKE_KERNEL_LOSE_IOPUB";
+
+/// How long a [`LOSE_IOPUB_ENV`] kernel keeps its shell port bound before
+/// exiting: long enough for a local client to connect to it.
+const LOSE_IOPUB_AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// What a [`FAIL_FIRST_ENV`] kernel writes to stderr, as ipykernel does when
 /// a port it was handed is taken.
 pub(crate) const PORT_CONFLICT_STDERR: &str =
@@ -274,6 +286,54 @@ fn run_kernel_process(script_json: Option<String>, scripts_json: Option<String>)
         });
 }
 
+/// Append a line to the spawn-count file named by a `<n>:<path>` spec and say
+/// whether this spawn is one of the first `n`, which are to fail.
+fn counts_as_failing_spawn(spec: &str) -> bool {
+    let (n, path) = spec.split_once(':').expect("<n>:<path>");
+    let n: usize = n.parse().expect("failure count");
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("spawn count file");
+    writeln!(file, "spawn").expect("count the spawn");
+    drop(file);
+    let spawns = std::fs::read_to_string(path)
+        .expect("spawn count")
+        .lines()
+        .count();
+    spawns <= n
+}
+
+/// A [`LOSE_IOPUB_ENV`] kernel's whole life: hold the shell port, then die of a
+/// taken port. Never returns.
+fn lose_iopub_after_shell_connect() -> ! {
+    use zeromq::Socket;
+    let connection_file = std::env::args()
+        .next_back()
+        .expect("connection file argument");
+    let connection: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&connection_file).expect("connection file"))
+            .expect("connection json");
+    let ip = connection["ip"].as_str().expect("ip");
+    let shell_port = connection["shell_port"].as_u64().expect("shell_port");
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("kernel runtime")
+        .block_on(async {
+            let mut shell = zeromq::RouterSocket::new();
+            shell
+                .bind(&format!("tcp://{ip}:{shell_port}"))
+                .await
+                .expect("bind the shell port");
+            tokio::time::sleep(LOSE_IOPUB_AFTER).await;
+        });
+    eprintln!("{PORT_CONFLICT_STDERR}");
+    std::process::exit(1);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,23 +345,12 @@ mod tests {
     #[test]
     fn fake_kernel_process_entry() {
         // Count the spawn first, so a test can count spawns that then exit.
-        let fail_first = std::env::var(FAIL_FIRST_ENV).ok().map(|spec| {
-            let (n, path) = spec.split_once(':').expect("<n>:<path>");
-            let n: usize = n.parse().expect("failure count");
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .expect("spawn count file");
-            writeln!(file, "spawn").expect("count the spawn");
-            drop(file);
-            let spawns = std::fs::read_to_string(path)
-                .expect("spawn count")
-                .lines()
-                .count();
-            spawns <= n
-        });
+        let fail_first = std::env::var(FAIL_FIRST_ENV)
+            .ok()
+            .map(|spec| counts_as_failing_spawn(&spec));
+        let lose_iopub = std::env::var(LOSE_IOPUB_ENV)
+            .ok()
+            .map(|spec| counts_as_failing_spawn(&spec));
         if let Ok(message) = std::env::var(EXIT_ENV) {
             eprintln!("{message}");
             std::process::exit(3);
@@ -309,6 +358,9 @@ mod tests {
         if fail_first == Some(true) {
             eprintln!("{PORT_CONFLICT_STDERR}");
             std::process::exit(1);
+        }
+        if lose_iopub == Some(true) {
+            lose_iopub_after_shell_connect();
         }
         run_kernel_process(
             std::env::var(SCRIPT_ENV).ok(),
@@ -701,6 +753,35 @@ mod tests {
         assert_eq!(daemon.session_count(), 0);
     }
 
+    /// A kernel that binds shell, lets the client connect, then dies of a taken
+    /// *iopub* port (ipykernel binds iopub after shell) is started again on
+    /// fresh ports, like one that loses a port before the shell connects. The
+    /// iopub connect used to wait out zeromq's 30s and report a plain socket
+    /// error, which is not a port conflict, so nothing retried: red main
+    /// failed `engine_output_parity::*` this way (2026-12-15, 2026-12-16).
+    #[tokio::test]
+    async fn test_kernel_losing_its_iopub_port_after_the_shell_connects_is_retried() {
+        let home = FakeKernelHome::new();
+        let kernel = home.install("fake-py", "python", &pid_script());
+        let count = home.jupyter_path().join("spawns");
+        let mut env = kernel.env.clone();
+        env.push((LOSE_IOPUB_ENV.to_string(), format!("1:{}", count.display())));
+        let cwd = std::env::current_dir().unwrap();
+        let daemon = JupyterDaemon::new();
+
+        let mut lease = tokio::time::timeout(
+            Duration::from_secs(20),
+            daemon.acquire(&kernel.name, &cwd, &cwd.join("a.qmd"), &env),
+        )
+        .await
+        .expect("a kernel that died after the shell connect must not hold the start for iopub's 30s timeout")
+        .expect("the retry starts a kernel");
+        assert!(!pid_of(&mut lease).await.trim().is_empty());
+        assert_eq!(spawns(&count), 2);
+        daemon.shutdown_lease(lease).await.unwrap();
+        assert_eq!(daemon.session_count(), 0);
+    }
+
     /// bd-0w8rgjdf: a fake kernel that cannot bind a port it was handed exits
     /// non-zero with the bind error on stderr, as ipykernel does, so the daemon
     /// sees a port conflict and retries. It used to discard the error and exit
@@ -739,6 +820,7 @@ mod tests {
                 .env_remove(SCRIPTS_ENV)
                 .env_remove(EXIT_ENV)
                 .env_remove(FAIL_FIRST_ENV)
+                .env_remove(LOSE_IOPUB_ENV)
                 .kill_on_drop(true)
                 .output(),
         )

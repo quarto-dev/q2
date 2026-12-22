@@ -23,8 +23,8 @@ use super::exec_hash::{
 use super::hash_definition::HashDefinition;
 use super::ids::author_label;
 use super::types::{
-    AuthorTexts, CellMetadata, CellType, EngineEntry, EngineRecord, RecordCell, UnitKind,
-    UnitLocation, UnitResult,
+    AuthorTexts, CellMetadata, CellType, DependencyBytes, EngineEntry, EngineRecord, RecordCell,
+    UnitKind, UnitLocation, UnitResult,
 };
 
 /// Why a record could not be built.
@@ -73,6 +73,11 @@ pub struct EngineEntryInput {
     pub known_options: Option<Vec<String>>,
     /// Whether the engine interleaves by default (see `EngineEntry::interleaves_output`).
     pub interleaves_output: bool,
+    /// Whether the engine's output is hidden, not dropped, for `output: false` / `include: false`
+    /// (see `EngineEntry::hides_output_instead_of_dropping`).
+    pub hides_output_instead_of_dropping: bool,
+    /// The embedded dependency files (see `EngineEntry::html_dependency_files`).
+    pub html_dependency_files: BTreeMap<String, DependencyBytes>,
 }
 
 /// Builds one engine's [`EngineRecord`] from the stage's units.
@@ -220,7 +225,9 @@ impl<'a> RecordBuilder<'a> {
                 warnings: input.warnings,
                 known_options: input.known_options,
                 interleaves_output: input.interleaves_output,
+                hides_output_instead_of_dropping: input.hides_output_instead_of_dropping,
                 dependency_data: None,
+                html_dependency_files: input.html_dependency_files,
                 extra: BTreeMap::new(),
             },
             cells,

@@ -9,7 +9,10 @@
 #   0. Refuse to run unless gh is logged in as the bot account (--bot), and
 #      make sure the `fork` remote points at the bot's fork. Both failures
 #      exit non-zero, which the workflow treats as abort. This is what keeps
-#      the sweep from ever running with a maintainer's credentials.
+#      the sweep from ever running with a maintainer's credentials. Also
+#      refuse to run when `rustfmt` doesn't work from the checkout: the
+#      format-on-edit hook then silently formats nothing, and fix PRs go
+#      red on CI's fmt check (PR #1617).
 #   1. Ensure .worktrees/autofix exists (detached at origin/main).
 #   2. If its tree is dirty (a crashed task), stash everything under a named
 #      stash. Never discard.
@@ -54,6 +57,10 @@ if [ "$WHO" != "$BOT" ]; then
 fi
 if ! gh repo view "$BOT/q2" --json isFork --jq .isFork 2>/dev/null | grep -qx true; then
   echo "housekeeping: $BOT/q2 is not a fork of q2. As the bot: gh repo fork quarto-dev/q2 --clone=false" >&2
+  exit 3
+fi
+if ! RUSTFMT_VERSION=$(cd "$ROOT" && rustfmt --version 2>&1); then
+  echo "housekeeping: rustfmt doesn't run from $ROOT ($RUSTFMT_VERSION). Put rustup's bin on PATH in ~/.zshenv (see the nightly-issue-sweep skill's setup), restart Claude Code from a new terminal, and check 'rustfmt --version' there." >&2
   exit 3
 fi
 FORK_URL="https://github.com/$BOT/q2.git"

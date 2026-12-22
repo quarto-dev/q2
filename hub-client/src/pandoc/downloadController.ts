@@ -570,7 +570,7 @@ export class DownloadController {
       this.compileSubmitted = id;
     }
     const compiled = await typst.runner.run(
-      { input: { main, root: '/', files }, fonts, vendoredPackages },
+      { input: { main, root: request.project_root, files }, fonts, vendoredPackages },
       this.typstOptions(own, 'typst-loading', nowMs, driving),
     );
     if (!current()) return;

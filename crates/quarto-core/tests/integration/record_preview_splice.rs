@@ -650,3 +650,50 @@ async fn a_guest_shows_the_hosts_recorded_output_and_never_executes() {
     assert!(guest.contains("b = 22"), "the edited cell stays as source");
     assert_eq!(runs, 0, "a stale cell is not re-run on a guest");
 }
+
+// ── engine HTML dependencies (plan 2.2) ────────────────────────────────────
+
+/// A record whose engine entry names a stylesheet and a script that live in `dir`, so the
+/// splice must read them to put their text in the head.
+fn with_dependency(mut record: Record, dir: &Path) -> Record {
+    std::fs::write(dir.join("dep.css"), "/*PLAN22-CSS*/body{}").unwrap();
+    std::fs::write(dir.join("dep.js"), "/*PLAN22-JS*/run();").unwrap();
+    record.metadata.quarto_engines[0].html_dependencies = vec![json!({
+        "name": "dep",
+        "stylesheets": [{"path": dir.join("dep.css"), "name": "dep.css", "attribs": {}}],
+        "scripts": [{"path": dir.join("dep.js"), "attribs": {}}],
+    })];
+    record
+}
+
+#[tokio::test]
+async fn dependency_text_reaches_the_preview_ast() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = doc(&CELLS);
+    let record = with_dependency(record_for(dir.path(), &source).await, dir.path());
+    let ast = preview(dir.path(), &source, &record).await;
+    assert!(ast.contains("PLAN22-CSS"), "stylesheet text missing");
+    assert!(ast.contains("PLAN22-JS"), "script text missing");
+}
+
+#[tokio::test]
+async fn dependency_text_reaches_the_editor_full_html() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = doc(&CELLS);
+    let record = with_dependency(record_for(dir.path(), &source).await, dir.path());
+    let path = dir.path().join("doc.qmd").canonicalize().unwrap();
+    let html = html_with(
+        &path,
+        &source,
+        HtmlRenderConfig::default().with_record(Arc::new(record)),
+    )
+    .await;
+    assert!(
+        html.contains("<style>/*PLAN22-CSS*/body{}</style>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<script>/*PLAN22-JS*/run();</script>"),
+        "{html}"
+    );
+}

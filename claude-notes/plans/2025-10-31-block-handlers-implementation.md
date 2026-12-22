@@ -277,7 +277,7 @@ For each handler:
 ## Special Considerations
 
 ### pandoc_div
-- **Attribute handling**: Divs can have complex attributes ({#id .class key=value})
+- **Attribute handling**: Divs can have complex attributes (`{#id .class key=value}`)
 - **Nesting**: Divs can be nested arbitrarily deep
 - **Special div types**: Some divs might have special semantics (e.g., callouts)
 - **Note definition divs**: The ::: ^ref syntax is actually a special case of div

@@ -23,6 +23,14 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-19
+
+- [`b60245aa9`](https://github.com/quarto-dev/q2/commits/b60245aa9): The HTML preview no longer starts a render, or updates its state, after it has been closed
+
+### 2026-12-17
+
+- [`fe4bcbbcd`](https://github.com/quarto-dev/q2/commits/fe4bcbbcd): Markup and Preview now show full-width panes, while Split stays selected as the divider moves and recenters when clicked
+
 ### 2026-12-16
 
 - [`69037aa32`](https://github.com/quarto-dev/q2/commits/69037aa32): `build:wasm` now checks the wasm-bindgen CLI version on checkouts with CRLF line endings, and stops before building when `Cargo.lock` cannot be read or has no wasm-bindgen entry

@@ -42,7 +42,7 @@ use crate::engine::traits::ExecutionEngine;
 use crate::presenter::cell::render_cell;
 use crate::presenter::figures::{FigureSink, FsFigureSink};
 use crate::presenter::output::{CellOutput, CellResult, ExecuteStatus};
-use crate::presenter::visibility::CellVisibility;
+use crate::presenter::visibility::{CellVisibility, VisibilityRules};
 
 fn goldens_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presenter-goldens")
@@ -216,8 +216,13 @@ fn stream(name: &str, text: &str) -> CellOutput {
 
 /// Results `stored.rs` cannot produce (it always sets `ExecuteStatus::Ok`).
 fn direct_cases() -> Vec<(&'static str, CellResult, CellVisibility)> {
-    let visible = || CellVisibility::resolve(None, true);
-    let with = |json: &str| CellVisibility::resolve(Some(&scope_from_json(json)), true);
+    let visible = || CellVisibility::resolve(None, VisibilityRules::dropping(true));
+    let with = |json: &str| {
+        CellVisibility::resolve(
+            Some(&scope_from_json(json)),
+            VisibilityRules::dropping(true),
+        )
+    };
     let error_status = || ExecuteStatus::Error {
         ename: "ValueError".to_string(),
         evalue: "bad value".to_string(),

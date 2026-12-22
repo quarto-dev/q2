@@ -15,6 +15,7 @@ import {
   normalizeJob,
   parseFailedLog,
   planIssues,
+  prefixJobLog,
   repoRelative,
   shorten,
   splitLogLine,
@@ -184,5 +185,43 @@ describe('planIssues', () => {
       log: fixture('nextest-jupyter-goldens.log'),
     });
     assert.deepEqual(plans, []);
+  });
+});
+
+describe('smoke-all expansion', () => {
+  const log = fixture('nextest-smoke-all-font-list.log');
+
+  it('names the failing document, not the umbrella smoke_all test', () => {
+    assert.deepEqual(ids(log), ['smoke-all: typst/brand-yaml/typography/font-list.qmd']);
+  });
+
+  it('the excerpt is that document\'s failure detail only', () => {
+    const [t] = [...parseFailedLog(log).values()][0].tests;
+    assert.match(t.excerpt, /Q-21-4/);
+    assert.doesNotMatch(t.excerpt, /panicked at/);
+  });
+
+  it('keys the issue on the document so it follows the document across runs', () => {
+    const [p] = planIssues({
+      workflow: 'Test Suite',
+      jobs: [{ name: 'Run test suite (macos-latest)', conclusion: 'failure' }],
+      log,
+    });
+    assert.equal(p.title, '[red main] smoke-all: typst/brand-yaml/typography/font-list.qmd');
+    assert.equal(p.key, issueKey('smoke-all', 'typst/brand-yaml/typography/font-list.qmd'));
+  });
+
+  it('keeps the umbrella test when the Failures block never printed (timeout, crash)', () => {
+    const cut = log.split('\n').filter((l) => !/Failures:|font-list\.qmd:/.test(l)).join('\n');
+    assert.deepEqual(ids(cut), ['nextest: quarto::integration smoke_all::smoke_all']);
+  });
+});
+
+describe('prefixJobLog', () => {
+  it('turns a per-job API log into --log-failed lines the parser reads', () => {
+    const raw = '2026-12-16T10:38:11.0385Z \x1b[31;1m        FAIL\x1b[0m [  1.0s] ( 1/2) a::b c\n';
+    const out = prefixJobLog('Run test suite (ubuntu-latest)', raw);
+    assert.equal(out.split('\n')[0], 'Run test suite (ubuntu-latest)\tUNKNOWN STEP\t' + raw.trimEnd());
+    assert.deepEqual(ids(out), ['nextest: a::b c']);
   });
 });

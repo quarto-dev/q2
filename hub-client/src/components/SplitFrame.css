@@ -43,6 +43,26 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+:where(.qh-scope) .split-frame--markup > .split-frame-pane:first-child,
+:where(.qh-scope):is(.split-frame--markup) > .split-frame-pane:first-child,
+:where(.qh-scope) .split-frame--preview > .split-frame-pane:last-child,
+:where(.qh-scope):is(.split-frame--preview) > .split-frame-pane:last-child {
+  flex: 1 1 0% !important;
+}
+
+:where(.qh-scope) .split-frame--markup > .split-frame-pane:last-child,
+:where(.qh-scope):is(.split-frame--markup) > .split-frame-pane:last-child,
+:where(.qh-scope) .split-frame--preview > .split-frame-pane:first-child,
+:where(.qh-scope):is(.split-frame--preview) > .split-frame-pane:first-child {
+  flex: 0 0 0% !important;
+  visibility: hidden;
+}
+
+:where(.qh-scope) :is(.split-frame--markup, .split-frame--preview) > .split-frame-divider,
+:where(.qh-scope):is(.split-frame--markup, .split-frame--preview) > .split-frame-divider {
+  display: none;
+}
+
 /* A set split animates; scoped to the transient class so drags stay instant. */
 :where(.qh-scope) .split-frame--animating > .split-frame-pane, :where(.qh-scope):is(.split-frame--animating) > .split-frame-pane {
   transition: flex-grow 0.3s ease;

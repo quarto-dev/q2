@@ -154,7 +154,7 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
 
 **Format for entries:** List items must be shaped exactly as `` - `<path/from/repo/root>` — description `` (backtick immediately after `- `) so the `cargo xtask lint` rule `vendored-pandoc-filters` can verify the path exists. The rule checks that every path listed here actually exists on disk.
 
-- `resources/pandoc-filters/filters/main.lua` — patched four times, independently.
+- `resources/pandoc-filters/filters/main.lua` — patched five times, independently.
   (0) bd-2uva9urq: the `pre-shortcodes-filter` entry's flag is changed from
   `has_shortcodes` to `q2_lua_shortcodes_disabled` (never set), marked
   `QUARTO2-PATCH`. The `shortcodes_filter()` call stays, since
@@ -175,6 +175,15 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   (c1800b927; not in any tag through the v1.11.6 pin): the
   `post-render-docx-fixups` entry after `post-render-latex-fixups`, marked
   `QUARTO-PATCH`. Drop on a re-vendor to a tag that contains #15077.
+  (4) GH #1650 (bd-xhf16265; ours, no upstream PR — marked
+  `QUARTO2-PATCH`): the `post-finalize` entry point's own filter gets a
+  docx-only `Meta` handler that removes the metadata keys q2 and these
+  filters set for their own use (`biblio-config`, `format`,
+  `header-includes`, `include-after`, `include-before`, `labels`,
+  `listing-item`, `pagetitle`, `quarto`, `quarto-template-params`,
+  `rendered`), so Pandoc's docx writer doesn't write them as custom
+  document properties. User filters injected at `post-finalize` run before
+  it. Test: `crates/quarto-core/tests/integration/docx_custom_properties.rs`.
 - `resources/pandoc-filters/filters/quarto-post/docx.lua` — patched (backport
   of upstream PR quarto-dev/quarto-cli#15077, c1800b927, marked
   `QUARTO-PATCH`; bd-ykjwiqcc). Appends `render_docx_fixups()`, which folds
@@ -190,6 +199,17 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   `pre-shortcodes-filter` entry's flag is changed from `has_shortcodes` to
   `q2_lua_shortcodes_disabled`, the same flag-gate as in `main.lua`; Rust owns
   shortcode expansion, and the Lua pass double-expanded escaped shortcodes.
+- `resources/pandoc-filters/filters/quarto-post/latex.lua` — patched (ours,
+  bd-bsfr5p6u; no upstream PR — marked `QUARTO2-PATCH`). A numbered
+  callout's LaTeX title takes the `crossref-<type>-title` term from the
+  `language` param when one is set, as q2's HTML does (`crossref:
+  nte-title: …` reaches it through `language_resolve`; Quarto 1's schema
+  rejects that key and no shipped catalog defines the term for a callout
+  type). The simple box's fallback is the localized `callout-<type>-title`
+  term rather than the English category prefix, so `lang: nl` reads
+  "Opmerking 1" in both appearances. Test:
+  `test_latex_callout_title_honors_crossref_title_option` in
+  `crates/quarto-core/tests/integration/pandoc_shim.rs`.
 - `resources/pandoc-filters/filters/quarto2-shim.lua` — new (ours, Task 8;
   body implemented across P5 Tasks 1-8, plus a post-review fix wave).
   Decodes Q2's wire-format `CustomNode` scaffold back into real Q1 nodes,
@@ -307,6 +327,12 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   suffix; q2 runs citeproc only on Pass 0's side copy. (Its b372c3d39
   `typst_root_relative` call site went away with upstream's image-path
   removal in 1.11.6.)
+- `resources/pandoc-filters/filters/quarto-post/typst-css-property-processing.lua`
+  — patched (ours, bd-znmicp5y; no upstream PR: the two repos' filters are
+  being consolidated). The `Table` handler also translates the CSS of cells
+  in each body's intermediate head rows (`TableBody.head`, a list-table
+  `.list-table-body` with `header-rows`) and in the foot rows; upstream
+  annotates only the table head and the body rows.
 - `resources/pandoc-filters/filters/normalize/astpipeline.lua` — patched
   (ours, bd-sccaj7u4, 845681b9e/761f0f114/1d0847912; no upstream PR). Q1's
   `juice()` (the `juice` npm package via `quarto run juice.ts`, which q2 does

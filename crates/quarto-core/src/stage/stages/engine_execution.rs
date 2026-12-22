@@ -333,25 +333,28 @@ impl PipelineStage for EngineExecutionStage {
         ctx.engine_resolution = Some(resolution.clone());
 
         // Phase 3: drain resolver warnings into ctx.diagnostics. Warning
-        // severity, no `Q-*` codes (matches surrounding engine diagnostics).
+        // severity; only `NoOjsEngine` carries a `Q-*` code.
         // `DocumentProfileStage` never drains — avoids double-reporting a
         // Pass-1-only doc's notes; they surface here when actually rendered.
-        ctx.add_diagnostics(resolution.notes.iter().map(|note| {
-            let msg = match note {
-                crate::engine::ResolutionNote::UnknownOverrideEngine { engine } => format!(
+        ctx.add_diagnostics(resolution.notes.iter().map(|note| match note {
+            crate::engine::ResolutionNote::UnknownOverrideEngine { engine } => {
+                DiagnosticMessage::warning(format!(
                     "engine `{engine}` in this document's claim configuration is not a \
                      registered engine; its claims are ignored"
-                ),
-                crate::engine::ResolutionNote::ConflictingDuplicateEngineConfig { engine } => {
-                    format!(
-                        "engine `{engine}` is given different configuration in more than one \
-                         `engine:` entry; the first entry's configuration wins (with default \
-                         merging, the project's) — use `engine: !prefer [...]` in the document \
-                         to override"
-                    )
-                }
-            };
-            DiagnosticMessage::warning(msg)
+                ))
+            }
+            crate::engine::ResolutionNote::ConflictingDuplicateEngineConfig { engine } => {
+                DiagnosticMessage::warning(format!(
+                    "engine `{engine}` is given different configuration in more than one \
+                     `engine:` entry; the first entry's configuration wins (with default \
+                     merging, the project's) — use `engine: !prefer [...]` in the document \
+                     to override"
+                ))
+            }
+            // The one coded note: its text lives with the other engine diagnostics (Q-18-18).
+            crate::engine::ResolutionNote::NoOjsEngine => {
+                crate::engine::diagnostics::no_ojs_engine_diagnostic()
+            }
         }));
 
         trace_event!(
@@ -819,7 +822,12 @@ impl PipelineStage for EngineExecutionStage {
             // and hub recorders ignore the kind. Taken before the drains
             // below, which move the side data out of `result`.
             if let Some(mut engine_record) = result.record.take() {
-                fold_side_data(&mut engine_record.engine, &result);
+                fold_side_data(
+                    &mut engine_record.engine,
+                    &result,
+                    ctx.runtime.as_ref(),
+                    want_record,
+                );
                 emit_engine_record(
                     ctx,
                     self.name(),
@@ -1177,7 +1185,12 @@ pub(crate) fn scan_and_fill_ids(
 /// markdown and the supporting files) into its record entry, as notebook-level
 /// metadata. The stage does this for every engine, so no engine fills these
 /// itself.
-fn fold_side_data(entry: &mut crate::record::EngineEntry, result: &crate::engine::ExecuteResult) {
+fn fold_side_data(
+    entry: &mut crate::record::EngineEntry,
+    result: &crate::engine::ExecuteResult,
+    runtime: &dyn quarto_system_runtime::SystemRuntime,
+    embed_dependency_files: bool,
+) {
     fn json_map(
         map: &std::collections::HashMap<String, crate::engine::ts_protocol::TsMetadataValue>,
     ) -> std::collections::BTreeMap<String, serde_json::Value> {
@@ -1206,6 +1219,9 @@ fn fold_side_data(entry: &mut crate::record::EngineEntry, result: &crate::engine
         .iter()
         .filter_map(|d| serde_json::to_value(d).ok())
         .collect();
+    if embed_dependency_files {
+        embed_dependency_bytes(entry, runtime);
+    }
     entry.pandoc = result.pandoc.as_ref().map(json_map);
     entry.metadata = result.metadata.as_ref().map(json_map);
     entry.resource_files = result.resource_files.clone();
@@ -1214,6 +1230,45 @@ fn fold_side_data(entry: &mut crate::record::EngineEntry, result: &crate::engine
         .iter()
         .filter_map(|w| serde_json::to_value(w).ok())
         .collect();
+}
+
+/// Plan 3.1: read the stylesheet and script files the entry's `html_dependencies` name into
+/// `html_dependency_files`, keyed by each file's `libs/...` output path (unique across
+/// dependencies), so a non-static preview can present them without the engine's files on disk.
+/// Resources are not embedded. An unreadable file is logged and left out; it never fails the
+/// render. Runs only when a record was requested, so a plain `q2 render` pays no file reads.
+fn embed_dependency_bytes(
+    entry: &mut crate::record::EngineEntry,
+    runtime: &dyn quarto_system_runtime::SystemRuntime,
+) {
+    use crate::dependency::FileKind;
+    let plan = crate::dependency::plan_record_dependencies(&entry.html_dependencies);
+    for w in &plan.warnings {
+        tracing::warn!("{}", w.title);
+    }
+    let mut raw_total = 0usize;
+    for file in plan
+        .files
+        .iter()
+        .filter(|f| matches!(f.kind, FileKind::Stylesheet | FileKind::Script))
+    {
+        match runtime.file_read(&file.source) {
+            Ok(bytes) => {
+                raw_total += bytes.len();
+                entry.html_dependency_files.insert(
+                    file.rel_path.clone(),
+                    crate::record::DependencyBytes::from_bytes(&bytes),
+                );
+            }
+            Err(e) => tracing::warn!(
+                "could not embed HTML dependency file {}: {e}",
+                file.source.display()
+            ),
+        }
+    }
+    if let Some(msg) = crate::engine::capture_files::dependency_bytes_size_warning(raw_total) {
+        tracing::warn!("{msg}");
+    }
 }
 
 /// EXR-5: send one engine's uncoalesced record to the observer as a one-engine
@@ -1904,6 +1959,276 @@ mod tests {
         let format = Format::html();
 
         StageContext::new(runtime, format, project, doc).unwrap()
+    }
+
+    /// A runtime that serves files from a map and counts reads (plan 3.1). `MockRuntime` and
+    /// `RecordingRuntime` return empty reads, so neither can show that a file was read.
+    struct ReadCountingRuntime {
+        files: std::collections::HashMap<PathBuf, Vec<u8>>,
+        reads: std::sync::Mutex<Vec<PathBuf>>,
+    }
+
+    impl ReadCountingRuntime {
+        fn new(files: &[(&str, &[u8])]) -> Self {
+            Self {
+                files: files
+                    .iter()
+                    .map(|(p, b)| (PathBuf::from(p), b.to_vec()))
+                    .collect(),
+                reads: Default::default(),
+            }
+        }
+        fn read_count(&self) -> usize {
+            self.reads.lock().unwrap().len()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl quarto_system_runtime::SystemRuntime for ReadCountingRuntime {
+        fn file_read(
+            &self,
+            path: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<Vec<u8>> {
+            self.reads.lock().unwrap().push(path.to_path_buf());
+            self.files.get(path).cloned().ok_or_else(|| {
+                quarto_system_runtime::RuntimeError::Io(std::io::Error::from(
+                    std::io::ErrorKind::NotFound,
+                ))
+            })
+        }
+        fn file_write(
+            &self,
+            _: &std::path::Path,
+            _: &[u8],
+        ) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn path_exists(
+            &self,
+            _: &std::path::Path,
+            _: Option<quarto_system_runtime::PathKind>,
+        ) -> quarto_system_runtime::RuntimeResult<bool> {
+            unimplemented!()
+        }
+        fn canonicalize(
+            &self,
+            _: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<PathBuf> {
+            unimplemented!()
+        }
+        fn path_metadata(
+            &self,
+            _: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::PathMetadata> {
+            unimplemented!()
+        }
+        fn file_copy(
+            &self,
+            _: &std::path::Path,
+            _: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn path_rename(
+            &self,
+            _: &std::path::Path,
+            _: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn file_remove(&self, _: &std::path::Path) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn dir_create(
+            &self,
+            _: &std::path::Path,
+            _: bool,
+        ) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn dir_remove(
+            &self,
+            _: &std::path::Path,
+            _: bool,
+        ) -> quarto_system_runtime::RuntimeResult<()> {
+            unimplemented!()
+        }
+        fn dir_list(
+            &self,
+            _: &std::path::Path,
+        ) -> quarto_system_runtime::RuntimeResult<Vec<PathBuf>> {
+            unimplemented!()
+        }
+        fn cwd(&self) -> quarto_system_runtime::RuntimeResult<PathBuf> {
+            unimplemented!()
+        }
+        fn temp_dir(
+            &self,
+            _: &str,
+        ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::TempDir> {
+            unimplemented!()
+        }
+        fn exec_pipe(
+            &self,
+            _: &str,
+            _: &[&str],
+            _: &[u8],
+        ) -> quarto_system_runtime::RuntimeResult<Vec<u8>> {
+            unimplemented!()
+        }
+        fn exec_command(
+            &self,
+            _: &str,
+            _: &[&str],
+            _: Option<&[u8]>,
+        ) -> quarto_system_runtime::RuntimeResult<quarto_system_runtime::CommandOutput> {
+            unimplemented!()
+        }
+        fn env_get(&self, _: &str) -> quarto_system_runtime::RuntimeResult<Option<String>> {
+            unimplemented!()
+        }
+        fn env_all(
+            &self,
+        ) -> quarto_system_runtime::RuntimeResult<std::collections::HashMap<String, String>>
+        {
+            unimplemented!()
+        }
+        async fn fetch_url(
+            &self,
+            _: &str,
+        ) -> quarto_system_runtime::RuntimeResult<(Vec<u8>, String)> {
+            unimplemented!()
+        }
+        fn os_name(&self) -> &'static str {
+            "test"
+        }
+        fn arch(&self) -> &'static str {
+            "test"
+        }
+        fn cpu_time(&self) -> quarto_system_runtime::RuntimeResult<u64> {
+            Ok(0)
+        }
+        fn xdg_dir(
+            &self,
+            _: quarto_system_runtime::XdgDirKind,
+            _: Option<&std::path::Path>,
+        ) -> quarto_system_runtime::RuntimeResult<PathBuf> {
+            unimplemented!()
+        }
+        fn stdout_write(&self, _: &[u8]) -> quarto_system_runtime::RuntimeResult<()> {
+            Ok(())
+        }
+        fn stderr_write(&self, _: &[u8]) -> quarto_system_runtime::RuntimeResult<()> {
+            Ok(())
+        }
+    }
+
+    fn blank_entry() -> crate::record::EngineEntry {
+        use crate::record::{AuthorTexts, EngineEntryInput, HashDefinition, RecordBuilder};
+        let def = HashDefinition::conservative("ojs");
+        RecordBuilder::new("ojs", &def, &[], &AuthorTexts::default())
+            .unwrap()
+            .finish(EngineEntryInput::default())
+            .unwrap()
+            .engine
+    }
+
+    fn result_with_dependency(files: &[(&str, &str)]) -> crate::engine::ExecuteResult {
+        // files: (kind, path) with kind css | js | res
+        let pick = |k: &str| -> Vec<&str> {
+            files
+                .iter()
+                .filter(|(kk, _)| *kk == k)
+                .map(|(_, p)| *p)
+                .collect()
+        };
+        let dep = serde_json::json!({
+            "name": "ojs-runtime",
+            "version": "1.0",
+            "stylesheets": pick("css"),
+            "scripts": pick("js"),
+            "resources": pick("res"),
+        });
+        crate::engine::ExecuteResult {
+            html_dependencies: vec![serde_json::from_value(dep).unwrap()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn fold_embeds_stylesheet_and_script_bytes_when_a_record_was_requested() {
+        let rt = ReadCountingRuntime::new(&[
+            ("/ext/a.css", b"body{}"),
+            ("/ext/b.js", b"let x=1;"),
+            ("/ext/c.woff2", b"font"),
+        ]);
+        let result = result_with_dependency(&[
+            ("css", "/ext/a.css"),
+            ("js", "/ext/b.js"),
+            ("res", "/ext/c.woff2"),
+        ]);
+        let mut entry = blank_entry();
+        fold_side_data(&mut entry, &result, &rt, true);
+        let keys: Vec<_> = entry.html_dependency_files.keys().cloned().collect();
+        assert_eq!(
+            keys,
+            vec!["libs/ojs-runtime/1.0/a.css", "libs/ojs-runtime/1.0/b.js"],
+            "resources are not embedded"
+        );
+        assert_eq!(
+            entry.html_dependency_files["libs/ojs-runtime/1.0/a.css"].data,
+            "body{}"
+        );
+        assert_eq!(rt.read_count(), 2);
+    }
+
+    #[test]
+    fn fold_reads_no_dependency_file_without_a_requested_record() {
+        let rt = ReadCountingRuntime::new(&[("/ext/a.css", b"body{}"), ("/ext/b.js", b"x")]);
+        let result = result_with_dependency(&[("css", "/ext/a.css"), ("js", "/ext/b.js")]);
+        let mut entry = blank_entry();
+        fold_side_data(&mut entry, &result, &rt, false);
+        assert!(entry.html_dependency_files.is_empty());
+        assert_eq!(rt.read_count(), 0);
+        // The dependencies themselves are still recorded.
+        assert_eq!(entry.html_dependencies.len(), 1);
+    }
+
+    #[test]
+    fn fold_encodes_text_as_utf8_and_binary_as_base64() {
+        let rt =
+            ReadCountingRuntime::new(&[("/ext/a.css", b"a{}\r\n"), ("/ext/b.js", &[0xff, 0xfe])]);
+        let result = result_with_dependency(&[("css", "/ext/a.css"), ("js", "/ext/b.js")]);
+        let mut entry = blank_entry();
+        fold_side_data(&mut entry, &result, &rt, true);
+        use crate::record::DependencyEncoding::{Base64, Utf8};
+        assert_eq!(
+            entry.html_dependency_files["libs/ojs-runtime/1.0/a.css"].encoding,
+            Utf8
+        );
+        assert_eq!(
+            entry.html_dependency_files["libs/ojs-runtime/1.0/b.js"].encoding,
+            Base64
+        );
+    }
+
+    #[test]
+    fn fold_skips_an_unreadable_file_without_failing() {
+        let rt = ReadCountingRuntime::new(&[("/ext/b.js", b"x")]);
+        let result = result_with_dependency(&[("css", "/ext/missing.css"), ("js", "/ext/b.js")]);
+        let mut entry = blank_entry();
+        fold_side_data(&mut entry, &result, &rt, true);
+        let keys: Vec<_> = entry.html_dependency_files.keys().cloned().collect();
+        assert_eq!(keys, vec!["libs/ojs-runtime/1.0/b.js"]);
+    }
+
+    #[test]
+    fn dependency_size_warning_fires_only_past_the_threshold() {
+        use crate::engine::capture_files::{
+            DEPENDENCY_BYTES_WARN_BYTES, dependency_bytes_size_warning,
+        };
+        assert!(dependency_bytes_size_warning(DEPENDENCY_BYTES_WARN_BYTES).is_none());
+        assert!(dependency_bytes_size_warning(DEPENDENCY_BYTES_WARN_BYTES + 1).is_some());
     }
 
     fn make_test_context() -> StageContext {

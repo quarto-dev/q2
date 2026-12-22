@@ -160,7 +160,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          # Pinned, not left to the job id: deploy-docs.yml uses this same key because it
+          # builds the same dev-profile `q2` and `xtask` (one 1.6 GiB entry instead of two).
+          shared-key: "e2e"
+          # No `cache-on-failure`: deploy-docs.yml restores this entry, and rust-cache never
+          # re-saves over an exact hit, so a main run that failed before `Build q2` would pin
+          # a partial dependency set for both jobs until Cargo.lock or the env hash changes.
           # Don't restore stale ~/.cargo/bin proxies over the fresh install; a precaution here,
           # copied from test-suite.yml, where they broke macOS runs.
           cache-bin: false

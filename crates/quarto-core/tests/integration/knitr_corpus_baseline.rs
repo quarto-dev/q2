@@ -18,7 +18,7 @@ use quarto_core::engine::{
 use quarto_core::presenter::cell::{HoldMode, apply_holds, render_cell_interleaved};
 use quarto_core::presenter::figures::FsFigureSink;
 use quarto_core::presenter::options::CellOptions;
-use quarto_core::presenter::visibility::CellVisibility;
+use quarto_core::presenter::visibility::{CellVisibility, VisibilityRules};
 use quarto_system_runtime::NativeRuntime;
 
 /// What the baseline made of a document.
@@ -122,7 +122,10 @@ pub fn baseline(source: &str, doc_path: &Path, chunks: &[KnitrCapturedChunk]) ->
 /// The presenter's visibility from a chunk's recorded options: knitr's declaration puts
 /// `warning` in the hash, so R enforced it at capture and the presenter does not (D2).
 pub fn visibility(options: &Value) -> CellVisibility {
-    CellVisibility::from_flags(|k| options.get(k).and_then(Value::as_bool), false)
+    CellVisibility::from_flags(
+        |k| options.get(k).and_then(Value::as_bool),
+        VisibilityRules::dropping(false),
+    )
 }
 
 /// The text starts where the opener's backticks were, so only the following lines carry the

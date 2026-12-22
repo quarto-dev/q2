@@ -320,6 +320,19 @@ struct UnitKey {
     code: String,
 }
 
+impl UnitKey {
+    /// The key for `code`, compared across the two sides of the pairing. The scanner copies a
+    /// cell body as written, so a CRLF document keeps `\r\n` inside it, while QNR returns the
+    /// source with `\n`. `trim` alone only hides a trailing `\r`, so a multi-line body would
+    /// never match. Normalize the line endings, then trim.
+    fn new(is_cell: bool, code: &str) -> Self {
+        Self {
+            is_cell,
+            code: code.replace("\r\n", "\n").trim().to_string(),
+        }
+    }
+}
+
 /// A scanner unit this engine owns, as the QNR-annotated alignment sees it.
 struct Slot {
     /// The stage's index for the unit; `None` for one an earlier engine introduced.
@@ -459,14 +472,8 @@ fn build_record(
                 .map(|eu| Slot {
                     index: unit_id(eu.unit).and_then(|id| by_id.get(id).copied()),
                     key: match eu.unit {
-                        Unit::Cell(c) => UnitKey {
-                            is_cell: true,
-                            code: c.code.trim().to_string(),
-                        },
-                        Unit::Inline(i) => UnitKey {
-                            is_cell: false,
-                            code: i.code.trim().to_string(),
-                        },
+                        Unit::Cell(c) => UnitKey::new(true, &c.code),
+                        Unit::Inline(i) => UnitKey::new(false, &i.code),
                     },
                 })
                 .collect();
@@ -514,10 +521,7 @@ fn build_record(
                             let mut result = cell.result.clone();
                             result.outputs = shown.outputs;
                             results.push(QnrResult {
-                                key: UnitKey {
-                                    is_cell: true,
-                                    code: cell.source.trim().to_string(),
-                                },
+                                key: UnitKey::new(true, &cell.source),
                                 result,
                                 facts: (!expanding).then(|| q.facts.clone()),
                                 attrs: (!expanding).then_some(shown.cell_attrs),
@@ -530,10 +534,7 @@ fn build_record(
                         .iter()
                         .filter(|e| owned_here(&e.language))
                         .map(|e| QnrResult {
-                            key: UnitKey {
-                                is_cell: false,
-                                code: e.code.trim().to_string(),
-                            },
+                            key: UnitKey::new(false, &e.code),
                             result: e.result.clone(),
                             facts: None,
                             attrs: None,
@@ -593,6 +594,8 @@ fn build_record(
             can_freeze,
             owned_languages: ctx.owned_languages.clone(),
             document_metadata: ctx.document_metadata_json(),
+            interleaves_output: info.interleaves_output,
+            hides_output_instead_of_dropping: info.hides_output_instead_of_dropping,
             ..Default::default()
         })
         .map_err(build)?;
@@ -1055,6 +1058,8 @@ z = 3
             hash_definition: Some(def.clone()),
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         assert_eq!(record.engine.hash_definition, def);
@@ -1076,6 +1081,8 @@ z = 3
             hash_definition: None,
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         };
         let record = run(&ctx, Some(notebook(cells)), Some(info)).record.unwrap();
         let ids: Vec<_> = record
@@ -1127,6 +1134,8 @@ z = 3
             hash_definition: Some(def),
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         }
     }
 
@@ -1352,6 +1361,8 @@ fenced = 1
             hash_definition: None,
             presented_by: None,
             dependency_data: None,
+            interleaves_output: false,
+            hides_output_instead_of_dropping: false,
         }
     }
 
@@ -1610,6 +1621,24 @@ fenced = 1
         let record = result.record.expect("a record");
         assert_eq!(record.cells.len(), 2);
         assert_eq!(texts(&record), vec!["inline\n", "x\n"]);
+    }
+
+    /// A CRLF document keeps `\r\n` inside a cell body when it is serialized for the engine
+    /// (the structure is LF; the body is copied as written), while QNR returns the cell source
+    /// with LF endings. The two are paired on content, so a multi-line body must match across
+    /// the two line-ending styles. Without that the unit has no QNR result and the cell is
+    /// silently left unexecuted in the page: no output, no diagnostic.
+    #[test]
+    fn a_multi_line_cell_with_crlf_in_its_body_still_pairs_with_the_qnr_result() {
+        let doc = "```{julia}\nx = 1\r\nx + 1\r\n```\n";
+        let (_ctx, result) = run_doc(
+            doc,
+            vec![qnr_code(1, "julia", 2, "x = 1\nx + 1", vec![out("2\n")], 1)],
+        );
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        let record = result.record.expect("a record");
+        assert_eq!(record.cells.len(), 1, "the CRLF-bodied cell must pair");
+        assert_eq!(texts(&record), vec!["2\n"]);
     }
 
     /// B5b: a `{julia}` cell the scanner counts but QNR does not run (it sits in a
@@ -1975,6 +2004,56 @@ fenced = 1
         assert!(!offers_presentation(&ctx));
         let result = run_julia(&ctx, julia_nb());
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    }
+
+    #[test]
+    fn an_engine_that_hides_instead_of_dropping_says_so_on_its_record_info() {
+        let ctx = ctx_for(JDOC, &["julia"], true);
+        let build = |hides: bool| {
+            let mut info = positional();
+            info.hides_output_instead_of_dropping = hides;
+            let mut result = ExecuteResult::default();
+            attach_record(
+                "julia",
+                JDOC,
+                &ctx,
+                false,
+                Some(notebook(julia_nb())),
+                Some(info),
+                &mut result,
+            );
+            result
+                .record
+                .unwrap()
+                .engine
+                .hides_output_instead_of_dropping
+        };
+        // Absent is false: every engine's output is dropped for `output: false` unless it declares otherwise.
+        assert!(!build(false));
+        assert!(build(true));
+    }
+
+    #[test]
+    fn an_engine_that_interleaves_by_default_says_so_on_its_record_info() {
+        let ctx = ctx_for(JDOC, &["julia"], true);
+        let build = |interleaves: bool| {
+            let mut info = positional();
+            info.interleaves_output = interleaves;
+            let mut result = ExecuteResult::default();
+            attach_record(
+                "julia",
+                JDOC,
+                &ctx,
+                false,
+                Some(notebook(julia_nb())),
+                Some(info),
+                &mut result,
+            );
+            result.record.unwrap().engine.interleaves_output
+        };
+        // Absent is false: every engine holds outputs after the source unless it declares otherwise.
+        assert!(!build(false));
+        assert!(build(true));
     }
 
     #[test]

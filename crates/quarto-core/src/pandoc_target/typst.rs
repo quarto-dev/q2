@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 
 use quarto_error_reporting::DiagnosticMessage;
-use quarto_pandoc_types::ConfigValue;
+use quarto_pandoc_types::{ConfigValue, ConfigValueKind};
 
 use super::hooks::{AstPrep, ExtraArgs, OutputPlan, PrepareCx, ResourceNeeds};
+use super::includes::{fold_body_includes, fold_header_includes};
 use crate::pandoc_filters::params::FilterParamsContributor;
 use crate::pandoc_request::{PandocArg, RequestFile};
 use crate::stage::stages::{
@@ -60,12 +61,79 @@ pub fn toc_defaults_yaml(meta: &ConfigValue) -> Option<String> {
 /// mutates the metadata that is serialized next, and the shift is computed
 /// from the same fully resolved `Block` list, not from
 /// `DocumentProfile.outline`.
-pub(super) fn prepare_ast(doc: &mut DocumentAst) -> AstPrep {
+///
+/// The `bibliography`/`csl` paths are rewritten to the root-relative form
+/// `typst compile --root <project>` reads (see
+/// [`root_relative_bibliography_paths`]).
+///
+/// The resolved `include-in-header`, `include-before-body` and `include-after-body` fold into the
+/// metadata variables the template prints (GH #1665; shared with TeX via [`super::includes`]).
+pub(super) fn prepare_ast(ctx: &StageContext, doc: &mut DocumentAst) -> AstPrep {
     insert_typst_section_numbering(&mut doc.ast.meta);
+    root_relative_bibliography_paths(&mut doc.ast.meta);
+    // GH #1665: the template prints `header-includes`, `include-before` and `include-after`.
+    fold_header_includes(
+        &mut doc.ast.meta,
+        Vec::new(),
+        &ctx.includes.header_includes,
+        "typst",
+    );
+    fold_body_includes(
+        &mut doc.ast.meta,
+        &ctx.includes.include_before,
+        &ctx.includes.include_after,
+        "typst",
+    );
     AstPrep {
         shift_heading_level_by: shift_heading_level_by_for(&doc.ast.blocks, &doc.ast.meta),
         ..AstPrep::default()
     }
+}
+
+/// GH #1627: `format_paths` marks `bibliography`/`csl` files as
+/// project-relative [`ConfigValueKind::Path`]s (`sub/refs.bib`), and the
+/// typst template writes that string into `#bibliography(...)`. Typst
+/// resolves a relative path against the `.typ`'s own directory, so a
+/// document in `sub/` looked for `sub/sub/refs.bib`. Rewrite each marked
+/// project-relative entry to `/sub/refs.bib`, which Typst resolves against
+/// `--root` (the project directory), matching `typst_root_relative` in
+/// `modules/mediabag.lua` and the book's `rebase_typst_bibliography_paths`.
+///
+/// The result is a plain string, whose leading `/` the later
+/// `resolve_config_path` calls (citation check, PDF request files) read as
+/// project-root-relative. Unmarked strings (URLs, built-in CSL style
+/// names, values a book driver already rebased) and absolute paths outside
+/// the project are left as they are.
+///
+/// With `citeproc: true` (cite-method `citeproc`) Pandoc's own citeproc,
+/// run from the vendored `quarto-post/typst.lua`, reads these paths from
+/// Pandoc's working directory, where a leading `/` is filesystem-absolute;
+/// `bibliography-formats.lua` makes the same exception. The paths stay
+/// project-relative then.
+fn root_relative_bibliography_paths(meta: &mut ConfigValue) {
+    if meta.get("citeproc").and_then(|v| v.as_bool()) == Some(true) {
+        return;
+    }
+    for key in ["bibliography", "csl"] {
+        let Some(value) = meta.get_mut(key) else {
+            continue;
+        };
+        match &mut value.value {
+            ConfigValueKind::Array(items) => items.iter_mut().for_each(root_relative_entry),
+            _ => root_relative_entry(value),
+        }
+    }
+}
+
+fn root_relative_entry(entry: &mut ConfigValue) {
+    let ConfigValueKind::Path(marked) = &entry.value else {
+        return;
+    };
+    let path = std::path::Path::new(marked);
+    if marked.is_empty() || marked == "." || path.has_root() || path.is_absolute() {
+        return;
+    }
+    *entry = ConfigValue::new_string(format!("/{marked}"), entry.source_info.clone());
 }
 
 /// The typst params contributor. It registers when any optional input is
@@ -249,5 +317,119 @@ pub(super) fn resource_needs(cx: &PrepareCx<'_>, doc: &DocumentAst) -> ResourceN
     ResourceNeeds {
         images: true,
         files,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quarto_pandoc_types::ConfigMapEntry;
+    use quarto_source_map::SourceInfo;
+
+    fn meta(entries: Vec<(&str, ConfigValue)>) -> ConfigValue {
+        ConfigValue::new_map(
+            entries
+                .into_iter()
+                .map(|(key, value)| ConfigMapEntry {
+                    key: key.into(),
+                    key_source: SourceInfo::for_test(),
+                    value,
+                })
+                .collect(),
+            SourceInfo::for_test(),
+        )
+    }
+
+    fn path(s: &str) -> ConfigValue {
+        ConfigValue::new_path(s.into(), SourceInfo::for_test())
+    }
+
+    fn string(s: &str) -> ConfigValue {
+        ConfigValue::new_string(s, SourceInfo::for_test())
+    }
+
+    fn texts(value: &ConfigValue) -> Vec<(String, bool)> {
+        let items: Vec<&ConfigValue> = match value.as_array() {
+            Some(items) => items.iter().collect(),
+            None => vec![value],
+        };
+        items
+            .into_iter()
+            .map(|v| {
+                (
+                    v.as_plain_text().unwrap(),
+                    matches!(v.value, ConfigValueKind::Path(_)),
+                )
+            })
+            .collect()
+    }
+
+    /// GH #1627: a marked project-relative file becomes `/`-rooted, so
+    /// `typst compile --root <project>` finds it from a `.typ` in `sub/`.
+    #[test]
+    fn marked_bibliography_and_csl_become_root_relative() {
+        let mut m = meta(vec![
+            ("bibliography", path("sub/refs.bib")),
+            ("csl", path("sub/style.csl")),
+        ]);
+        root_relative_bibliography_paths(&mut m);
+        assert_eq!(
+            texts(m.get("bibliography").unwrap()),
+            vec![("/sub/refs.bib".to_string(), false)]
+        );
+        assert_eq!(
+            texts(m.get("csl").unwrap()),
+            vec![("/sub/style.csl".to_string(), false)]
+        );
+    }
+
+    /// Pandoc's citeproc reads the paths itself under `citeproc: true`.
+    #[test]
+    fn citeproc_true_keeps_project_relative_paths() {
+        let mut m = meta(vec![
+            ("bibliography", path("sub/refs.bib")),
+            (
+                "citeproc",
+                ConfigValue::new_bool(true, SourceInfo::for_test()),
+            ),
+        ]);
+        root_relative_bibliography_paths(&mut m);
+        assert_eq!(
+            texts(m.get("bibliography").unwrap()),
+            vec![("sub/refs.bib".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn array_entries_are_rewritten_and_unmarked_values_kept() {
+        let mut m = meta(vec![
+            (
+                "bibliography",
+                ConfigValue::new_array(
+                    vec![
+                        path("refs.bib"),
+                        string("https://example.org/refs.bib"),
+                        string("/already/rooted.bib"),
+                        path("/outside/project/refs.bib"),
+                    ],
+                    SourceInfo::for_test(),
+                ),
+            ),
+            ("csl", string("apa")),
+        ]);
+        root_relative_bibliography_paths(&mut m);
+        assert_eq!(
+            texts(m.get("bibliography").unwrap()),
+            vec![
+                ("/refs.bib".to_string(), false),
+                ("https://example.org/refs.bib".to_string(), false),
+                ("/already/rooted.bib".to_string(), false),
+                ("/outside/project/refs.bib".to_string(), true),
+            ]
+        );
+        assert_eq!(
+            texts(m.get("csl").unwrap()),
+            vec![("apa".to_string(), false)]
+        );
     }
 }

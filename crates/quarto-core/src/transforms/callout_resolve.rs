@@ -367,8 +367,13 @@ fn resolve_callout(
     // `title=` is the callout's title option, already consumed into the
     // title slot; emitting it would add an HTML `title` tooltip to the
     // whole callout. Q1 drops it too (quarto-cli#15051, GH #1600).
+    // The other options `CalloutTransform` reads into `plain_data`
+    // (`appearance`, `icon`, `collapse`) are already expressed as classes
+    // and structure above; Q1 emits none of them either (GH #1655).
     let mut outer_attrs = orig_attrs.clone();
-    outer_attrs.remove("title");
+    for key in ["title", "appearance", "icon", "collapse"] {
+        outer_attrs.remove(key);
+    }
     let outer_attr: Attr = (orig_id.clone(), classes, outer_attrs).into();
 
     // Reserve unique ids for the collapse wrapper. Q1-parity

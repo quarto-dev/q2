@@ -284,7 +284,9 @@ impl OutputSink {
     /// 3. For `Copy`, `src` is canonicalized; if it equals the
     ///    canonical destination the op is skipped (counted in
     ///    `copies_skipped_same_path`).
-    /// 4. The op runs via the runtime.
+    /// 4. The op runs via the runtime. A `Copy` holds a process-wide
+    ///    lock on its destination while it runs, so concurrent flushes
+    ///    from parallel page renders never copy to one file at once.
     ///
     /// Any I/O or validation failure aborts the flush. The sink is
     /// consumed; subsequent ops are dropped.
@@ -386,6 +388,7 @@ impl OutputSink {
                         report.copies_skipped_same_path += 1;
                         continue;
                     }
+                    let _dest_guard = lock_destination(&dest_canon);
                     runtime
                         .file_copy(&src, &dest_canon)
                         .map_err(|e| OutputSinkError::Copy {
@@ -399,6 +402,31 @@ impl OutputSink {
         }
         Ok(report)
     }
+}
+
+/// Process-wide locks that serialize `Copy` ops to the same destination.
+///
+/// Website pass 2 renders pages in parallel, and each page flushes its own
+/// sink. Two pages that reference the same image both copy it to the same
+/// output path, and on Windows `CopyFileExW` opens the destination
+/// exclusively, so the second copy fails with a sharing violation (os
+/// error 32; GH #1638). A destination hashes to one of a fixed set of
+/// stripes, which bounds memory; a collision between different paths only
+/// costs some serialization.
+static DEST_LOCKS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
+
+fn lock_destination(dest: &Path) -> std::sync::MutexGuard<'static, ()> {
+    use std::hash::{Hash, Hasher};
+    // Lowercase so paths that differ only in case (one file on
+    // case-insensitive filesystems) share a stripe.
+    let mut hasher = std::hash::DefaultHasher::new();
+    dest.to_string_lossy().to_lowercase().hash(&mut hasher);
+    let stripe = &DEST_LOCKS[(hasher.finish() % DEST_LOCKS.len() as u64) as usize];
+    // A panic while holding the lock leaves nothing to repair: the guard
+    // only orders copies.
+    stripe
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn io_error_from(e: quarto_system_runtime::RuntimeError) -> std::io::Error {
@@ -610,6 +638,153 @@ mod tests {
             b"src-bytes",
             "source unchanged"
         );
+    }
+
+    /// GH #1638: website pages render in parallel, and two pages that
+    /// reference the same image each flush a `Copy` to the same
+    /// destination. On Windows, `CopyFileExW` opens the destination
+    /// exclusively, so overlapping copies fail with os error 32. The
+    /// sink must never run two copies to one destination at once.
+    #[test]
+    fn concurrent_flushes_never_overlap_copies_to_same_dest() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let src = root.join("square.svg");
+        std::fs::write(&src, b"<svg/>").unwrap();
+        let site = root.join("_site");
+
+        let runtime = Arc::new(OverlapDetectingRuntime::default());
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let runtime = Arc::clone(&runtime);
+                let (src, site) = (src.clone(), site.clone());
+                std::thread::spawn(move || {
+                    let mut sink = OutputSink::new([site.clone()]);
+                    sink.copy(src, site.join("square.svg")).unwrap();
+                    sink.flush(runtime.as_ref()).unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+
+        assert_eq!(runtime.copies.load(Ordering::SeqCst), 4);
+        assert!(
+            !runtime.overlapped.load(Ordering::SeqCst),
+            "two copies to the same destination ran at the same time"
+        );
+
+        /// Delegates to `NativeRuntime`; its `file_copy` stays in flight
+        /// for a while and records whether another copy started meanwhile.
+        #[derive(Default)]
+        struct OverlapDetectingRuntime {
+            inner: quarto_system_runtime::NativeRuntime,
+            in_flight: AtomicUsize,
+            copies: AtomicUsize,
+            overlapped: AtomicBool,
+        }
+
+        use quarto_system_runtime::{
+            CommandOutput, PathKind, PathMetadata, RuntimeResult, XdgDirKind,
+        };
+        use std::collections::HashMap;
+
+        #[async_trait::async_trait]
+        impl SystemRuntime for OverlapDetectingRuntime {
+            fn file_copy(&self, src: &Path, dst: &Path) -> RuntimeResult<()> {
+                if self.in_flight.fetch_add(1, Ordering::SeqCst) > 0 {
+                    self.overlapped.store(true, Ordering::SeqCst);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let result = self.inner.file_copy(src, dst);
+                self.in_flight.fetch_sub(1, Ordering::SeqCst);
+                self.copies.fetch_add(1, Ordering::SeqCst);
+                result
+            }
+            fn file_read(&self, path: &Path) -> RuntimeResult<Vec<u8>> {
+                self.inner.file_read(path)
+            }
+            fn file_write(&self, path: &Path, contents: &[u8]) -> RuntimeResult<()> {
+                self.inner.file_write(path, contents)
+            }
+            fn path_exists(&self, path: &Path, kind: Option<PathKind>) -> RuntimeResult<bool> {
+                self.inner.path_exists(path, kind)
+            }
+            fn canonicalize(&self, path: &Path) -> RuntimeResult<PathBuf> {
+                self.inner.canonicalize(path)
+            }
+            fn path_metadata(&self, path: &Path) -> RuntimeResult<PathMetadata> {
+                self.inner.path_metadata(path)
+            }
+            fn path_rename(&self, old: &Path, new: &Path) -> RuntimeResult<()> {
+                self.inner.path_rename(old, new)
+            }
+            fn file_remove(&self, path: &Path) -> RuntimeResult<()> {
+                self.inner.file_remove(path)
+            }
+            fn dir_create(&self, path: &Path, recursive: bool) -> RuntimeResult<()> {
+                self.inner.dir_create(path, recursive)
+            }
+            fn dir_remove(&self, path: &Path, recursive: bool) -> RuntimeResult<()> {
+                self.inner.dir_remove(path, recursive)
+            }
+            fn dir_list(&self, path: &Path) -> RuntimeResult<Vec<PathBuf>> {
+                self.inner.dir_list(path)
+            }
+            fn cwd(&self) -> RuntimeResult<PathBuf> {
+                self.inner.cwd()
+            }
+            fn temp_dir(&self, template: &str) -> RuntimeResult<quarto_system_runtime::TempDir> {
+                self.inner.temp_dir(template)
+            }
+            fn exec_pipe(
+                &self,
+                command: &str,
+                args: &[&str],
+                stdin: &[u8],
+            ) -> RuntimeResult<Vec<u8>> {
+                self.inner.exec_pipe(command, args, stdin)
+            }
+            fn exec_command(
+                &self,
+                command: &str,
+                args: &[&str],
+                stdin: Option<&[u8]>,
+            ) -> RuntimeResult<CommandOutput> {
+                self.inner.exec_command(command, args, stdin)
+            }
+            fn env_get(&self, name: &str) -> RuntimeResult<Option<String>> {
+                self.inner.env_get(name)
+            }
+            fn env_all(&self) -> RuntimeResult<HashMap<String, String>> {
+                self.inner.env_all()
+            }
+            async fn fetch_url(&self, url: &str) -> RuntimeResult<(Vec<u8>, String)> {
+                self.inner.fetch_url(url).await
+            }
+            fn os_name(&self) -> &'static str {
+                self.inner.os_name()
+            }
+            fn arch(&self) -> &'static str {
+                self.inner.arch()
+            }
+            fn cpu_time(&self) -> RuntimeResult<u64> {
+                self.inner.cpu_time()
+            }
+            fn xdg_dir(&self, kind: XdgDirKind, subpath: Option<&Path>) -> RuntimeResult<PathBuf> {
+                self.inner.xdg_dir(kind, subpath)
+            }
+            fn stdout_write(&self, data: &[u8]) -> RuntimeResult<()> {
+                self.inner.stdout_write(data)
+            }
+            fn stderr_write(&self, data: &[u8]) -> RuntimeResult<()> {
+                self.inner.stderr_write(data)
+            }
+        }
     }
 
     /// Lexical-clean of the allowed root means a path with `..`

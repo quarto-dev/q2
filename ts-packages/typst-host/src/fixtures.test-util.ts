@@ -51,9 +51,10 @@ const RECORDINGS = path.join(repo, 'crates/quarto-core/tests/fixtures/pandoc-rec
 
 /**
  * A recorded native pandoc typst run as a compile input: the document directory's files (images,
- * bibliographies) plus the recorded `.typ`, all mounted under `/doc`.
+ * bibliographies) plus the recorded `.typ`, all mounted under `/doc`, which is also the compile root (as the hub compiles with the request's
+ * `project_root`, and native typst with `--root <project dir>`).
  */
-export function recordedTypst(name: string): { main: string; files: TypstFile[] } {
+export function recordedTypst(name: string): { main: string; root: string; files: TypstFile[] } {
   const dir = path.join(RECORDINGS, `${name}-typst`);
   const refDir = path.join(dir, 'reference');
   const typ = readdirSync(refDir).find((f) => f.endsWith('.typ'));
@@ -63,7 +64,7 @@ export function recordedTypst(name: string): { main: string; files: TypstFile[] 
     .filter((f) => !f.path.endsWith('.qmd'))
     .map((f) => ({ path: `/doc/${f.path}`, bytes: f.bytes }));
   files.push({ path: `/doc/${typ}`, bytes: bytes(path.join(refDir, typ)) });
-  return { main: `/doc/${typ}`, files };
+  return { main: `/doc/${typ}`, root: '/doc', files };
 }
 
 export const text = (s: string): Uint8Array => new TextEncoder().encode(s);

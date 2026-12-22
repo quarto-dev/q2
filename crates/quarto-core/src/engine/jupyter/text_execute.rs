@@ -2203,7 +2203,7 @@ mod record_tests {
     use crate::engine::jupyter::fake_kernel::{FakeKernel, FakeKernelHome, FakeOutput, Script};
     use crate::engine::units::{UnitId, scan_units};
     use crate::presenter::cell::render_cell;
-    use crate::presenter::visibility::CellVisibility;
+    use crate::presenter::visibility::{CellVisibility, VisibilityRules};
     use crate::record::{
         AuthorText, AuthorTexts, EngineRecord, UnitKind, content_hash, fill_ids, span_content_hash,
     };
@@ -2296,7 +2296,7 @@ mod record_tests {
             "print('hi')",
             &result,
             &mut fig,
-            CellVisibility::resolve(None, true),
+            CellVisibility::resolve(None, VisibilityRules::dropping(true)),
         );
         assert_eq!(out.trim_end(), expected.trim_end());
         assert!(out.contains("hi\n"), "{out}");

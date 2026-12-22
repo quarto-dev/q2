@@ -585,9 +585,6 @@ Knuth wrote it /[1/].
 Doe and Knuth /[1/], /[2/].
 
 #block[
-== References
-<quarto-bibliography>
-#block[
 #block[
 /[1/] Donald E. Knuth 1984 The TeXbook
 ] <ref-knuth1984>
@@ -595,7 +592,6 @@ Doe and Knuth /[1/], /[2/].
 /[2/] Jane Doe 2020 A paper
 ] <ref-doe2020>
 ] <refs>
-] <quarto-appendix>
 
 
 

@@ -45,6 +45,9 @@ use super::detection::{DetectedEngine, detect_engines};
 use super::registry::EngineRegistry;
 use super::{HANDLED_LANGUAGES, LanguageClaim};
 
+/// The language of Observable JavaScript cells. Not a built-in: see `NoOjsEngine`.
+const OJS_LANGUAGE: &str = "ojs";
+
 use crate::extension::read::parse_claims_map;
 use crate::extension::types::{StaticLanguageClaim, combine_claims, lookup_static_claim};
 use quarto_pandoc_types::ConfigValue;
@@ -135,7 +138,7 @@ fn walk_block_for_langs(
     match block {
         Block::CodeBlock(_) => {
             if let Some(lang) = super::cell_lang::engine_cell_lang(block) {
-                // Skip HANDLED_LANGUAGES (ojs, mermaid, dot — cell handlers).
+                // Skip HANDLED_LANGUAGES (mermaid, dot — cell handlers).
                 if HANDLED_LANGUAGES.contains(&lang) {
                     return;
                 }
@@ -246,7 +249,7 @@ fn walk_block_for_langs(
 ///
 /// Executable cells only — braced `{lang}` fences. Plain highlight
 /// fences (``` ```r ```) are skipped by `engine_cell_lang`. `HANDLED_LANGUAGES`
-/// (ojs/mermaid/dot) are excluded. An empty result means no computational
+/// (mermaid/dot) are excluded. An empty result means no computational
 /// languages → markdown passthrough.
 fn computational_languages(ast: &Pandoc) -> Vec<(String, Option<String>)> {
     let mut seen_order: Vec<String> = Vec::new();
@@ -286,6 +289,10 @@ pub enum ResolutionNote {
     /// array with differing (content-only) configs. The first occurrence's
     /// config is used.
     ConflictingDuplicateEngineConfig { engine: String },
+    /// The document has `{ojs}` cells but no engine claims `ojs` (no OJS execution engine
+    /// extension is installed). The cells are left alone, not handed to the universal
+    /// fallback, which has no kernel for them.
+    NoOjsEngine,
 }
 
 /// Result of engine resolution: an ordered engine sequence and per-language
@@ -330,6 +337,11 @@ impl EngineResolution {
             if owner.as_str() != engine {
                 result.insert(lang.clone());
             }
+        }
+
+        // An `ojs` cell no engine claimed belongs to nobody; every engine leaves it alone.
+        if self.notes.contains(&ResolutionNote::NoOjsEngine) {
+            result.insert(OJS_LANGUAGE.to_string());
         }
 
         result.into_iter().collect()
@@ -762,6 +774,33 @@ fn run_tiers(
     // BUILTIN_ORDER, then remaining registry engines alpha. This is the stable
     // iteration order for all tier evaluations.
     let candidates: Vec<&str> = candidate_engines(raw_explicit, registry);
+
+    // `ojs` has no built-in runtime: an engine extension runs it, or nothing does. Without a
+    // Primary claim the universal fallback must not take it (it has no kernel for OJS and would
+    // fail the render with an unrelated error), so the language leaves the resolution and a note
+    // says why. The check consults the same claims the tiers below do, so Pass 1 aborts here
+    // exactly when it would abort there.
+    let mut kept: Vec<(String, Option<String>)> = Vec::with_capacity(languages.len());
+    for (lang, first_class) in languages {
+        if lang == OJS_LANGUAGE {
+            let mut claimed = false;
+            for name in &candidates {
+                if matches!(
+                    claim(name, lang, first_class.as_deref())?,
+                    LanguageClaim::Primary(_)
+                ) {
+                    claimed = true;
+                    break;
+                }
+            }
+            if !claimed {
+                notes.push(ResolutionNote::NoOjsEngine);
+                continue;
+            }
+        }
+        kept.push((lang.clone(), first_class.clone()));
+    }
+    let languages = &kept;
 
     // --- Step 3: ownership resolution —
     // `ownership` maps language → owner name (insertion-ordered: first
@@ -1660,24 +1699,90 @@ mod tests {
         assert!(res.ownership.is_empty());
     }
 
-    /// HANDLED_LANGUAGES are excluded from computation (ojs, mermaid, dot).
+    /// HANDLED_LANGUAGES are excluded from computation (mermaid, dot).
     #[test]
     fn test_handled_languages_excluded() {
         let registry = mock_registry(vec![mock_knitr(), mock_jupyter()]);
-        // A doc with only ojs/mermaid/dot cells (all HANDLED_LANGUAGES).
-        let ast = ast_with_blocks(vec![
-            engine_cell("ojs"),
-            engine_cell("mermaid"),
-            engine_cell("dot"),
-        ]);
+        // A doc with only mermaid/dot cells (all HANDLED_LANGUAGES).
+        let ast = ast_with_blocks(vec![engine_cell("mermaid"), engine_cell("dot")]);
         let meta = empty_meta();
 
         let res = resolve_engines(&meta, &ast, &registry, None);
 
         assert!(
             res.sequence.is_empty(),
-            "ojs/mermaid/dot are cell handlers, not computational languages"
+            "mermaid/dot are cell handlers, not computational languages"
         );
+    }
+
+    /// An OJS execution engine (an extension) as the resolver sees it: Primary for `ojs`.
+    fn mock_ojs_engine() -> MockEngine {
+        MockEngine::new("ojs-ext", |lang, _| match lang {
+            "ojs" => LanguageClaim::Primary(1),
+            _ => LanguageClaim::None,
+        })
+    }
+
+    /// `ojs` is claimable like any language: an engine (an extension) can own it.
+    #[test]
+    fn test_ojs_is_an_ordinary_language_an_engine_can_claim() {
+        let registry = mock_registry(vec![mock_knitr(), mock_jupyter(), mock_ojs_engine()]);
+        let ast = ast_with_blocks(vec![engine_cell("ojs")]);
+        let meta = empty_meta();
+
+        let res = resolve_engines(&meta, &ast, &registry, None);
+
+        assert_eq!(
+            res.ownership.get("ojs").map(String::as_str),
+            Some("ojs-ext")
+        );
+        assert!(
+            !res.notes.contains(&ResolutionNote::NoOjsEngine),
+            "an installed OJS engine means nothing to report"
+        );
+    }
+
+    /// With no engine claiming `ojs`, the universal fallback (jupyter) must not take it: it has
+    /// no kernel for OJS and would fail the render with an unrelated error. The cells are left
+    /// alone and the resolution says why.
+    #[test]
+    fn test_unclaimed_ojs_is_left_alone_and_noted() {
+        let registry = mock_registry(vec![mock_knitr(), mock_jupyter()]);
+        let ast = ast_with_blocks(vec![engine_cell("ojs")]);
+        let meta = empty_meta();
+
+        let res = resolve_engines(&meta, &ast, &registry, None);
+
+        assert!(
+            res.sequence.is_empty(),
+            "no engine runs: {:?}",
+            res.sequence
+        );
+        assert!(res.ownership.is_empty());
+        assert_eq!(res.notes, vec![ResolutionNote::NoOjsEngine]);
+    }
+
+    /// The note is about `ojs` only: other languages in the same document resolve as before.
+    #[test]
+    fn test_unclaimed_ojs_does_not_disturb_other_languages() {
+        let registry = mock_registry(vec![mock_knitr(), mock_jupyter()]);
+        let ast = ast_with_blocks(vec![engine_cell("ojs"), engine_cell("r")]);
+        let meta = empty_meta();
+
+        let res = resolve_engines(&meta, &ast, &registry, None);
+
+        assert_eq!(res.ownership.get("r").map(String::as_str), Some("knitr"));
+        assert!(!res.ownership.contains_key("ojs"));
+        // knitr still leaves the unowned `ojs` cell alone, as it did when `ojs` was handled.
+        assert!(
+            res.handled_languages_for("knitr")
+                .contains(&"ojs".to_string())
+        );
+        assert!(
+            res.sequence.iter().all(|e| e.name != "jupyter"),
+            "jupyter must not be pulled in by an ojs cell"
+        );
+        assert_eq!(res.notes, vec![ResolutionNote::NoOjsEngine]);
     }
 
     /// `handled_languages_for` returns HANDLED_LANGUAGES ∪ { lang owned by others }.
@@ -1700,7 +1805,6 @@ mod tests {
 
         let knitr_handled = res.handled_languages_for("knitr");
         // knitr's leave-alone set: HANDLED_LANGUAGES + languages NOT owned by knitr.
-        assert!(knitr_handled.contains(&"ojs".to_string()));
         assert!(knitr_handled.contains(&"mermaid".to_string()));
         assert!(knitr_handled.contains(&"dot".to_string()));
         assert!(

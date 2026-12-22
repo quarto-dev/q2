@@ -36,7 +36,7 @@ use quarto_core::format::Format;
 use quarto_core::project::ProjectContext;
 use quarto_core::project::index::ProjectIndex;
 use quarto_core::project::orchestrator::{
-    DefaultProjectType, ProjectPipeline, ProjectType, project_type_for,
+    DefaultProjectType, PostRenderOutputs, ProjectPipeline, ProjectType, project_type_for,
 };
 use quarto_core::project::{ProjectConfig, ProjectKind};
 use quarto_core::render_to_file::RenderToFileOptions;
@@ -133,7 +133,7 @@ impl ProjectType for CountingProjectType {
         &self,
         _project: &ProjectContext,
         _index: &ProjectIndex,
-        _output_paths: &[PathBuf],
+        _outputs: &PostRenderOutputs<'_>,
         _project_artifacts: &quarto_core::ArtifactStore,
         _resolver: &ResourceResolverContext,
         _runtime: &dyn SystemRuntime,
@@ -220,7 +220,7 @@ impl ProjectType for CountingProjectTypeWrapper {
         &self,
         p: &ProjectContext,
         i: &ProjectIndex,
-        o: &[PathBuf],
+        o: &PostRenderOutputs<'_>,
         a: &quarto_core::ArtifactStore,
         rs: &ResourceResolverContext,
         r: &dyn SystemRuntime,

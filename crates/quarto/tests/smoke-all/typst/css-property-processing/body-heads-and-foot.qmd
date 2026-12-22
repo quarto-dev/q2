@@ -1,0 +1,36 @@
+---
+title: "CSS in table body heads and the foot"
+# bd-znmicp5y: the Typst CSS property filter (Quarto 1's) annotated only
+# the table head and body rows, so cells in a body's intermediate head
+# (a list-table `.list-table-body` with `header-rows`) and in the table
+# foot (`footer-rows`) kept no CSS in Typst. gt writes its row-group
+# headings and its footnotes/source notes as exactly these rows.
+format: typst
+keep-typ: true
+_quarto:
+  tests:
+    typst:
+      noErrors: true
+      ensureTypstFileRegexMatches:
+        - [
+            # the intermediate head cell: fill, text color, alignment
+            'table\.cell\(align: center, colspan: 2, fill: rgb\(173, 216, 230\)\)\[#set text\(fill: red\);\s*Italy\]',
+            # the foot cell
+            'table\.footer\(table\.cell\(colspan: 2, fill: yellow\)\[#set text\(size: 0\.9em\);\s*A note\.\]',
+            # head and body cells are styled as before
+            'table\.cell\(fill: green\)\[Model\]',
+            'table\.cell\(fill: orange\)\[458\]',
+          ]
+        - []
+---
+
+::: {.list-table footer-rows="1"}
+- - []{style="background-color: green"} Model
+  - hp
+- ::: {.list-table-body header-rows="1"}
+  - - []{colspan="2" style="background-color: lightblue; color: red; text-align: center"} Italy
+  - - []{style="background-color: orange"} 458
+    - 597
+  :::
+- - []{colspan="2" style="background-color: yellow; font-size: 90%"} A note.
+:::

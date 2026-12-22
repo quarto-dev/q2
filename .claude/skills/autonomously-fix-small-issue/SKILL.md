@@ -213,6 +213,12 @@ Run the checks that cover what you touched, not just the one new test:
   clippy from `.claude/rules/cross-platform.md`.
 - **Larger blast radius:** if you're unsure what depends on the change,
   run `cargo xtask verify --skip-hub-build`.
+- **Rust formatting (always, if any `.rs` file changed):** `cargo fmt
+  --all -- --check`. CI's Lint job fails on any diff, and clippy doesn't
+  catch formatting. Don't count on the format-on-edit hook: it can miss
+  files, and it can't run at all when `rustfmt` isn't on `PATH` (PR #1617
+  went red this way). If the check fails, run `cargo fmt --all` and
+  commit the result.
 - **Custom lints (always):** `RUSTFLAGS="-D warnings" cargo xtask lint`.
   CI runs it early in the test-suite job, and it catches things the other
   checks don't (e.g. committed q2 render output in a triage folder, which
@@ -351,7 +357,8 @@ looks at it again.
    the gated scope. If the workflow lists failures to ignore (failures it
    found on other, unrelated PRs or on `main`), don't fix them or ask for
    a rerun. The workflow tracks them separately.
-4. Re-run the §5 checks your fix affects, commit, push to the fork with
+4. Re-run the §5 checks your fix affects (and always `cargo fmt --all --
+   --check`, since a merge of `origin/main` can bring in Rust too), commit, push to the fork with
    the refspec (`git push fork braid/<leaf>:<head>`), and confirm with
    `git ls-remote fork <head>`.
 5. Post one PR comment that starts with the attempt marker. K is the

@@ -93,12 +93,17 @@ test-group = "julia-shared-transport"
 # still running (KERNEL_CONNECT_BUDGET in `engine/jupyter/daemon.rs`),
 # and these retries are the backstop. nextest reports a test that only
 # passes on a retry as FLAKY, so the flake stays visible. Kernel tests
-# have no common marker; the name match covers most of them.
+# have no common marker; the name match covers most of them. The three
+# `convert_positron_cli` tests that start a kernel have no "jupyter" in their
+# name, so they are listed by name: `runs_the_engine*` failed on run 48417284594
+# ("failed to create shell socket: Connect timed out after 30s", bd-rmgj9a6z),
+# and the other two go through the same engine-run path. This is not a list of
+# every kernel test outside the name match.
 # `smoke_all::smoke_all` is not here: it renders the whole corpus in one test
 # (20+ minutes), so a whole-test retry reruns every fixture for one flake. It
 # retries a single failed document itself (`quarto_test::retry`).
 [[profile.default.overrides]]
-filter = "(package(quarto-core) | package(quarto)) & test(/jupyter/)"
+filter = "(package(quarto-core) | package(quarto)) & (test(/jupyter/) | test(/^convert_positron_cli::(runs_the_engine|a_raising_cell_without_error_true|a_metadata_overlay_reaches_the_engine)/))"
 retries = 2
 
 # Package-mutating TeX tests: serialized, and exclusive of every other test

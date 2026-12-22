@@ -21,7 +21,7 @@
 //!     "format": { ... },
 //!     "tempDir": "/tmp/quarto-xxx",
 //!     "resourceDir": "/path/to/resources",
-//!     "handledLanguages": ["ojs", "mermaid", "dot"]
+//!     "handledLanguages": ["mermaid", "dot"]
 //!   },
 //!   "results": "/tmp/r-results-xxx.json",
 //!   "wd": "/project"
@@ -490,7 +490,7 @@ mod tests {
         assert!(json.contains("\"markdown\":\"# Hello\""));
         assert!(json.contains("\"tempDir\":\"/tmp/quarto\""));
         assert!(json.contains("\"dependencies\":true"));
-        assert!(json.contains("\"handledLanguages\":[\"ojs\",\"mermaid\",\"dot\"]"));
+        assert!(json.contains("\"handledLanguages\":[\"mermaid\",\"dot\"]"));
 
         // lib_dir is None, should not appear
         assert!(!json.contains("\"libDir\""));

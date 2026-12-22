@@ -106,17 +106,7 @@ pub fn store_html_dependencies(
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
     for dep in deps {
-        // `name` for unversioned deps, `name:version` / `name/version` when a
-        // version is declared. Empty for unversioned so existing keys and
-        // paths are byte-identical to what they were before versioning.
-        let key_qualifier = dep
-            .version
-            .as_deref()
-            .map_or_else(String::new, |v| format!(":{v}"));
-        let path_qualifier = dep
-            .version
-            .as_deref()
-            .map_or_else(String::new, |v| format!("/{v}"));
+        let (key_qualifier, path_qualifier) = version_qualifiers(&dep);
 
         let mut plan = plan_dependency_files(&dep, &key_qualifier, &path_qualifier);
         // Issue #1412, Part B: the local files the stylesheets refer to.
@@ -199,12 +189,103 @@ pub fn store_html_dependencies(
     }
 }
 
+/// The planned files of a record's dependencies, plus warnings.
+#[derive(Debug, Default)]
+pub(crate) struct RecordDependencyPlan {
+    pub(crate) files: Vec<PlannedFile>,
+    pub(crate) warnings: Vec<DiagnosticMessage>,
+}
+
+/// The key and path qualifiers of a dependency: `:version` and
+/// `/version` when it declares a version, both empty otherwise, so the keys
+/// and paths of unversioned dependencies are byte-identical to what they
+/// were before versioning.
+fn version_qualifiers(dep: &HtmlDependency) -> (String, String) {
+    (
+        dep.version
+            .as_deref()
+            .map_or_else(String::new, |v| format!(":{v}")),
+        dep.version
+            .as_deref()
+            .map_or_else(String::new, |v| format!("/{v}")),
+    )
+}
+
+/// Plan the files of the HTML dependencies in an execution record entry, in
+/// the order `q2 render` loads them.
+///
+/// Each value is read as an [`HtmlDependency`]; one that does not
+/// deserialize (for example, a missing `stylesheets` or `scripts` array)
+/// adds a warning and is skipped. Backslashes in file paths are normalized
+/// to slashes first, because `output_path` takes the file name with
+/// `file_name()`, which on the browser's path model returns a whole Windows
+/// path as one component.
+///
+/// A repeated dependency follows [`store_html_dependencies`]' first
+/// registration rule, so the preview and `q2 render` agree: a dependency is
+/// dropped when any planned file of an earlier one has a key starting with
+/// `{kind}:{name}{:version}:`. Two versions of one name are both kept; an
+/// unversioned dependency after a versioned one of the same name is
+/// dropped, and the reverse order keeps both. No content comparison or
+/// warning is made, since no bytes are read.
+///
+/// The order is global: `collect_artifact_urls` sorts every artifact of a
+/// render by `(link_order, key)`, and `link_order` is 0 for dependencies, so
+/// the planned files are sorted by key (last wins on a duplicate key, as
+/// `ArtifactStore::store` does). The `css:`, `js:` and `res:` prefixes make
+/// that stylesheets, then scripts, then resources.
+pub(crate) fn plan_record_dependencies(values: &[serde_json::Value]) -> RecordDependencyPlan {
+    let mut warnings = Vec::new();
+    let mut planned: Vec<PlannedFile> = Vec::new();
+    for value in values {
+        let mut dep = match serde_json::from_value::<HtmlDependency>(value.clone()) {
+            Ok(dep) => dep,
+            Err(e) => {
+                warnings.push(DiagnosticMessage::warning(format!(
+                    "Skipped an HTML dependency that could not be read: {e}"
+                )));
+                continue;
+            }
+        };
+        for file in dep
+            .stylesheets
+            .iter_mut()
+            .chain(dep.scripts.iter_mut())
+            .chain(dep.resources.iter_mut())
+        {
+            file.path = PathBuf::from(to_forward_slashes(&file.path));
+        }
+        dep.base_dir = dep.base_dir.map(|b| PathBuf::from(to_forward_slashes(&b)));
+
+        let (key_qualifier, path_qualifier) = version_qualifiers(&dep);
+        let files = plan_dependency_files(&dep, &key_qualifier, &path_qualifier);
+        let is_first = FileKind::ALL.iter().all(|kind| {
+            let prefix = format!("{}:{}{}:", kind.key_prefix(), dep.name, key_qualifier);
+            !planned.iter().any(|f| f.key.starts_with(&prefix))
+        });
+        if is_first {
+            planned.extend(files);
+        }
+    }
+
+    // Stable sort, then keep the last of each duplicate key.
+    planned.sort_by(|a, b| a.key.cmp(&b.key));
+    let mut files: Vec<PlannedFile> = Vec::with_capacity(planned.len());
+    for file in planned {
+        match files.last_mut() {
+            Some(last) if last.key == file.key => *last = file,
+            _ => files.push(file),
+        }
+    }
+    RecordDependencyPlan { files, warnings }
+}
+
 /// The kinds of file a dependency carries. The key prefix decides how a
 /// file is used downstream: `css:` artifacts become `<link>` tags and `js:`
 /// artifacts `<script>` tags (`collect_artifact_urls` in
 /// `stage/stages/apply_template.rs`); `res:` artifacts are only copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FileKind {
+pub(crate) enum FileKind {
     Stylesheet,
     Script,
     /// A `resources` entry (issue #1412): copied, never linked or loaded.
@@ -214,7 +295,7 @@ enum FileKind {
 impl FileKind {
     const ALL: [FileKind; 3] = [FileKind::Stylesheet, FileKind::Script, FileKind::Resource];
 
-    fn key_prefix(self) -> &'static str {
+    pub(crate) fn key_prefix(self) -> &'static str {
         match self {
             FileKind::Stylesheet => "css",
             FileKind::Script => "js",
@@ -222,7 +303,7 @@ impl FileKind {
         }
     }
 
-    fn content_type(self) -> &'static str {
+    pub(crate) fn content_type(self) -> &'static str {
         match self {
             FileKind::Stylesheet => "text/css",
             FileKind::Script => "text/javascript",
@@ -252,19 +333,19 @@ impl FileKind {
 
 /// One dependency file, with where it is read from and where it goes.
 #[derive(Debug)]
-struct PlannedFile {
-    kind: FileKind,
-    source: PathBuf,
+pub(crate) struct PlannedFile {
+    pub(crate) kind: FileKind,
+    pub(crate) source: PathBuf,
     /// `{kind}:{name}[:{version}]:{output path}`.
-    key: String,
+    pub(crate) key: String,
     /// `libs/{name}[/{version}]/{output path}`, forward slashes.
-    rel_path: String,
+    pub(crate) rel_path: String,
     /// Extra attributes for the `<script>` / `<link>` tag (issue #1507).
     /// Always empty for resources, which get no tag.
-    attribs: Vec<(String, String)>,
+    pub(crate) attribs: Vec<(String, String)>,
 }
 
-fn plan_dependency_files(
+pub(crate) fn plan_dependency_files(
     dep: &HtmlDependency,
     key_qualifier: &str,
     path_qualifier: &str,
@@ -510,6 +591,112 @@ fn reference_warning(dep: &HtmlDependency, stylesheet: &Path, what: &str) -> Dia
         .build()
 }
 
+/// Inline head text derived from planned dependency files.
+#[derive(Debug, Default)]
+pub(crate) struct DependencyHead {
+    /// One `<style>` or `<script>` block per presented file, stylesheets
+    /// first, in the order of the planned files.
+    pub(crate) blocks: Vec<String>,
+    pub(crate) warnings: Vec<DiagnosticMessage>,
+}
+
+/// Rewrite the literals that would end an inline block early, in the
+/// code's own syntax rather than with HTML entities (which would corrupt
+/// the code): `</script` becomes `<\/script` and `<!--` becomes `<\!--`
+/// in scripts, `</style` becomes `<\/style` in styles. Both rewrites are
+/// no-ops at the language level inside string and regex literals.
+fn escape_inline_text(text: &str, kind: FileKind) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let closing = match kind {
+            FileKind::Script => "</script",
+            _ => "</style",
+        };
+        if tail.len() >= closing.len() && tail[..closing.len()].eq_ignore_ascii_case(closing) {
+            out.push_str("<\\/");
+            rest = &tail[2..];
+        } else if kind == FileKind::Script && tail.starts_with("<!--") {
+            out.push_str("<\\!--");
+            rest = &tail[4..];
+        } else {
+            out.push('<');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Present planned dependency files as inline head text: one `<style>` or
+/// `<script>` block per file, in the order given (stylesheets, then
+/// scripts, as [`plan_record_dependencies`] orders them). Resources are not
+/// presented.
+///
+/// `read` supplies each file's bytes. A file it cannot supply, or whose
+/// bytes are not UTF-8, adds a warning and is skipped; the call never fails
+/// (decision 11). A stylesheet with a local `url()` or `@import` adds the
+/// Q-11-8 warning, since inline text has no stored location for the
+/// reference to resolve against.
+pub(crate) fn render_dependency_head(
+    files: &[PlannedFile],
+    read: &mut dyn FnMut(&PlannedFile) -> Option<Vec<u8>>,
+) -> DependencyHead {
+    let mut head = DependencyHead::default();
+    for file in files {
+        let (tag, noun) = match file.kind {
+            FileKind::Stylesheet => ("style", "stylesheet"),
+            FileKind::Script => ("script", "script"),
+            FileKind::Resource => continue,
+        };
+        let text = read(file).and_then(|bytes| String::from_utf8(bytes).ok());
+        let Some(text) = text else {
+            head.warnings.push(DiagnosticMessage::warning(format!(
+                "Failed to read {noun} '{}'",
+                file.source.display()
+            )));
+            continue;
+        };
+        if file.kind == FileKind::Stylesheet
+            && let Some(reference) = crate::css_refs::local_references(&text).into_iter().next()
+        {
+            head.warnings
+                .push(inline_reference_warning(file, &reference.target));
+        }
+        let mut block = format!("<{tag}");
+        for (name, value) in &file.attribs {
+            // Names are checked on the way into the plan; check again, since
+            // a name is written unescaped.
+            if is_valid_dependency_attribute_name(name) {
+                block.push_str(&format!(
+                    " {name}=\"{}\"",
+                    crate::template::escape_html_attr(value)
+                ));
+            }
+        }
+        block.push('>');
+        block.push_str(&escape_inline_text(&text, file.kind));
+        block.push_str(&format!("</{tag}>"));
+        head.blocks.push(block);
+    }
+    head
+}
+
+fn inline_reference_warning(file: &PlannedFile, target: &str) -> DiagnosticMessage {
+    DiagnosticMessageBuilder::warning("HTML dependency stylesheet reference not copied")
+        .with_code("Q-11-8")
+        .problem(format!(
+            "The stylesheet `{}` is inlined into the page and refers to `{target}`, which \
+             is not copied there, so the browser will not find it. (Stylesheet: `{}`.)",
+            file.rel_path,
+            file.source.display()
+        ))
+        .add_hint("Inline the resource into the stylesheet, for example as a `data:` URL.")
+        .build()
+}
+
 /// Push text includes onto PandocIncludes.
 pub fn push_text_includes(includes: Vec<TextInclude>, pandoc_includes: &mut PandocIncludes) {
     for include in includes {
@@ -531,6 +718,239 @@ mod tests {
     use pampa::lua::DependencyFile;
     use quarto_system_runtime::NativeRuntime;
     use std::path::{Path, PathBuf};
+
+    // -----------------------------------------------------------------------
+    // Plan 2.1b — render_dependency_head
+    // -----------------------------------------------------------------------
+
+    fn planned(kind: FileKind, name: &str, attribs: &[(&str, &str)]) -> PlannedFile {
+        PlannedFile {
+            kind,
+            source: PathBuf::from(format!("/src/{name}")),
+            key: format!("{}:dep:{name}", kind.key_prefix()),
+            rel_path: format!("libs/dep/{name}"),
+            attribs: attribs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    fn head_of(files: &[PlannedFile], text: &[(&str, &str)]) -> DependencyHead {
+        let mut read = |f: &PlannedFile| {
+            text.iter()
+                .find(|(n, _)| f.source.ends_with(n))
+                .map(|(_, t)| t.as_bytes().to_vec())
+        };
+        render_dependency_head(files, &mut read)
+    }
+
+    #[test]
+    fn test_render_dependency_head_style_and_module_script() {
+        let files = vec![
+            planned(FileKind::Stylesheet, "a.css", &[("media", "print")]),
+            planned(FileKind::Script, "b.js", &[("type", "module")]),
+        ];
+        let head = head_of(&files, &[("a.css", "body{}"), ("b.js", "run();")]);
+        assert!(head.warnings.is_empty(), "{:?}", head.warnings);
+        assert_eq!(
+            head.blocks,
+            vec![
+                "<style media=\"print\">body{}</style>".to_string(),
+                "<script type=\"module\">run();</script>".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_render_dependency_head_escapes_literals() {
+        let files = vec![
+            planned(FileKind::Stylesheet, "a.css", &[]),
+            planned(FileKind::Script, "b.js", &[]),
+        ];
+        let head = head_of(
+            &files,
+            &[
+                ("a.css", "a{} </STYLE> b{}"),
+                ("b.js", "x('</Script>'); y('<!--'); a < b && c > d;"),
+            ],
+        );
+        assert_eq!(head.blocks[0], "<style>a{} <\\/STYLE> b{}</style>");
+        assert_eq!(
+            head.blocks[1],
+            "<script>x('<\\/Script>'); y('<\\!--'); a < b && c > d;</script>"
+        );
+    }
+
+    #[test]
+    fn test_render_dependency_head_unreadable_warns_and_skips_resources() {
+        let files = vec![
+            planned(FileKind::Script, "gone.js", &[]),
+            planned(FileKind::Resource, "font.woff2", &[]),
+            planned(FileKind::Script, "ok.js", &[]),
+        ];
+        let head = head_of(&files, &[("ok.js", "1;"), ("font.woff2", "bytes")]);
+        assert_eq!(head.blocks, vec!["<script>1;</script>".to_string()]);
+        assert_eq!(head.warnings.len(), 1);
+        let msg = head.warnings[0].title.clone();
+        assert!(msg.contains("Failed to read"), "{msg}");
+        assert!(msg.contains("gone.js"), "{msg}");
+    }
+
+    #[test]
+    fn test_render_dependency_head_local_url_warns() {
+        let files = vec![planned(FileKind::Stylesheet, "a.css", &[])];
+        let head = head_of(
+            &files,
+            &[(
+                "a.css",
+                "@font-face{src:url(f.woff2)} i{background:url(data:x)}",
+            )],
+        );
+        assert_eq!(head.blocks.len(), 1);
+        assert_eq!(head.warnings.len(), 1);
+        assert_eq!(head.warnings[0].code.as_deref(), Some("Q-11-8"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 2.1a — plan_record_dependencies
+    // -----------------------------------------------------------------------
+
+    fn keys(plan: &RecordDependencyPlan) -> Vec<&str> {
+        plan.files.iter().map(|f| f.key.as_str()).collect()
+    }
+
+    #[test]
+    fn test_plan_record_dependencies_global_order() {
+        let values = vec![
+            serde_json::json!({
+                "name": "ojs",
+                "stylesheets": ["/ext/ojs.css"],
+                "scripts": ["/ext/2.js", "/ext/10.js"],
+            }),
+            serde_json::json!({
+                "name": "ojs-extra",
+                "stylesheets": ["/ext/extra.css"],
+                "scripts": ["/ext/x.js"],
+            }),
+        ];
+        let plan = plan_record_dependencies(&values);
+        assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+        assert_eq!(
+            keys(&plan),
+            vec![
+                "css:ojs-extra:extra.css",
+                "css:ojs:ojs.css",
+                "js:ojs-extra:x.js",
+                "js:ojs:10.js",
+                "js:ojs:2.js",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_plan_record_dependencies_repeats_and_versions() {
+        let dep = |name: &str, version: Option<&str>, script: &str| {
+            let mut v = serde_json::json!({
+                "name": name, "stylesheets": [], "scripts": [script],
+            });
+            if let Some(version) = version {
+                v["version"] = serde_json::json!(version);
+            }
+            v
+        };
+        // Same name and version twice: once. Two versions: both.
+        let plan = plan_record_dependencies(&[
+            dep("a", Some("1"), "/x/a.js"),
+            dep("a", Some("1"), "/y/a.js"),
+            dep("a", Some("2"), "/x/a.js"),
+        ]);
+        assert_eq!(keys(&plan), vec!["js:a:1:a.js", "js:a:2:a.js"]);
+        assert_eq!(plan.files[0].source, PathBuf::from("/x/a.js"));
+        assert_eq!(plan.files[0].rel_path, "libs/a/1/a.js");
+
+        // Corner of `store_html_dependencies`: an unversioned dependency
+        // after a versioned one of the same name is not a first
+        // registration (its `js:a:` prefix matches `js:a:1:...`) and is
+        // dropped; the reverse order keeps both.
+        let plan =
+            plan_record_dependencies(&[dep("a", Some("1"), "/x/a.js"), dep("a", None, "/x/b.js")]);
+        assert_eq!(keys(&plan), vec!["js:a:1:a.js"]);
+        let plan =
+            plan_record_dependencies(&[dep("a", None, "/x/b.js"), dep("a", Some("1"), "/x/a.js")]);
+        assert_eq!(keys(&plan), vec!["js:a:1:a.js", "js:a:b.js"]);
+    }
+
+    #[test]
+    fn test_plan_record_dependencies_invalid_value_warns_and_skips() {
+        let plan = plan_record_dependencies(&[
+            serde_json::json!({"name": "bad", "scripts": ["/x/bad.js"]}),
+            serde_json::json!({"name": "bad2", "stylesheets": []}),
+            serde_json::json!({
+                "name": "good",
+                "stylesheets": [{"path": "/x/g.css", "name": "css/g.css", "attribs": {}}],
+                "scripts": [{"path": "/x/g.js", "attribs": {"type": "module"}}],
+            }),
+        ]);
+        assert_eq!(plan.warnings.len(), 2, "{:?}", plan.warnings);
+        assert_eq!(keys(&plan), vec!["css:good:css/g.css", "js:good:g.js"]);
+        assert_eq!(
+            plan.files[1].attribs,
+            vec![("type".to_string(), "module".to_string())]
+        );
+    }
+
+    #[test]
+    fn test_plan_record_dependencies_backslash_paths_match_forward() {
+        let plan = |path: &str| {
+            plan_record_dependencies(&[serde_json::json!({
+                "name": "w", "stylesheets": [], "scripts": [path],
+            })])
+        };
+        let back = plan(r"C:\ext\x.js");
+        let fwd = plan("C:/ext/x.js");
+        assert_eq!(keys(&back), vec!["js:w:x.js"]);
+        assert_eq!(keys(&back), keys(&fwd));
+        assert_eq!(back.files[0].rel_path, fwd.files[0].rel_path);
+    }
+
+    #[test]
+    fn test_store_html_dependencies_keys_and_paths_unchanged() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let css = tmp.path().join("s.css");
+        let js = tmp.path().join("s.js");
+        std::fs::write(&css, "a").unwrap();
+        std::fs::write(&js, "b").unwrap();
+        let mut store = ArtifactStore::new();
+        let mut diags = Vec::new();
+        store_html_dependencies(
+            vec![
+                HtmlDependency {
+                    name: "v".into(),
+                    version: Some("1.2".into()),
+                    stylesheets: vec![css.clone().into()],
+                    scripts: vec![js.clone().into()],
+                    ..Default::default()
+                },
+                HtmlDependency {
+                    name: "u".into(),
+                    stylesheets: vec![css.into()],
+                    ..Default::default()
+                },
+            ],
+            &mut store,
+            &NativeRuntime::new(),
+            &mut diags,
+        );
+        assert!(diags.is_empty());
+        let got = |k: &str| store.get(k).and_then(|a| a.path.clone());
+        assert_eq!(
+            got("css:v:1.2:s.css"),
+            Some(PathBuf::from("libs/v/1.2/s.css"))
+        );
+        assert_eq!(got("js:v:1.2:s.js"), Some(PathBuf::from("libs/v/1.2/s.js")));
+        assert_eq!(got("css:u:s.css"), Some(PathBuf::from("libs/u/s.css")));
+    }
 
     // -----------------------------------------------------------------------
     // Row 13 — name-collision guard: first-wins, one warning, content check.

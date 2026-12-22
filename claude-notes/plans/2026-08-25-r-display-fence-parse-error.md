@@ -91,7 +91,7 @@ the strand's fixtures, with stage 1's collapse simulated. Full output in
 |---|---|---|---|
 | `repro/` (\`\`\` r) | **matches → fatal** | no | no |
 | `nospace/` (\`\`\`r) | **matches → fatal** | no | no |
-| `attr-fence/` (\`\`\`{.r}) | **matches → fatal** | no | no |
+| `attr-fence/` (```` ```{.r} ````) | **matches → fatal** | no | no |
 | `yaml-title/` (\`\`\`r in a YAML scalar) | **matches → fatal** | **matches** | no |
 | `control/` (\`\`\`bash) | no | no | no |
 | `workaround/` (\`\`\`R) | no | no | no |

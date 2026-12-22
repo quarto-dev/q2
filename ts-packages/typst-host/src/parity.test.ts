@@ -81,7 +81,7 @@ describe.skipIf(problem !== null)('browser typst versus native typst', () => {
         writeFileSync(dest, f.bytes);
       }
       const out = path.join(root, 'native.pdf');
-      execFileSync(bin, ['compile', '--root', root, '--ignore-system-fonts', '--font-path', path.join(work, 'fonts'), path.join(root, fixture.main), out], { stdio: 'pipe' });
+      execFileSync(bin, ['compile', '--root', path.join(root, fixture.root), '--ignore-system-fonts', '--font-path', path.join(work, 'fonts'), path.join(root, fixture.main), out], { stdio: 'pipe' });
 
       const a = await pdfFacts(browser.pdf);
       const b = await pdfFacts(new Uint8Array(readFileSync(out)));

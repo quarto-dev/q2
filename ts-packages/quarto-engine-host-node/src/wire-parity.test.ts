@@ -136,6 +136,8 @@ const TS_RECORD_INFO_KEYS = [
   "hashDefinition",
   "presentedBy",
   "dependencyData",
+  "interleavesOutput",
+  "hidesOutputInsteadOfDropping",
 ] as const satisfies readonly (keyof TsRecordInfo)[];
 type _ExhaustiveTsRecordInfo =
   Exclude<keyof TsRecordInfo, (typeof TS_RECORD_INFO_KEYS)[number]> extends never

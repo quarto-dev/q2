@@ -1,0 +1,33 @@
+---
+title: "No OJS Execution Engine Extension Installed"
+description: !str "The document has {ojs} cells, but no installed engine extension executes OJS."
+code: Q-18-18
+subsystem: engine
+status: stub
+since: "99.9.9"
+categories:
+  - engine
+---
+
+# `Q-18-18` — No OJS Execution Engine Extension Installed
+
+> The document has `{ojs}` cells, but no OJS execution engine extension is
+> installed. The cells are shown as code and are not run.
+
+## What this means
+
+Quarto 2 does not run Observable JavaScript (OJS) itself. An engine
+extension runs `{ojs}` cells. When none is installed, Quarto leaves the
+cells as written and warns once. The render continues.
+
+## Example
+
+A document with an OJS cell:
+
+`````markdown
+```{ojs}
+x = 1
+```
+`````
+
+shows the cell as a code block when no OJS engine extension is installed.

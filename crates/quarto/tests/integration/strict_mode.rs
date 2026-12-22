@@ -263,6 +263,103 @@ fn strict_json_errors_kind_is_error() {
     }
 }
 
+fn listing_project() -> TempDir {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    write_file(
+        &dir.join("_quarto.yml"),
+        "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\nwebsite:\n  search: false\n",
+    );
+    write_file(
+        &dir.join("index.qmd"),
+        "---\ntitle: Listing\nlisting:\n  contents: posts/*.qmd\n---\n",
+    );
+    write_file(&dir.join("posts").join("first.qmd"), CLEAN_DOC);
+    write_file(
+        &dir.join("posts").join("second.qmd"),
+        "---\ntitle: Second post\n---\n\nFallback text for the second post.\n",
+    );
+    temp
+}
+
+#[test]
+fn strict_partial_listing_uses_unselected_pages_fallback_without_warning() {
+    let temp = listing_project();
+    let dir = canonical(temp.path());
+    let result = run_q2_render(&dir, &["--strict", "posts/first.qmd"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+
+    let site = dir.join("_site");
+    let listing = std::fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(listing.contains("Fallback text for the second post."));
+    assert!(site.join("posts").join("first.html").is_file());
+    assert!(!site.join("posts").join("second.html").exists());
+    assert!(result.status.success(), "stderr:\n{stderr}");
+    assert!(!stderr.contains("Q-12-13"), "stderr:\n{stderr}");
+}
+
+#[test]
+fn strict_partial_listing_distinguishes_sources_with_the_same_output_href() {
+    let temp = TempDir::new().unwrap();
+    let dir = canonical(temp.path());
+    write_file(
+        &dir.join("_quarto.yml"),
+        "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\n  render: [index.qmd, posts/post.md, posts/post.qmd]\nwebsite:\n  search: false\n",
+    );
+    write_file(
+        &dir.join("index.qmd"),
+        "---\ntitle: Listing\nlisting:\n  contents: posts/post.md\n---\n",
+    );
+    let posts = dir.join("posts");
+    write_file(
+        &posts.join("post.md"),
+        "---\ntitle: Markdown post\n---\n\nFallback prose from the Markdown post.\n",
+    );
+    write_file(
+        &posts.join("post.qmd"),
+        "---\ntitle: Quarto post\nformat: commonmark\n---\n\nDifferent post in CommonMark.\n",
+    );
+
+    let result = run_q2_render(&dir, &["--strict", "index.qmd", "posts/post.qmd"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    let site = dir.join("_site");
+    let listing = std::fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(listing.contains("Fallback prose from the Markdown post."));
+    let rendered_md = std::fs::read_to_string(site.join("posts").join("post.md")).unwrap();
+    assert!(rendered_md.contains("Different post in CommonMark."));
+    assert!(!site.join("posts").join("post.html").exists());
+    assert!(result.status.success(), "stderr:\n{stderr}");
+    assert!(!stderr.contains("Q-12-13"), "stderr:\n{stderr}");
+}
+
+#[test]
+fn strict_partial_listing_warns_when_existing_html_has_no_preview() {
+    // An unselected sibling's existing output can fail preview extraction
+    // either before parsing (invalid UTF-8) or because it has no paragraph.
+    let cases: [(&str, &[u8]); 2] = [
+        (
+            "no paragraph",
+            b"<html><body><main class=\"content\"><h2>Heading only</h2></main></body></html>",
+        ),
+        ("invalid UTF-8", b"\xff"),
+    ];
+    for (case, contents) in cases {
+        let temp = listing_project();
+        let dir = canonical(temp.path());
+        let posts = dir.join("_site").join("posts");
+        std::fs::create_dir_all(&posts).unwrap();
+        std::fs::write(posts.join("second.html"), contents).unwrap();
+
+        let result = run_q2_render(&dir, &["--strict", "posts/first.qmd"]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{case}; stderr:\n{stderr}");
+        assert!(
+            stderr.contains("Q-12-13") && stderr.contains("posts/second.html"),
+            "{case}; stderr:\n{stderr}"
+        );
+    }
+}
+
 /// Project render: a warning in one page of an otherwise-clean
 /// project exits 0 without `--strict` and non-zero with it.
 #[test]

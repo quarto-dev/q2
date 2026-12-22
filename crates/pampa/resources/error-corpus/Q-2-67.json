@@ -1,5 +1,5 @@
 {
-  "code": "Q-2-66",
+  "code": "Q-2-67",
   "title": "Attribute List After Code Block Language",
   "message": "I didn't expect this after the code block's language.",
   "suggestion": "language-with-attributes",

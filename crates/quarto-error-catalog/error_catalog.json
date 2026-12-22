@@ -1737,9 +1737,16 @@
   },
   "Q-2-66": {
     "subsystem": "markdown",
+    "title": "Unattached attribute",
+    "message_template": "This attribute has nothing to attach to. To style text, use a span like `[text]{.class}`. To show the braces literally, escape them or use a code span.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-66",
+    "since_version": "99.9.9"
+  },
+  "Q-2-67": {
+    "subsystem": "markdown",
     "title": "Attribute List After Code Block Language",
     "message_template": "I didn't expect this after the code block's language.",
-    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-66",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-67",
     "since_version": "99.9.9"
   },
   "Q-5-27": {
@@ -2181,6 +2188,13 @@
     "title": "Reserved Chunk Option",
     "message_template": "A chunk sets an option that Quarto reserves for its own use (`quarto-unit-id`). Quarto adds this option to every chunk it records, so a second one makes the engine fail. Remove the option line from the chunk.",
     "docs_url": "https://quarto.org/docs/errors/engine/Q-18-17",
+    "since_version": "99.9.9"
+  },
+  "Q-18-18": {
+    "subsystem": "engine",
+    "title": "No OJS Execution Engine Extension Installed",
+    "message_template": "This document has `{ojs}` cells, but no OJS execution engine extension is installed, so they are shown as code and not run.",
+    "docs_url": "https://quarto.org/docs/errors/engine/Q-18-18",
     "since_version": "99.9.9"
   },
   "Q-19-1": {

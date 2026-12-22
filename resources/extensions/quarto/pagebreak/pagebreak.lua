@@ -22,7 +22,9 @@ return {
       return pandoc.RawBlock('tex', payloads.latex)
     elseif FORMAT:match('odt') then
       return pandoc.RawBlock('opendocument', payloads.odt)
-    elseif FORMAT == 'typst' then
+    -- `is_format` also matches the base format, so an extension format
+    -- (`foo-typst`, whose FORMAT is the extension name) gets the Typst break.
+    elseif quarto.doc.is_format('typst') then
       return pandoc.RawBlock('typst', payloads.typst)
     elseif FORMAT:match('html.*') or FORMAT:match('revealjs') then
       return pandoc.RawBlock('html', payloads.html)

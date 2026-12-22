@@ -47,7 +47,7 @@ According to the grammar (`_block_not_section` in grammar.js):
    - Helper: `process_thematic_break` exists
    - Impact: **CRASHES** on horizontal rules
 
-5. **`pandoc_div`** - Fenced divs (::: {.class})
+5. **`pandoc_div`** - Fenced divs (`::: {.class}`)
    - Status: Commented out (line 1099 as "fenced_div_block")
    - Helper: `process_fenced_div_block` exists
    - Impact: **CRASHES** on any div

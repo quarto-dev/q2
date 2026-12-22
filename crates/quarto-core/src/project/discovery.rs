@@ -47,6 +47,10 @@
 //!    a deliberate divergence from Quarto 1, which walked the whole tree
 //!    and asked each engine to claim what it found — content-sniffing
 //!    every `.py` and `.R` on the way.
+//!
+//!    A bare directory entry (`apps`) is no exception: it selects `.qmd`
+//!    beneath it only (`GlobOptions::directory_rule_extension`, #1545).
+//!    `apps/**/*.py` or a literal path opts another type in.
 //! 3. Exclude in either mode:
 //!    - the output directory (e.g. `_site/`)
 //!    - `.quarto/`, `.git/`, `node_modules/`, and the engine environment
@@ -1118,17 +1122,24 @@ mod tests {
         project_dir: &Path,
         patterns: &[&str],
     ) -> (Vec<String>, Vec<quarto_error_reporting::DiagnosticMessage>) {
+        discover_with_exts(project_dir, patterns, &RenderableExtensions::fixed())
+    }
+
+    fn discover_with_exts(
+        project_dir: &Path,
+        patterns: &[&str],
+        exts: &RenderableExtensions,
+    ) -> (Vec<String>, Vec<quarto_error_reporting::DiagnosticMessage>) {
         let patterns: Vec<RawGlob> = patterns
             .iter()
             .map(|p| RawGlob::new(*p, SourceInfo::generated(By::programmatic_config())))
             .collect();
         let output_dir = project_dir.join("_site");
-        let exts = RenderableExtensions::fixed();
         let config = DiscoveryConfig {
             project_dir,
             output_dir: &output_dir,
             render_patterns: &patterns,
-            renderable_extensions: &exts,
+            renderable_extensions: exts,
         };
         let files = discover_project_files(&config, &native()).unwrap().files;
         // Diagnostics are computed from the post-exclusion file list,
@@ -1198,6 +1209,61 @@ mod tests {
             ]
         );
         assert!(diags.is_empty(), "{diags:?}");
+    }
+
+    /// #1545: a bare directory entry opts in `.qmd` only. Scripts,
+    /// notebooks and `.md` beneath it stay out until a pattern names
+    /// them, exactly as under the default `**/*.qmd`.
+    #[test]
+    fn bare_directory_entry_selects_qmd_only() {
+        let temp = TempDir::new().unwrap();
+        let dir = canonical(temp.path());
+        write_file(&dir.join("index.qmd"), "# x\n");
+        write_file(&dir.join("apps/conftest.py"), "import pytest\n");
+        write_file(&dir.join("apps/demo/index.qmd"), "# d\n");
+        write_file(&dir.join("apps/demo/app.py"), "x = 1\n");
+        write_file(&dir.join("apps/demo/nb.ipynb"), "{}\n");
+        write_file(&dir.join("apps/demo/notes.md"), "notes\n");
+
+        let exts = RenderableExtensions::new(["py", "ipynb"].map(String::from));
+        let (rels, _) = discover_with_exts(&dir, &["index.qmd", "apps"], &exts);
+        assert_eq!(rels, vec!["apps/demo/index.qmd", "index.qmd"]);
+
+        // Naming the type opts it in, via a folder-scoped glob or a literal.
+        let (rels, _) = discover_with_exts(&dir, &["apps/**/*.py"], &exts);
+        assert_eq!(rels, vec!["apps/conftest.py", "apps/demo/app.py"]);
+        let (rels, _) = discover_with_exts(&dir, &["apps/demo/nb.ipynb"], &exts);
+        assert_eq!(rels, vec!["apps/demo/nb.ipynb"]);
+        let (rels, _) = discover_with_exts(&dir, &["apps/**/*.md"], &exts);
+        assert_eq!(rels, vec!["apps/demo/notes.md"]);
+    }
+
+    /// A negated bare directory still excludes everything beneath it,
+    /// whatever its type.
+    #[test]
+    fn negated_bare_directory_excludes_every_type() {
+        let temp = TempDir::new().unwrap();
+        let dir = canonical(temp.path());
+        write_file(&dir.join("index.qmd"), "# x\n");
+        write_file(&dir.join("apps/a.py"), "x = 1\n");
+        write_file(&dir.join("apps/a.qmd"), "# a\n");
+        let exts = RenderableExtensions::new(["py"].map(String::from));
+        let (rels, _) = discover_with_exts(&dir, &["**/*.qmd", "**/*.py", "!apps"], &exts);
+        assert_eq!(rels, vec!["index.qmd"]);
+    }
+
+    /// A folder holding only non-`.qmd` files selects nothing, and is
+    /// reported (`Q-5-13`) rather than silently rendering scripts.
+    #[test]
+    fn bare_directory_with_only_scripts_is_diagnosed() {
+        let temp = TempDir::new().unwrap();
+        let dir = canonical(temp.path());
+        write_file(&dir.join("index.qmd"), "# x\n");
+        write_file(&dir.join("apps/a.py"), "x = 1\n");
+        let exts = RenderableExtensions::new(["py"].map(String::from));
+        let (rels, diags) = discover_with_exts(&dir, &["index.qmd", "apps"], &exts);
+        assert_eq!(rels, vec!["index.qmd"]);
+        assert_eq!(diags.len(), 1, "{diags:?}");
     }
 
     /// D2: a leading `/` anchors at the project root (which, for
@@ -1558,14 +1624,12 @@ mod tests {
         let (rels, _) = discover_with(&dir, &["notes.md"]);
         assert_eq!(rels, vec!["notes.md".to_string()]);
 
-        // Bare directory: everything renderable beneath it, `.md`
-        // included (the pattern is the explicit opt-in, not the
-        // extension it happens to spell).
+        // Bare directory: `.qmd` beneath it only (#1545), like the
+        // default. `.md` there needs a pattern that names it.
         let (rels, _) = discover_with(&dir, &["posts"]);
-        assert_eq!(
-            rels,
-            vec!["posts/a.qmd".to_string(), "posts/note.md".to_string()]
-        );
+        assert_eq!(rels, vec!["posts/a.qmd".to_string()]);
+        let (rels, _) = discover_with(&dir, &["posts/**/*.md"]);
+        assert_eq!(rels, vec!["posts/note.md".to_string()]);
     }
 
     /// Render patterns replace the default entirely: an `.md`-only
@@ -2190,16 +2254,11 @@ mod tests {
 
         // A bare directory is fully literal (directory rule), so it
         // names the root even though `literal_prefix` would drop it.
-        // (The directory rule matches every renderable file, `.md` too.)
+        // (The directory rule matches `.qmd` files only, #1545.)
         let (files, pruned, reach_ins) = discover_nested(&dir, &["sub"]);
         assert_eq!(
             files,
-            strs(&[
-                "sub/deep/leaf.qmd",
-                "sub/index.qmd",
-                "sub/inner.md",
-                "sub/page.qmd"
-            ])
+            strs(&["sub/deep/leaf.qmd", "sub/index.qmd", "sub/page.qmd"])
         );
         assert!(pruned.is_empty());
         assert_eq!(reach_ins[0].0, "sub");

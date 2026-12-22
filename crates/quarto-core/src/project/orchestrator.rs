@@ -316,6 +316,16 @@ fn pass1_engine_resolution_warning(
         .build()
 }
 
+/// Pass-2 output and selection information for project post-render hooks.
+#[derive(Default)]
+pub struct PostRenderOutputs<'a> {
+    /// Files actually produced on disk (empty for the in-memory WASM renderer).
+    pub paths: &'a [std::path::PathBuf],
+    /// Absolute source paths selected for a partial render, including
+    /// dependents pulled in by the graph. `None` means a full render.
+    pub selected_sources: Option<&'a std::collections::HashSet<std::path::PathBuf>>,
+}
+
 /// Orchestration hooks implemented by each project kind.
 ///
 /// Phase-1 ships [`DefaultProjectType`] (no-op hooks used for
@@ -396,22 +406,16 @@ pub trait ProjectType {
     /// website hook uses it for non-fatal warnings (e.g.
     /// `website.favicon` references a missing source file).
     ///
-    /// **Phase 9 sub-phase 9.2:** the `outputs` parameter became
-    /// `output_paths: &[PathBuf]` (just the on-disk render targets,
-    /// the only field native sitemap merge actually needed) so the
-    /// trait remains cross-platform when WASM renderers (whose
-    /// `Pass2Renderer::Output` is not `RenderToFileResult`) use it.
-    /// Native renders extract paths via `R::output_path`; WASM
-    /// renders pass an empty slice. The resolver argument is new
-    /// — Phase 9 §Decision 4. It's the single source of truth for
-    /// "where do Project-scope artifacts live on disk / VFS", so
-    /// hooks like the project-artifact flush no longer reconstruct
-    /// the path math themselves.
+    /// `outputs` distinguishes the on-disk files produced from the
+    /// sources selected before rendering, so hooks can tell an unselected
+    /// page from a selected page that failed to produce its output.
+    /// The resolver is the single source of truth for where Project-scope
+    /// artifacts live on disk or in the VFS.
     async fn post_render(
         &self,
         project: &ProjectContext,
         index: &ProjectIndex,
-        _output_paths: &[std::path::PathBuf],
+        _outputs: &PostRenderOutputs<'_>,
         _project_artifacts: &crate::artifact::ArtifactStore,
         _resolver: &crate::resource_resolver::ResourceResolverContext,
         _runtime: &dyn quarto_system_runtime::SystemRuntime,
@@ -552,7 +556,7 @@ impl ProjectType for WebsiteProjectType {
         &self,
         project: &ProjectContext,
         index: &ProjectIndex,
-        output_paths: &[std::path::PathBuf],
+        outputs: &PostRenderOutputs<'_>,
         project_artifacts: &crate::artifact::ArtifactStore,
         resolver: &crate::resource_resolver::ResourceResolverContext,
         runtime: &dyn quarto_system_runtime::SystemRuntime,
@@ -571,7 +575,7 @@ impl ProjectType for WebsiteProjectType {
             copy_favicon(project, runtime, diagnostics)?;
             copy_navbar_logo(project, runtime, diagnostics)?;
             copy_footer_images(project, runtime, diagnostics)?;
-            write_sitemap(project, index, output_paths, runtime)?;
+            write_sitemap(project, index, outputs.paths, runtime)?;
             write_robots_txt(project, runtime)?;
             // `aliases:` redirect stubs
             // (bd-aliases-redirects-missing-sch7cd1g). Unlike its
@@ -587,7 +591,13 @@ impl ProjectType for WebsiteProjectType {
             // comment for the discipline this enforces.
             super::listing::post_render_upgrade::substitute_listing_placeholders(
                 project,
-                output_paths,
+                outputs.paths,
+                &|source| {
+                    outputs.selected_sources.is_some_and(|selected| {
+                        index.lookup_by_source(source).is_some()
+                            && !selected.contains(&project.dir.join(source))
+                    })
+                },
                 runtime,
                 diagnostics,
             )?;
@@ -605,14 +615,14 @@ impl ProjectType for WebsiteProjectType {
             // Root `index.html` redirect when no page rendered there
             // (GH #1509). Last, as in Q1's `websitePostRender`, which
             // calls `ensureIndexPage` after everything else.
-            write_root_index_redirect(project, index, output_paths, runtime)?;
+            write_root_index_redirect(project, index, outputs.paths, runtime)?;
         }
         // Suppress unused-warnings on WASM where the cfg block above
         // is empty. The signature is fixed by the trait, and these
         // arguments are real (just unused on this target).
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (project, index, output_paths, diagnostics);
+            let _ = (project, index, outputs, diagnostics);
         }
         Ok(())
     }
@@ -1597,6 +1607,10 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         let mut outputs: Vec<RenderToFileResult> = Vec::new();
         let mut failures: Vec<FileFailure> = Vec::new();
 
+        let mut selected_sources: std::collections::HashSet<_> = consolidating
+            .iter()
+            .map(|entry| entry.path.clone())
+            .collect();
         for entry in &consolidating {
             if self.fail_fast && !failures.is_empty() {
                 break;
@@ -1628,6 +1642,7 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
             let (o, f) = self
                 .pass_two(head.index.clone(), &skip, augmented.as_ref())
                 .await;
+            selected_sources.extend(augmented.into_iter().flatten());
             outputs.extend(o);
             failures.extend(f);
         }
@@ -1643,8 +1658,14 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
         };
         outputs.sort_by_key(|o| position(&o.input_path));
         let run_post_render = rest.iter().any(|e| e.format.identifier.is_html_based());
-        self.run_tail(head, outputs, failures, run_post_render)
-            .await
+        self.run_tail(
+            head,
+            outputs,
+            failures,
+            run_post_render,
+            Some(&selected_sources),
+        )
+        .await
     }
 
     /// Decide once, for the whole render, the format every member of a book
@@ -2029,7 +2050,10 @@ impl<'a> ProjectPipeline<'a, RenderToFileRenderer<'a>> {
                 .post_render(
                     self.project,
                     &index,
-                    &output_paths,
+                    &PostRenderOutputs {
+                        paths: &output_paths,
+                        selected_sources: None,
+                    },
                     &self.project_artifacts,
                     &resolver,
                     self.runtime.as_ref(),
@@ -2308,8 +2332,14 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             .pass_two(head.index.clone(), &skip, augmented_render_set.as_ref())
             .await;
         let run_post_render = self.format.identifier.is_html_based();
-        self.run_tail(head, outputs, pass2_failures, run_post_render)
-            .await
+        self.run_tail(
+            head,
+            outputs,
+            pass2_failures,
+            run_post_render,
+            augmented_render_set.as_ref(),
+        )
+        .await
     }
 
     /// The project-level diagnostics a render reports once, before Pass 1:
@@ -2581,6 +2611,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         outputs: Vec<R::Output>,
         pass2_failures: Vec<FileFailure>,
         run_post_render: bool,
+        selected_sources: Option<&std::collections::HashSet<std::path::PathBuf>>,
     ) -> Result<ProjectRenderSummary<R::Output>> {
         let RunHeadState {
             initial_diagnostics,
@@ -2615,7 +2646,10 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 .post_render(
                     self.project,
                     &index,
-                    &output_paths,
+                    &PostRenderOutputs {
+                        paths: &output_paths,
+                        selected_sources,
+                    },
                     &self.project_artifacts,
                     &resolver,
                     self.runtime.as_ref(),
@@ -4220,7 +4254,7 @@ mod tests {
             t.post_render(
                 &project,
                 &index,
-                &[],
+                &PostRenderOutputs::default(),
                 &project_artifacts,
                 &resolver,
                 &runtime,

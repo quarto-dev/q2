@@ -17,6 +17,7 @@ import Tooltip from './Tooltip';
 import Toast from './Toast';
 import DownloadAsControl from './DownloadAsControl';
 import type { DownloadAs } from '../pandoc/useDownloadAs';
+import type { ViewMode } from '../hooks/useViewMode';
 import { openPrintableDocument } from '../services/printableDocument';
 import { header } from '../strings';
 import './TopBars.css';
@@ -43,9 +44,13 @@ export interface DocumentTopBarProps {
   onToggleSidebar?: () => void;
   sidebarToggleRef?: React.RefObject<HTMLButtonElement | null>;
   sidebarDrawerId?: string;
-  /** Current editor-pane fraction, for the split-preset buttons. */
+  /** Selected semantic mode. Takes precedence over `splitFraction`. */
+  viewMode?: ViewMode;
+  /** Select a semantic mode. Takes precedence over `onSetSplit`. */
+  onViewModeChange?: (mode: ViewMode) => void;
+  /** @deprecated Use `viewMode` instead. */
   splitFraction?: number;
-  /** Jump the divider to a preset fraction (animated). */
+  /** @deprecated Use `onViewModeChange` instead. */
   onSetSplit?: (fraction: number) => void;
   /** Gray out the split presets (current file has no preview pane). */
   splitDisabled?: boolean;
@@ -70,6 +75,8 @@ export default function DocumentTopBar({
   onToggleSidebar,
   sidebarToggleRef,
   sidebarDrawerId,
+  viewMode,
+  onViewModeChange,
   splitFraction,
   onSetSplit,
   splitDisabled,
@@ -132,7 +139,13 @@ export default function DocumentTopBar({
           </span>
         </div>
       </div>
-      <ViewToggleControl fraction={splitFraction} onSelect={onSetSplit} disabled={splitDisabled} />
+      <ViewToggleControl
+        viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
+        fraction={splitFraction}
+        onSelect={onSetSplit}
+        disabled={splitDisabled}
+      />
       <div className="bar-actions">
       {canOpenPrintable && !isFullscreenPreview && (
         <div className="print-btn-box">

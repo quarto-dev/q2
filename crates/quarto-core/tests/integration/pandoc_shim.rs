@@ -1772,6 +1772,68 @@ fn test_equation_latex_branch_ignores_order() {
 
 /// L-TIER
 ///
+/// bd-bsfr5p6u: q2 accepts `crossref: <type>-title` for callout types
+/// (`nte`, `wrn`, …) and the HTML renderer names a numbered callout with
+/// it. The LaTeX callout box (`quarto-post/latex.lua`, both appearances)
+/// reads `_quarto.modules.callouts.displayName` / the category prefix
+/// instead, so the `QUARTO2-PATCH` there consults the `crossref-<type>-title`
+/// term of the `language` param first. Without the option both boxes use
+/// the localized `callout-<type>-title` term ("Opmerking"). Quarto 1 does
+/// that for the default box only; its simple box uses the English category
+/// prefix ("Note"), which the same patch fixes.
+///
+/// Revert hunks: dropping `q2_title or` from either `title = ...` line in
+/// `latex.lua` makes that callout read "Opmerking" with the option; using
+/// `crossref_info.prefix` again in the simple box makes `nte-b` read "Note"
+/// without it.
+#[test]
+fn test_latex_callout_title_honors_crossref_title_option() {
+    assert_pandoc_available();
+
+    let body = "::: {#nte-a .callout-note}\n## Titel\nTekst.\n:::\n\n\
+                ::: {#nte-b .callout-note appearance=\"simple\"}\n## Titel\nTekst.\n:::\n";
+    let render = |front: &str| {
+        let content = format!("---\nlang: nl\n{front}---\n\n{body}");
+        let (ast_json, params_json) = build_ast_and_params_from_content_for_format(
+            "callout-crossref-title.qmd",
+            content.as_bytes(),
+            Format::pdf(),
+        );
+        let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
+        let out_path = out_dir.path().join("out.tex");
+        let (outcome, captured_ast) =
+            run_main_lua_capturing_ast(&ast_json, "latex", &params_json, &out_path);
+        assert!(
+            outcome.status.success(),
+            "expected exit 0, got {:?}, stderr:\n{}",
+            outcome.status,
+            outcome.stderr
+        );
+        captured_ast.to_string()
+    };
+
+    let with_option = render("crossref:\n  nte-title: Notitie\n");
+    for id in ["nte-a", "nte-b"] {
+        let want = format!("Notitie \\\\ref*{{{id}}}");
+        assert!(
+            with_option.contains(&want),
+            "expected {want:?} (crossref.nte-title) in the captured AST, got:\n{with_option}"
+        );
+    }
+
+    let without_option = render("");
+    for id in ["nte-a", "nte-b"] {
+        let want = format!("Opmerking \\\\ref*{{{id}}}");
+        assert!(
+            without_option.contains(&want),
+            "expected {want:?} (callout-note-title, as in Quarto 1) in the captured AST, \
+             got:\n{without_option}"
+        );
+    }
+}
+
+/// L-TIER
+///
 /// T5.4: the unwrap. Same docx capture -- asserts the `Math` inline's
 /// `mathtype` is `DisplayMath` and there is exactly one `Math` node (the
 /// wire `Span` wrapper was unwrapped, not nested).

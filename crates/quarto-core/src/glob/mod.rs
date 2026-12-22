@@ -82,6 +82,17 @@ pub struct GlobOptions {
     /// consumer matching exact paths would want it off.
     pub directory_rule: bool,
 
+    /// Narrow the directory rule's "everything beneath" to files with
+    /// this extension (`Some("qmd")` turns `posts` into
+    /// `posts/**/*.qmd`).
+    ///
+    /// Applies to **positive** entries only: a negated `!posts` still
+    /// excludes everything beneath it. Only `project.render` sets it,
+    /// so a folder entry opts in `.qmd` and nothing else, exactly like
+    /// the default `**/*.qmd` (#1545). Other types need a pattern that
+    /// names them (`posts/**/*.md`) or a literal path.
+    pub directory_rule_extension: Option<&'static str>,
+
     /// Positive pattern injected when the caller wrote *only*
     /// negations, so `["!draft.qmd"]` means "everything except
     /// `draft.qmd`" rather than "nothing". Resolved against the
@@ -93,6 +104,7 @@ impl Default for GlobOptions {
     fn default() -> Self {
         Self {
             directory_rule: true,
+            directory_rule_extension: None,
             default_positive: None,
         }
     }
@@ -104,6 +116,7 @@ impl GlobOptions {
     /// `*.qmd` siblings (mirroring the absent-`contents:` default).
     pub const LISTING: Self = Self {
         directory_rule: true,
+        directory_rule_extension: None,
         default_positive: Some("*.qmd"),
     };
 
@@ -118,6 +131,7 @@ impl GlobOptions {
     /// file whose absence is worth reporting.
     pub const RESOURCES: Self = Self {
         directory_rule: true,
+        directory_rule_extension: None,
         default_positive: None,
     };
 
@@ -129,10 +143,15 @@ impl GlobOptions {
     /// directory to anchor to.
     pub const SIDEBAR: Self = Self {
         directory_rule: true,
+        directory_rule_extension: None,
         default_positive: None,
     };
 
     /// `project.render` in `_quarto.yml`.
+    ///
+    /// A bare directory entry matches `.qmd` files beneath it only
+    /// (`directory_rule_extension`), the same set the default render
+    /// pattern admits.
     ///
     /// `default_positive` stays `None` — the default render pattern
     /// (`**/*.qmd`) is supplied by the enumerator instead
@@ -143,6 +162,7 @@ impl GlobOptions {
     /// stays the enumerator's job.
     pub const RENDER: Self = Self {
         directory_rule: true,
+        directory_rule_extension: Some("qmd"),
         default_positive: None,
     };
 
@@ -152,6 +172,7 @@ impl GlobOptions {
     /// list marks nothing.
     pub const DRAFTS: Self = Self {
         directory_rule: true,
+        directory_rule_extension: None,
         default_positive: None,
     };
 }
@@ -181,8 +202,8 @@ mod option_table {
             .iter()
             .map(|(name, o)| {
                 format!(
-                    "{name}: directory_rule={}, default_positive={:?}",
-                    o.directory_rule, o.default_positive
+                    "{name}: directory_rule={}, directory_rule_extension={:?}, default_positive={:?}",
+                    o.directory_rule, o.directory_rule_extension, o.default_positive
                 )
             })
             .collect();
@@ -190,11 +211,11 @@ mod option_table {
         assert_eq!(
             rendered,
             vec![
-                "drafts:: directory_rule=true, default_positive=None",
-                "listing contents:: directory_rule=true, default_positive=Some(\"*.qmd\")",
-                "project.render: directory_rule=true, default_positive=None",
-                "resources:: directory_rule=true, default_positive=None",
-                "sidebar.auto:: directory_rule=true, default_positive=None",
+                "drafts:: directory_rule=true, directory_rule_extension=None, default_positive=None",
+                "listing contents:: directory_rule=true, directory_rule_extension=None, default_positive=Some(\"*.qmd\")",
+                "project.render: directory_rule=true, directory_rule_extension=Some(\"qmd\"), default_positive=None",
+                "resources:: directory_rule=true, directory_rule_extension=None, default_positive=None",
+                "sidebar.auto:: directory_rule=true, directory_rule_extension=None, default_positive=None",
             ]
         );
     }
