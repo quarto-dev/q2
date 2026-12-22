@@ -87,6 +87,15 @@ pub struct StageContext {
     /// Extensions discovered for this document
     pub extensions: Vec<Extension>,
 
+    /// Extensions whose manifest failed to load (each also has a Q-16-1
+    /// startup diagnostic). A `format:` that names one gets the "installed
+    /// but failed to load" wording of Q-16-14 instead of "not installed".
+    pub failed_extensions: Vec<crate::extension::FailedExtension>,
+
+    /// The diagnostics extension discovery produced (Q-16-1), already copied into
+    /// `diagnostics`; kept so [`with_extensions`](Self::with_extensions) can replace them.
+    extension_diagnostics: Vec<DiagnosticMessage>,
+
     /// Project variables from `_variables.yml` (project root), parsed as
     /// document metadata so markdown values render as markdown. `None` for
     /// single-file renders (Q1 parity: `var` is project-scoped) or when the
@@ -170,6 +179,10 @@ pub struct StageContext {
     /// a different path (the profile + project config), so this
     /// holds only engine + filter contributions.
     pub resource_report: crate::project_resources::DocumentResourceReport,
+
+    /// Files Lua filters registered with `quarto.doc.add_format_resource` (plan 5.4). The
+    /// TeX compile puts their directories on the input path, after the shared-host cap.
+    pub filter_format_resources: Vec<std::path::PathBuf>,
 
     /// User-resource copy intents ([`crate::render::ResourceCopyIntent`])
     /// collected by AST transforms — currently
@@ -466,18 +479,36 @@ impl StageContext {
         project: ProjectContext,
         document: DocumentInfo,
     ) -> Result<Self, PipelineError> {
-        let builtin_roots = all_builtin_extension_roots(runtime.as_ref());
-        let builtin_root_refs: Vec<&Path> = builtin_roots.iter().map(|p| p.as_path()).collect();
-        let (extensions, mut startup_diagnostics) = crate::extension::discover_extensions(
+        let discovered = crate::extension::discover_document_extensions(
             &document.input,
-            if project.is_single_file {
-                None
-            } else {
-                Some(&project.dir)
-            },
-            &builtin_root_refs,
+            &project,
             runtime.as_ref(),
         );
+        Self::new_with_extensions(runtime, format, project, document, discovered)
+    }
+
+    /// [`new`](Self::new) with the extension list already discovered (plan 3.1a, G2).
+    ///
+    /// A render entry point discovers once per document
+    /// ([`crate::extension::discover_document_extensions`]), uses the list for early
+    /// resolution, and hands the same list here, so nothing scans `_extensions/` again.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new).
+    pub fn new_with_extensions(
+        runtime: Arc<dyn SystemRuntime>,
+        format: Format,
+        project: ProjectContext,
+        document: DocumentInfo,
+        discovered: crate::extension::DiscoveredExtensions,
+    ) -> Result<Self, PipelineError> {
+        let crate::extension::DiscoveredExtensions {
+            extensions,
+            diagnostics: extension_diagnostics,
+            failed: failed_extensions,
+        } = discovered;
+        let mut startup_diagnostics = extension_diagnostics.clone();
 
         // Clone the project registry before moving `project` into the struct.
         let registry = project.registry.clone();
@@ -514,6 +545,8 @@ impl StageContext {
             temp_dir: std::sync::OnceLock::new(),
             owned_temp_dir: std::sync::OnceLock::new(),
             extensions,
+            failed_extensions,
+            extension_diagnostics,
             variables,
             project_env,
             env_snapshot,
@@ -524,6 +557,7 @@ impl StageContext {
             ref_type_registry: None,
             crossref_index: None,
             resource_report: crate::project_resources::DocumentResourceReport::new(),
+            filter_format_resources: Vec::new(),
             resource_copies: Vec::new(),
             discovered_resources: Vec::new(),
             project_index: None,
@@ -566,6 +600,21 @@ impl StageContext {
             citeproc_filter_in_post: false,
             deferred_citation_keys: None,
         })
+    }
+
+    /// Replace the discovered extension list, the failed-load ids and the discovery
+    /// diagnostics (plan 3.1a). For a context already built by [`new`](Self::new); a caller
+    /// that has the list before building should use
+    /// [`new_with_extensions`](Self::new_with_extensions), which scans nothing.
+    pub fn with_extensions(mut self, discovered: crate::extension::DiscoveredExtensions) -> Self {
+        let old = std::mem::take(&mut self.extension_diagnostics);
+        self.diagnostics.retain(|d| !old.contains(d));
+        self.diagnostics
+            .extend(discovered.diagnostics.iter().cloned());
+        self.extensions = discovered.extensions;
+        self.failed_extensions = discovered.failed;
+        self.extension_diagnostics = discovered.diagnostics;
+        self
     }
 
     /// Set a custom observer for tracing and progress.
@@ -918,6 +967,56 @@ mod tests {
         assert!(ctx.artifacts.is_empty());
     }
 
+    fn failed_ext(name: &str) -> crate::extension::DiscoveredExtensions {
+        crate::extension::DiscoveredExtensions {
+            extensions: Vec::new(),
+            diagnostics: vec![DiagnosticMessage::warning(format!("{name} not loaded"))],
+            failed: vec![crate::extension::FailedExtension {
+                organization: None,
+                name: name.to_string(),
+                manifest: PathBuf::from(format!("/project/_extensions/{name}/_extension.yml")),
+            }],
+        }
+    }
+
+    /// Plan 3.1a: a context built from a shared list carries the list, the failed ids and the
+    /// discovery diagnostics without scanning anything itself.
+    #[test]
+    fn new_with_extensions_carries_the_shared_list() {
+        let runtime = Arc::new(MockRuntime::new());
+        let ctx = StageContext::new_with_extensions(
+            runtime,
+            Format::html(),
+            make_test_project(),
+            DocumentInfo::from_path("/project/test.qmd"),
+            failed_ext("acme"),
+        )
+        .unwrap();
+        assert_eq!(ctx.failed_extensions.len(), 1);
+        assert_eq!(ctx.failed_extensions[0].name, "acme");
+        assert_eq!(ctx.diagnostics.len(), 1);
+    }
+
+    /// `with_extensions` replaces the list, the failed ids and the discovery diagnostics, and
+    /// leaves other diagnostics alone.
+    #[test]
+    fn with_extensions_replaces_the_discovery_result() {
+        let runtime = Arc::new(MockRuntime::new());
+        let mut ctx = StageContext::new_with_extensions(
+            runtime,
+            Format::html(),
+            make_test_project(),
+            DocumentInfo::from_path("/project/test.qmd"),
+            failed_ext("old"),
+        )
+        .unwrap();
+        ctx.add_diagnostic(DiagnosticMessage::warning("unrelated"));
+        let ctx = ctx.with_extensions(failed_ext("new"));
+        assert_eq!(ctx.failed_extensions.len(), 1);
+        assert_eq!(ctx.failed_extensions[0].name, "new");
+        assert_eq!(ctx.diagnostics.len(), 2, "{:?}", ctx.diagnostics);
+    }
+
     /// bd-tky36: the per-document temp dir must be created lazily — only
     /// on first access, not in `new()`. Pure-markdown documents never
     /// touch it (the engine-execution fast path returns first), so they
@@ -1191,5 +1290,3 @@ fn load_project_variables(
         }
     }
 }
-
-use crate::extension::all_builtin_extension_roots;

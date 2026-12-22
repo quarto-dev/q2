@@ -212,6 +212,12 @@ fn top_level_theme_and_format_theme_in_one_file_layer() {
 fn a_documents_own_acme_html_theme_is_honored() {
     let out = render(
         &[
+            // The named extension must be installed (plan 2.4).
+            (
+                "_extensions/acme/_extension.yml",
+                "title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    html:\n      toc: false\n"
+                    .to_string(),
+            ),
             ("doc.scss", scss("doc-marker")),
             (
                 "doc.qmd",

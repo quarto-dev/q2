@@ -287,6 +287,9 @@ pub fn resolve_formats_with(
         None => FormatSource::Default,
     };
     let selected = resolution.key.clone();
+    // The document's extensions, discovered once and only if a format below needs early
+    // resolution (plan 3.1a, G2): most keys (`html`, `revealjs`) never read them.
+    let extensions = std::cell::OnceCell::new();
     let others = resolution.all_keys.iter().filter(|k| **k != selected);
     let keys: Vec<String> = std::iter::once(selected.clone())
         .chain(others.cloned())
@@ -297,7 +300,8 @@ pub fn resolve_formats_with(
             .into_iter()
             .enumerate()
             .map(|(i, declared)| {
-                let resolved = resolve_declared(&declared, content, location, native_render);
+                let resolved =
+                    resolve_declared(&declared, content, location, native_render, &extensions);
                 // `typst-pdf` and `latex-pdf` render the document's own (first) format. A later
                 // extension format of that family would download the bare format's PDF, and a
                 // bare format after an extension's would download the extension's, so neither
@@ -330,7 +334,20 @@ fn resolve_declared(
     content: &str,
     location: Option<crate::early::DocumentLocation<'_>>,
     native_render: bool,
+    extensions: &std::cell::OnceCell<Vec<crate::extension::Extension>>,
 ) -> ResolvedFormat {
+    // `None` without a location (no project, so nothing to discover from).
+    let discovered = || -> Option<&[crate::extension::Extension]> {
+        let l = location?;
+        Some(
+            extensions
+                .get_or_init(|| {
+                    crate::extension::discover_document_extensions(l.path, l.project, l.runtime)
+                        .extensions
+                })
+                .as_slice(),
+        )
+    };
     // The artifact key is never a document's own format.
     if declared == TYPST_PDF_KEY {
         return ResolvedFormat {
@@ -342,7 +359,7 @@ fn resolve_declared(
     // An extension's Typst format (`<ext>-typst`) is the same artifact to a host that renders
     // natively. The browser route has no extension partials, so without one it stays `Neither`.
     if declared == "typst" || (native_render && is_extension_typst(declared)) {
-        let ext = crate::early::resolve(location, content, Some(declared), None).output_ext;
+        let ext = crate::early::resolve(location, content, Some(declared), discovered()).output_ext;
         return if crate::output_ext::is_typst_compile_ext(ext.as_deref()) {
             ResolvedFormat {
                 key: TYPST_PDF_KEY.to_string(),
@@ -371,7 +388,7 @@ fn resolve_declared(
     if let Some(id) = tex_id
         && crate::tex_dispatch::is_tex_family(id)
     {
-        let early = crate::early::resolve(location, content, Some(declared), None);
+        let early = crate::early::resolve(location, content, Some(declared), discovered());
         // An invalid combination keeps the declared key; the render reports the `tex` error.
         let key = crate::tex_dispatch::TexDispatch::resolve(id, &early)
             .map_or(declared, |d| d.artifact_key);

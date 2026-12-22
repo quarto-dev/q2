@@ -402,6 +402,15 @@ pub fn render_document_to_file(
     .to_string();
     let format: &str = &resolved_format;
 
+    // Discover this document's extensions once (plan 3.1a, G2): from the document's own
+    // directory up to the project root. The same list serves early resolution below and
+    // the pipeline (`ctx.shared_extensions`), so nothing scans `_extensions/` again.
+    let discovered_extensions = Arc::new(crate::extension::discover_document_extensions(
+        input_path,
+        project,
+        runtime.as_ref(),
+    ));
+
     // Determine output paths. If the options don't specify an
     // explicit output path / dir, fall back to the project's
     // `output-dir` (e.g. websites render into `_site/`). Single-file
@@ -421,6 +430,7 @@ pub fn render_document_to_file(
         input_path,
         format,
         options.requested_artifact,
+        Some(&discovered_extensions.extensions),
     );
     let output_ext = match &tex_early {
         Some(early) => early.output_ext.clone(),
@@ -431,6 +441,7 @@ pub fn render_document_to_file(
             input_path,
             format,
             options.requested_artifact,
+            Some(&discovered_extensions.extensions),
         ),
     };
     let (output_path, output_dir, output_stem) = determine_output_paths_with_ext(
@@ -480,6 +491,7 @@ pub fn render_document_to_file(
     // `GitBlameProvider`) is populated alongside pandoc/typst/etc.
     let binaries = BinaryDependencies::discover(runtime.as_ref());
     let mut ctx = RenderContext::new(project, &doc_info, &render_format, &binaries);
+    ctx.shared_extensions = Some(discovered_extensions.clone());
     // Book mode (P4): a per-chapter seed rides the options into the
     // context, where the crossref index/render transforms consume it.
     // `None` for non-book renders — no change to their behavior.
@@ -1004,7 +1016,7 @@ pub(crate) fn determine_output_paths_with_ext(
     Ok((output_path, output_dir, output_stem))
 }
 
-/// The `output-ext` override for a typst render, `None` for every other
+/// The `output-ext` override for a typst or HTML render, `None` for every other
 /// format (LaTeX's `output-ext` is the latex epic's job) or when unset.
 ///
 /// `target` (epic E8) overrides what the document asks for: `Pdf` always
@@ -1017,12 +1029,15 @@ fn typst_output_ext(
     input_path: &Path,
     format: &str,
     target: Option<RequestedArtifact>,
+    extensions: Option<&[crate::extension::Extension]>,
 ) -> Option<String> {
     let render_format = Format::resolve(format, &crate::early::EarlySettings::default()).ok()?;
-    if render_format.identifier != FormatIdentifier::Typst {
+    // Typst, plus HTML so an extension's `html` format can set `output-ext` (plan 3.2, G2).
+    let is_html = render_format.identifier == FormatIdentifier::Html;
+    if render_format.identifier != FormatIdentifier::Typst && !is_html {
         return None;
     }
-    if target == Some(RequestedArtifact::Pdf) {
+    if !is_html && target == Some(RequestedArtifact::Pdf) {
         return Some(crate::output_ext::TYPST_COMPILE_EXT.to_string());
     }
     let content = std::str::from_utf8(input_bytes).ok()?;
@@ -1034,9 +1049,12 @@ fn typst_output_ext(
         }),
         content,
         Some(&render_format.target_format),
-        None,
+        extensions,
     )
     .output_ext;
+    if is_html {
+        return ext;
+    }
     if target == Some(RequestedArtifact::Source) {
         return Some(match ext {
             Some(e) if !crate::output_ext::is_typst_compile_ext(Some(&e)) => e,
@@ -1054,6 +1072,7 @@ fn tex_early_settings(
     input_path: &Path,
     format: &str,
     target: Option<RequestedArtifact>,
+    extensions: Option<&[crate::extension::Extension]>,
 ) -> Option<crate::early::EarlySettings> {
     let render_format = Format::resolve(format, &crate::early::EarlySettings::default()).ok()?;
     if !crate::tex_dispatch::is_tex_family(render_format.identifier) {
@@ -1068,7 +1087,7 @@ fn tex_early_settings(
         }),
         content,
         Some(&render_format.target_format),
-        None,
+        extensions,
     );
     // The requested artifact wins over what the document asks for (plan 8.1): a PDF is built
     // whatever `output-ext` says.
@@ -1106,7 +1125,15 @@ mod tests {
         let project = ProjectContext::discover(&root, &runtime).unwrap();
         let doc = root.join("doc.qmd");
         let ext = |content: &str, format: &str, target: Option<RequestedArtifact>| {
-            typst_output_ext(content.as_bytes(), &project, &runtime, &doc, format, target)
+            typst_output_ext(
+                content.as_bytes(),
+                &project,
+                &runtime,
+                &doc,
+                format,
+                target,
+                None,
+            )
         };
         // Project layer applies; the document overrides it.
         assert_eq!(ext("", "typst", None).as_deref(), Some("proj"));
@@ -1115,7 +1142,12 @@ mod tests {
             Some("typ")
         );
         // Only typst reads it, even when a layer sets it for another format.
-        assert_eq!(ext("---\noutput-ext: typ\n---\n", "html", None), None);
+        // HTML reads `output-ext` too (plan 3.2: an extension's `html` format sets it, as in
+        // Quarto 1); formats outside typst and HTML still ignore it.
+        assert_eq!(
+            ext("---\noutput-ext: typ\n---\n", "html", None).as_deref(),
+            Some("typ")
+        );
         assert_eq!(ext("---\noutput-ext: typ\n---\n", "pdf", None), None);
         // `target` overrides what the document asks for.
         assert_eq!(
@@ -1158,14 +1190,17 @@ mod tests {
         let project = ProjectContext::discover(&root, &runtime).unwrap();
         let doc = root.join("doc.qmd");
         let content = b"---\nformat:\n  pdf:\n    output-ext: tex\n    pdf-engine: xelatex\n---\n";
-        let early =
-            |target| tex_early_settings(content, &project, &runtime, &doc, "pdf", target).unwrap();
+        let early = |target| {
+            tex_early_settings(content, &project, &runtime, &doc, "pdf", target, None).unwrap()
+        };
         assert_eq!(early(None).output_ext.as_deref(), Some("tex"));
         let forced = early(Some(RequestedArtifact::Pdf));
         assert_eq!(forced.output_ext.as_deref(), Some("pdf"));
         assert_eq!(forced.pdf_engine.as_deref(), Some("xelatex"));
         // Not a TeX format: no early settings at all.
-        assert!(tex_early_settings(content, &project, &runtime, &doc, "html", None).is_none());
+        assert!(
+            tex_early_settings(content, &project, &runtime, &doc, "html", None, None).is_none()
+        );
     }
 
     #[test]

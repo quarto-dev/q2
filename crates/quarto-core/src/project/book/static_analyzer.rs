@@ -163,6 +163,8 @@ async fn analyze_one_sibling(
     let document = DocumentInfo::from_path(doc_path);
     let format = Format::from_format_string("html").unwrap_or_else(|_| Format::default());
 
+    // Extension discovery (plan 3.1b, G2): an analysis path with no render entry point, so it
+    // keeps discovering (once per sibling chapter) rather than taking a shared list.
     let mut stage_ctx = match StageContext::new(runtime, format, project, document) {
         Ok(ctx) => ctx,
         Err(e) => {

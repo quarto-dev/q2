@@ -52,10 +52,9 @@ valid pattern is reported as
 [Q-5-50](../../errors/project/Q-5-50.qmd) and ignored.
 
 ::: {.callout-note}
-Quarto 1 also suggests keeping the list in a separate file pulled in
-with `metadata-files:`. Quarto 2 does not support `metadata-files` yet,
-so put the list in `_quarto.yml`, a project profile, or a
-`_metadata.yml`.
+You can also keep the list in a separate file and pull it in with
+`metadata-files:` in `_quarto.yml`. Values in `_quarto.yml` itself win
+over values from the included file.
 :::
 
 ## How drafts appear: `draft-mode`

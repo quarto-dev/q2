@@ -532,6 +532,35 @@ impl PipelineStage for UserFiltersStage {
                 .add_lua_filter_files(&doc.path, output.resources);
         }
 
+        // Plan 5.4: `quarto.doc.add_format_resource`. Only the TeX route carries these (their
+        // directories join the compile's input path); any other route cannot apply them.
+        if !output.format_resources.is_empty() {
+            use crate::stage::stages::tex_compile::format_resources::{Applies, applies};
+            if applies(ctx.format.pandoc_target) == Applies::Unapplied {
+                let listed = output
+                    .format_resources
+                    .iter()
+                    .map(|p| format!("`{}`", p.display()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ctx.add_diagnostic(
+                    quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                        "Format resources not applied",
+                    )
+                    .with_code("Q-16-17")
+                    .problem(format!(
+                        "`quarto.doc.add_format_resource` ({listed}) cannot be applied for `{}`, so the files are ignored.",
+                        ctx.format.target_format
+                    ))
+                    .add_hint(
+                        "Quarto 2 applies format resources for PDF output built with Quarto's own LaTeX loop (leave `latex-auto-mk` unset).",
+                    )
+                    .build(),
+                );
+            }
+            ctx.filter_format_resources.extend(output.format_resources);
+        }
+
         trace_event!(ctx, EventLevel::Debug, "user filters complete");
 
         Ok(PipelineData::DocumentAst(doc))

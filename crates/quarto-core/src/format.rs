@@ -510,6 +510,14 @@ fn builtin_pseudo_format(name: &str) -> Option<(&'static str, Option<&'static st
     }
 }
 
+/// Whether `name` is one of the internal preview pseudo-formats (`q2-slides`,
+/// `q2-dashboard`, ...). These are never written in a document and are not
+/// extension references, although `q2-dashboard` parses as extension `q2` over
+/// `dashboard`; the missing-extension check (plan 2.4) skips them.
+pub(crate) fn is_builtin_pseudo_format(name: &str) -> bool {
+    builtin_pseudo_format(name).is_some()
+}
+
 /// Whether a `target_format` string should build the reveal.js slide tree
 /// (`RevealSlidesTransform` replacing the generic title-block + sectionize).
 /// True for the native render format (`revealjs`), its preview

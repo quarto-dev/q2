@@ -119,6 +119,8 @@ pub async fn analyze_in_project(
         ast_context: None,
     };
 
+    // Extension discovery (plan 3.1b, G2): an analysis path with no render entry point, so it
+    // keeps discovering (once per analysis); failed-load ids are ignored.
     let mut stage_ctx = match StageContext::new(
         runtime,
         render_ctx.format.clone(),

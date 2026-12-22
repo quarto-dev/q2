@@ -1395,12 +1395,22 @@ fn stage_context_from_render_context(
     runtime: Arc<dyn quarto_system_runtime::SystemRuntime>,
 ) -> Result<StageContext> {
     // Create StageContext from RenderContext data
-    let mut stage_ctx = StageContext::new(
-        runtime,
-        ctx.format.clone(),
-        ctx.project.clone(),
-        ctx.document.clone(),
-    )
+    let mut stage_ctx = match &ctx.shared_extensions {
+        // The entry point discovered this document's extensions once (plan 3.1a): reuse them.
+        Some(shared) => StageContext::new_with_extensions(
+            runtime,
+            ctx.format.clone(),
+            ctx.project.clone(),
+            ctx.document.clone(),
+            (**shared).clone(),
+        ),
+        None => StageContext::new(
+            runtime,
+            ctx.format.clone(),
+            ctx.project.clone(),
+            ctx.document.clone(),
+        ),
+    }
     .map_err(|e| crate::error::QuartoError::Other(e.to_string()))?;
 
     // R1: the temp root must be fixed before anything calls `temp_dir()`
