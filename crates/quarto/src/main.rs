@@ -2036,6 +2036,8 @@ fn run() -> Result<()> {
             profile,
             execution_policy: render_execution_policy(no_execute),
             audience: quarto_core::project::drafts::RenderAudience::Reading,
+            // `q2 render` builds the search index before it returns.
+            deferred_search: None,
             dry_run,
             verbose: cli.verbose,
         }),

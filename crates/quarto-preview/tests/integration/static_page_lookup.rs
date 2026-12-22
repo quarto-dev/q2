@@ -38,6 +38,7 @@ fn router(wait_limit: Duration) -> (Router, mpsc::Receiver<PageRequest>) {
             page_requests: None,
             pdfjs: None,
             page_lookup: Some(lookup),
+            search_gate: None,
         },
         ReloadHub::new(),
     );
@@ -218,6 +219,7 @@ async fn without_a_lookup_the_route_is_a_plain_404() {
             page_requests: None,
             pdfjs: None,
             page_lookup: None,
+            search_gate: None,
         },
         ReloadHub::new(),
     );

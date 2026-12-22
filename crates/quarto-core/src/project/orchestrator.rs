@@ -475,6 +475,15 @@ pub trait ProjectType {
     ///
     /// This late position exists for writes that must consult the
     /// *complete* set of files on disk before claiming a path — the
+    /// Ask this project type to hand the website search build to the
+    /// caller instead of running it in `post_resources`
+    /// (bd-static-first-page-rgtdljr8). The default ignores the request:
+    /// a project type without a search index has nothing to defer, and
+    /// one that keeps building it inline is still correct, only slower
+    /// to return.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn defer_search(&mut self, _slot: super::search::DeferredSearch) {}
+
     /// llms companion writes (bd-llms-txt-unimplemented-oih6z6j7)
     /// refuse to overwrite anything they didn't generate (Q-5-28),
     /// which is only sound once resource copies have landed.
@@ -511,7 +520,13 @@ impl ProjectType for DefaultProjectType {
 /// Phase 1 only needs the tag to dispatch correctly. Phase 2 adds
 /// sidebar / navbar generate transforms, Phase 5 adds `site_libs/`,
 /// Phase 7 adds the post-render hooks (sitemap, favicon).
-pub struct WebsiteProjectType;
+#[derive(Default)]
+pub struct WebsiteProjectType {
+    /// Where to leave the search job instead of running it. See
+    /// [`ProjectType::defer_search`].
+    #[cfg(not(target_arch = "wasm32"))]
+    deferred_search: Option<super::search::DeferredSearch>,
+}
 
 #[async_trait(?Send)]
 impl ProjectType for WebsiteProjectType {
@@ -521,6 +536,11 @@ impl ProjectType for WebsiteProjectType {
 
     fn lib_dir(&self) -> String {
         "site_libs".to_string()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn defer_search(&mut self, slot: super::search::DeferredSearch) {
+        self.deferred_search = Some(slot);
     }
 
     /// Run the website post-render hooks.
@@ -676,8 +696,11 @@ impl ProjectType for WebsiteProjectType {
             // `SearchCaptureStage` deposited. Same late slot as llms:
             // every page has rendered and every resource has landed.
             let lib_dir = self.lib_dir();
-            time_step("post_resources.search", runtime, || {
-                super::search::writer::write_search_index(
+            // Planning is the cheap, render-bound half (capture cache);
+            // the job is the build and write, which a caller may have
+            // asked to run itself, after this render returns.
+            let job = time_step("post_resources.search_plan", runtime, || {
+                super::search::writer::plan_search_index(
                     project,
                     index,
                     project_artifacts,
@@ -686,6 +709,16 @@ impl ProjectType for WebsiteProjectType {
                     diagnostics,
                 )
             })?;
+            match &self.deferred_search {
+                Some(slot) => slot.put(job),
+                None => {
+                    if let Some(job) = job {
+                        time_step("post_resources.search", runtime, || {
+                            job.run(runtime, diagnostics)
+                        })?;
+                    }
+                }
+            }
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -704,7 +737,7 @@ impl ProjectType for WebsiteProjectType {
 pub fn project_type_for(project: &ProjectContext) -> Box<dyn ProjectType> {
     match project.project_kind() {
         ProjectKind::Default => Box::new(DefaultProjectType),
-        ProjectKind::Website => Box::new(WebsiteProjectType),
+        ProjectKind::Website => Box::new(WebsiteProjectType::default()),
         ProjectKind::Book => Box::new(crate::project::book::BookProjectType),
         ProjectKind::Manuscript => Box::new(DefaultProjectType),
     }
@@ -2246,6 +2279,16 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
     /// (which is `unsafe` in edition 2024 and racy across tests).
     pub fn with_jobs(mut self, jobs: usize) -> Self {
         self.jobs = Some(jobs);
+        self
+    }
+
+    /// Leave the website search build to the caller: the render returns
+    /// once pages are servable, and `slot` holds the job that builds and
+    /// writes the index (`None` in it when there is nothing to build).
+    /// See [`ProjectType::defer_search`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_deferred_search(mut self, slot: super::search::DeferredSearch) -> Self {
+        self.project_type.defer_search(slot);
         self
     }
 
@@ -4256,7 +4299,7 @@ mod tests {
 
     #[test]
     fn website_project_type_reports_kind() {
-        let t = WebsiteProjectType;
+        let t = WebsiteProjectType::default();
         assert_eq!(t.kind(), ProjectKind::Website);
     }
 
@@ -4321,7 +4364,7 @@ mod tests {
     /// Plan test 15: WebsiteProjectType reports `"site_libs"`.
     #[test]
     fn website_project_type_lib_dir_is_site_libs() {
-        let t = WebsiteProjectType;
+        let t = WebsiteProjectType::default();
         assert_eq!(t.lib_dir(), "site_libs");
     }
 

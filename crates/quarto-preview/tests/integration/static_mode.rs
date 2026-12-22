@@ -73,6 +73,7 @@ fn router(root: PathBuf, default_file: Option<&str>) -> (Router, ReloadHub) {
             page_requests: None,
             pdfjs: None,
             page_lookup: None,
+            search_gate: None,
         },
         hub.clone(),
     );
@@ -90,6 +91,7 @@ fn router_with_page_requests(root: PathBuf) -> (Router, tokio::sync::mpsc::Recei
             page_requests: Some(tx),
             pdfjs: None,
             page_lookup: None,
+            search_gate: None,
         },
         ReloadHub::new(),
     );
@@ -581,6 +583,109 @@ async fn search_bundle_is_served_with_open_cors_and_nothing_else_is() {
     }
 }
 
+// ── Search while the index is being built (bd-static-first-page-rgtdljr8) ──
+
+fn router_with_search_gate(root: PathBuf) -> (Router, quarto_preview::static_mode::SearchGate) {
+    let gate = quarto_preview::static_mode::SearchGate::default();
+    let app = build_router(
+        StaticServerConfig {
+            root,
+            default_file: None,
+            page_requests: None,
+            pdfjs: None,
+            page_lookup: None,
+            search_gate: Some(gate.clone()),
+        },
+        ReloadHub::new(),
+    );
+    (app, gate)
+}
+
+const INDEX_PATHS: [&str; 2] = [
+    "/site_libs/quarto-search/manifest.json",
+    "/site_libs/quarto-search/pagefind/pagefind-entry.json",
+];
+
+/// While the session says the index cannot be read (none built yet, or
+/// one being written), the index files answer 503 with a reason the
+/// search client can tell from a real failure, whatever is on disk.
+#[tokio::test]
+async fn an_unavailable_search_index_answers_503_with_a_reason() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (app, gate) = router_with_search_gate(full_site(&temp));
+    gate.set_index_dir("site_libs/quarto-search");
+    gate.set_available(false);
+    for path in INDEX_PATHS {
+        let (status, headers, _body) = get(&app, path).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        assert_eq!(header_str(&headers, "x-quarto-preview"), "search-building");
+        assert!(
+            header_str(&headers, "retry-after").parse::<u32>().unwrap() >= 1,
+            "{path}"
+        );
+        assert_eq!(header_str(&headers, "cache-control"), "no-store, max-age=0");
+        // A federated parent on another port must be able to read the status.
+        assert_eq!(header_str(&headers, "access-control-allow-origin"), "*");
+    }
+    // A path that is in no index gets the same answer: the client cannot
+    // know which chunk names the bundle being built will have.
+    let (status, _headers, _body) = get(
+        &app,
+        "/site_libs/quarto-search/pagefind/index/nope.pf_index",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn an_available_search_index_is_served_as_before() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (app, gate) = router_with_search_gate(full_site(&temp));
+    gate.set_index_dir("site_libs/quarto-search");
+    gate.set_available(false);
+    gate.set_available(true);
+    for path in INDEX_PATHS {
+        let (status, headers, _body) = get(&app, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert!(headers.get("x-quarto-preview").is_none());
+    }
+}
+
+/// The gate covers the index only. The search UI scripts sit next to it
+/// and are page dependencies; pages and other files are untouched.
+#[tokio::test]
+async fn the_search_gate_holds_back_nothing_but_the_index() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = full_site(&temp);
+    write(
+        &root.join("site_libs/quarto-search/quarto-search.js"),
+        b"// ui",
+    );
+    let (app, gate) = router_with_search_gate(root);
+    gate.set_index_dir("site_libs/quarto-search");
+    gate.set_available(false);
+    for path in [
+        "/site_libs/quarto-search/quarto-search.js",
+        "/index.html",
+        "/style.css",
+    ] {
+        let (status, _headers, _body) = get(&app, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+}
+
+/// Until the session knows where the index lives, nothing is held back.
+#[tokio::test]
+async fn a_search_gate_without_an_index_dir_holds_back_nothing() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (app, gate) = router_with_search_gate(full_site(&temp));
+    gate.set_available(false);
+    for path in INDEX_PATHS {
+        let (status, _headers, _body) = get(&app, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+}
+
 // ── pdf.js viewer for PDF output (hub-parity Plan 8) ─────────────────
 
 const NAVIGATE: [(&str, &str); 2] = [
@@ -621,6 +726,7 @@ fn pdf_router(
             page_requests: Some(tx),
             pdfjs,
             page_lookup: None,
+            search_gate: None,
         },
         ReloadHub::new(),
     );

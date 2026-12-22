@@ -276,6 +276,17 @@ local port and opens the browser. It then watches your files:
 Each re-render is a real render: pre-render and post-render scripts
 run, and the output directory is what you would publish.
 
+One step runs behind the pages rather than in front of them: the
+website search index. On a large site it takes longer to build than
+every page takes to render, and no page needs it in order to be shown,
+so the preview serves (and reloads) pages as soon as they are written
+and builds the index afterwards. For those few seconds a search answers
+from the previous index, or, when there is none yet, shows "The search
+index is being built"; search again and it works, with no reload. A
+post-render script therefore runs before the index of that render is
+written. An edit that changes no searchable text does not rebuild the
+index. `q2 render` is unaffected: it writes the index before it returns.
+
 ### Typst and PDF
 
 `--static` also serves `format: typst` and `format: pdf` (LaTeX) output. The rendered `.pdf` opens

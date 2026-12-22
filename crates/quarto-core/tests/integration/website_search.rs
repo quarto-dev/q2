@@ -1088,3 +1088,176 @@ fn decks_are_in_the_pagefind_bundle_unless_opted_out() {
         Some(4)
     );
 }
+
+// ── Deferred search (bd-static-first-page-rgtdljr8, Phase 1) ──────────
+//
+// `q2 preview --static` asks the pipeline not to build the index: the
+// render returns once every page can be served, and hands back the job
+// that builds and writes the index.
+
+use quarto_core::project::search::DeferredSearch;
+
+fn render_deferred(
+    project_dir: &Path,
+    mode: RenderMode,
+) -> (
+    ProjectRenderSummary,
+    Option<quarto_core::project::search::writer::SearchJob>,
+) {
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let mut project = ProjectContext::discover(project_dir, runtime.as_ref()).unwrap();
+    let options = RenderToFileOptions::default();
+    let project_type = project_type_for(&project);
+    let slot = DeferredSearch::default();
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        Format::html(),
+        "html",
+        &options,
+        runtime.clone(),
+    )
+    .with_mode(mode)
+    .with_deferred_search(slot.clone());
+    let summary = pollster::block_on(pipeline.run()).expect("pipeline should succeed");
+    assert_clean(&summary);
+    (summary, slot.take())
+}
+
+fn fresh_project(fixture: impl FnOnce(&Path)) -> PathBuf {
+    let temp = TempDir::new().unwrap();
+    let project_dir = canonical(temp.path());
+    fixture(&project_dir);
+    std::mem::forget(temp);
+    project_dir
+}
+
+/// Every file under `dir`, relative, sorted, with forward slashes.
+fn files_under(dir: &Path) -> Vec<String> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else {
+                out.push(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn a_deferred_render_writes_every_page_and_its_libs_but_no_index() {
+    let dir = fresh_project(search_site);
+    let (_summary, job) = render_deferred(&dir, RenderMode::Full);
+
+    // What a page needs in order to be served is on disk…
+    assert!(dir.join("_site/index.html").is_file());
+    assert!(dir.join("_site/docs/guide.html").is_file());
+    assert!(
+        dir.join("_site/site_libs/quarto-search/quarto-search.js")
+            .is_file(),
+        "the search UI script is a page dependency, not part of the index"
+    );
+    // …and the index is not.
+    assert!(!dir.join(BUNDLE_DIR).exists(), "no bundle yet");
+    assert!(!dir.join(MANIFEST).exists(), "no manifest yet");
+
+    let job = job.expect("the render hands back the search job");
+    assert!(
+        job.changed(),
+        "a first render changes what the index covers"
+    );
+    assert!(!job.has_index_on_disk(&NativeRuntime::new()));
+    assert_eq!(
+        job.search_lib_dir(),
+        dir.join("_site/site_libs/quarto-search")
+    );
+}
+
+#[test]
+fn running_the_deferred_job_writes_what_an_undeferred_render_writes() {
+    let plain = render_project(search_site);
+
+    let dir = fresh_project(search_site);
+    let (_summary, job) = render_deferred(&dir, RenderMode::Full);
+    let mut diagnostics = Vec::new();
+    let runtime = NativeRuntime::new();
+    let job = job.unwrap();
+    job.clone()
+        .run(&runtime, &mut diagnostics)
+        .expect("job runs");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert!(job.has_index_on_disk(&runtime));
+
+    // Same site, same pages: the same files, and byte-identical ones
+    // wherever the two project directories' names cannot leak in.
+    assert_eq!(
+        files_under(&dir.join("_site")),
+        files_under(&plain.join("_site"))
+    );
+    assert_eq!(read(&dir.join(MANIFEST)), read(&plain.join(MANIFEST)));
+    for file in files_under(&dir.join(BUNDLE_DIR)) {
+        assert_eq!(
+            std::fs::read(dir.join(BUNDLE_DIR).join(&file)).unwrap(),
+            std::fs::read(plain.join(BUNDLE_DIR).join(&file)).unwrap(),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn a_deferred_rerender_reports_whether_the_index_would_change() {
+    let dir = fresh_project(search_site);
+    let (_summary, job) = render_deferred(&dir, RenderMode::Full);
+    job.unwrap()
+        .run(&NativeRuntime::new(), &mut Vec::new())
+        .unwrap();
+
+    // Re-rendering a page whose text did not change leaves the index
+    // as it is: the job says so, and still carries every page.
+    let subset = || RenderMode::Subset(HashSet::from([dir.join("docs/guide.qmd")]));
+    let (_summary, job) = render_deferred(&dir, subset());
+    let job = job.expect("a job is always handed back while search is on");
+    assert!(!job.changed(), "nothing the index covers changed");
+
+    // An edit to the page's text does change it.
+    write(
+        &dir.join("docs/guide.qmd"),
+        "---\ntitle: Guide page\n---\n\nGuide page body about zeppelins.\n",
+    );
+    let (_summary, job) = render_deferred(&dir, subset());
+    assert!(job.unwrap().changed());
+
+    // So does a page leaving the index.
+    write(
+        &dir.join("docs/guide.qmd"),
+        "---\ntitle: Guide page\nsearch: false\n---\n\nGuide page body about zeppelins.\n",
+    );
+    let (_summary, job) = render_deferred(&dir, subset());
+    assert!(job.unwrap().changed());
+}
+
+#[test]
+fn a_deferred_render_with_search_off_hands_back_no_job() {
+    let dir = fresh_project(|dir| {
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n\
+             website:\n  title: \"No search\"\n  search: false\n",
+        );
+        write(&dir.join("index.qmd"), "---\ntitle: Home\n---\n\nHello.\n");
+    });
+    let (_summary, job) = render_deferred(&dir, RenderMode::Full);
+    assert!(job.is_none());
+    assert!(dir.join("_site/index.html").is_file());
+}

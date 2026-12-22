@@ -13,7 +13,7 @@
 //! a path-less, Project-scoped artifact under
 //! [`SEARCH_ARTIFACT_PREFIX`]`<output href>`. Path-less artifacts are
 //! skipped by every flusher and merged into the orchestrator's project
-//! store; `write_search_index` picks them up in `post_resources`.
+//! store; `plan_search_index` picks them up in `post_resources`.
 //!
 //! A record is either [`CaptureRecord::Page`] (the page is indexed) or
 //! [`CaptureRecord::Excluded`] (the page rendered but opted out:

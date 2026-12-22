@@ -2,7 +2,7 @@
 title: '`q2 preview --static`: time to first page'
 date: 2026-12-22
 description: 'Restructures the static preview boot and the project render tail so the requested page is served as soon as it is complete, instead of after the whole project render.'
-status: in-progress  # approved 2026-12-22; Phase 0 under way
+status: in-progress  # approved 2026-12-22; Phases 0 and 1 done, Phase 2 next
 braid:
   strand: bd-static-first-page-rgtdljr8
   priority: P2
@@ -109,6 +109,36 @@ What the baseline adds to the assessment below:
   search, and it does not shrink for a one-page render. It is page-critical,
   so Phase 3 has to scope it to the pages being served.
 
+### Phase 1 result
+
+Release build of this branch, `claude-notes`, 2026-12-22.
+
+| | baseline | after Phase 1 |
+|---|---:|---:|
+| `ready_ms`, warm | 7692, 7707 | 2195, 2183 |
+| wall to the first successful GET, warm | 7.70 s | 2.20 s |
+| `ready_ms`, cold cache and empty output directory | not measured | 3162, 3235 |
+| search job, behind the pages | in the render | 5.1–5.4 s |
+
+With an index already on disk the manifest answered 200 throughout, except
+for a 250 ms 503 window while the new bundle was written (9.79 s to 10.04 s
+after start).
+
+Checked in Chromium (Playwright, headless) against a copy of `claude-notes`
+with no index and no caches, one page open throughout:
+
+1. Search 0.5 s after the page loaded: the card "The search index is being
+   built", with 503s for `pagefind.js` and `manifest.json` in the network log.
+2. After the `search-index` event, with no reload: "pagefind" returned 10
+   matching documents.
+3. A unique word appended to the page's source: the page reloaded with the
+   new text 1.2 s later; a search for the word then answered from the old
+   index; after the next `search-index` event, with no reload, it returned
+   the one edited document.
+
+The devtools and extension browsers were unavailable in this session, so
+the check was scripted; nobody has looked at the card's appearance.
+
 ## Assessment
 
 - The requested page is on disk within 0.3–2 s. The wait is 7–18 s because the
@@ -145,42 +175,73 @@ render manifest and the search index.
 Four changes, ordered by gain per unit of risk. Each phase stands on its own
 and is measured before the next begins.
 
-### Phase 1: split the tail; take search off the critical path
+### Phase 1: take search off the critical path
 
-Divide `run_tail` into a **page-critical** part (artifact flush, favicon, logo
-and footer copies, listing substitution, resource copy) and a **site-global**
-part (sitemap, robots, alias stubs, feeds, root redirect, manifest, llms.txt,
-search). The orchestrator reports "pages servable" between the two.
+The original design split the whole tail into a page-critical and a
+site-global part. The baseline made that unnecessary: apart from search,
+every site-global step is under 3 ms on `claude-notes` and at most 25 ms on
+`docs/`. So Phase 1 defers the search build and nothing else, which leaves
+`q2 render` untouched by construction (Decision 3).
 
-In the static preview the site-global part runs after the pages are servable.
-Search is rebuilt only when the set of captured pages changed. `q2 render`
-keeps today's order and output, for a full render and for `q2 render <file>`
-alike (Decision 3): the split is an orchestrator option that only the static
-preview turns on.
+- The search writer is two steps. `plan_search_index` runs inside the
+  render: it refreshes the per-page capture cache and returns a `SearchJob`
+  that owns every page's capture. `SearchJob::build` makes the Pagefind
+  bundle in memory; `BuiltSearch::write` replaces the bundle on disk.
+- `ProjectPipeline::with_deferred_search(slot)` makes a website render
+  leave the job in `slot` instead of running it. `q2 render` never sets it.
+- The static session gives every render the same slot and runs the jobs on
+  one background thread (`preview_static/search_indexer.rs`): one job at a
+  time, the newest waiting job wins, and a job whose render changed no
+  capture is dropped once a job of this session has completed.
+- The first job of a session always runs. An earlier session may have been
+  stopped with its job unfinished, leaving the capture cache ahead of the
+  index on disk; only a job the session ran itself proves they agree.
+- A re-render that reports errors leaves the index alone, as it leaves the
+  pages alone: its job, which no longer covers the pages that failed, is
+  dropped. (Found by `preview_static_e2e`, which saw a `search-index` event
+  after a failed save.) The boot render's job runs even with page failures:
+  there is no earlier index of this session to keep.
+- The job runs on a plain thread, not `spawn_blocking`, so Ctrl-C does not
+  wait for an index nobody will read.
 
 #### Search while the index is not ready
 
 The output directory stays a plain rendered site; nothing in it marks a
-half-built preview (Decision 2). The server carries the state instead:
+half-built preview (Decision 2). The server carries the state instead, in a
+`SearchGate` the session drives:
 
-- The session knows whether a search bundle from this or an earlier render is
-  on disk, and whether one is being written.
-- A bundle from an earlier render is served as is while the new one is built.
-  `build_bundle` builds in memory, so the old files stay consistent until the
-  write begins. Stale results for a few seconds are acceptable.
-- When no bundle exists yet, or while the new one is being written (its files
-  are a mix of old and new), a GET under `<lib_dir>/quarto-search/` is
-  answered `503 Service Unavailable` with `Retry-After` and a header naming
-  the reason (`X-Quarto-Preview: search-building`). 503 is the standard code
-  for "not yet"; the header tells it apart from a real server failure.
+- An index from an earlier render is served as is while the new one is
+  built in memory. Stale results for a few seconds are acceptable.
+- When no index exists yet, and for the moment the new one is being written
+  (its files are then a mix of old and new), a GET for
+  `<lib_dir>/quarto-search/manifest.json` or anything under
+  `<lib_dir>/quarto-search/pagefind/` is answered `503 Service Unavailable`
+  with `Retry-After: 2` and `X-Quarto-Preview: search-building`. The search
+  UI scripts in the same directory are page dependencies and are never held
+  back.
 - `resources/search/quarto-search.js` loads Pagefind with a dynamic
-  `import()`, which hides the HTTP status. It already fetches
-  `quarto-search/manifest.json` with `fetch`, so that request becomes the
-  probe: on 503 with the header, the results panel shows "The search index
-  is being built" in the existing error-card slot and retries after
-  `Retry-After`, without caching the failure in `pagefindPromise`.
-- The client change ships in the ordinary search script and is inert on any
-  other server, which never sends that response.
+  `import()`, which hides the HTTP status. When a load fails it fetches the
+  manifest; a 503 with the header becomes a "The search index is being
+  built" card, and the next search retries. A site whose index loads never
+  makes the extra request, and no other server sends that answer.
+- A loaded Pagefind instance describes the chunks of the index it read, so
+  an index replaced after the page loaded would break later searches. The
+  session sends a `search-index` SSE event when a job completes; the
+  injected client turns it into a `quarto:search-index-changed` DOM event
+  and the search script drops its instance. No page reloads.
+- Not done: an automatic retry timer in the search box. The reader searches
+  again. `Retry-After` is there for other clients.
+
+Two things this phase found and fixed in passing:
+
+- A search that could not run rejected the autocomplete source's promise,
+  which showed "No results" and an unhandled error. That also hid the
+  existing `file://` error card. Failures now become the error card.
+- A module URL whose import failed can stay failed in the browser, so every
+  Pagefind load after the first uses a new URL (`pagefind.js?load=N`).
+
+One behaviour change to know about: in the static preview a post-render
+script runs before that render's search index is written.
 
 ### Phase 2: bind before rendering; hold requests
 
@@ -248,29 +309,31 @@ Answered by Carlos on 2026-12-22.
       static session.
 - [x] Record baselines (§ Baseline).
 
-### Phase 1: tail split
+### Phase 1: search off the critical path
 
-- [ ] Test first: after the page-critical part, a rendered page and every
-      `site_libs` file and resource it references exist on disk, and the
-      search bundle does not yet.
-- [ ] Test first: `q2 render` output is byte-identical to today's for a
-      website fixture with listings, feeds, aliases and search, for a full
-      render and for a one-file render.
-- [ ] Test first: with no bundle on disk, a GET under `quarto-search/` during
-      the site-global part gets 503 with `Retry-After` and the
-      `X-Quarto-Preview` header; after it finishes, the same GET gets 200.
-- [ ] Test first: with a bundle from an earlier render on disk, the same GET
-      gets that bundle until the new one is written.
-- [ ] Test first (search client): a 503 with the header shows the "being
-      built" card and a later query succeeds without a page reload.
-- [ ] Test first: a subset re-render in a static session that changes no
-      captured page does not rebuild the search bundle.
-- [ ] Split `run_tail`; add the "pages servable" notification.
-- [ ] Run the site-global part after `Ready` in `preview_static.rs`; report
-      its failures through `ReloadHub` like any other render diagnostic.
-- [ ] Track search-bundle state in the session; answer 503 from the static
-      server; handle it in `resources/search/quarto-search.js`.
-- [ ] Measure and record.
+- [x] Test first: a deferred render writes every page and its `site_libs`
+      but no index, and hands back the job
+      (`website_search.rs`, four `deferred` tests).
+- [x] Test first: running the deferred job writes byte-for-byte what an
+      undeferred render writes.
+- [x] Test first: the job reports whether its render changed what the index
+      covers (unchanged page, edited text, page leaving the index).
+- [x] Test first: the queue runs one job at a time, keeps only the newest
+      waiting job, always runs a session's first job, and reruns after a
+      failure (`search_indexer.rs`, seven tests).
+- [x] Test first: the gate answers 503 with the header for the manifest and
+      the bundle only, and nothing before it knows where the index lives
+      (`static_mode.rs`, four tests).
+- [x] Test first: a website session serves its pages, builds the index
+      behind them, skips the rebuild for an edit that changes no indexed
+      text, and rebuilds for one that does
+      (`a_website_session_builds_its_search_index_behind_the_pages`).
+- [x] Implement: writer split, `with_deferred_search`, `SearchIndexer`,
+      `SearchGate`, `ReloadEvent::SearchIndex`, client changes.
+- [x] `q2 render` unchanged: the existing search tests (82) pass against
+      the split writer with no edits.
+- [x] Browser check and measurement (§ Phase 1 result).
+- [x] User docs: `docs/guides/projects/preview.qmd`, § Static preview.
 
 ### Phase 2: early bind and held requests
 

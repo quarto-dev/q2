@@ -48,6 +48,9 @@ pub mod ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod writer;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use writer::DeferredSearch;
+
 pub use config::{
     AlgoliaOptions, FederatedSite, ItemContext, SearchLocation, SearchOptions, SearchType,
     has_navbar, page_search_enabled, resolve_website_search,

@@ -57,6 +57,10 @@ use quarto_preview::static_mode::{
 use quarto_system_runtime::SystemRuntime;
 use tracing::{debug, info, warn};
 
+mod search_indexer;
+
+use search_indexer::SearchIndexer;
+
 use super::preview::spawn_browser_open_when_ready;
 use super::render::{
     RenderAbort, RenderArgs, RenderReport, RenderTarget, classify_inputs, exit_with_abort,
@@ -719,7 +723,10 @@ impl LookupWaiters {
 ///
 /// [`perf_steps`]: quarto_core::project::perf_steps
 fn record_latency(step: &'static str, label: &str, since: std::time::Instant) {
-    let elapsed = since.elapsed();
+    record_latency_value(step, label, since.elapsed());
+}
+
+fn record_latency_value(step: &'static str, label: &str, elapsed: Duration) {
     quarto_core::project::perf_steps::record_step(
         step,
         u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX),
@@ -750,7 +757,14 @@ pub(crate) async fn run_session(
     let path = quarto_system_runtime::canonicalize(&raw)
         .with_context(|| format!("resolving {}", raw.display()))?;
 
-    let base_args = args.base_render_args();
+    // Pages are served before the website search index is built: every
+    // render leaves its search job with the indexer, which runs it
+    // behind the session (bd-static-first-page-rgtdljr8).
+    let mut indexer = SearchIndexer::new();
+    let base_args = RenderArgs {
+        deferred_search: Some(indexer.slot()),
+        ..args.base_render_args()
+    };
     let full_input = session_root(&path, &args.profile);
 
     // The resolved format decides whether this can be served, before any
@@ -830,6 +844,7 @@ pub(crate) async fn run_session(
             return Err(anyhow::anyhow!("render panicked: {message}").into());
         }
     };
+    indexer.after_render(true);
     if report.exit_nonzero {
         // Per-page failures are not fatal: the pages that rendered are
         // served and the browser panel shows the diagnostics (plan
@@ -914,6 +929,7 @@ pub(crate) async fn run_session(
             page_requests: Some(page_tx),
             pdfjs: quarto_preview::embedded_pdfjs_tree(),
             page_lookup: Some(page_lookup.clone()),
+            search_gate: Some(indexer.gate()),
         },
         hub.clone(),
     );
@@ -1113,12 +1129,30 @@ pub(crate) async fn run_session(
                     }
                 }
             }
+            ok = indexer.job_ended() => {
+                if ok {
+                    hub.send(ReloadEvent::SearchIndex);
+                }
+                indexer.after_job(ok);
+            }
             Some((ran, outcome)) = done_rx.recv() => {
                 in_flight = None;
                 let failed = match &outcome {
                     RenderOutcome::Report(report) => report.exit_nonzero,
                     RenderOutcome::Abort(_) | RenderOutcome::Panicked(_) => true,
                 };
+                // Before the browser hears of the render, so that by
+                // the time a reload is visible the search job it left
+                // has been queued or dropped.
+                match &outcome {
+                    RenderOutcome::Report(report) if report.exit_nonzero => {
+                        indexer.after_failed_render();
+                    }
+                    RenderOutcome::Report(_) => indexer.after_render(true),
+                    RenderOutcome::Abort(_) | RenderOutcome::Panicked(_) => {
+                        indexer.after_render(false);
+                    }
+                }
                 finish_render(&ran, outcome, navigate, &hub, &pages, &mut last);
                 waiters.finished(&pages, failed);
                 if pending != Action::Ignore {
@@ -1520,6 +1554,113 @@ mod tests {
         session.stop().await;
         assert_eq!(calls("preview.first_page"), 1);
         assert_eq!(calls("preview.ready"), 1);
+    }
+
+    /// Phase 1 of bd-static-first-page-rgtdljr8: a website session
+    /// serves its pages without waiting for the search index, builds the
+    /// index behind them, and rebuilds it only when an edit changes what
+    /// the index covers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_website_session_builds_its_search_index_behind_the_pages() {
+        use quarto_core::project::perf_steps::step_stats;
+        let searches = || {
+            step_stats()
+                .iter()
+                .find(|s| s.name == "preview.search")
+                .map_or(0, |s| s.calls)
+        };
+        let wait_until = |what: &str, cond: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while !cond() {
+                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let (_temp, root) = project("project:\n  type: website\nwebsite:\n  title: Site\n");
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout zeppelins.\n",
+        );
+
+        let events: Arc<std::sync::Mutex<Vec<SessionEvent>>> = Arc::default();
+        let seen = events.clone();
+        let sink: EventSink = Arc::new(move |e| seen.lock().unwrap().push(e));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let args = StaticArgs {
+            path: Some(root.clone()),
+            port: Some(0),
+            host: None,
+            no_browser: true,
+            browser: None,
+            no_watch: false,
+            no_navigate: false,
+            to: None,
+            metadata: Vec::new(),
+            profile: Vec::new(),
+        };
+        let session = tokio::spawn(run_session(args, sink, async move {
+            let _ = stop_rx.await;
+        }));
+        let reloads = || {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| matches!(e, SessionEvent::Render(ReloadEvent::Reload { .. })))
+                .count()
+        };
+        let mut port = 0;
+        wait_until("ready", &|| {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, SessionEvent::Ready(_)))
+        });
+        for e in events.lock().unwrap().iter() {
+            if let SessionEvent::Ready(ready) = e {
+                port = ready.port;
+            }
+        }
+
+        // The page is there; the index follows on its own.
+        assert!(http_get(port, "/about.html").contains("zeppelins"));
+        wait_until("the first index", &|| searches() == 1);
+        let manifest = "/site_libs/quarto-search/manifest.json";
+        assert!(root.join("_site/site_libs/quarto-search/pagefind").is_dir());
+        assert!(http_get(port, manifest).starts_with("HTTP/1.0 200"));
+
+        // An edit that changes no indexed text re-renders the page and
+        // leaves the index alone. The job is queued or dropped before
+        // the reload is announced, so there is nothing to wait out.
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout zeppelins.\n\n\n",
+        );
+        wait_until("the first reload", &|| reloads() == 1);
+        wait_until("the indexer to settle", &|| {
+            http_get(port, manifest).starts_with("HTTP/1.0 200")
+        });
+        assert_eq!(searches(), 1, "nothing the index covers changed");
+
+        // An edit to the text rebuilds it.
+        write(
+            &root,
+            "about.qmd",
+            "---\ntitle: About\n---\n\nAbout dirigibles.\n",
+        );
+        wait_until("the second reload", &|| reloads() == 2);
+        wait_until("the second index", &|| searches() == 2);
+        assert!(http_get(port, manifest).starts_with("HTTP/1.0 200"));
+
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), session)
+            .await
+            .expect("the session stops")
+            .unwrap()
+            .expect("a clean stop");
     }
 
     fn no_page(status: PageStatus) -> PageAnswer {

@@ -119,6 +119,12 @@ pub struct RenderArgs {
     /// --static` is an authoring view and shows every draft. Not a CLI
     /// flag.
     pub audience: quarto_core::project::drafts::RenderAudience,
+    /// Where a website render leaves its search build instead of running
+    /// it (bd-static-first-page-rgtdljr8). `q2 render` leaves this
+    /// `None` and builds the index before returning; `q2 preview
+    /// --static` serves the pages first and runs the job behind them.
+    /// Not a CLI flag.
+    pub deferred_search: Option<quarto_core::project::search::DeferredSearch>,
     /// `-M/--metadata KEY:VALUE` arguments, unparsed. Parsed by
     /// [`quarto_core::metadata_flag`] into the render's runtime overlay.
     pub metadata: Vec<String>,
@@ -1404,6 +1410,9 @@ fn render_project(
 
     if matches!(mode, RenderMode::Subset(_)) {
         pipeline = pipeline.with_mode(mode);
+    }
+    if let Some(slot) = &args.deferred_search {
+        pipeline = pipeline.with_deferred_search(slot.clone());
     }
 
     // bd-hxhnnlzs: one kernel scope for the whole project render, so any

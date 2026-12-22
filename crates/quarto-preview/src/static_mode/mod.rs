@@ -28,8 +28,8 @@ pub use page_lookup::{
 };
 pub use reload::{ReloadEvent, ReloadHub};
 pub use server::{
-    CLIENT_PATH, EVENTS_PATH, PDFJS_PREFIX, StaticServerConfig, VIEWER_PATH, build_router,
-    encode_path, serve,
+    CLIENT_PATH, EVENTS_PATH, PDFJS_PREFIX, SEARCH_BUILDING, SearchGate, StaticServerConfig,
+    VIEWER_PATH, build_router, encode_path, serve,
 };
 pub use watch_policy::{
     Action, ContentTracker, WatchContext, classify, is_config_like, is_input_extension,

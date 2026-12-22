@@ -94,6 +94,7 @@ fn website_render_reports_each_head_and_tail_step_once_in_pipeline_order() {
             "resources.copy",
             "manifest",
             "post_resources.llms",
+            "post_resources.search_plan",
             "post_resources.search",
         ],
         "step names, in pipeline order"
