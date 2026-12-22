@@ -515,3 +515,25 @@ fn revealjs_hides_a_figcaption_that_repeats_the_alt() {
     let html = render_native(D5_FIXTURE, "revealjs", &[]);
     assert_figcaption_visibility(&html, "revealjs");
 }
+
+// ── figure images in gfm and LaTeX ─────────────────────────────────────
+
+const FIGURE_ALT_DOC: &str = "---\ntitle: T\n---\n\n![Caption B](b.png){fig-alt=\"Alt B\"}\n";
+
+/// Pandoc's gfm writer reads the figure image's alt inlines, so the alt text stays a
+/// markdown image and does not turn into a `data-fig-alt` attribute on raw HTML.
+#[test]
+fn gfm_figure_alt_stays_a_markdown_image() {
+    let md = render_native(FIGURE_ALT_DOC, "gfm", &[]);
+    assert!(md.contains("![Alt B](b.png)"), "gfm output was:\n{md}");
+    assert!(!md.contains("data-fig-alt"), "gfm output was:\n{md}");
+}
+
+/// The vendored LaTeX figure filter overwrites a figure image's alt inlines with the caption,
+/// so the alt reaches `\includegraphics[alt=...]` only if it travels as `fig-alt`.
+#[test]
+fn latex_figure_alt_reaches_includegraphics() {
+    let tex = render_native(FIGURE_ALT_DOC, "latex", &[]);
+    let flat = tex.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("alt={Alt B}"), "latex output was:\n{tex}");
+}

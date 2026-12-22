@@ -23,6 +23,14 @@
 //! into that spelling, immediately before serialization. Every other image
 //! keeps its alt inlines: Pandoc's writers read them, and the Lua filters
 //! don't read them as captions.
+//!
+//! One exception, requested by the caller: on the LaTeX-written TeX family,
+//! the vendored `layout/pandoc3_figure.lua` overwrites a *figure* image's alt
+//! inlines with the figure's caption and reads only `fig-alt`. There the alt
+//! of a figure image that differs from the caption moves too. (Pandoc 3 makes
+//! an implicit figure's image inlines a copy of the caption, so inlines that
+//! differ are a real alt.) Other targets leave figure images alone: Pandoc's
+//! gfm writer reads the inlines, and no filter reads `fig-alt` there.
 
 use quarto_pandoc_types::block::Block;
 use quarto_pandoc_types::config_value::inlines_to_plain_text;
@@ -31,12 +39,16 @@ use crate::transforms::image_alt_normalize::FIG_ALT_ATTR;
 use crate::transforms::image_walk::for_each_image_with_context_mut;
 
 /// Move each standalone image's alt inlines into `fig-alt` (unless it
-/// already has one, which Quarto 1 prefers anyway) and empty them.
-pub fn encode_standalone_image_alt(blocks: &mut [Block]) {
+/// already has one, which Quarto 1 prefers anyway) and empty them. With
+/// `figure_images`, do the same for an image inside a `Figure` whose alt
+/// differs from the figure's caption.
+pub fn encode_standalone_image_alt(blocks: &mut [Block], figure_images: bool) {
     for_each_image_with_context_mut(
         blocks,
         &mut |image, context| {
-            if !context.standalone || image.content.is_empty() {
+            if !(context.standalone || (figure_images && context.figure_alt))
+                || image.content.is_empty()
+            {
                 return;
             }
             if !image.attr.2.contains_key(FIG_ALT_ATTR) {
@@ -102,8 +114,12 @@ mod tests {
     }
 
     /// (alt plain text, fig-alt) of every image, in document order.
-    fn summary(mut blocks: Vec<Block>) -> Vec<(String, Option<String>)> {
-        encode_standalone_image_alt(&mut blocks);
+    fn summary(blocks: Vec<Block>) -> Vec<(String, Option<String>)> {
+        summary_with(blocks, false)
+    }
+
+    fn summary_with(mut blocks: Vec<Block>, figure_images: bool) -> Vec<(String, Option<String>)> {
+        encode_standalone_image_alt(&mut blocks, figure_images);
         let mut out = Vec::new();
         crate::transforms::image_walk::for_each_image_mut(&mut blocks, &mut |img| {
             out.push((
@@ -176,6 +192,56 @@ mod tests {
                 ("Alt B".into(), None),
                 (String::new(), None),
             ]
+        );
+    }
+
+    fn captioned_figure(caption: &str, alt: &str) -> Block {
+        Block::Figure(Box::new(Figure {
+            attr: (String::new(), vec![], LinkedHashMap::new()).into(),
+            caption: Caption {
+                short: None,
+                long: Some(vec![Block::Plain(Plain {
+                    content: split_string_to_inlines(caption),
+                    source_info: si(),
+                })]),
+                source_info: si(),
+            },
+            content: vec![Block::Plain(Plain {
+                content: vec![image(alt, &[])],
+                source_info: si(),
+            })],
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    /// The LaTeX figure filter overwrites a figure image's alt inlines with the caption and reads
+    /// only `fig-alt`, so the TeX family asks for the alt to move.
+    #[test]
+    fn a_figure_image_alt_moves_to_fig_alt_when_asked() {
+        assert_eq!(
+            summary_with(vec![captioned_figure("Caption B", "Alt B")], true),
+            vec![(String::new(), Some("Alt B".into()))]
+        );
+    }
+
+    /// Without the request a figure image is untouched: Pandoc's gfm writer reads the alt inlines
+    /// and nothing reads `fig-alt` there.
+    #[test]
+    fn a_figure_image_alt_stays_in_its_inlines_by_default() {
+        assert_eq!(
+            summary_with(vec![captioned_figure("Caption B", "Alt B")], false),
+            vec![("Alt B".into(), None)]
+        );
+    }
+
+    /// A caption-only figure's image inlines are a copy of the caption, not an alt: they stay even
+    /// when the move is requested.
+    #[test]
+    fn a_caption_only_figure_image_is_left_alone() {
+        assert_eq!(
+            summary_with(vec![captioned_figure("Caption C", "Caption C")], true),
+            vec![("Caption C".into(), None)]
         );
     }
 }
