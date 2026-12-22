@@ -207,6 +207,16 @@ fn tex_env(preflight: &crate::tex_tools::TexPreflight) -> Vec<(&'static str, &'s
     }
 }
 
+/// The nextest env the Typst preflight adds: `QUARTO_REQUIRE_TYPST=1`, as CI does, when
+/// `typst` is on `PATH`, so a broken install fails instead of skipping.
+fn typst_env(found: bool) -> Vec<(&'static str, &'static str)> {
+    if found {
+        vec![("QUARTO_REQUIRE_TYPST", "1")]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Run the verify command.
 pub fn run(config: &VerifyConfig) -> Result<()> {
     let project_root = find_project_root()?;
@@ -274,6 +284,20 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
              run here is looser than CI (which requires TeX).",
             crate::tex_tools::searched_places()
         ),
+    }
+
+    // Preflight: Typst (plan 8.1). Like TeX, a missing `typst` never fails: a contributor
+    // working elsewhere does not need it. With `typst` found the nextest run below sets
+    // QUARTO_REQUIRE_TYPST=1, as CI does; otherwise the Typst tests skip visibly.
+    println!("\n━━━ Preflight: Typst ━━━\n");
+    let typst_found = crate::tex_tools::typst_on_path();
+    if typst_found {
+        println!("  typst found — Typst tests are required");
+    } else {
+        println!(
+            "  Warning: typst not found on PATH. The Typst tests skip, so a green run here is \
+             looser than CI (which requires typst)."
+        );
     }
 
     // Preflight: TeX for the e2e specs (plan 6.11). Stricter than the TeX
@@ -529,7 +553,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             &nextest_refs,
             &project_root,
             rustflags,
-            &tex_env(&tex_preflight),
+            &[tex_env(&tex_preflight), typst_env(typst_found)].concat(),
             "Rust tests failed",
         )?;
         println!("✓ Rust tests complete");
@@ -1494,5 +1518,23 @@ mod tests {
     fn ci_test_step_requires_tex() {
         let workflow = include_str!("../../../.github/workflows/test-suite.yml");
         assert!(workflow.contains("QUARTO_REQUIRE_TEX: \"1\""));
+    }
+
+    /// The Typst twin of the TeX tests above: CI's test step sets
+    /// `QUARTO_REQUIRE_TYPST`, and `verify` mirrors it with a Typst preflight
+    /// that sets the variable only when `typst` is found.
+    #[test]
+    fn ci_test_step_requires_typst() {
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        assert!(workflow.contains("QUARTO_REQUIRE_TYPST: \"1\""));
+        let source = include_str!("verify.rs");
+        assert!(source.contains("Preflight: Typst"));
+        assert!(source.contains("typst_env(typst_found)"));
+    }
+
+    #[test]
+    fn typst_env_requires_only_when_found() {
+        assert_eq!(typst_env(true), vec![("QUARTO_REQUIRE_TYPST", "1")]);
+        assert!(typst_env(false).is_empty());
     }
 }

@@ -1,0 +1,52 @@
+---
+bibliography: doc.bib
+title: The Name of the Title Is Hope
+short-title: Hope
+author:
+  - name: Ben Trovato
+    email: trovato@corporation.com
+    orcid: 1234-5678-9012
+  - name: G.K.M. Tobin
+    email: webmaster@marysville-ohio.com
+    affiliation:
+      name: Institute for Clarity in Documentation
+      city: Dublin
+      state: Ohio
+      country: USA
+acm-metadata:
+  final: true
+  copyright-year: 2018
+  acm-year: 2018
+  copyright: acmcopyright
+  doi: XXXXXXX.XXXXXXX
+  conference-acronym: "Conference acronym 'XX"
+  conference-name: Conference title
+  conference-date: June 03--05, 2018
+  conference-location: Woodstock, NY
+  price: "15.00"
+  isbn: 978-1-4503-XXXX-X/18/06
+  shortauthors: Trovato et al.
+  keywords:
+    - datasets
+    - neural networks
+# A document's own `acm-pdf:` format key (G19): layered over the extension's
+# `pdf` options, so a regression in format-key lookup shows in the facts.
+format:
+  acm-pdf:
+    keep-tex: true
+abstract: |
+  A clear and well-documented \LaTeX\ document is presented as an article
+  formatted for publication by ACM.
+---
+
+# Introduction
+
+ACM's consolidated article template provides a consistent \LaTeX\ style for
+use across ACM publications [@Knuth97; @Abril07].
+
+# Template Overview
+
+The "`acmart`" document class can be used to prepare many different kinds of
+documentation.
+
+# References

@@ -440,6 +440,8 @@ jobs:
           # A broken TinyTeX install (or a lost rsvg-convert/tectonic) turns
           # the TeX tests red instead of skipping them (plan 6.1).
           QUARTO_REQUIRE_TEX: "1"
+          # A lost `typst` turns the Typst-dependent tests red instead of skipping them (plan 8.1).
+          QUARTO_REQUIRE_TYPST: "1"
           # The network gate (quarto_test::network): closed without probing on push and PR
           # runs, whose skips the PR allowlist permits; required on the scheduled run.
           QUARTO_NO_NETWORK: ${{ env.NETWORK_TESTS != '1' && '1' || '' }}

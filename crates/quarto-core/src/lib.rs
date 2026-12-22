@@ -110,7 +110,9 @@ pub mod theme_diagnostic;
 pub mod transform;
 pub mod transforms;
 pub mod typst_citations;
+pub mod typst_format_resources;
 pub mod typst_google_fonts;
+pub mod typst_packages;
 
 // Re-export commonly used types
 pub use artifact::{Artifact, ArtifactMergeConflict, ArtifactScope, ArtifactStore, MergeStats};

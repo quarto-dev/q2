@@ -13,6 +13,7 @@
 //! - `braid-snapshot`: Write a backup-only `braid export` to `.braid/snapshot.jsonl`
 //! - `pandoc-check`: Check local pandoc against the pampa oracle tests
 //! - `render-corpus-diff`: Dev-only byte-identity corpus capture/diff harness
+//! - `capture-extension-facts`: Dev-only capture of Quarto 1 facts for the format-extension journal fixtures
 //! - `capture-dashboard-goldens`: Dev-only capture of Quarto 1 dashboard skeletons for the dashboard corpus
 //! - `test`: Run workspace tests with platform-appropriate crate exclusions
 //! - `ts-test`: Regenerate, build, and test a tree-sitter grammar with a per-checkout grammar cache
@@ -41,6 +42,7 @@ mod build_q2_preview_spa;
 mod build_trace_viewer;
 mod build_ts_bundle;
 mod capture_dashboard_goldens;
+mod capture_extension_facts;
 mod capture_import_recordings;
 mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
@@ -384,6 +386,23 @@ enum Command {
         /// Only capture fixtures whose manifest path contains this substring.
         #[arg(long)]
         only: Option<String>,
+    },
+
+    /// Dev-only capture of Quarto 1 facts for the format-extension journal
+    /// fixtures (format-extensions epic, plan 8.2).
+    ///
+    /// Renders each fixture under
+    /// `crates/quarto-core/tests/fixtures/extensions/` that has a
+    /// `facts.toml` with a Quarto 1 `quarto`, reduces each output to facts
+    /// (HTML title/meta/classes/resources, TeX preamble lines, Typst PDF text
+    /// lines) and writes the `<name>.q1.facts` files the manifest names, with
+    /// a provenance header. Never invoked from `cargo xtask verify` or CI.
+    CaptureExtensionFacts {
+        /// The Quarto 1 binary to render with.
+        #[arg(long, default_value = "quarto")]
+        quarto: String,
+        /// Fixture names to capture (default: every fixture with a facts.toml).
+        fixtures: Vec<String>,
     },
 
     /// Dev-only capture of the exact inputs of real native pandoc runs
@@ -784,6 +803,9 @@ fn main() -> Result<()> {
         Command::CapturePandocGoldens {} => capture_pandoc_goldens::run(),
         Command::CaptureDashboardGoldens { quarto, only } => {
             capture_dashboard_goldens::run(&capture_dashboard_goldens::Options { quarto, only })
+        }
+        Command::CaptureExtensionFacts { quarto, fixtures } => {
+            capture_extension_facts::run(&capture_extension_facts::Options { quarto, fixtures })
         }
         Command::CapturePandocRecordings {} => capture_pandoc_recordings::run(),
         Command::CaptureImportRecordings { action } => {

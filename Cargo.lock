@@ -7591,6 +7591,7 @@ dependencies = [
 name = "quarto-output-extract"
 version = "2.0.55"
 dependencies = [
+ "pdf-extract",
  "quick-xml 0.39.4",
  "scraper",
  "serde",

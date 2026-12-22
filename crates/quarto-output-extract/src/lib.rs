@@ -27,6 +27,7 @@ use zip::ZipArchive;
 pub mod dashboard;
 pub mod dashboard_corpus;
 pub mod epub;
+pub mod extension_facts;
 mod golden_fixtures;
 pub use golden_fixtures::{FIXTURES, FixtureEntry, fixtures_json, golden_snapshot_name};
 

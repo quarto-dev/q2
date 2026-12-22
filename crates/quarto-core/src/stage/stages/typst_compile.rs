@@ -18,7 +18,6 @@
 //! path** — no tinytex/latexmk/wkhtmltopdf/weasyprint integration exists
 //! anywhere else in the workspace.
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -142,25 +141,58 @@ impl PipelineStage for TypstCompileStage {
         // notes/citations, not present in a plain document).
         let package_cache_dir = packages_dir.join("packages");
 
-        // typst-gather integration (pandoc-hybrid-typst Phase 2): stage any
-        // `@preview` package the document references beyond the 6 vendored
-        // above. `gather_packages` skips a package already present at
-        // `package_cache_dir` without touching the network
-        // (`cache_preview_with_deps`'s `cached_path.exists()` check), so a
-        // document using only the vendored packages costs nothing beyond a
-        // local file scan. `typ_input` — the actual, final compiled
-        // document — is scanned directly rather than the ephemeral
-        // `--template` staging directory `PandocWriteStage` used: Pandoc's
-        // own `$if(...)$`-gated partial inclusion means an import only
-        // appears in `typ_input` when the feature that needs it is actually
-        // active, and that's the complete, authoritative set of imports the
-        // compile is about to need (verified empirically: a `.column-margin`
-        // div's compiled `.typ` contains a literal
-        // `#import "@preview/marginalia:0.3.1"` line; a plain document's
-        // does not). Quarto doesn't support user-authored `@local` typst
-        // packages, so `configured_local` is always empty; any `@local`
-        // import found is surfaced as a warning below rather than staged.
-        let configured_local: HashSet<String> = HashSet::new();
+        // Stage the packages extensions ship (plan 6.1, Quarto 1's `output-typst.ts` sequence):
+        // 1. the sources are the `typst/packages` directory of every extension visible to the
+        //    document, not only the selected format's extension;
+        // 2. `typst_gather::analyze` computes the needed set from the compiled `.typ`,
+        //    following `@preview` to `@preview` dependencies through those sources;
+        // 3. the needed packages are copied into the cache, extensions overriding the
+        //    vendored ones, in `extension_package_roots` order;
+        // 4. if the analysis fails, warn (Q-21-7) and copy every package from the sources;
+        // 5. the `local` namespace is staged like the others and resolved by `--package-path`.
+        // `gather_packages` then runs over the staged cache: it skips what is present and
+        // downloads any other `@preview` package, so that behavior is unchanged.
+        let sources =
+            crate::typst_packages::extension_package_roots(&ctx.extensions, ctx.runtime.as_ref());
+        if !sources.is_empty() {
+            // The analysis cache lists the winning copy first (it takes the first match).
+            let analysis_cache: Vec<std::path::PathBuf> = sources
+                .iter()
+                .rev()
+                .cloned()
+                .chain(std::iter::once(package_cache_dir.clone()))
+                .collect();
+            let staged = match crate::typst_packages::analyze_needed(&typ_input, &analysis_cache) {
+                Ok(needed) => crate::typst_packages::stage_selected_packages(
+                    &sources,
+                    &package_cache_dir,
+                    &needed,
+                )
+                .map(|_| ()),
+                Err(e) => {
+                    ctx.add_diagnostics(vec![
+                        DiagnosticMessageBuilder::warning("Typst Package Analysis Failed")
+                            .with_code("Q-21-7")
+                            .problem(format!(
+                                "Analyzing which Typst packages the sources import failed ({e}), \
+                                 so every package from the sources was copied instead of only \
+                                 the ones used."
+                            ))
+                            .build(),
+                    ]);
+                    crate::typst_packages::stage_all_packages(&sources, &package_cache_dir)
+                }
+            };
+            staged.map_err(|e| {
+                PipelineError::stage_error(
+                    self.name(),
+                    format!("failed to stage extension typst packages: {e}"),
+                )
+            })?;
+        }
+        // Names staged under `local` are configured, so `gather_packages` does not report
+        // them as unsupported.
+        let configured_local = crate::typst_packages::staged_local_names(&package_cache_dir);
         match typst_gather::gather_packages(
             &package_cache_dir,
             Vec::new(),
@@ -177,8 +209,9 @@ impl PipelineStage for TypstCompileStage {
                     ctx.add_diagnostics(vec![
                         DiagnosticMessageBuilder::warning("Unsupported @local typst package")
                             .problem(format!(
-                                "This document references @local typst package(s), which \
-                                 Quarto does not support: {}. The compile will likely fail.",
+                                "This document references @local typst package(s) that no \
+                                 extension ships under `typst/packages/local`: {}. The compile \
+                                 will likely fail.",
                                 names.join(", ")
                             ))
                             .build(),
@@ -235,12 +268,67 @@ impl PipelineStage for TypstCompileStage {
             &ctx.project.dir,
         );
 
+        // Plan 6.2 (G7): the selected extension's `format-resources` sit beside the `.typ`
+        // while typst runs, because typst resolves `read("res.txt")` against the `.typ`'s
+        // directory. The guard removes the copies it created on every exit below, unless
+        // `keep-typ` keeps them after a successful compile. Existing files are never
+        // overwritten (Q-21-8).
+        let keep_typ = rendered
+            .metadata
+            .get("keep-typ")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let copy_plan = typ_input
+            .parent()
+            .map(|dest_dir| {
+                let desc =
+                    crate::extension::discover::parse_format_descriptor(&ctx.format.target_format);
+                let Some(ext) = ctx.format.extension_name.as_deref().and_then(|name| {
+                    crate::extension::discover::find_extension(name, &ctx.extensions)
+                }) else {
+                    return Vec::new();
+                };
+                let resources = crate::typst_format_resources::extension_format_resources(
+                    ext,
+                    &desc.base_format,
+                );
+                crate::typst_format_resources::plan_format_resource_copies(
+                    &ext.path, &resources, dest_dir,
+                )
+            })
+            .unwrap_or_default();
+        let staged_copies = crate::typst_format_resources::StagedCopies::stage(&copy_plan)
+            .map_err(|e| {
+                PipelineError::stage_error(
+                    self.name(),
+                    format!("failed to copy the extension's format-resources: {e}"),
+                )
+            })?;
+        for conflict in &staged_copies.conflicts {
+            ctx.add_diagnostics(vec![
+                DiagnosticMessageBuilder::warning("Typst Format Resource Not Copied")
+                    .with_code("Q-21-8")
+                    .problem(format!(
+                        "A different file named {} already exists beside the generated \
+                         `.typ`, so the extension's copy was not used and the existing file \
+                         was left alone.",
+                        conflict.display()
+                    ))
+                    .build(),
+            ]);
+        }
+
         let mut cmd = Command::new(&typst_bin);
         cmd.arg("compile");
         cmd.arg("--root").arg(&ctx.project.dir);
         cmd.args(font_path_args(&packages_dir, &extra_font_paths));
         if package_cache_dir.join("preview").is_dir() {
             cmd.arg("--package-cache-path").arg(&package_cache_dir);
+        }
+        // `@local` resolves through `--package-path`, which Quarto 1 passes when it staged
+        // the namespace (`core/typst.ts`).
+        if package_cache_dir.join("local").is_dir() {
+            cmd.arg("--package-path").arg(&package_cache_dir);
         }
         if !pdf_standards.is_empty() {
             cmd.arg("--pdf-standard").arg(pdf_standards.join(","));
@@ -271,13 +359,10 @@ impl PipelineStage for TypstCompileStage {
         // the intermediate `.typ` unless the document opts in. Q1 also
         // forces this on in debug mode; Q2 has no equivalent debug-mode
         // concept wired to this stage yet, so that half is not ported.
-        let keep_typ = rendered
-            .metadata
-            .get("keep-typ")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
         if !keep_typ {
             let _ = std::fs::remove_file(&typ_input);
+        } else {
+            staged_copies.keep();
         }
 
         Ok(PipelineData::RenderedOutput(RenderedOutput {
@@ -586,6 +671,7 @@ fn nonzero_exit_error(stage_name: &str, status_desc: &str, stderr: &str) -> Pipe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
     use std::path::PathBuf;
 
     fn brand_with_file_fonts(dir: Option<&str>) -> quarto_brand::ResolvedBrand {

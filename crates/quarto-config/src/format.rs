@@ -170,6 +170,93 @@ pub fn normalize_scalar_list_keys(config: &ConfigValue, keys: &[&str]) -> Config
     out
 }
 
+/// The keys for which Quarto 1's generic array rule applies without the
+/// always-a-list coercion of [`SCALAR_LIST_KEYS`]: a string and a list combine
+/// as lists (lowest layer first), but two strings still replace.
+///
+/// Q1's `mergeArrayCustomizer` (`core/config.ts`) applies that rule to every
+/// key; q2 applies it to this named set (plan 2.3, decisions 16 and 17), and
+/// every other key keeps q2's shape-only merge. Later plans add keys here.
+pub const LIST_JOIN_KEYS: &[&str] = &["theme"];
+
+/// Within one metadata layer, wrap a string at each of `keys` in a one-element
+/// list when the same key holds a list elsewhere in the layer (top level or
+/// any `format.<fmt>` map), so [`resolve_format_config`] joins them.
+///
+/// Two strings are left alone, so the format-level one replaces the top-level
+/// one. Run it before [`resolve_format_config`].
+pub fn coerce_list_join_keys(config: &ConfigValue, keys: &[&str]) -> ConfigValue {
+    let mut out = config.clone();
+    let ConfigValueKind::Map(entries) = &mut out.value else {
+        return out;
+    };
+    for key in keys {
+        let mut group: Vec<&mut ConfigValue> = Vec::new();
+        for entry in entries.iter_mut() {
+            if entry.key == "format" {
+                if let ConfigValueKind::Map(formats) = &mut entry.value.value {
+                    for format_entry in formats.iter_mut() {
+                        if let ConfigValueKind::Map(settings) = &mut format_entry.value.value {
+                            group.extend(
+                                settings
+                                    .iter_mut()
+                                    .filter(|e| e.key == *key)
+                                    .map(|e| &mut e.value),
+                            );
+                        }
+                    }
+                }
+            } else if entry.key == *key {
+                group.push(&mut entry.value);
+            }
+        }
+        coerce_group(group);
+    }
+    out
+}
+
+/// Across metadata layers already flattened for one format, wrap a string at
+/// each of `keys` in a one-element list when any layer holds a list there, so
+/// the layers' merge joins them (lowest layer first). Two strings are left
+/// alone, and the higher layer replaces.
+pub fn coerce_list_join_layers(layers: &mut [ConfigValue], keys: &[&str]) {
+    for key in keys {
+        let mut group: Vec<&mut ConfigValue> = Vec::new();
+        for layer in layers.iter_mut() {
+            if let ConfigValueKind::Map(entries) = &mut layer.value {
+                group.extend(
+                    entries
+                        .iter_mut()
+                        .filter(|e| e.key == *key)
+                        .map(|e| &mut e.value),
+                );
+            }
+        }
+        coerce_group(group);
+    }
+}
+
+fn coerce_group(group: Vec<&mut ConfigValue>) {
+    if !group
+        .iter()
+        .any(|v| matches!(v.value, ConfigValueKind::Array(_)))
+    {
+        return;
+    }
+    for value in group {
+        if is_string_like(&value.value) {
+            let scalar = value.clone();
+            let mut item = scalar.clone();
+            item.merge_op = crate::types::MergeOp::default();
+            *value = ConfigValue {
+                value: ConfigValueKind::Array(vec![item]),
+                source_info: scalar.source_info,
+                merge_op: scalar.merge_op,
+            };
+        }
+    }
+}
+
 /// Drop an exact duplicate from the list at each of `keys` in the merged
 /// top-level `config`, keeping the first occurrence.
 ///
@@ -932,8 +1019,8 @@ mod tests {
 
     #[test]
     fn test_format_level_value_of_other_kind_replaces() {
-        // A scalar over a list (and a list over a scalar) replaces, as
-        // between metadata layers.
+        // `css` and `theme` are joined by the two normalizations that run
+        // before the flatten (plans 2.2 and 2.3).
         let metadata = map(vec![
             ("css", array(vec![scalar("a.css")])),
             ("theme", scalar("cosmo")),
@@ -948,10 +1035,14 @@ mod tests {
                 )]),
             ),
         ]);
-        // `theme` is not one of the scalar-list keys (plan 2.3 changes it),
-        // so a list over a scalar still replaces.
+        // `theme` is a list-join key (plan 2.3): the top level's string
+        // and the format's list join, top level first. Without the
+        // coercion, `resolve_format_config` alone still replaces.
         let result = resolve_format_config(&metadata, "html");
         assert_eq!(strings(result.get("theme").unwrap()), ["darkly"]);
+        let coerced = coerce_list_join_keys(&metadata, LIST_JOIN_KEYS);
+        let result = resolve_format_config(&coerced, "html");
+        assert_eq!(strings(result.get("theme").unwrap()), ["cosmo", "darkly"]);
         // `css` is one: a layer is normalized before it is flattened (plan
         // 2.2), so the scalar `b.css` is a list that joins the top level's.
         let normalized = normalize_scalar_list_keys(&metadata, SCALAR_LIST_KEYS);
@@ -980,6 +1071,22 @@ mod tests {
             assert_eq!(strings(html.get(key).unwrap()), ["x"], "{key}");
         }
         assert_eq!(html.get("title").unwrap().as_str(), Some("T"));
+    }
+
+    #[test]
+    fn test_list_join_layers_wraps_a_string_only_when_a_list_is_present() {
+        let mut layers = vec![
+            map(vec![("theme", scalar("a"))]),
+            map(vec![("theme", scalar("b"))]),
+        ];
+        coerce_list_join_layers(&mut layers, LIST_JOIN_KEYS);
+        assert_eq!(layers[0].get("theme").unwrap().as_str(), Some("a"));
+        assert_eq!(layers[1].get("theme").unwrap().as_str(), Some("b"));
+        layers.push(map(vec![("theme", array(vec![scalar("c")]))]));
+        coerce_list_join_layers(&mut layers, LIST_JOIN_KEYS);
+        assert_eq!(strings(layers[0].get("theme").unwrap()), ["a"]);
+        assert_eq!(strings(layers[1].get("theme").unwrap()), ["b"]);
+        assert_eq!(strings(layers[2].get("theme").unwrap()), ["c"]);
     }
 
     #[test]
