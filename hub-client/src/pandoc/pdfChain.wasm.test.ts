@@ -4,7 +4,7 @@
  * typst compiler in a real worker thread. Needs `node scripts/fetch-pandoc-wasm.mjs`, and
  * `npm run build:wasm`.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +42,7 @@ interface Wasm {
   vfs_add_binary_file: (path: string, content: Uint8Array) => string;
   vfs_clear: () => string;
   vfs_set_runtime_metadata: (yaml: string) => string;
-  render_pandoc_request: (p: string, f: string, sde?: number, cap?: Uint8Array, fonts?: string[], signal?: AbortSignal, options?: { metadata?: Record<string, unknown> }) => Promise<RequestEnvelope>;
+  render_pandoc_request: (p: string, f: string, sde?: number, cap?: Uint8Array, fonts?: string[], signal?: AbortSignal, options?: { metadata?: Record<string, unknown>; declaredFormat?: string }) => Promise<RequestEnvelope>;
   get_pandoc_share_tree: () => ShareTree;
   classify_pandoc_completion: (stage: string, success: boolean, status: string, stderr: string, json: string) => string;
   get_typst_assets: () => { files: { path: string; bytes: Uint8Array }[] };
@@ -66,7 +66,7 @@ describe.skipIf(!haveAssets)('PDF chain against the real wasm', () => {
     wasm.vfs_set_runtime_metadata('');
   });
 
-  function make() {
+  function make(opts: { declaredFormat?: string; mutate?: (r: Record<string, unknown>) => void } = {}) {
     const fetched: string[] = [];
     const env = (caches: CacheStorage) => ({
       caches,
@@ -86,7 +86,11 @@ describe.skipIf(!haveAssets)('PDF chain against the real wasm', () => {
     const typstEnv = env(storage());
     const typstRunner = new TypstRunner({ loader: createTypstLoader({ env: typstEnv }), fonts: new TypstFontsLoader({ env: typstEnv }), createWorker: nodeTypstWorker });
     const save = vi.fn();
-    const buildRequest = vi.fn((p: string, f: string, sde: number, signal: AbortSignal, fonts?: string[]) => wasm.render_pandoc_request(p, f, sde, undefined, fonts, signal));
+    const buildRequest = vi.fn(async (p: string, f: string, sde: number, signal: AbortSignal, fonts?: string[]) => {
+      const envelope = await wasm.render_pandoc_request(p, f, sde, undefined, fonts, signal, opts.declaredFormat ? { declaredFormat: opts.declaredFormat } : undefined);
+      if (envelope.request) opts.mutate?.(envelope.request as unknown as Record<string, unknown>);
+      return envelope;
+    });
     const controller = new DownloadController({
       buildRequest,
       getShareTree: () => wasm.get_pandoc_share_tree(),
@@ -148,6 +152,37 @@ describe.skipIf(!haveAssets)('PDF chain against the real wasm', () => {
     expect(controller.getSnapshot(), failedText(controller)).toMatchObject({ phase: 'done' });
     expect(countPdfPages(await savedPdf(save))).toBe(1);
     expect(fetched.filter((u) => u.includes('packages.typst.org'))).toEqual([]);
+  }, 180_000);
+
+  // Plan 6.4: the committed fixture's `acme` extension ships a @preview and a @local package that its
+  // partial imports. The compile finds them only because the request carried them.
+  const FIXTURE = path.resolve(here, '../../../crates/quarto-core/tests/fixtures/extensions/typst-packages-browser');
+  const addFixture = () => {
+    const walk = (dir: string, rel: string) => {
+      for (const e of readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(dir, r);
+        else if (e.name !== 'README.md') wasm.vfs_add_file(`/project/${r}`, readFileSync(path.join(dir, r), 'utf8'));
+      }
+    };
+    walk(FIXTURE, '');
+  };
+
+  it("an extension format's own @preview and @local Typst packages compile, with no registry fetch (plan 6.4)", async () => {
+    addFixture();
+    const { controller, save, fetched } = make({ declaredFormat: 'acme-typst' });
+    await controller.start({ path: '/project/doc.qmd', format: PDF });
+    expect(controller.getSnapshot(), failedText(controller)).toMatchObject({ phase: 'done', fileName: 'doc.pdf' });
+    expect(countPdfPages(await savedPdf(save))).toBe(1);
+    expect(fetched.filter((u) => u.includes('packages.typst.org'))).toEqual([]);
+  }, 180_000);
+
+  it('the same document fails to compile when the request carries no extension packages (plan 6.4)', async () => {
+    addFixture();
+    const { controller, save } = make({ declaredFormat: 'acme-typst', mutate: (r) => void delete r.extension_typst_packages });
+    await controller.start({ path: '/project/doc.qmd', format: PDF });
+    expect(save).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', state: 'typst-error' });
   }, 180_000);
 
   it('a user template partial is compiled (the partial is part of the request pandoc ran)', async () => {

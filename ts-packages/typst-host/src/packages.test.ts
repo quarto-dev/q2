@@ -60,6 +60,47 @@ describe('packages during a compile', () => {
     expect(fetched).toBe(0);
   });
 
+  describe('extension packages appended after the vendored ones (plan 6.4)', () => {
+    const toml = (name: string, version: string) => text(`[package]\nname = "${name}"\nversion = "${version}"\nentrypoint = "lib.typ"\n`);
+    const files = (ns: string, name: string, version: string, lib: string) => [
+      { path: `${ns}/${name}/${version}/typst.toml`, bytes: toml(name, version) },
+      { path: `${ns}/${name}/${version}/lib.typ`, bytes: text(lib) },
+    ];
+    const withExtension = (vendored: ReturnType<typeof files>, extension: ReturnType<typeof files>, fetchPackage?: PackageFetcher) =>
+      TypstSession.create({ module, fonts, vendoredPackages: [...vendored, ...extension], fetchPackage });
+
+    it('an extension file overrides a vendored file of the same path', async () => {
+      const s = await withExtension(files('preview', 'zz', '0.0.1', '#let who = "vendored"'), files('preview', 'zz', '0.0.1', '#let who = "extension"'));
+      const r = await s.compile(doc('#import "@preview/zz:0.0.1": who\n#who'));
+      if (!r.ok) throw new Error(JSON.stringify(r.diagnostics));
+      const src = await s.compile(doc('#import "@preview/zz:0.0.1": who\n#assert.eq(who, "extension")'));
+      expect(src.ok, JSON.stringify(src.diagnostics)).toBe(true);
+    });
+
+    it('a file only the vendored copy has stays mixed in', async () => {
+      const vendored = [...files('preview', 'zz', '0.0.1', '#import "extra.typ": e\n#let who = e'), { path: 'preview/zz/0.0.1/extra.typ', bytes: text('#let e = "vendored-extra"') }];
+      const s = await withExtension(vendored, [{ path: 'preview/zz/0.0.1/lib.typ', bytes: text('#import "extra.typ": e\n#let who = e + "+ext"') }]);
+      const r = await s.compile(doc('#import "@preview/zz:0.0.1": who\n#assert.eq(who, "vendored-extra+ext")'));
+      expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    });
+
+    it('a @local package works by the same route', async () => {
+      const s = await withExtension([], files('local', 'loc', '0.1.0', '#let where = "local"'));
+      const r = await s.compile(doc('#import "@local/loc:0.1.0": where\n#assert.eq(where, "local")'));
+      expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    });
+
+    it('a @local package nobody shipped fails cleanly, naming it, with no fetch', async () => {
+      // The registry fetcher has no URL for `@local`, so it never reaches the network.
+      let fetched = 0;
+      const s = await make(registryFetcher({ fetch: (async () => (fetched++, new Response('', { status: 404 }))) as typeof fetch }));
+      const r = await s.compile(doc('#import "@local/missing:0.1.0": x\n#x'));
+      expect(r).toMatchObject({ ok: false, kind: 'typst-error' });
+      expect(r.diagnostics.some((d) => d.origin === 'host' && d.package === '@local/missing:0.1.0')).toBe(true);
+      expect(fetched).toBe(0);
+    });
+  });
+
   it('fetches a named package and strips ./ from its tarball paths', async () => {
     const tarball = await tarGz(pkg('mini', '0.1.0', '#let hello = "from mini"'));
     const asked: string[] = [];

@@ -192,6 +192,11 @@ pub struct ResolvedFormat {
     /// `doc.typst`). `None` means the table row's extension applies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extension: Option<String>,
+    /// The document's own extension format (`acme-typst`) when `key` is the `typst-pdf` artifact
+    /// built from it. The host sends it back as the request's declared format, so the route
+    /// builds the extension's Typst format and not the bare `typst` (plan 6.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declared: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -330,6 +335,7 @@ pub fn resolve_formats_with(
                         key: declared,
                         class: FormatClass::Neither,
                         extension: None,
+                        declared: None,
                     };
                 }
                 resolved
@@ -363,13 +369,14 @@ fn resolve_declared(
             key: declared.to_string(),
             class: FormatClass::Neither,
             extension: None,
+            declared: None,
         };
     }
-    // An extension's Typst format (`<ext>-typst`) is the same artifact to a host that renders
-    // natively. The browser route has no extension partials, so without one it stays `Neither`.
-    let is_extension_typst = native_render
-        && extension_format(declared, discovered)
-            .is_some_and(|f| f.identifier == FormatIdentifier::Typst);
+    // An extension's Typst format (`<ext>-typst`) is the same artifact on every host: the browser
+    // request carries the document's declared format, so the route builds the extension's
+    // template and partials (plan 6.3).
+    let is_extension_typst = extension_format(declared, discovered)
+        .is_some_and(|f| f.identifier == FormatIdentifier::Typst);
     if declared == "typst" || is_extension_typst {
         let ext = crate::early::resolve(location, content, Some(declared), discovered()).output_ext;
         return if crate::output_ext::is_typst_compile_ext(ext.as_deref()) {
@@ -377,12 +384,14 @@ fn resolve_declared(
                 key: TYPST_PDF_KEY.to_string(),
                 class: FormatClass::Download,
                 extension: None,
+                declared: is_extension_typst.then(|| declared.to_string()),
             }
         } else {
             ResolvedFormat {
                 key: "typst".to_string(),
                 class: FormatClass::Download,
                 extension: ext,
+                declared: is_extension_typst.then(|| declared.to_string()),
             }
         };
     }
@@ -412,6 +421,7 @@ fn resolve_declared(
                 key: key.to_string(),
                 class: format_class_for(key, native_render),
                 extension: None,
+                declared: None,
             };
         }
     }
@@ -419,6 +429,7 @@ fn resolve_declared(
         key: declared.to_string(),
         class: format_class(declared),
         extension: None,
+        declared: None,
     }
 }
 
@@ -780,9 +791,10 @@ mod tests {
 mod output_ext_tests {
     use super::*;
 
-    /// `<ext>-typst` previews as a PDF only where the render is native.
+    /// `<ext>-typst` previews as a PDF on every host: the browser route resolves the document's
+    /// declared format, so the extension's template and partials apply (plan 6.3).
     #[test]
-    fn an_extension_typst_format_is_a_pdf_for_a_native_host() {
+    fn an_extension_typst_format_is_a_pdf_for_every_host() {
         let doc = "---\nformat: acme-typst\n---\n";
         let native = resolve_formats_with(doc, None, None, true)
             .formats
@@ -794,8 +806,9 @@ mod output_ext_tests {
         let browser = first(doc);
         assert_eq!(
             (browser.key.as_str(), browser.class),
-            ("acme-typst", FormatClass::Neither)
+            (TYPST_PDF_KEY, FormatClass::Download)
         );
+        assert_eq!(browser.declared.as_deref(), Some("acme-typst"));
         let other = resolve_formats_with("---\nformat: acme-html\n---\n", None, None, true)
             .formats
             .remove(0);

@@ -287,6 +287,19 @@ describe('DownloadController', () => {
     expect(status.phase === 'done' && status.warnings.map((w) => w.code)).toContain('Q-5-41');
   });
 
+  it("passes the document's declared extension format into the request build", async () => {
+    const PDF: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf', declared: 'acme-typst' };
+    const { controller, buildRequest } = setup({
+      typst: {
+        runner: { run: vi.fn(), listFonts: vi.fn(async () => ({ ok: true, families: [], notices: [] })) },
+        assets: () => ({ vendoredPackages: [], fonts: [] }),
+        datePrelude: () => '',
+      } as unknown as DownloadDeps['typst'],
+    });
+    await controller.start({ path: 'a.qmd', format: PDF });
+    expect(buildRequest).toHaveBeenCalledWith('a.qmd', 'typst-pdf', 1700000000, expect.any(AbortSignal), [], { declaredFormat: 'acme-typst' });
+  });
+
   it('native pdf controller hands bytes to onPdf and does not save', async () => {
     const PDF: DownloadFormat = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
     const save = vi.fn();
@@ -507,6 +520,25 @@ describe('DownloadController: the PDF chain', () => {
     expect([...(job.fonts?.[0] ?? [])]).toEqual([8]);
     // The share tree is reused across renders: the compile gets copies.
     expect(byPath.get('/__q2_share__/pandoc-share/typst/t.typ')).not.toBe(shareTree.files[0].bytes);
+  });
+
+  it('passes the request\'s extension packages to the compile after the vendored ones, as copies', async () => {
+    const pkg = { path: 'preview/x/1.0.0/typst.toml', bytes: new Uint8Array([70]) };
+    const lib = { path: 'preview/acme/0.0.1/lib.typ', bytes: new Uint8Array([71]) };
+    const buildRequest = vi.fn(async () => okEnvelope({ request: structuredClone({ ...pdfRequest, extension_typst_packages: [pkg, lib] }) }));
+    const { controller, typstRun } = chain({ deps: { buildRequest } });
+    await controller.start({ path: 'a.qmd', format: PDF });
+    const job = typstRun.mock.calls[0][0] as TypstJob;
+    // The vendored file comes first; the extension's same-path file follows and so overrides it.
+    expect(job.vendoredPackages?.map((p) => p.path)).toEqual(['preview/x/1.0.0/typst.toml', 'preview/x/1.0.0/typst.toml', 'preview/acme/0.0.1/lib.typ']);
+    expect([...(job.vendoredPackages?.[1].bytes ?? [])]).toEqual([70]);
+    expect([...(job.vendoredPackages?.[2].bytes ?? [])]).toEqual([71]);
+  });
+
+  it('compiles with only the vendored packages when the request carries no extension packages', async () => {
+    const { controller, typstRun } = chain();
+    await controller.start({ path: 'a.qmd', format: PDF });
+    expect((typstRun.mock.calls[0][0] as TypstJob).vendoredPackages).toHaveLength(1);
   });
 
   it('asks typst.fontFamilies for the family names when the deps provide it, instead of runner.listFonts', async () => {

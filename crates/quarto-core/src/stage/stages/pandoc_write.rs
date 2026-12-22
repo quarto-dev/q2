@@ -1446,6 +1446,13 @@ impl PandocWriteStage {
             typst_available_fonts: inputs.typst().available_fonts.clone(),
             host_inputs: Vec::new(),
             collect_dirs: Vec::new(),
+            extension_typst_packages:
+                crate::pandoc_request::extension_packages::owning_extension_packages(
+                    &ctx.format,
+                    opts.post,
+                    &ctx.extensions,
+                    ctx.runtime.as_ref(),
+                ),
         };
         validate_mounts(&mut request, opts.collect_resources)
             .map_err(|msg| PipelineError::stage_error(name, msg))?;
@@ -2019,6 +2026,7 @@ mod tests {
             typst_available_fonts: None,
             host_inputs: Vec::new(),
             collect_dirs: Vec::new(),
+            extension_typst_packages: Vec::new(),
         }
     }
 

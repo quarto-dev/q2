@@ -13,7 +13,8 @@
  * server drops a superseded request, so there is no warm pool to acquire.
  */
 import { useEffect, useRef, useState } from 'react';
-import { createNativePdfPreviewController, createPdfPreviewController, formatByKey } from '../../pandoc/downloadService';
+import { createNativePdfPreviewController, createPdfPreviewController, formatByKey, withOutputExt } from '../../pandoc/downloadService';
+import { isWasmReady, resolvePandocFormats } from '@quarto/preview-runtime';
 import { isPreviewEmbed, pandocWarmEnabled } from '../../pandoc/featureFlag';
 import type { DownloadController, DownloadStatus } from '../../pandoc/downloadController';
 import { workingText } from '../../pandoc/downloadText';
@@ -115,8 +116,10 @@ export default function PdfPreviewPane({
 
   useEffect(() => {
     const controller = controllerRef.current;
-    const format = formatByKey(formatKey);
-    if (!controller || !format || !path) return;
+    const row = formatByKey(formatKey);
+    if (!controller || !row || !path) return;
+    // The document's declared extension format rides along, so its template and partials apply.
+    const format = withOutputExt(row, isWasmReady() ? resolvePandocFormats(path) : null);
     // The first compile after mount (or a retry) starts at once; later edits are debounced.
     const delay = firstRef.current ? 0 : wait;
     firstRef.current = false;

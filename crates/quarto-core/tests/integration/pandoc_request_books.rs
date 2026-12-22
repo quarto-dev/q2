@@ -147,6 +147,7 @@ fn input<'a>(
 ) -> PandocRequestInput<'a> {
     let _ = runtime;
     PandocRequestInput {
+        declared_format: None,
         attribution: None,
         path,
         content,

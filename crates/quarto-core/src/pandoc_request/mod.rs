@@ -7,6 +7,7 @@
 pub mod args;
 pub mod captures;
 pub mod constants;
+pub mod extension_packages;
 pub mod formats;
 pub mod mounts;
 pub mod options;

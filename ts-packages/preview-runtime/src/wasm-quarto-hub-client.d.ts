@@ -159,6 +159,11 @@ declare module 'wasm-quarto-hub-client' {
      * comments and tracked changes. Ignored by a whole-book request.
      */
     attributionJson?: string;
+    /**
+     * The document's own declared format (`acme-typst`). A `typst-pdf` request resolves it in
+     * place of the bare `typst`, so the extension's template and partials apply.
+     */
+    declaredFormat?: string;
   }
   export function render_pandoc_request(
     path: string,
@@ -331,9 +336,10 @@ declare module 'wasm-quarto-hub-client' {
         source: 'document' | 'project' | 'default';
         /**
          * `extension` is set only for a `typst` (source) entry whose `output-ext`
-         * is not `pdf`: the literal file extension to download it under.
+         * is not `pdf`: the literal file extension to download it under. `declared` is set on a
+         * `typst-pdf` entry built from an extension's `<ext>-typst`: the format the request resolves.
          */
-        formats: { key: string; class: PandocFormatClass; extension?: string }[];
+        formats: { key: string; class: PandocFormatClass; extension?: string; declared?: string }[];
         /** The document's own resolved format (`formats[0]`); a `typst` document resolves to `typst-pdf`. */
         key: string;
         class: PandocFormatClass;

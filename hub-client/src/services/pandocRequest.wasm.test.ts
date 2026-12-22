@@ -33,6 +33,8 @@ interface Envelope {
   request?: Record<string, unknown> & {
     files: RequestFile[];
     resource_refs: RequestFile[];
+    /** Plan 6.4: absent unless the owning extension ships Typst packages. */
+    extension_typst_packages?: RequestFile[];
     share_tree_version: string;
     argv: string[];
     env: Record<string, string>;
@@ -60,6 +62,7 @@ interface WasmModule {
       metadata?: Record<string, unknown>;
       capturesByPath?: Record<string, Uint8Array>;
       onProgress?: (index: number, total: number, file: string) => void | Promise<void>;
+      declaredFormat?: string;
     },
   ) => Promise<Envelope>;
   get_pandoc_share_tree_version: () => string;
@@ -539,6 +542,50 @@ describe('typst request (R4)', () => {
     expect(pdf.request!.output_path).toBe('/project/doc.typ');
     expect(pdf.request!.resource_refs.map((f) => f.path)).toEqual(['/project/figure.png']);
     expect(pdf.request!.job_id).not.toBe(request.job_id);
+  });
+
+  it("builds the document's declared extension format from the VFS (plan 6.3)", async () => {
+    wasm.vfs_add_file(
+      '/project/_extensions/acme/_extension.yml',
+      'title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    typst:\n      template-partials:\n        - typst-show.typ\n',
+    );
+    wasm.vfs_add_file('/project/_extensions/acme/typst-show.typ', '// ACME-PARTIAL-6-3\n');
+    wasm.vfs_add_file('/project/doc.qmd', '---\ntitle: T\nformat: acme-typst\n---\n\n# Hi\n');
+    const text = (out: Envelope): string =>
+      new TextDecoder().decode(
+        out.request!.files.find((f) => f.path.endsWith('/pandoc-typst-template/typst-show.typ'))!.bytes,
+      );
+    const resolved = JSON.parse(wasm.resolve_pandoc_formats('/project/doc.qmd'));
+    expect(resolved.success && resolved.formats[0]).toMatchObject({ key: 'typst-pdf', declared: 'acme-typst' });
+    const declared = await wasm.render_pandoc_request('/project/doc.qmd', 'typst-pdf', SDE, undefined, undefined, undefined, {
+      declaredFormat: 'acme-typst',
+    });
+    expect(declared.error).toBeUndefined();
+    expect(text(declared)).toContain('ACME-PARTIAL-6-3');
+    const bare = await wasm.render_pandoc_request('/project/doc.qmd', 'typst-pdf', SDE);
+    expect(text(bare)).not.toContain('ACME-PARTIAL-6-3');
+  });
+
+  it("lists the owning extension's Typst packages, and no other extension's (plan 6.4)", async () => {
+    const add = (name: string) => {
+      wasm.vfs_add_file(`/project/_extensions/${name}/_extension.yml`, `title: ${name}\nversion: 1.0.0\ncontributes:\n  formats:\n    typst:\n      toc: false\n`);
+      const dir = `/project/_extensions/${name}/typst/packages/preview/zz-${name}/0.0.1`;
+      wasm.vfs_add_file(`${dir}/typst.toml`, `[package]\nname = "zz-${name}"\nversion = "0.0.1"\nentrypoint = "lib.typ"\n`);
+      wasm.vfs_add_file(`${dir}/lib.typ`, `#let marker = "${name}-marker"\n`);
+    };
+    add('acme');
+    add('other');
+    wasm.vfs_add_file('/project/doc.qmd', '---\ntitle: T\nformat: acme-typst\n---\n\n# Hi\n');
+    const owned = await wasm.render_pandoc_request('/project/doc.qmd', 'typst-pdf', SDE, undefined, undefined, undefined, {
+      declaredFormat: 'acme-typst',
+    });
+    expect(owned.error).toBeUndefined();
+    const packages = owned.request!.extension_typst_packages!;
+    expect(packages.map((f) => f.path)).toEqual(['preview/zz-acme/0.0.1/lib.typ', 'preview/zz-acme/0.0.1/typst.toml']);
+    expect(packages[0].bytes).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(packages[0].bytes)).toBe('#let marker = "acme-marker"\n');
+    const bare = await wasm.render_pandoc_request('/project/doc.qmd', 'typst-pdf', SDE);
+    expect(bare.request!.extension_typst_packages).toBeUndefined();
   });
 
   it('reads a user template and partials from the VFS', async () => {

@@ -1627,8 +1627,8 @@ fn request_files_to_js(files: &[quarto_core::pandoc_request::RequestFile]) -> js
     out
 }
 
-/// The request as a JS object: every field JSON-compatible except `files` and
-/// `resource_refs`, whose bytes are `Uint8Array`s.
+/// The request as a JS object: every field JSON-compatible except `files`,
+/// `resource_refs` and `extension_typst_packages`, whose bytes are `Uint8Array`s.
 fn pandoc_request_to_js(
     request: &quarto_core::pandoc_request::PandocRequest,
 ) -> Result<JsValue, JsValue> {
@@ -1636,6 +1636,7 @@ fn pandoc_request_to_js(
     if let Some(object) = value.as_object_mut() {
         object.remove("files");
         object.remove("resource_refs");
+        object.remove("extension_typst_packages");
     }
     let js = js_sys::JSON::parse(&value.to_string())?;
     js_sys::Reflect::set(&js, &"files".into(), &request_files_to_js(&request.files))?;
@@ -1644,6 +1645,14 @@ fn pandoc_request_to_js(
         &"resource_refs".into(),
         &request_files_to_js(&request.resource_refs),
     )?;
+    // Absent when empty, as in the JSON form, so a request without extension packages is unchanged.
+    if !request.extension_typst_packages.is_empty() {
+        js_sys::Reflect::set(
+            &js,
+            &"extension_typst_packages".into(),
+            &request_files_to_js(&request.extension_typst_packages),
+        )?;
+    }
     Ok(js)
 }
 
@@ -1840,6 +1849,7 @@ async fn render_pandoc_request_with_overlay(
             path: &path_buf,
             content: &content,
             format,
+            declared_format: options.declared_format.as_deref(),
             project: &project,
             source_date_epoch: source_date_epoch
                 .filter(|s| s.is_finite())
@@ -1936,6 +1946,9 @@ struct RequestOptions {
     /// The transport JSON of `parse_qmd_to_ast_with_attribution`, for the
     /// active file.
     attribution_json: Option<String>,
+    /// The document's own declared format (`acme-typst`), so a `typst-pdf` request builds the
+    /// owning extension's Typst format and not the bare `typst` (plan 6.3).
+    declared_format: Option<String>,
 }
 
 /// A JS value as the JSON object it must be (`options.metadata`). It crosses
@@ -2027,6 +2040,7 @@ fn parse_request_options(options: Option<JsValue>) -> Result<RequestOptions, Str
         captures_by_path: Default::default(),
         on_progress: None,
         attribution_json: None,
+        declared_format: None,
     };
     let Some(options) = options.filter(|o| !o.is_undefined() && !o.is_null()) else {
         return Ok(out);
@@ -2063,6 +2077,15 @@ fn parse_request_options(options: Option<JsValue>) -> Result<RequestOptions, Str
             attribution_json
                 .as_string()
                 .ok_or_else(|| "options.attributionJson must be a string".to_string())?,
+        );
+    }
+    let declared_format = get("declaredFormat");
+    if !declared_format.is_undefined() && !declared_format.is_null() {
+        out.declared_format = Some(
+            declared_format
+                .as_string()
+                .filter(|f| !f.is_empty())
+                .ok_or_else(|| "options.declaredFormat must be a non-empty string".to_string())?,
         );
     }
     let on_progress = get("onProgress");

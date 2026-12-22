@@ -87,9 +87,26 @@ const job = () => ({
   fonts: [new Uint8Array([9, 9])],
   vendoredPackages: [{ path: 'preview/p/1.0.0/typst.toml', bytes: new Uint8Array([5]) }],
 });
+const jobWithExtensionPackage = () => ({
+  ...job(),
+  vendoredPackages: [
+    { path: 'preview/p/1.0.0/typst.toml', bytes: new Uint8Array([5]) },
+    { path: 'preview/acme/0.0.1/lib.typ', bytes: new Uint8Array([6]) },
+  ],
+});
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe('TypstRunner', () => {
+  it('hands an extension package listed after the vendored ones to the worker, in order', async () => {
+    const { runner, workers } = setup();
+    const p = runner.run(jobWithExtensionPackage());
+    await tick();
+    const init = workers[0].posts[0].msg as Extract<WorkerRequest, { type: 'init' }>;
+    expect(init.init.vendoredPackages?.map((f) => f.path)).toEqual(['preview/p/1.0.0/typst.toml', 'preview/acme/0.0.1/lib.typ']);
+    workers[0].respond(OK());
+    await p;
+  });
+
   it('compiles: init with defaults then the job’s fonts, then run; the worker is terminated', async () => {
     const { runner, workers, holds } = setup();
     const stages: string[] = [];
