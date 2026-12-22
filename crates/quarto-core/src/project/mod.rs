@@ -35,6 +35,7 @@ pub mod index;
 pub mod listing;
 pub mod orchestrator;
 pub mod pass2_renderer;
+pub mod perf_steps;
 pub mod profile_cache;
 pub mod project_profile;
 pub mod render_scripts;

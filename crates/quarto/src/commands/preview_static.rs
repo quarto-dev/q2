@@ -713,6 +713,22 @@ impl LookupWaiters {
     }
 }
 
+/// Record one of the session's latencies as a [`perf_steps`] step, and
+/// print it at once under `QUARTO_PERF_STATS=1`: a preview ends with
+/// Ctrl-C, so there is no end-of-command moment to print it at.
+///
+/// [`perf_steps`]: quarto_core::project::perf_steps
+fn record_latency(step: &'static str, label: &str, since: std::time::Instant) {
+    let elapsed = since.elapsed();
+    quarto_core::project::perf_steps::record_step(
+        step,
+        u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX),
+    );
+    if std::env::var_os("QUARTO_PERF_STATS").is_some_and(|v| v == "1") {
+        eprintln!("perf.preview {label}={}", elapsed.as_millis());
+    }
+}
+
 /// Run one static-preview session until `stop` resolves: boot render,
 /// serve, watch and re-render. Host-agnostic: it writes nothing to
 /// stdout, never exits the process and installs no signal handlers;
@@ -723,6 +739,10 @@ pub(crate) async fn run_session(
     stop: impl std::future::Future<Output = ()>,
 ) -> std::result::Result<(), SessionError> {
     let mut stop = std::pin::pin!(stop);
+    // Time to ready and to the first page are measured from here: what
+    // the user waits through after typing the command, less process
+    // start-up.
+    let session_start = std::time::Instant::now();
     let raw = args
         .path
         .clone()
@@ -936,6 +956,7 @@ pub(crate) async fn run_session(
             }
         }
     });
+    record_latency("preview.ready", "ready_ms", session_start);
     sink(SessionEvent::Ready(SessionReady {
         url: url.clone(),
         host: host.clone(),
@@ -960,6 +981,7 @@ pub(crate) async fn run_session(
     let mut in_flight: Option<Action> = None;
     let (done_tx, mut done_rx) = tokio::sync::mpsc::channel::<(Action, RenderOutcome)>(1);
     let mut waiters = LookupWaiters::default();
+    let mut first_page_seen = false;
 
     // The page the browser opens on counts as viewed before it loads:
     // when it has code, its execution starts now, and the browser
@@ -989,6 +1011,10 @@ pub(crate) async fn run_session(
         tokio::select! {
             () = &mut stop => break,
             Some(output) = page_rx.recv() => {
+                if !first_page_seen {
+                    first_page_seen = true;
+                    record_latency("preview.first_page", "first_page_ms", session_start);
+                }
                 // First view of a page the last render left inert: it
                 // joins the executed set and re-renders. Anything else
                 // (no code, already executed, unknown output) is free.
@@ -1456,6 +1482,44 @@ mod tests {
                 .unwrap()
                 .expect("a clean stop");
         }
+    }
+
+    /// Phase 0 of bd-static-first-page-rgtdljr8: the two latencies the
+    /// work is judged by are recorded as steps, once each. A second page
+    /// view is not a second "first page".
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_records_time_to_ready_and_to_the_first_page_view() {
+        use quarto_core::project::perf_steps::step_stats;
+        let calls = |name: &str| {
+            step_stats()
+                .iter()
+                .find(|s| s.name == name)
+                .map_or(0, |s| s.calls)
+        };
+        let (_temp, root) = project("project:\n  type: default\n");
+        let session = LookupSession::start(root.clone(), true).await;
+        assert_eq!(calls("preview.ready"), 1);
+        assert_eq!(calls("preview.first_page"), 0, "nothing was requested yet");
+
+        let port = session.ready.port;
+        for _ in 0..2 {
+            let page = tokio::task::spawn_blocking(move || http_get(port, "/index.html"))
+                .await
+                .unwrap();
+            assert!(page.contains("Home"), "{page}");
+        }
+        // The view reaches the session loop through a channel.
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while calls("preview.first_page") == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the first page view was never recorded"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        session.stop().await;
+        assert_eq!(calls("preview.first_page"), 1);
+        assert_eq!(calls("preview.ready"), 1);
     }
 
     fn no_page(status: PageStatus) -> PageAnswer {

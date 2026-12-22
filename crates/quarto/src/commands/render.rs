@@ -858,7 +858,16 @@ pub(crate) fn exit_with_abort(abort: RenderAbort, args: &RenderArgs) -> anyhow::
 
 pub fn execute(args: RenderArgs) -> Result<()> {
     let mut present = |report: &RenderReport| present_report(report, &args);
-    match render_once(&args, &mut present) {
+    let start = std::time::Instant::now();
+    let result = render_once(&args, &mut present);
+    // The `perf.step` lines print from `present`, before post-render
+    // scripts; this one closes the account. Against the sum of the steps
+    // it shows how much of the render no step names
+    // (bd-static-first-page-rgtdljr8).
+    if std::env::var_os("QUARTO_PERF_STATS").is_some_and(|v| v == "1") {
+        eprintln!("perf.render total_ms={}", start.elapsed().as_millis());
+    }
+    match result {
         Ok(report) => {
             if report.exit_nonzero {
                 std::process::exit(1);
@@ -982,12 +991,14 @@ pub fn render_once(
     })?;
 
     // Classify inputs into a render target.
-    let target = classify_inputs(
-        &args.inputs,
-        &cwd,
-        &runtime,
-        quarto_core::project::project_profile::cli_selection(&args.profile),
-    )
+    let target = quarto_core::project::perf_steps::time_step("classify", &runtime, || {
+        classify_inputs(
+            &args.inputs,
+            &cwd,
+            &runtime,
+            quarto_core::project::project_profile::cli_selection(&args.profile),
+        )
+    })
     .map_err(RenderAbort::Dispatch)?;
 
     // `-M KEY:VALUE`: the runtime metadata layer for this render.
@@ -1227,14 +1238,17 @@ fn render_project(
             .map_err(|e| RenderAbort::Other(anyhow::anyhow!("{e}")))?;
     }
 
-    let mut project = ProjectContext::discover_with_output_dir(
-        &project_dir,
-        runtime_arc.as_ref(),
-        quarto_core::project::project_profile::cli_selection(&args.profile),
-        output_dir,
-    )
-    .context("Failed to discover project context")
-    .map_err(RenderAbort::Other)?;
+    let mut project =
+        quarto_core::project::perf_steps::time_step("discovery", runtime_arc.as_ref(), || {
+            ProjectContext::discover_with_output_dir(
+                &project_dir,
+                runtime_arc.as_ref(),
+                quarto_core::project::project_profile::cli_selection(&args.profile),
+                output_dir,
+            )
+        })
+        .context("Failed to discover project context")
+        .map_err(RenderAbort::Other)?;
     echo_active_profiles(&project);
     // Captured before the pipeline mutably borrows `project`; used to
     // restore config-anchored source snippets at print time. Manifests
@@ -1570,6 +1584,8 @@ fn print_render_diagnostics(
     quarto_core::project::orchestrator::print_pass1_stats_if_enabled();
     // bd-3gj56: pass-2 docs / threads_used / wall_ms gauge.
     quarto_core::project::orchestrator::print_pass2_stats_if_enabled();
+    // bd-static-first-page-rgtdljr8: per-step wall time of the head and tail.
+    quarto_core::project::perf_steps::print_step_stats_if_enabled();
     // Plan 6 Phase 5: pass-1 engine-resolution lifted/fell_through gauge.
     quarto_core::project::orchestrator::print_pass1_engine_resolution_stats_if_enabled();
     // bd-fq44dlnm: SCSS cache hits / grass compiles gauge.

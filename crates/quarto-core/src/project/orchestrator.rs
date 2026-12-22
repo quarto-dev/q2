@@ -562,7 +562,10 @@ impl ProjectType for WebsiteProjectType {
         runtime: &dyn quarto_system_runtime::SystemRuntime,
         diagnostics: &mut Vec<DiagnosticMessage>,
     ) -> Result<()> {
-        crate::artifact_flush::flush_project_artifacts(project_artifacts, resolver, runtime)?;
+        use super::perf_steps::time_step;
+        time_step("post_render.flush_artifacts", runtime, || {
+            crate::artifact_flush::flush_project_artifacts(project_artifacts, resolver, runtime)
+        })?;
         // The remaining hooks write to the on-disk output dir,
         // which only exists natively. WASM hub-client renders skip
         // them — see Phase 9 plan §Decision 4.
@@ -572,35 +575,43 @@ impl ProjectType for WebsiteProjectType {
                 copy_favicon, copy_footer_images, copy_navbar_logo, write_alias_redirects,
                 write_robots_txt, write_root_index_redirect, write_sitemap,
             };
-            copy_favicon(project, runtime, diagnostics)?;
-            copy_navbar_logo(project, runtime, diagnostics)?;
-            copy_footer_images(project, runtime, diagnostics)?;
-            write_sitemap(project, index, outputs.paths, runtime)?;
-            write_robots_txt(project, runtime)?;
+            time_step("post_render.site_assets", runtime, || -> Result<()> {
+                copy_favicon(project, runtime, diagnostics)?;
+                copy_navbar_logo(project, runtime, diagnostics)?;
+                copy_footer_images(project, runtime, diagnostics)
+            })?;
+            time_step("post_render.sitemap", runtime, || -> Result<()> {
+                write_sitemap(project, index, outputs.paths, runtime)?;
+                write_robots_txt(project, runtime)
+            })?;
             // `aliases:` redirect stubs
             // (bd-aliases-redirects-missing-sch7cd1g). Unlike its
             // neighbours this hook can *fail* the render: an alias
             // collision is an error, not a warning, because the
             // alternative is a redirect silently pointing at the
             // wrong page. See the `Q-5-23`..`Q-5-26` docs pages.
-            write_alias_redirects(project, index, runtime, diagnostics)?;
+            time_step("post_render.aliases", runtime, || {
+                write_alias_redirects(project, index, runtime, diagnostics)
+            })?;
             // L7 (`bd-qf7r`): replace listing description / image
             // placeholder envelopes with engine-rendered preview
             // content read from sibling outputs. Bracketed feature
             // — see `super::listing::post_render_upgrade` header
             // comment for the discipline this enforces.
-            super::listing::post_render_upgrade::substitute_listing_placeholders(
-                project,
-                outputs.paths,
-                &|source| {
-                    outputs.selected_sources.is_some_and(|selected| {
-                        index.lookup_by_source(source).is_some()
-                            && !selected.contains(&project.dir.join(source))
-                    })
-                },
-                runtime,
-                diagnostics,
-            )?;
+            time_step("post_render.listings", runtime, || {
+                super::listing::post_render_upgrade::substitute_listing_placeholders(
+                    project,
+                    outputs.paths,
+                    &|source| {
+                        outputs.selected_sources.is_some_and(|selected| {
+                            index.lookup_by_source(source).is_some()
+                                && !selected.contains(&project.dir.join(source))
+                        })
+                    },
+                    runtime,
+                    diagnostics,
+                )
+            })?;
             // L9 (`bd-o90m`): finalize staged RSS feeds. Walks
             // `project.output_dir` for `*.feed-{full|partial|metadata}-staged`
             // files emitted by `ListingFeedStageTransform`,
@@ -611,11 +622,15 @@ impl ProjectType for WebsiteProjectType {
             // *after* L7 so any host-page HTML that L7 rewrote
             // is finalized before the L9 reader extractors read
             // sibling content.
-            super::listing::feed::complete_staged_feeds(project, runtime, diagnostics)?;
+            time_step("post_render.feeds", runtime, || {
+                super::listing::feed::complete_staged_feeds(project, runtime, diagnostics)
+            })?;
             // Root `index.html` redirect when no page rendered there
             // (GH #1509). Last, as in Q1's `websitePostRender`, which
             // calls `ensureIndexPage` after everything else.
-            write_root_index_redirect(project, index, outputs.paths, runtime)?;
+            time_step("post_render.index_redirect", runtime, || {
+                write_root_index_redirect(project, index, outputs.paths, runtime)
+            })?;
         }
         // Suppress unused-warnings on WASM where the cfg block above
         // is empty. The signature is fixed by the trait, and these
@@ -645,26 +660,32 @@ impl ProjectType for WebsiteProjectType {
     ) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            super::llms_post_render::write_llms_artifacts(
-                project,
-                index,
-                project_artifacts,
-                runtime,
-                diagnostics,
-            )?;
+            use super::perf_steps::time_step;
+            time_step("post_resources.llms", runtime, || {
+                super::llms_post_render::write_llms_artifacts(
+                    project,
+                    index,
+                    project_artifacts,
+                    runtime,
+                    diagnostics,
+                )
+            })?;
             // Website search (bd-eip0naf4): Pagefind bundle under
             // `<lib_dir>/quarto-search/`, its manifest, and (when
             // wanted) the Quarto 1-shaped `search.json`, from the captures
             // `SearchCaptureStage` deposited. Same late slot as llms:
             // every page has rendered and every resource has landed.
-            super::search::writer::write_search_index(
-                project,
-                index,
-                project_artifacts,
-                &self.lib_dir(),
-                runtime,
-                diagnostics,
-            )?;
+            let lib_dir = self.lib_dir();
+            time_step("post_resources.search", runtime, || {
+                super::search::writer::write_search_index(
+                    project,
+                    index,
+                    project_artifacts,
+                    &lib_dir,
+                    runtime,
+                    diagnostics,
+                )
+            })?;
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -2577,10 +2598,12 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // Map hook errors through so the caller sees exactly which
         // hook failed. The plan specifies hook failures abort the
         // project render entirely (unlike per-file failures).
+        let step = super::perf_steps::StepClock::start("pre_render", self.runtime.as_ref());
         self.project_type
             .pre_render(self.project, &index, self.runtime.as_ref())
             .await
             .map_err(|e| QuartoError::other(format!("pre_render failed: {e}")))?;
+        step.stop(self.runtime.as_ref());
 
         // Book multi-file HTML (P4): pre_render populated the book
         // render list; derive the per-chapter seed map from it and hand
@@ -2683,6 +2706,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // dir.
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let step = super::perf_steps::StepClock::start("resources.copy", self.runtime.as_ref());
             let mut resource_diagnostics = Vec::new();
             let mut resolved = crate::project_resources::collect_static_resources_with_diagnostics(
                 self.project,
@@ -2711,6 +2735,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 &self.project.output_dir,
                 self.runtime.as_ref(),
             )?;
+            step.stop(self.runtime.as_ref());
 
             // bd-o8pr Phase 4: emit `.quarto/render-manifest.json`
             // describing the rendered files + every published
@@ -2718,6 +2743,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
             // canonical input to `quarto publish`; the existing
             // dir-walk path remains as a fallback when no manifest
             // is present.
+            let step = super::perf_steps::StepClock::start("manifest", self.runtime.as_ref());
             let rendered_files: Vec<String> = output_paths
                 .iter()
                 .map(|p| {
@@ -2737,6 +2763,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 &manifest,
                 self.runtime.as_ref(),
             )?;
+            step.stop(self.runtime.as_ref());
 
             // Post-resources hook: writes that must see the complete
             // output dir (rendered pages + artifacts + resource
@@ -2947,6 +2974,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // wasm32-unknown-unknown). Native uses `Instant`; WASM uses
         // `performance.now()`.
         let start_nanos = self.runtime.monotonic_now_nanos();
+        let step = super::perf_steps::StepClock::start("pass1", self.runtime.as_ref());
         // bd-3y7ul: WASM can't use `pollster::block_on` (no condvar), so it
         // routes through `pass_one_dispatch_async` and `.await`s each
         // per-doc future. Native keeps the sync `pass_one_dispatch` for
@@ -2972,6 +3000,7 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 .saturating_sub(start_nanos),
             std::sync::atomic::Ordering::Relaxed,
         );
+        step.stop(self.runtime.as_ref());
         outcome
     }
 
@@ -3104,7 +3133,9 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
         // across rayon workers (bd-3gj56); the WASM hub-client and the
         // default trait impl run it serially. Either way, outputs come
         // back in `docs` (= `project.files`) order.
-        self.renderer
+        let step = super::perf_steps::StepClock::start("pass2", self.runtime.as_ref());
+        let result = self
+            .renderer
             .render_batch(
                 &docs,
                 &self.format,
@@ -3116,7 +3147,9 @@ impl<'a, R: Pass2Renderer> ProjectPipeline<'a, R> {
                 workers,
                 self.fail_fast,
             )
-            .await
+            .await;
+        step.stop(self.runtime.as_ref());
+        result
     }
 }
 
