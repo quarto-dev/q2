@@ -2,7 +2,7 @@
 title: 'Warn when a file claim names no processor (`Q-16-10`, #576)'
 date: 2026-12-22
 description: 'Extends `Q-16-10` to engine extensions that claim a file type without naming a processor, so Quarto must start the engine in Pass-1 to convert the file.'
-status: draft
+status: done
 ---
 
 ## Overview
@@ -120,21 +120,64 @@ error" line about unknown processors needs correcting.
   page's diagnostic list, once each
 - [x] Print the warnings at startup
 - [x] Add them to the page list after an engine run or a failed one
-- [ ] File the hub execute strand
+- [x] File the hub execute strand (`bd-dpsyyxoo`)
 
 ### Verification
 
 - [x] `cargo clippy` and `cargo nextest run` for `quarto-core`, `quarto`, and
   `quarto-error-catalog`
-- [ ] Render a fixture project with the built `q2` and read the warning
-- [ ] Run live `q2 preview` and read the warning in the terminal and the browser
+- [x] Render a fixture project with the built `q2` and read the warning
+- [x] Run live `q2 preview` and read the warning in the terminal and the browser
 - [x] `cargo clippy` and `cargo nextest run` for `quarto-preview`
-- [ ] Render the changed docs page and this plan with `--strict`
+- [x] Render the changed docs page and this plan with `--strict`
 
 ### After the PR is up
 
 - [ ] Update the [follow-up comment](#follow-up-comment-for-576) and post it on
   #576, after approval
+
+## Verification record
+
+Run on 2026-12-23 with the `q2` built from this branch.
+
+Gates: `cargo nextest run` passed 11,006 tests for `quarto-core`, `quarto`, and
+`quarto-error-catalog`, and 1,596 tests for `quarto-preview` and `quarto` after
+the preview change. `cargo clippy -- -D warnings`, `cargo fmt --check`, and
+`cargo xtask lint` were clean. The new tests don't assert on paths, and no
+platform-specific code changed, so there was no Windows cross-check.
+
+The fixture is a default project with a copy of `echo-engine`, built with
+`q2 call build-ts-extension`, and an `index.qmd` with one `{echo}` cell.
+`q2 render index.qmd` printed:
+
+```text
+Warning [Q-16-10]: engine extension `echo-engine` claims files without a processor
+so Quarto must start it as a subprocess to convert each file it claims.
+✖ no `processor:` on `claims-files` in .../_extensions/echo-engine/_extension.yml: `.echo`
+ℹ name a built-in processor (`percent`, `spin`, or `ipynb`) on each entry. If none fits, consider contributing one to Quarto.
+
+Rendered 1 of 1 files to ... — 1 warning
+```
+
+With `--strict`, the same render failed with `1 error`. With a `percent`
+processor on the entry, `q2 render index.qmd --strict` passed with no warning.
+
+`q2 preview . --no-browser --port 4976` printed the same warning once at startup.
+`GET /api/preview/diagnostics?page=index.qmd` returned one `Q-16-10`, and still
+one after `POST /api/preview/re-execute`. In a headless Chromium (Playwright), the
+page showed `ECHO_EXECUTED`, and its warning panel showed:
+
+```text
+SERVER-SIDE DIAGNOSTICS
+[Q-16-10] engine extension `echo-engine` claims files without a processor - so Quarto must start it as a subprocess to convert each file it claims.
+```
+
+The panel shows only the title and the problem of a server-side diagnostic, so
+the manifest path and the hint appear only in the terminal.
+
+`q2 render --strict` on the two changed docs pages wrote both with no warning from
+either. It ended with errors about llms companions for pages outside the subset
+(`errors/markdown/Q-2-66`, `Q-2-67`).
 
 ## Review findings
 
