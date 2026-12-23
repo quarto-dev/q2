@@ -20,6 +20,7 @@ pub mod live_reexecute;
 pub mod pdfjs_serving;
 pub mod record_gate;
 pub mod record_payload;
+pub mod registry_diagnostics;
 pub mod render_flags;
 pub mod render_routes_support;
 pub mod render_scripts_boot;

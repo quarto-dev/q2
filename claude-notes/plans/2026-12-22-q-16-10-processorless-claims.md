@@ -118,17 +118,17 @@ error" line about unknown processors needs correcting.
 
 - [x] Failing tests: the registry's warnings reach the terminal at startup and the
   page's diagnostic list, once each
-- [ ] Print the warnings at startup
-- [ ] Add them to the page list after an engine run or a failed one
+- [x] Print the warnings at startup
+- [x] Add them to the page list after an engine run or a failed one
 - [ ] File the hub execute strand
 
 ### Verification
 
-- [ ] `cargo clippy` and `cargo nextest run` for `quarto-core`, `quarto`, and
+- [x] `cargo clippy` and `cargo nextest run` for `quarto-core`, `quarto`, and
   `quarto-error-catalog`
 - [ ] Render a fixture project with the built `q2` and read the warning
 - [ ] Run live `q2 preview` and read the warning in the terminal and the browser
-- [ ] `cargo clippy` and `cargo nextest run` for `quarto-preview`
+- [x] `cargo clippy` and `cargo nextest run` for `quarto-preview`
 - [ ] Render the changed docs page and this plan with `--strict`
 
 ### After the PR is up

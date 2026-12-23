@@ -179,6 +179,37 @@ async fn record_one(
     let project = ProjectContext::discover(abs_path, runtime.as_ref())
         .map_err(|e| RecordError::DiscoverFailed(format!("{}", e)))?;
 
+    let mut tries_engines = false;
+    let result = record_in_project(
+        &project,
+        abs_path,
+        rel_path,
+        ctx,
+        runtime,
+        engine_registry.clone(),
+        cfg,
+        &mut tries_engines,
+    )
+    .await;
+    if tries_engines || result.is_err() {
+        diagnostics::report_registry_diagnostics(rel_path, &project, engine_registry.as_deref());
+    }
+    result
+}
+
+/// The body of [`record_one`], once the project is known. Sets `tries_engines`
+/// when the document has code that the sources may run an engine on.
+#[allow(clippy::too_many_arguments)]
+async fn record_in_project(
+    project: &ProjectContext,
+    abs_path: &std::path::Path,
+    rel_path: &str,
+    ctx: &Arc<HubContext>,
+    runtime: &Arc<dyn SystemRuntime>,
+    engine_registry: Option<Arc<EngineRegistry>>,
+    cfg: &ReExecuteConfig,
+    tries_engines: &mut bool,
+) -> Result<bool, RecordError> {
     // RIU-2: walk the ordered record sources (cache, the `.quarto` copy, the engine) and publish
     // whichever supplies first. The pre-engine pipeline runs once, here; the cache key and the
     // staleness check both derive from its result.
@@ -207,7 +238,7 @@ async fn record_one(
     });
     let inputs = compute_source_inputs_with(
         abs_path,
-        &project,
+        project,
         runtime.clone(),
         SourceInputsOptions {
             ownership: wants_import,
@@ -220,9 +251,14 @@ async fn record_one(
     // The inputs above are overlay-free (they are what staleness recomputes); the engine runs
     // under the session's `-M` overlay, and `PreviewLookup::run_engine` makes the run describe
     // the source again.
+    *tries_engines = cfg.policy != EnginePolicy::Off
+        && !inputs.sugared_blocks.is_empty()
+        && sources
+            .iter()
+            .any(|s| matches!(s, quarto_core::record::RecordSource::Engine));
     let lookup = crate::record_lookup::PreviewLookup {
         abs_path,
-        project: &project,
+        project,
         runtime: crate::render_flags::runtime_with_overlay(),
         registry: engine_registry,
         cache_dir: &cfg.cache_dir,
@@ -578,12 +614,7 @@ fn report_engines_without_record(rel_path: &str, run: &CaptureRun, without: &[St
     let Some(sink) = diagnostics::current_sink() else {
         return;
     };
-    let mut kept = sink.get_for_page(rel_path);
-    let before = kept.len();
-    kept.retain(|d| d.code.as_deref() != Some(CODE));
-    if kept.len() != before {
-        sink.replace_page(rel_path, kept);
-    }
+    sink.remove_code(rel_path, CODE);
     if without.is_empty() {
         return;
     }
