@@ -7,13 +7,16 @@ _quarto:
       ensureHtmlElements:
         -
           - "div.cell > div.code-copy-outer-scaffold pre"
-          - "div.cell > div#fig-plot figure div.cell-output-display"
-          - "div.cell > div#tbl-x figure table"
-          - "div#fig-plot figcaption"
-          - "div#tbl-x figcaption"
+          # Selected by id alone: hub-client's E2E suite runs this file against
+          # the preview DOM, which has `<figure id="fig-plot">` and a plain
+          # `<div id="tbl-x">` where the HTML writer nests a figure in a div.
+          - "div.cell > #fig-plot div.cell-output-display"
+          - "div.cell > #tbl-x div.cell-output-display table"
+          - "#fig-plot figcaption"
         -
-          - "figure pre"
-          - "div#fig-plot.cell"
+          - "#fig-plot pre"
+          - "#tbl-x pre"
+          - "#fig-plot.cell"
       ensureFileRegexMatches:
         - ["Figure.1: The figure caption", "Table.1: The table caption"]
         - ["Table.2:"]

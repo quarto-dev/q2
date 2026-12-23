@@ -31,6 +31,12 @@ Not split, on purpose:
   the figure there. The wrapper Div made from `label:` has no `attr_source`,
   which is how the two are told apart.
 
+One consequence in Typst: a labelled cell inside `::: {.column-margin}` is now a
+`#figure` in a `#note`, no longer a `#notefigure`, because the vendored
+`columns.lua` only looks for a float among the margin Div's direct children. The
+note starts at its anchor line; `#notefigure` ended there and could run off the
+top of the page. From reading the filters, Quarto 1 nests the two the same way.
+
 ## Work items
 
 - [x] Unit tests for the split and for the cells left whole
@@ -38,3 +44,6 @@ Not split, on purpose:
 - [x] Dashboard: accept a float inside the cell (`wrap_floats_as_outputs`)
 - [x] Smoke test over HTML and Typst (`float-cap-attr/cell-code-outside-float.qmd`)
 - [x] Render the issue's documents with knitr
+- [x] CI repair: preview-neutral selectors in the smoke test; `warning: false` in
+  `margin-table-great-tables-shift.qmd`, whose new upstream `FutureWarning` made
+  the two margin notes too tall for the page

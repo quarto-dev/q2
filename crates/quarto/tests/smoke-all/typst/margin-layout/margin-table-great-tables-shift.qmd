@@ -38,6 +38,7 @@ Line 1 with a fixed table:
 ```{python}
 #| classes: plain
 #| echo: false
+#| warning: false
 #| label: tbl-fixed
 #| tbl-cap: "Fixed Position"
 
@@ -59,6 +60,7 @@ Line 2 with an avoid table:
 ```{python}
 #| classes: plain
 #| echo: false
+#| warning: false
 #| label: tbl-avoid
 #| tbl-cap: "Avoid Overlap"
 
