@@ -472,3 +472,63 @@ fn revealjs_links_user_css() {
     let html = read(&result.output_path);
     assert_links_css(&html, "custom.css", "revealjs deck");
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// Revealjs: HTML dependencies are linked (GH #1703)
+// ═══════════════════════════════════════════════════════════════════
+
+/// A filter's `quarto.doc.add_html_dependency` files are linked in a
+/// deck's `<head>`, as in `format: html`: the stylesheet before the
+/// deck's own (theme included), the script with its attributes.
+#[test]
+fn revealjs_links_html_dependencies() {
+    let temp = TempDir::new().unwrap();
+    let qmd_path = temp.path().join("talk.qmd");
+    write(
+        &qmd_path,
+        "---\ntitle: Talk\nformat: revealjs\nfilters:\n  - dep.lua\n---\n\n## One\n\nSlide.\n",
+    );
+    write(&temp.path().join("dep.js"), "window.__dep = true;\n");
+    write(&temp.path().join("dep.css"), "body { --dep: 1; }\n");
+    write(
+        &temp.path().join("dep.lua"),
+        r#"function Pandoc(doc)
+  quarto.doc.add_html_dependency({
+    name = "dep",
+    version = "1.0.0",
+    scripts = { { path = "dep.js", attribs = { defer = "" } } },
+    stylesheets = { "dep.css" }
+  })
+  return doc
+end
+"#,
+    );
+
+    let options = RenderToFileOptions {
+        quiet: true,
+        ..Default::default()
+    };
+    let result = render_to_file(&qmd_path, "revealjs", &options, runtime_arc())
+        .expect("revealjs render failed");
+    let html = read(&result.output_path);
+    let (head, body) = html.split_once("</head>").expect("deck has a head");
+
+    let position = |needle: &str| {
+        head.find(needle)
+            .unwrap_or_else(|| panic!("{needle} not found in <head>:\n{head}"))
+    };
+    let css = position(r#"<link rel="stylesheet" href="talk_files/libs/dep/1.0.0/dep.css"#);
+    let theme = position("talk_files/revealjs/theme-");
+    assert!(
+        css < theme,
+        "the dependency's stylesheet must precede the deck theme:\n{head}"
+    );
+    let js = position(r#"<script src="talk_files/libs/dep/1.0.0/dep.js"#);
+    let script_tag = head[js..].lines().next().unwrap();
+    assert!(script_tag.contains(r#" defer="""#), "got: {script_tag}");
+
+    assert_eq!(html.matches("dep.css").count(), 1, "linked once");
+    assert_eq!(html.matches("dep.js").count(), 1, "loaded once");
+    // The deck's own scripts stay at the end of the body.
+    assert!(body.contains("talk_files/revealjs/reveal.js"));
+}

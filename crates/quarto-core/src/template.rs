@@ -110,6 +110,18 @@ impl LinkedResource {
         if self.attribs.is_empty() {
             return TemplateValue::String(self.url.clone());
         }
+        let mut map = std::collections::HashMap::new();
+        map.insert(url_key.to_string(), TemplateValue::String(self.url.clone()));
+        map.insert(
+            "attribs".to_string(),
+            TemplateValue::String(self.attribs_html()),
+        );
+        TemplateValue::Map(map)
+    }
+
+    /// The extra attributes as tag text, each with a leading space; empty
+    /// when there are none.
+    pub(crate) fn attribs_html(&self) -> String {
         let mut rendered = String::new();
         for (k, v) in &self.attribs {
             rendered.push(' ');
@@ -118,10 +130,7 @@ impl LinkedResource {
             rendered.push_str(&escape_html_attr(v));
             rendered.push('"');
         }
-        let mut map = std::collections::HashMap::new();
-        map.insert(url_key.to_string(), TemplateValue::String(self.url.clone()));
-        map.insert("attribs".to_string(), TemplateValue::String(rendered));
-        TemplateValue::Map(map)
+        rendered
     }
 }
 

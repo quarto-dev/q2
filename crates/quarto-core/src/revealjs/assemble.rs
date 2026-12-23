@@ -24,6 +24,7 @@ use std::borrow::Cow;
 use quarto_pandoc_types::ConfigValue;
 
 use crate::artifact::{Artifact, ArtifactScope, ArtifactStore};
+use crate::template::LinkedResource;
 
 /// Vendored reveal.js 6 assets (see `resources/revealjs/README.md`).
 const REVEAL_RESET_CSS: &str = quarto_resources::REVEALJS_RESET_CSS;
@@ -391,10 +392,12 @@ fn footer_logo_html(meta: &ConfigValue) -> (String, bool) {
 ///
 /// * `body` — the rendered slide sections (the inner HTML of `.slides`).
 /// * `meta` — merged, format-flattened document metadata.
-/// * `css_urls` — context-resolved `<link>` hrefs for the deck's stylesheets,
-///   already in cascade order (the caller collects them from the
-///   `css:revealjs:*` artifacts via the resource resolver, so they are correct
-///   for single-doc / website / preview).
+/// * `css` — the deck's stylesheets, already in cascade order, with
+///   context-resolved hrefs (the caller collects them from the artifact store
+///   via the resource resolver, so they are correct for single-doc / website /
+///   preview).
+/// * `head_scripts` — scripts loaded in `<head>`: those of the HTML
+///   dependencies registered by filters, shortcodes and engines.
 /// * `js_urls` — context-resolved `<script src>` URLs (reveal.js core, in load
 ///   order; loaded before the per-document `Reveal.initialize`).
 ///
@@ -404,7 +407,8 @@ fn footer_logo_html(meta: &ConfigValue) -> (String, bool) {
 pub fn render_revealjs_document(
     body: &str,
     meta: &ConfigValue,
-    css_urls: &[String],
+    css: &[LinkedResource],
+    head_scripts: &[LinkedResource],
     js_urls: &[String],
 ) -> String {
     // `<title>` is `pagetitle` (plain text; `MetadataNormalizeTransform`
@@ -448,11 +452,28 @@ pub fn render_revealjs_document(
         format!("\n{footer_logo}")
     };
 
-    let links = css_urls
+    let links = css
         .iter()
-        .map(|url| format!(r#"<link rel="stylesheet" href="{}">"#, attr_escape(url)))
+        .map(|sheet| {
+            format!(
+                r#"<link rel="stylesheet" href="{}"{}>"#,
+                attr_escape(&sheet.url),
+                sheet.attribs_html()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
+    // Between the math block and the header includes, as in the HTML template.
+    let head_scripts_block = head_scripts
+        .iter()
+        .map(|script| {
+            format!(
+                "\n<script src=\"{}\"{}></script>",
+                attr_escape(&script.url),
+                script.attribs_html()
+            )
+        })
+        .collect::<String>();
     let scripts = js_urls
         .iter()
         .map(|url| format!(r#"<script src="{}"></script>"#, attr_escape(url)))
@@ -495,7 +516,7 @@ pub fn render_revealjs_document(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>{title}</title>
-{links}{math_block}{header_includes_block}
+{links}{math_block}{head_scripts_block}{header_includes_block}
 </head>
 <body>
 <div class="{reveal_class}">
@@ -515,6 +536,7 @@ Reveal.initialize({config});
         reveal_class = reveal_class,
         links = links,
         math_block = math_block,
+        head_scripts_block = head_scripts_block,
         header_includes_block = header_includes_block,
         body = body,
         footer_logo_block = footer_logo_block,
@@ -674,12 +696,12 @@ mod tests {
 
     /// CSS/JS URLs as the stage + resolver would hand them to the
     /// assembler (already context-resolved, e.g. website `site_libs/…`).
-    fn sample_css() -> Vec<String> {
+    fn sample_css() -> Vec<LinkedResource> {
         vec![
-            "site_libs/revealjs/reset.css".to_string(),
-            "site_libs/revealjs/reveal.css".to_string(),
-            "site_libs/revealjs/theme-white.css".to_string(),
-            "site_libs/revealjs/quarto-reveal.css".to_string(),
+            LinkedResource::plain("site_libs/revealjs/reset.css"),
+            LinkedResource::plain("site_libs/revealjs/reveal.css"),
+            LinkedResource::plain("site_libs/revealjs/theme-white.css"),
+            LinkedResource::plain("site_libs/revealjs/quarto-reveal.css"),
         ]
     }
     fn sample_js() -> Vec<String> {
@@ -720,7 +742,8 @@ mod tests {
     #[test]
     fn includes_header_lands_in_head() {
         let m = meta_with_includes(vec![r#"<meta name="probe" content="x">"#], vec![]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let head_end = html.find("</head>").expect("scaffold has </head>");
         let pos = html
             .find(r#"<meta name="probe" content="x">"#)
@@ -739,7 +762,8 @@ mod tests {
     #[test]
     fn includes_after_body_lands_before_body_close() {
         let m = meta_with_includes(vec![], vec!["<script>window.__probe = 1;</script>"]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let pos = html
             .find("<script>window.__probe = 1;</script>")
             .expect("after-body include must be emitted");
@@ -761,7 +785,8 @@ mod tests {
             vec![r#"<link rel="probe" href="p.css">"#],
             vec!["<script>1</script>"],
         );
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let head_end = html.find("</head>").unwrap();
         assert!(html.find(r#"<link rel="probe" href="p.css">"#).unwrap() < head_end);
         assert!(html.find("<script>1</script>").unwrap() > head_end);
@@ -772,7 +797,8 @@ mod tests {
     #[test]
     fn includes_absent_is_clean() {
         let m = meta(vec![("title", s("T"))]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         assert!(html.contains("<title>T</title>"));
         assert!(!html.contains("\n\n\n"), "no triple blank lines expected");
     }
@@ -981,7 +1007,8 @@ mod tests {
             "footer",
             r#"<div class="footer footer-default">© 2026</div>"#,
         );
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let footer_at = html
             .find(r#"<div class="footer footer-default">"#)
             .expect("footer placed");
@@ -994,7 +1021,8 @@ mod tests {
     #[test]
     fn logo_slot_placed_outside_slides_and_marks_reveal() {
         let m = meta_with_slot("logo", r#"<img class="slide-logo" src="logo.png">"#);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let logo_at = html.find(r#"class="slide-logo""#).expect("logo placed");
         assert!(
             logo_at > slides_close_idx(&html),
@@ -1010,7 +1038,8 @@ mod tests {
     #[test]
     fn no_slots_emits_no_markup_and_no_has_logo() {
         let m = meta(vec![("title", s("T"))]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         assert!(!html.contains("slide-logo"), "no logo markup expected");
         assert!(
             !html.contains("footer-default"),
@@ -1029,6 +1058,7 @@ mod tests {
             "<section><h2>S</h2></section>",
             &m,
             &sample_css(),
+            &[],
             &sample_js(),
         );
         assert!(html.contains("class=\"reveal\""));
@@ -1040,7 +1070,7 @@ mod tests {
     #[test]
     fn title_element_prefers_pagetitle() {
         let m = meta(vec![("title", s("Deck")), ("pagetitle", s("Site – Deck"))]);
-        let html = render_revealjs_document("", &m, &[], &[]);
+        let html = render_revealjs_document("", &m, &[], &[], &[]);
         assert!(html.contains("<title>Site – Deck</title>"), "{html}");
     }
 
@@ -1054,7 +1084,8 @@ mod tests {
     fn math_slot_lands_in_head_after_stylesheets() {
         let probe = "<script>window.MathJax = {};</script>\n<script defer src=\"mj.js\"></script>";
         let m = meta(vec![("title", s("T")), ("math", s(probe))]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         assert_eq!(
             html.matches(probe).count(),
             1,
@@ -1079,7 +1110,8 @@ mod tests {
     fn math_slot_precedes_header_includes() {
         let mut m = meta_with_includes(vec![r#"<meta name="probe" content="x">"#], vec![]);
         m.insert_path(&["math"], s("<script>/*math*/</script>"));
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let math = html
             .find("<script>/*math*/</script>")
             .expect("math slot emitted");
@@ -1093,7 +1125,8 @@ mod tests {
     #[test]
     fn math_slot_absent_adds_nothing() {
         let m = meta(vec![("title", s("T"))]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
         let head = &html[..html.find("</head>").unwrap()];
         assert!(
             head.trim_end().ends_with(
@@ -1109,7 +1142,8 @@ mod tests {
     #[test]
     fn links_assets_instead_of_inlining() {
         let m = meta(vec![("title", s("T"))]);
-        let html = render_revealjs_document("<section></section>", &m, &sample_css(), &sample_js());
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
 
         // Linked, not inlined.
         assert!(

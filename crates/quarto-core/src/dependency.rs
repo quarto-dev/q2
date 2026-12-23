@@ -27,6 +27,20 @@ use quarto_util::to_forward_slashes;
 use crate::artifact::{Artifact, ArtifactScope, ArtifactStore};
 use crate::stage::PandocIncludes;
 
+/// Directory, relative to the scope root, that holds every HTML
+/// dependency's files. Quarto's own assets (theme, Bootstrap, reveal.js, …)
+/// live in sibling directories.
+const DEPENDENCY_DIR: &str = "libs";
+
+/// Whether `artifact` is a file of an HTML dependency, stored by
+/// [`store_html_dependencies`], as opposed to one of Quarto's own assets.
+pub(crate) fn is_html_dependency(artifact: &Artifact) -> bool {
+    artifact
+        .path
+        .as_deref()
+        .is_some_and(|p| p.starts_with(DEPENDENCY_DIR))
+}
+
 /// Store HTML dependencies as artifacts.
 ///
 /// For each dependency, reads its stylesheet, script and resource files via
@@ -370,7 +384,7 @@ pub(crate) fn plan_dependency_files(
                     key_qualifier,
                     output
                 ),
-                rel_path: format!("libs/{}{}/{}", dep.name, path_qualifier, output),
+                rel_path: format!("{DEPENDENCY_DIR}/{}{}/{}", dep.name, path_qualifier, output),
                 attribs: tag_attribs(file, kind),
             }
         })
