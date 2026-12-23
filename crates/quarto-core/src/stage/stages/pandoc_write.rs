@@ -1419,6 +1419,10 @@ impl PandocWriteStage {
             encode_params_blob(&params_blob),
         );
         env.insert("QUARTO_FILTER_DEPENDENCY_FILE".to_string(), rp(&deps_file)?);
+        // `init.lua`'s `quarto.project.directory` (GH #1696).
+        if !ctx.project.is_single_file {
+            env.insert("QUARTO_PROJECT_DIR".to_string(), rp(&project_dir)?);
+        }
         if let Some(epoch) = opts.source_date_epoch {
             env.insert("SOURCE_DATE_EPOCH".to_string(), epoch.to_string());
         }
@@ -1564,7 +1568,9 @@ impl PandocWriteStage {
         };
         let env = request.env.iter().map(|(k, v)| {
             let v = match k.as_str() {
-                "QUARTO_SHARE_PATH" | "QUARTO_FILTER_DEPENDENCY_FILE" => native(v),
+                "QUARTO_SHARE_PATH" | "QUARTO_FILTER_DEPENDENCY_FILE" | "QUARTO_PROJECT_DIR" => {
+                    native(v)
+                }
                 _ => v.clone(),
             };
             (k.clone(), v)

@@ -270,7 +270,11 @@ fn insert_quarto_filters(blob: &mut Map<String, Value>) {
     blob.insert("quarto-filters".to_string(), json!({ "entryPoints": [] }));
 }
 
-/// `crossref-index-file`, present only for a real (non-single-file) project.
+/// `crossref-index-file` and `project-output-dir`, present only for a real
+/// (non-single-file) project. `init.lua` joins the latter onto
+/// `QUARTO_PROJECT_DIR` to get `quarto.project.output_directory`; being
+/// absolute, it replaces the project directory in that join.
+///
 /// Mirrors `filters.ts:663`'s unconditional dereference of
 /// `options.project.isSingleFile` — Q2's [`ProjectContext::is_single_file`]
 /// already models the same synthetic-project value Q1's TS side requires,
@@ -281,6 +285,10 @@ fn insert_project_keys(blob: &mut Map<String, Value>, project: &ProjectContext) 
         blob.insert(
             "crossref-index-file".to_string(),
             json!(index_file.to_string_lossy()),
+        );
+        blob.insert(
+            "project-output-dir".to_string(),
+            json!(project.output_dir.to_string_lossy()),
         );
     }
 }
@@ -601,6 +609,24 @@ mod tests {
                 .unwrap()
                 .contains_key("crossref-index-file")
         );
+    }
+
+    /// GH #1696: `init.lua` joins `project-output-dir` onto the project
+    /// directory to get `quarto.project.output_directory`.
+    #[test]
+    fn test_project_output_dir_only_for_a_project() {
+        let format = Format::docx();
+        let registry = RefTypeRegistry::builtin();
+        let language = fixture_language();
+
+        let mut multi = fixture_project(false);
+        multi.output_dir = PathBuf::from("/project/_book");
+        let blob = fixture_builder(&format, &multi, &registry, &language).build();
+        assert_eq!(blob["project-output-dir"], "/project/_book");
+
+        let single = fixture_project(true);
+        let blob = fixture_builder(&format, &single, &registry, &language).build();
+        assert!(blob.get("project-output-dir").is_none());
     }
 
     /// T4.3: `quarto-filters.entryPoints` is an empty JSON array
