@@ -1,0 +1,85 @@
+# Staleness alarm for the Quarto 1 resources q2 vendors (quarto-pandoc-resources
+# plan 02b). Warns when quarto-cli's `main` has more than 10 commits, touching
+# the vendored paths, since the recorded commit. A warning opens or updates one
+# issue labeled `pandoc-resources-lag`; it does not fail the run. The logic is
+# `cargo xtask pandoc-resources-lag`.
+#
+# Non-gating: it is outside the "keep `cargo xtask verify` and CI in sync" rule.
+
+name: Pandoc resources pull check
+
+on:
+  schedule:
+    # After the 09:30 UTC test-suite run.
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pandoc-resources-pull-check
+  cancel-in-progress: false
+
+env:
+  # The quarto-cli commit the lag is counted from: tag v1.12.4, the baseline of
+  # quarto-pandoc-resources. It can be newer than the copy vendored here.
+  Q1_RECORDED_COMMIT: "4550edb47a9e666dfdb4cfa4e19ce96706a04899"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Measure the lag
+    if: github.repository == 'quarto-dev/q2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      warn: ${{ steps.lag.outputs.warn }}
+      report: ${{ steps.lag.outputs.report }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+          shared-key: "pandoc-resources-pull-check"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Measure the lag behind quarto-cli
+        id: lag
+        run: cargo xtask pandoc-resources-lag check --recorded "$Q1_RECORDED_COMMIT"
+
+  # A separate job, so that only it can write issues.
+  file-issue:
+    name: File the warning
+    needs: check
+    if: needs.check.outputs.warn == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+          shared-key: "pandoc-resources-pull-check"
+          save-if: false
+      # Built before the step that holds the token, so no build script sees it.
+      - name: Build xtask
+        run: cargo build --package xtask
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.check.outputs.report }}
+        run: |
+          printf '%s' "$REPORT" > "$RUNNER_TEMP/lag-report.json"
+          ./target/debug/xtask pandoc-resources-lag file --report "$RUNNER_TEMP/lag-report.json"

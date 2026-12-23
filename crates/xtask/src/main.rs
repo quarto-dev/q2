@@ -54,6 +54,7 @@ mod gen_math_spec;
 mod lint;
 mod node_version;
 mod pandoc_check;
+mod pandoc_resources_lag;
 mod pull_extension_subtree;
 mod render_corpus_diff;
 mod seed_target;
@@ -110,6 +111,13 @@ enum CaptureImportAction {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Warn when the vendored Quarto 1 resources are too far behind
+    /// quarto-cli's `main` (the scheduled staleness alarm).
+    PandocResourcesLag {
+        #[command(subcommand)]
+        action: pandoc_resources_lag::Action,
+    },
+
     /// Regenerate crates/quarto-math/spec/commands.json from mitex's spec
     /// dump plus spec/overrides.json (or verify it is current with --check).
     GenMathSpec {
@@ -772,6 +780,7 @@ fn main() -> Result<()> {
             verify::run(&config)
         }
         Command::PandocCheck {} => pandoc_check::run(),
+        Command::PandocResourcesLag { action } => pandoc_resources_lag::run(action),
         Command::CapturePandocGoldens {} => capture_pandoc_goldens::run(),
         Command::CaptureDashboardGoldens { quarto, only } => {
             capture_dashboard_goldens::run(&capture_dashboard_goldens::Options { quarto, only })
