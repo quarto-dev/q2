@@ -1,0 +1,104 @@
+---
+title: 'Warn when a file claim names no processor (`Q-16-10`, #576)'
+date: 2026-12-22
+description: 'Extends `Q-16-10` to engine extensions that claim a file type without naming a processor, so Quarto must start the engine in Pass-1 to convert the file.'
+status: draft
+---
+
+## Overview
+
+[Issue #576](https://github.com/quarto-dev/q2/issues/576) asked that execution
+engines never start in Pass-1. The expectation is now narrower: a TypeScript
+engine can still start in Pass-1, but Quarto always warns, and a static
+declaration usually avoids it.
+
+An extension that declares `claims-files` without `processor:` is the silent
+case. It tells Quarto which files it owns, but not how to convert them, so Quarto
+starts the engine to call `markdownForFile`. No diagnostic says so when all four
+static-claim keys are present. This plan adds a variant of `Q-16-10` that asks
+the author to upgrade.
+
+## Design
+
+- The check lives in `engine_contribution_static_claims_warning`
+  (`crates/quarto-core/src/extension/types.rs`).
+- It fires when any `claims-files` entry has no `processor:`, and names those
+  extensions. `claims-files: []` doesn't warn.
+- An extension with missing keys and processor-less claims gets one warning that
+  reports both.
+- Like the existing warning, it isn't gated on the project containing a matching
+  file.
+- The hint names the built-in processors (`percent`, `spin`, `ipynb`). If none
+  fits, it asks the author to consider contributing one to Quarto.
+
+Accepted consequence: an engine with a custom format warns on every render, and
+fails `q2 render --strict`, until Quarto has a processor for that format.
+
+## Checklist
+
+### Tests first
+
+- [ ] Unit tests for the warning matrix: processor-less claim, mixed claims,
+  every claim with a processor, empty `claims-files`, missing keys combined with
+  a processor-less claim
+- [ ] CLI test in `crates/quarto/tests/integration/engine_diagnostics_cli.rs`:
+  the warning appears for a fully declared extension with no processor
+- [ ] Run both and confirm that they fail
+
+### Implementation
+
+- [ ] Extend the check and word the variant
+- [ ] Update tests and fixtures that the new warning reaches (`echo-engine`
+  declares a processor-less claim)
+- [ ] Update the `Q-16-10` entry in `error_catalog.json`
+- [ ] Update `docs/errors/extension/Q-16-10.qmd`: add the variant, show
+  `processor:` in the example, and invite processor contributions
+
+### Verification
+
+- [ ] `cargo clippy` and `cargo nextest run` for `quarto-core`, `quarto`, and
+  `quarto-error-catalog`
+- [ ] Render a fixture project with the built `q2` and read the warning
+- [ ] Render the changed docs page and this plan with `--strict`
+
+### After the PR is up
+
+- [ ] Update the [follow-up comment](#follow-up-comment-for-576) and post it on
+  #576, after approval
+
+## Decision: engines without static claims
+
+An engine with no `claims-files` is also asked about files it doesn't own, so it
+starts in Pass-1 for another engine's script. Its behavior stays as it is:
+`Q-16-10` already warns about it.
+
+## Follow-up comment for #576
+
+Once the PR is up, update this draft to match what the PR does, and then post it
+on the issue. The last paragraph describes the change as planned, so it needs
+rewording at that point.
+
+````markdown
+**Updated expectation: a TypeScript engine can run in Pass-1, but Quarto warns about it**
+
+This issue asks that no TypeScript engine start in Pass-1. We're relaxing that goal. An engine that works through its Quarto 1 methods keeps working, even though it has to start a subprocess to answer in Pass-1. Quarto warns about that cost with `Q-16-10`, and you can usually remove it by configuring your extension statically.
+
+To avoid the Pass-1 startup, declare all of the following in `_extension.yml`: `name`, `claims`, `file-extensions`, and `claims-files`. If your engine claims a file type, also name the processor that converts it:
+
+```yaml
+claims-files:
+  - extension: .jl
+    processor: { name: percent, language: julia }
+```
+
+With a processor, Quarto converts the file natively and doesn't start your engine. The built-in processors are `percent`, `spin`, and `ipynb`. If none of them suits your format, consider contributing one. Until then, your engine still runs, and the warning remains. Because it's a warning, `q2 render --strict` fails while it remains.
+
+The planned change extends `Q-16-10` to cover a `claims-files` entry that has no `processor:`, so that Quarto warns in every case. Today it warns only when one of the four keys is missing.
+````
+
+## Reproduction
+
+In a website project that renders `*.qmd` and `*.echo`, with `echo` declaring all
+four keys and no processor, `q2 render index.qmd` started `node` and called
+`markdownForFile` for `other.echo` (`q2 2.0.55-nightly.20261221`). No `Q-16-10`
+appeared.
