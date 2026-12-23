@@ -1,0 +1,13 @@
+---
+title: Lua FORMAT in an extension Typst format
+format: fmt-lua-typst
+_quarto:
+  tests:
+    fmt-lua-typst:
+      noErrors: true
+      ensureTypstFileRegexMatches:
+        - ["FORMAT-IS-TYPST"]
+        - ["FORMAT-IS-fmt-lua-typst", "FORMAT-PLACEHOLDER"]
+---
+
+FORMAT-PLACEHOLDER
