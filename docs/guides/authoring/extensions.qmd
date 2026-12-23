@@ -57,6 +57,8 @@ It prints what it will do (`[Install]`, `[Update] 1.0.0 -> 1.1.0`, `[Revert]`, o
 - **It protects your local changes.** If you edited an installed extension's files, `q2 add` refuses to replace them and lists what changed. Pass `--force` to replace them anyway. Files the operating system creates in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) don't count as changes, and `q2 add` doesn't install them from a source. `--force` also reinstalls an extension that reports `[No Change]`. Extensions installed by Quarto 1 or copied by hand have no record, so their changes can't be detected. `q2 add` updates them and prints a note.
 - **`[No Change]` writes nothing.**
 
+To bundle an extension inside a format extension, add `--embed <outer-extension>`: `q2 add acme/fancy-text --embed lexdoc` installs it under `_extensions/lexdoc/_extensions/`. See [Extension embedding](format-extensions.qmd#extension-embedding).
+
 Other options: `--dry-run` shows the table without writing, and `--json` prints a machine-readable result.
 
 A dry run of a remote source still downloads it to build the table, so it needs the same trust as a real install. In a terminal, `q2 add --dry-run` asks the trust question before it downloads. Without a terminal, pass `--trust` with `--dry-run`, for example `q2 add quarto-ext/fontawesome --dry-run --trust --no-prompt`. `--force` cannot be combined with `--dry-run`, because a dry run never overwrites anything.
@@ -124,7 +126,7 @@ A path that does not name a bundled file keeps its `_quarto.yml` meaning: it is 
 
 In the merged configuration (`q2 get-config`), a bundled site asset such as `website.favicon` or `website.navbar.logo` appears in site-root form, `/_extensions/acme/fancy-docs/assets/logo.svg`; bundled files under `format:` appear as project-root-relative `!path` values.
 
-The same resolution applies to format contributions (`contributes: formats:`): a format extension can bundle theme SCSS, CSS, or header includes next to its manifest and reference them by bare name. A `theme:` entry that names a `.scss`/`.css` file Quarto cannot find — bundled or otherwise — fails the render with [Q-14-4](../../errors/theme/Q-14-4.qmd).
+The same resolution applies to format contributions (`contributes: formats:`): a format extension can bundle theme SCSS, CSS, or header includes next to its manifest and reference them by bare name. See [Custom formats](format-extensions.qmd) for writing and using them. A `theme:` entry that names a `.scss`/`.css` file Quarto cannot find — bundled or otherwise — fails the render with [Q-14-4](../../errors/theme/Q-14-4.qmd).
 
 ### Errors you might see
 
