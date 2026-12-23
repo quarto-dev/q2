@@ -157,6 +157,80 @@ fn preview_prints_shutdown_message_on_ctrl_c() {
     );
 }
 
+/// Live preview prints the engine registry's warnings at startup, in project
+/// and in single-file mode (GH #576). The bundle is a stub and the document has
+/// no code, so nothing needs Node.
+#[test]
+fn preview_prints_engine_registry_warnings_at_startup() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    let ext = temp.path().join("_extensions/echo");
+    std::fs::create_dir_all(&ext).unwrap();
+    std::fs::write(
+        ext.join("_extension.yml"),
+        "title: Echo\nauthor: Test\nversion: 0.1.0\ncontributes:\n  engines:\n    \
+         - path: echo.js\n      name: echo\n      claims:\n        echo: true\n      \
+         file-extensions: [\".echo\"]\n      claims-files:\n        - .echo\n",
+    )
+    .unwrap();
+    std::fs::write(ext.join("echo.js"), "// stub\n").unwrap();
+    std::fs::write(
+        temp.path().join("index.qmd"),
+        "---\ntitle: T\n---\n\nHello.\n",
+    )
+    .unwrap();
+
+    let startup_stderr = |target: &str| -> String {
+        let mut child = Command::new(Q2_BIN)
+            .args(["preview", target, "--no-browser"])
+            .current_dir(temp.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn q2 preview");
+        let stderr = BufReader::new(child.stderr.take().expect("stderr piped"));
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stderr.lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut seen = String::new();
+        while !seen.contains("Q-16-10") {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(line) => {
+                    seen.push_str(&line);
+                    seen.push('\n');
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        seen
+    };
+
+    // Single-file mode first, before `_quarto.yml` exists.
+    let single = startup_stderr("index.qmd");
+    assert!(single.contains("Q-16-10"), "single file; stderr:\n{single}");
+
+    std::fs::write(
+        temp.path().join("_quarto.yml"),
+        "project:\n  type: default\n",
+    )
+    .unwrap();
+    let project = startup_stderr(".");
+    assert!(project.contains("Q-16-10"), "project; stderr:\n{project}");
+}
+
 // ──────────────────────────────────────────────────────────────────
 // `--static` mode (bd-sl79jjiq, plan
 // `claude-notes/plans/2026-09-22-q2-preview-static.md` Phase 0).

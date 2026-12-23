@@ -383,11 +383,12 @@ async fn perform_re_execute(
         .map(|p| p.to_path_buf())
         .ok_or_else(|| "no project root (standalone mode?)".to_string())?;
     let abs_path = project_root.join(rel_path);
+    let page = rel_path.to_string();
 
     // The blocking closure holds no `ctx`: nothing on the pool keeps the repo alive.
     let cfg_for_engine = cfg.clone();
     let run = tokio::task::spawn_blocking(move || {
-        pollster::block_on(run_engine_stage(abs_path, registry, &cfg_for_engine))
+        pollster::block_on(run_engine_stage(abs_path, &page, registry, &cfg_for_engine))
     })
     .await
     .map_err(|e| format!("re-execute worker failed: {e}"))??;
@@ -414,6 +415,7 @@ async fn perform_re_execute(
 /// cached run), and store the run in the cache. Touches no hub state.
 async fn run_engine_stage(
     abs_path: std::path::PathBuf,
+    rel_path: &str,
     registry: Option<Arc<EngineRegistry>>,
     cfg: &ReExecuteConfig,
 ) -> Result<CaptureRun, String> {
@@ -425,8 +427,30 @@ async fn run_engine_stage(
     let project = ProjectContext::discover(&abs_path, runtime.as_ref())
         .map_err(|e| format!("project discovery failed: {e}"))?;
 
-    let sources = cfg.document_sources(&abs_path, None)?.sources;
-    let source = compute_source_inputs(&abs_path, &project, runtime.clone())
+    let result = run_in_project(
+        &project,
+        &abs_path,
+        runtime,
+        engine_runtime,
+        registry.clone(),
+        cfg,
+    )
+    .await;
+    diagnostics::report_registry_diagnostics(rel_path, &project, registry.as_deref());
+    result
+}
+
+/// The body of [`run_engine_stage`], once the project is known.
+async fn run_in_project(
+    project: &ProjectContext,
+    abs_path: &std::path::Path,
+    runtime: Arc<dyn SystemRuntime>,
+    engine_runtime: Arc<dyn SystemRuntime>,
+    registry: Option<Arc<EngineRegistry>>,
+    cfg: &ReExecuteConfig,
+) -> Result<CaptureRun, String> {
+    let sources = cfg.document_sources(abs_path, None)?.sources;
+    let source = compute_source_inputs(abs_path, project, runtime.clone())
         .await
         .map_err(|e| format!("engine pipeline failed: {e}"))?;
     let key = session_cache_key(&source.input_qmd);
@@ -442,7 +466,7 @@ async fn run_engine_stage(
     let run = match cached {
         Some(run) => run,
         None => {
-            let run = record_capture_run(&abs_path, &project, engine_runtime, registry)
+            let run = record_capture_run(abs_path, project, engine_runtime, registry)
                 .await
                 .map_err(|e| format!("engine pipeline failed: {e}"))?;
             let run = overlay_free(run, &source)?;
