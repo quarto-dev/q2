@@ -266,6 +266,10 @@ jobs:
       # target-independent; signed and published by the release job like
       # every other asset. Tar the real directory, never the symlink
       # (same rule as the web-payloads artifact staging below).
+      #
+      # Write the asset outside the checkout: an untracked file here makes
+      # `Stage docs embed` below record the docs as built from a dirty
+      # tree (GH #1687).
       - name: Package hub-client WASM pkg (satellite editor builds)
         shell: bash
         run: |
@@ -278,7 +282,11 @@ jobs:
           # rather than in a satellite's vite build.
           node --check --input-type=module < "$PKG/wasm_quarto_hub_client.js"
           ASSET="quarto-hub-client-wasm-${{ inputs.version }}.tar.gz"
-          tar -czf "$ASSET" "$PKG"
+          OUT="$RUNNER_TEMP/hub-client-wasm-pkg"
+          mkdir -p "$OUT"
+          tar -czf "$OUT/$ASSET" "$PKG"
+          # From $OUT, so the .sha256 line names the bare file.
+          cd "$OUT"
           sha256sum "$ASSET" > "$ASSET.sha256"
           sha256sum -c "$ASSET.sha256"
           tar -tzf "$ASSET"
@@ -287,8 +295,8 @@ jobs:
         with:
           name: hub-client-wasm-pkg
           path: |
-            quarto-hub-client-wasm-${{ inputs.version }}.tar.gz
-            quarto-hub-client-wasm-${{ inputs.version }}.tar.gz.sha256
+            ${{ runner.temp }}/hub-client-wasm-pkg/quarto-hub-client-wasm-${{ inputs.version }}.tar.gz
+            ${{ runner.temp }}/hub-client-wasm-pkg/quarto-hub-client-wasm-${{ inputs.version }}.tar.gz.sha256
           retention-days: 7
           if-no-files-found: error
 
