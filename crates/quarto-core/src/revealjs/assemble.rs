@@ -493,7 +493,7 @@ pub fn render_revealjs_document(
 <html lang="{lang}"{dir_attr}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
 {links}{math_block}{header_includes_block}
 </head>
@@ -1035,6 +1035,21 @@ mod tests {
         assert!(html.contains("class=\"slides\""));
         assert!(html.contains("Reveal.initialize"));
         assert!(html.contains("<title>My Talk</title>"));
+    }
+
+    /// Viewport zoom limits (`maximum-scale`, `user-scalable=no`) stop readers
+    /// from pinch-zooming a slide in browsers that honor them (#1695).
+    #[test]
+    fn viewport_leaves_pinch_zoom_enabled() {
+        let html = render_revealjs_document("", &meta(vec![]), &[], &[]);
+        let viewports: Vec<&str> = html
+            .lines()
+            .filter(|l| l.contains("name=\"viewport\""))
+            .collect();
+        assert_eq!(
+            viewports,
+            [r#"<meta name="viewport" content="width=device-width, initial-scale=1.0">"#]
+        );
     }
 
     #[test]
