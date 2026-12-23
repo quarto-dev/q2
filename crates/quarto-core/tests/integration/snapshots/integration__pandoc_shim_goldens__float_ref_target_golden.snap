@@ -7,7 +7,7 @@ Table
   AlignCenter
   ColWidth
   AlignDefault
-  Div Some(("fig-x", []))
+  Div Some(("fig_x", []))
     Plain
       Image Some(("", [])) -> "img.png"
         Str "A"

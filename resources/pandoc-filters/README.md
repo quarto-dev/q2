@@ -5,8 +5,9 @@ This directory contains Lua filters from Quarto 1 that are used with Pandoc to p
 ## Contents
 
 - `filters/` - Quarto's pandoc filter suite
-  - `main.lua` - Main filter entry point (171 `import()` directives, one of
-    which — `quarto2-shim.lua` — is a Task 8 patch, not from `v1.11.6`)
+  - `main.lua` - Main filter entry point (172 `import()` directives, two of
+    which — `quarto2-shim.lua` and `quarto-finalize/docx-bookmarks.lua` — are
+    q2's own, not from `v1.11.6`)
   - `ast/` - AST manipulation utilities
   - `common/` - Common functionality
   - `crossref/` - Cross-reference processing
@@ -154,7 +155,7 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
 
 **Format for entries:** List items must be shaped exactly as `` - `<path/from/repo/root>` — description `` (backtick immediately after `- `) so the `cargo xtask lint` rule `vendored-pandoc-filters` can verify the path exists. The rule checks that every path listed here actually exists on disk.
 
-- `resources/pandoc-filters/filters/main.lua` — patched five times, independently.
+- `resources/pandoc-filters/filters/main.lua` — patched six times, independently.
   (0) bd-2uva9urq: the `pre-shortcodes-filter` entry's flag is changed from
   `has_shortcodes` to `q2_lua_shortcodes_disabled` (never set), marked
   `QUARTO2-PATCH`. The `shortcodes_filter()` call stays, since
@@ -184,6 +185,16 @@ The following files and modifications are *not* from `v1.11.6` and should be pre
   `rendered`), so Pandoc's docx writer doesn't write them as custom
   document properties. User filters injected at `post-finalize` run before
   it. Test: `crates/quarto-core/tests/integration/docx_custom_properties.rs`.
+  (5) GH #1649 (ours — marked `QUARTO2-PATCH`): an `import` line and a
+  `docx-bookmarks` entry after `post-finalize`, for the next file.
+- `resources/pandoc-filters/filters/quarto-finalize/docx-bookmarks.lua` — new
+  (ours, GH #1649; a stopgap until Pandoc does this itself, see
+  quarto-dev/quarto-cli#15331). Rewrites ids and the links to them just
+  before Pandoc's docx writer, so a bookmark is named after its id
+  (`fig-plot` → `_fig_plot`) instead of after a hash. Runs after every
+  filter, including user filters, so they all see the original ids. Drop it
+  once `PANDOC_PIN` has a Pandoc whose `toBookmarkName` keeps readable names.
+  Test: `crates/quarto-core/tests/integration/docx_bookmark_names.rs`.
 - `resources/pandoc-filters/filters/quarto-post/docx.lua` — patched (backport
   of upstream PR quarto-dev/quarto-cli#15077, c1800b927, marked
   `QUARTO-PATCH`; bd-ykjwiqcc). Appends `render_docx_fixups()`, which folds

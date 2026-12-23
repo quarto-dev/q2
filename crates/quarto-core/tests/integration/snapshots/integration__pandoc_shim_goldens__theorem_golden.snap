@@ -3,7 +3,7 @@ source: crates/quarto-core/tests/integration/pandoc_shim_goldens.rs
 assertion_line: 228
 expression: "render_and_project(\"theorem-basic.qmd\")"
 ---
-Div Some(("thm-p", ["theorem"]))
+Div Some(("thm_p", ["theorem"]))
   Para
     Span Some(("", ["theorem-title"]))
       Strong

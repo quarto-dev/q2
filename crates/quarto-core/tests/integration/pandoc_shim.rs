@@ -1313,7 +1313,8 @@ fn test_resolved_ref_text_is_prefix_and_number() {
 
     let link = find_node_with_class(&captured_ast, "Link", "quarto-xref")
         .unwrap_or_else(|| panic!("expected a Link with class \"quarto-xref\", got:\n{ast_text}"));
-    assert_eq!(link_href(link), "#fig-x");
+    // `docx-bookmarks.lua` renames the id for Word (GH #1649).
+    assert_eq!(link_href(link), "#fig_x");
     assert_eq!(stringify_node_content(&captured_ast, link), "Figure\u{a0}1");
 }
 
@@ -1670,7 +1671,8 @@ fn test_equation_is_numbered_for_docx() {
 
     let span = find_first_of_type(&captured_ast, "Span")
         .unwrap_or_else(|| panic!("expected a Span in the captured AST, got:\n{ast_text}"));
-    assert_eq!(span_identifier(span), Some("eq-x"));
+    // `docx-bookmarks.lua` renames the id for Word (GH #1649).
+    assert_eq!(span_identifier(span), Some("eq_x"));
 
     let math = find_first_of_type(span, "Math")
         .unwrap_or_else(|| panic!("expected a Math node inside the Span, got:\n{ast_text}"));

@@ -6,7 +6,7 @@ expression: "render_and_project(\"ref-figure.qmd\")"
 Para
   Str "See"
   Space
-  Link Some(("", ["quarto-xref"])) -> "#fig-x"
+  Link Some(("", ["quarto-xref"])) -> "#fig_x"
     Str "Figure"
     Str "\u{a0}"
     Str "1"
@@ -15,7 +15,7 @@ Table
   AlignCenter
   ColWidth
   AlignDefault
-  Div Some(("fig-x", []))
+  Div Some(("fig_x", []))
     Plain
       Image Some(("", [])) -> "img.png"
         Str "A"
