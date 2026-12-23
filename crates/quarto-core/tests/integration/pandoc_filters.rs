@@ -33,13 +33,14 @@ fn test_embedded_filters_closure_is_complete() {
     // T1.1 revert hunk: delete or comment out the include_dir! for filters
     // That would make imports.len() == 0 and this assertion RED.
     //
-    // 171, not the original 170: Task 8 added one import line
-    // (`import("./quarto2-shim.lua")`) — a deliberate edit, per this test's
-    // own vacuity note that the literal count must move with real changes.
+    // 172, not the original 170: Task 8 added `import("./quarto2-shim.lua")`
+    // and GH #1649 added `import("./quarto-finalize/docx-bookmarks.lua")` —
+    // deliberate edits, per this test's own vacuity note that the literal
+    // count must move with real changes.
     assert_eq!(
         imports.len(),
-        171,
-        "Expected 171 import lines, got {}",
+        172,
+        "Expected 172 import lines, got {}",
         imports.len()
     );
     assert_eq!(
@@ -246,11 +247,15 @@ fn test_shim_group_shape_and_patch_markers() {
         .expect("main.lua not found in FILTERS_DIR");
     let content = std::str::from_utf8(main_lua.contents()).expect("main.lua is not valid UTF-8");
 
-    // The shortcodes flag-gate (bd-2uva9urq) and the docx metadata cleanup
-    // (GH #1650) are unrelated QUARTO2-PATCHes that have nothing to do with
-    // the shim group boundaries; this test only covers the shim's two markers.
+    // The shortcodes flag-gate (bd-2uva9urq), the docx metadata cleanup
+    // (GH #1650) and the docx bookmark names (GH #1649) are unrelated
+    // QUARTO2-PATCHes that have nothing to do with the shim group boundaries;
+    // this test only covers the shim's two markers.
     let is_shim_marker = |l: &str| {
-        l.contains("QUARTO2-PATCH") && !l.contains("bd-2uva9urq") && !l.contains("GH #1650")
+        l.contains("QUARTO2-PATCH")
+            && !["bd-2uva9urq", "GH #1650", "GH #1649"]
+                .iter()
+                .any(|other| l.contains(other))
     };
     let marker_count = content.lines().filter(|l| is_shim_marker(l)).count();
     assert_eq!(

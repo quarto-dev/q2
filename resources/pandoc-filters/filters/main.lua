@@ -95,6 +95,8 @@ import("./quarto-post/landscape.lua")
 
 import("./quarto-finalize/dependencies.lua")
 import("./quarto-finalize/book-cleanup.lua")
+-- QUARTO2-PATCH (GH #1649): not from quarto-cli.
+import("./quarto-finalize/docx-bookmarks.lua")
 import("./quarto-finalize/mediabag.lua")
 import("./quarto-finalize/meta-cleanup.lua")
 -- import("./quarto-finalize/coalesceraw.lua")
@@ -797,6 +799,9 @@ table.insert(quarto_filter_list, { name = "post-finalize", filter = {
     end
   end
 } }) -- entry point for user filters
+-- QUARTO2-PATCH (GH #1649): after post-finalize, so every filter, including
+-- user filters, sees the original ids.
+table.insert(quarto_filter_list, { name = "docx-bookmarks", filter = docx_bookmarks() })
 
 -- now inject user-defined filters on appropriate positions
 inject_user_filters_at_entry_points(quarto_filter_list)

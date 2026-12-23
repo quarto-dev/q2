@@ -61,6 +61,7 @@ pub mod dashboard_preview;
 pub mod dashboard_website;
 pub mod docs_examples;
 pub mod document_profile_pipeline;
+pub mod docx_bookmark_names;
 pub mod docx_custom_properties;
 pub mod docx_heading_numbers;
 pub mod docx_reference_section_title;
