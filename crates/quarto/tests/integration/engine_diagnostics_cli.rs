@@ -284,6 +284,41 @@ fn markdown_only_project_loads_no_engine() {
     );
 }
 
+/// A fully declared engine whose `claims-files` entry names no processor
+/// still has to start in Pass-1 to convert the file (#576). The warning is
+/// raised at registry build, so a stub bundle and a Markdown-only document are
+/// enough, and Node isn't needed.
+#[test]
+fn claim_without_processor_warning_reaches_stderr() {
+    let tmp = TempDir::new().unwrap();
+    write_file(
+        &tmp.path().join("_extensions/echo/_extension.yml"),
+        "title: Echo\nauthor: Test\nversion: 0.1.0\ncontributes:\n  engines:\n    \
+         - path: echo.js\n      name: echo\n      claims:\n        echo: true\n      \
+         file-extensions: [\".echo\"]\n      claims-files:\n        - .echo\n",
+    );
+    write_file(&tmp.path().join("_extensions/echo/echo.js"), "// stub\n");
+    write_file(
+        &tmp.path().join("_quarto.yml"),
+        "quarto-required: \"^2\"\nproject:\n  type: default\n",
+    );
+    write_file(
+        &tmp.path().join("index.qmd"),
+        "---\ntitle: T\n---\n\nHello.\n",
+    );
+
+    let output = run_q2_render(tmp.path(), &["."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(output.status.success(), "stderr:\n{stderr}");
+    let q16_10 = q_block(&stderr, "Q-16-10");
+    assert!(
+        q16_10.contains("without a processor") && q16_10.contains("`.echo`"),
+        "stderr:\n{stderr}"
+    );
+    assert!(stderr.contains("1 warning"), "stderr:\n{stderr}");
+}
+
 // ====================================================================
 // Q-16-11 — Pass-1 fall-through, now counted rather than eprintln!'d
 // ====================================================================
