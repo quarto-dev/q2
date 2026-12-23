@@ -214,7 +214,13 @@ impl PipelineStage for UserFiltersStage {
             && !ctx.defer_citeproc
             && let Some(defaults) = citeproc_defaults(ctx)
         {
-            crate::filter_resolve::apply_citeproc_default(&mut doc.ast.meta, defaults);
+            // `citeproc: true` with `cite-method: natbib|biblatex` is an error
+            // for every format (Q1's `citeMethod()`).
+            crate::filter_resolve::apply_citeproc_default(&mut doc.ast.meta, defaults).map_err(
+                |diagnostic| {
+                    PipelineError::stage_error_with_diagnostics(self.name(), vec![diagnostic])
+                },
+            )?;
         }
         if matches!(self.position, FilterPosition::Pre)
             && links_citations_by_default(ctx, &doc.ast.meta)
@@ -436,6 +442,8 @@ impl PipelineStage for UserFiltersStage {
             ctx.output_path(),
             Some(ctx.env_snapshot.clone()),
             ctx.format.base_format(),
+            &doc.ast.meta,
+            &ctx.format,
         );
         // Plan 3.1 (D42 reversed): in margin mode on the TeX family, q2's citeproc keeps each
         // resolved `Cite` node, so the vendored `layout/cites.lua` can mark it with a margin
@@ -528,6 +536,35 @@ impl PipelineStage for UserFiltersStage {
         if !output.resources.is_empty() {
             ctx.resource_report
                 .add_lua_filter_files(&doc.path, output.resources);
+        }
+
+        // Plan 5.4: `quarto.doc.add_format_resource`. Only the TeX route carries these (their
+        // directories join the compile's input path); any other route cannot apply them.
+        if !output.format_resources.is_empty() {
+            use crate::format_resources::{Applies, applies};
+            if applies(ctx.format.pandoc_target) == Applies::Unapplied {
+                let listed = output
+                    .format_resources
+                    .iter()
+                    .map(|p| format!("`{}`", p.display()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ctx.add_diagnostic(
+                    quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                        "Format resources not applied",
+                    )
+                    .with_code("Q-16-17")
+                    .problem(format!(
+                        "`quarto.doc.add_format_resource` ({listed}) cannot be applied for `{}`, so the files are ignored.",
+                        ctx.format.target_format
+                    ))
+                    .add_hint(
+                        "Quarto 2 applies format resources for PDF output built with Quarto's own LaTeX loop (leave `latex-auto-mk` unset).",
+                    )
+                    .build(),
+                );
+            }
+            ctx.filter_format_resources.extend(output.format_resources);
         }
 
         trace_event!(ctx, EventLevel::Debug, "user filters complete");

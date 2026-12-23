@@ -182,6 +182,7 @@ fn render(
     let project = ProjectContext::discover(&doc, runtime.as_ref()).unwrap();
     pollster::block_on(render_pandoc_request(
         PandocRequestInput {
+            declared_format: None,
             attribution: None,
             captures_by_path: Default::default(),
             capture_error: None,

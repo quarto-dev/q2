@@ -1,0 +1,8 @@
+---
+title: Blog
+listing:
+  type: custom
+  template: listing-default.template
+  contents: posts/*.qmd
+  fields: [date, title, description]
+---

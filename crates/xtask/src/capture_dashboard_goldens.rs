@@ -58,7 +58,7 @@ fn quarto_version(quarto: &str) -> Result<String> {
 
 /// Version string, resolved binary path, and `git describe` + commit when the
 /// binary lives inside a quarto-cli checkout (a dev build reports `99.9.9`).
-fn provenance(quarto: &str) -> Result<String> {
+pub(crate) fn provenance(quarto: &str) -> Result<String> {
     let version = quarto_version(quarto)?;
     let resolved = which(quarto)
         .and_then(|p| std::fs::canonicalize(&p).ok())
@@ -98,7 +98,7 @@ fn which(bin: &str) -> Option<PathBuf> {
     })
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
+pub(crate) fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     for entry in walkdir::WalkDir::new(src) {
         let entry = entry?;
         let rel = entry.path().strip_prefix(src)?;
@@ -114,7 +114,7 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
 }
 
 /// Remove ANSI SGR color sequences (`ESC [ ... m`) from Q1's stderr.
-fn strip_ansi(s: &str) -> String {
+pub(crate) fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {

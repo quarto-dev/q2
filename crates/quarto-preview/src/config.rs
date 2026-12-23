@@ -618,6 +618,8 @@ pub fn resolve_single_file_deps(
         return SingleFileDeps::default();
     };
     let document = DocumentInfo::from_path(&abs_deck);
+    // Extension discovery (plan 3.1b, G2): the watch-set resolver is a separate pass from the
+    // render it feeds, so `StageContext::new` discovers once here; failed-load ids are ignored.
     let Ok(mut ctx) = StageContext::new(
         runtime.clone(),
         quarto_core::Format::html(),

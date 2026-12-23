@@ -456,3 +456,29 @@ fn a_file_outside_a_book_is_refused() {
     .unwrap_err();
     assert!(matches!(err, BookDownloadFailure::Failed(_)), "{err:?}");
 }
+
+/// Plan 7.3 (G6): a book whose format is an extension's Typst format downloads with the
+/// extension applied. The extension's `typst-show.typ` partial leaves its marker in the source.
+#[test]
+fn an_extension_typst_book_downloads_with_the_extension_applied() {
+    require!("pandoc");
+    let fx = Fixture::new();
+    write(
+        &fx.root.join("_quarto.yml"),
+        "project:\n  type: book\n\nformat: acme-typst\n\nbook:\n  title: \"Small Book\"\n  chapters:\n    - index.qmd\n    - ch1.qmd\n    - ch2.qmd\n",
+    );
+    write(
+        &fx.root.join("_extensions/acme/_extension.yml"),
+        "title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    typst:\n      template-partials:\n        - typst-show.typ\n",
+    );
+    write(
+        &fx.root.join("_extensions/acme/typst-show.typ"),
+        "// ACME-BOOK-PARTIAL-MARKER\n#show: doc => doc\n",
+    );
+    let result = ok(simple(&fx, "acme-typst", Some(RequestedArtifact::Source)));
+    let typ = std::fs::read_to_string(&result.file).unwrap();
+    assert!(
+        typ.contains("ACME-BOOK-PARTIAL-MARKER"),
+        "the extension partial is missing from the book source:\n{typ}"
+    );
+}

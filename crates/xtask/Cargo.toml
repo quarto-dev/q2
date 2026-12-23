@@ -24,7 +24,7 @@ filetime = "0.2"
 insta = { workspace = true }
 nodejs-semver.workspace = true
 proc-macro2 = { workspace = true }
-quarto-output-extract = { path = "../quarto-output-extract" }
+quarto-output-extract = { path = "../quarto-output-extract", features = ["pdf"] }
 quarto-pandoc-recording = { path = "../quarto-pandoc-recording" }
 regex = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

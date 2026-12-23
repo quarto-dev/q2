@@ -48,6 +48,66 @@ use quarto_error_reporting::{
 use quarto_source_map::SourceContext;
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
+/// The first render of a `q2 preview --static` session
+/// (bd-static-first-page-rgtdljr8): the one page the browser is about to
+/// ask for, so that it can be shown while the rest of the project
+/// renders. The page is rendered alone, without the pages that depend
+/// on it, which leaves the output directory incomplete: the caller
+/// renders the whole project right afterwards.
+///
+/// Which page that is can only be decided once the project is
+/// discovered, so the render decides ([`first_page_of`]), and it renders
+/// the whole project after all when one page first would be no gain or
+/// not safe. The report's [`RenderTarget`] says which happened.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FirstPage {
+    /// The page the session was started on. `None` is the page `/`
+    /// shows: the project's root `index`, else its first file.
+    pub requested: Option<PathBuf>,
+}
+
+/// The page a [`FirstPage`] render renders alone, or `None` to render
+/// the whole project:
+///
+/// - a project with render scripts, when they run (`run_scripts`): they
+///   run once per render, and the full render that follows would run
+///   them a second time;
+/// - a book or a manuscript, whose pages are not rendered one by one;
+/// - a requested page that is not an input of the project;
+/// - a project of one page.
+fn first_page_of(
+    project: &ProjectContext,
+    first: &FirstPage,
+    run_scripts: bool,
+) -> Option<PathBuf> {
+    let has_scripts = !project.config.pre_render_scripts.is_empty()
+        || !project.config.post_render_scripts.is_empty();
+    if run_scripts && has_scripts {
+        return None;
+    }
+    if !matches!(
+        project.project_kind(),
+        ProjectKind::Website | ProjectKind::Default
+    ) {
+        return None;
+    }
+    if project.files.len() < 2 {
+        return None;
+    }
+    let mut inputs = project.files.iter().map(|f| &f.input);
+    match &first.requested {
+        Some(page) => inputs.find(|input| *input == page).cloned(),
+        None => inputs
+            .clone()
+            .find(|input| {
+                input.parent() == Some(project.dir.as_path())
+                    && input.file_stem().is_some_and(|stem| stem == "index")
+            })
+            .or_else(|| inputs.next())
+            .cloned(),
+    }
+}
+
 /// Arguments for the render command.
 #[derive(Debug, Default, Clone)]
 pub struct RenderArgs {
@@ -119,6 +179,16 @@ pub struct RenderArgs {
     /// --static` is an authoring view and shows every draft. Not a CLI
     /// flag.
     pub audience: quarto_core::project::drafts::RenderAudience,
+    /// Where a website render leaves its search build instead of running
+    /// it (bd-static-first-page-rgtdljr8). `q2 render` leaves this
+    /// `None` and builds the index before returning; `q2 preview
+    /// --static` serves the pages first and runs the job behind them.
+    /// Not a CLI flag.
+    pub deferred_search: Option<quarto_core::project::search::DeferredSearch>,
+    /// Render one page of the project named by `inputs` instead of all
+    /// of it, when the project has one worth rendering alone: see
+    /// [`FirstPage`]. Not a CLI flag.
+    pub first_page: Option<FirstPage>,
     /// `-M/--metadata KEY:VALUE` arguments, unparsed. Parsed by
     /// [`quarto_core::metadata_flag`] into the render's runtime overlay.
     pub metadata: Vec<String>,
@@ -858,7 +928,16 @@ pub(crate) fn exit_with_abort(abort: RenderAbort, args: &RenderArgs) -> anyhow::
 
 pub fn execute(args: RenderArgs) -> Result<()> {
     let mut present = |report: &RenderReport| present_report(report, &args);
-    match render_once(&args, &mut present) {
+    let start = std::time::Instant::now();
+    let result = render_once(&args, &mut present);
+    // The `perf.step` lines print from `present`, before post-render
+    // scripts; this one closes the account. Against the sum of the steps
+    // it shows how much of the render no step names
+    // (bd-static-first-page-rgtdljr8).
+    if std::env::var_os("QUARTO_PERF_STATS").is_some_and(|v| v == "1") {
+        eprintln!("perf.render total_ms={}", start.elapsed().as_millis());
+    }
+    match result {
         Ok(report) => {
             if report.exit_nonzero {
                 std::process::exit(1);
@@ -982,12 +1061,14 @@ pub fn render_once(
     })?;
 
     // Classify inputs into a render target.
-    let target = classify_inputs(
-        &args.inputs,
-        &cwd,
-        &runtime,
-        quarto_core::project::project_profile::cli_selection(&args.profile),
-    )
+    let target = quarto_core::project::perf_steps::time_step("classify", &runtime, || {
+        classify_inputs(
+            &args.inputs,
+            &cwd,
+            &runtime,
+            quarto_core::project::project_profile::cli_selection(&args.profile),
+        )
+    })
     .map_err(RenderAbort::Dispatch)?;
 
     // `-M KEY:VALUE`: the runtime metadata layer for this render.
@@ -1227,15 +1308,36 @@ fn render_project(
             .map_err(|e| RenderAbort::Other(anyhow::anyhow!("{e}")))?;
     }
 
-    let mut project = ProjectContext::discover_with_output_dir(
-        &project_dir,
-        runtime_arc.as_ref(),
-        quarto_core::project::project_profile::cli_selection(&args.profile),
-        output_dir,
-    )
-    .context("Failed to discover project context")
-    .map_err(RenderAbort::Other)?;
-    echo_active_profiles(&project);
+    let mut project =
+        quarto_core::project::perf_steps::time_step("discovery", runtime_arc.as_ref(), || {
+            ProjectContext::discover_with_output_dir(
+                &project_dir,
+                runtime_arc.as_ref(),
+                quarto_core::project::project_profile::cli_selection(&args.profile),
+                output_dir,
+            )
+        })
+        .context("Failed to discover project context")
+        .map_err(RenderAbort::Other)?;
+    // A dry run never runs scripts: they are arbitrary user code that may
+    // write files (bd-render-dry-run-dyiq7d08).
+    let run_scripts = !args.no_render_scripts && !args.dry_run;
+    // The static preview's first render: one page, when there is one
+    // worth rendering alone. The full render that follows says
+    // everything this one would say about the project, so this one says
+    // nothing (`announce`).
+    let first_page = match (&targets, &args.first_page) {
+        (None, Some(first)) => first_page_of(&project, first, run_scripts),
+        _ => None,
+    };
+    let announce = first_page.is_none();
+    let targets = match &first_page {
+        Some(page) => Some(vec![page.clone()]),
+        None => targets,
+    };
+    if announce {
+        echo_active_profiles(&project);
+    }
     // Captured before the pipeline mutably borrows `project`; used to
     // restore config-anchored source snippets at print time. Manifests
     // included: merged values can anchor in an extension's
@@ -1268,6 +1370,9 @@ fn render_project(
             .collect();
     quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
         .apply(&mut config_diagnostics);
+    if !announce {
+        config_diagnostics.clear();
+    }
     for diagnostic in config_diagnostics {
         // `emit_cli_diagnostic` guards both forms. The text form passes
         // `None` as its `SourceContext`, which never reaches a renderer,
@@ -1291,9 +1396,6 @@ fn render_project(
     // the project so script-created inputs and config edits are
     // picked up. `project.type` / `project.output-dir` changes are
     // forbidden (Q1-compatible mutation guard).
-    // A dry run never runs scripts: they are arbitrary user code that may
-    // write files (bd-render-dry-run-dyiq7d08).
-    let run_scripts = !args.no_render_scripts && !args.dry_run;
     let render_all = targets.is_none();
     let target = match &targets {
         None => RenderTarget::FullProject {
@@ -1349,7 +1451,7 @@ fn render_project(
     }
 
     quarto_util::user_status!(
-        args.console_quiet(),
+        args.console_quiet() || !announce,
         "{} project: {} (type: {})",
         if args.dry_run {
             "Checking"
@@ -1390,6 +1492,12 @@ fn render_project(
 
     if matches!(mode, RenderMode::Subset(_)) {
         pipeline = pipeline.with_mode(mode);
+    }
+    if let Some(slot) = &args.deferred_search {
+        pipeline = pipeline.with_deferred_search(slot.clone());
+    }
+    if first_page.is_some() {
+        pipeline = pipeline.with_exact_subset();
     }
 
     // bd-hxhnnlzs: one kernel scope for the whole project render, so any
@@ -1570,6 +1678,8 @@ fn print_render_diagnostics(
     quarto_core::project::orchestrator::print_pass1_stats_if_enabled();
     // bd-3gj56: pass-2 docs / threads_used / wall_ms gauge.
     quarto_core::project::orchestrator::print_pass2_stats_if_enabled();
+    // bd-static-first-page-rgtdljr8: per-step wall time of the head and tail.
+    quarto_core::project::perf_steps::print_step_stats_if_enabled();
     // Plan 6 Phase 5: pass-1 engine-resolution lifted/fell_through gauge.
     quarto_core::project::orchestrator::print_pass1_engine_resolution_stats_if_enabled();
     // bd-fq44dlnm: SCSS cache hits / grass compiles gauge.
@@ -2045,6 +2155,46 @@ pub(crate) fn resolve_format(format_str: &str) -> Result<Format> {
         .map_err(|e| anyhow::anyhow!("{}", e))
 }
 
+/// The error for a format string that does not parse (plan 3.4). When it names a
+/// `.lua` format key of an extension visible to a rendered document (the per-document list,
+/// not the project's), the error is Q-16-19; otherwise it is the resolver's own `err`. The
+/// resolver itself stays extension-free.
+fn custom_writer_error(
+    project: &ProjectContext,
+    key: &str,
+    documents: &[PathBuf],
+    runtime: &dyn SystemRuntime,
+    err: anyhow::Error,
+) -> anyhow::Error {
+    // With no named document the project's own directory stands in as the input.
+    let fallback = [project.dir.join("_quarto.yml")];
+    let inputs = if documents.is_empty() {
+        &fallback[..]
+    } else {
+        documents
+    };
+    for input in inputs {
+        let discovered =
+            quarto_core::extension::discover_document_extensions(input, project, runtime);
+        if let Some((extension, format_key)) =
+            quarto_core::extension::custom_writer_format(key, &discovered.extensions)
+        {
+            let diagnostic = quarto_error_reporting::DiagnosticMessageBuilder::error(
+                "Custom writer formats are not supported",
+            )
+            .with_code("Q-16-19")
+            .problem(format!(
+                "The extension '{extension}' provides the format `{format_key}`, which uses a \
+                 custom Lua writer. Quarto 2 does not support custom writer formats yet."
+            ))
+            .add_hint("Choose another format the extension provides, or a built-in format.")
+            .build();
+            return anyhow::anyhow!("{}", diagnostic.to_text(None));
+        }
+    }
+    err
+}
+
 /// What the format resolver decided for one render (F5a-D1).
 struct ResolvedRender {
     /// The dispatch format: the project's for a whole-book render, otherwise
@@ -2106,7 +2256,18 @@ fn resolve_render_formats(
     let mut judged: Vec<&FormatResolution> = vec![&dispatch];
     judged.extend(documents.iter());
     for resolution in judged {
-        let format = resolve_format(&resolution.key).map_err(RenderAbort::Other)?;
+        let format = match resolve_format(&resolution.key) {
+            Ok(format) => format,
+            Err(err) => {
+                return Err(RenderAbort::Other(custom_writer_error(
+                    project,
+                    &resolution.key,
+                    &named,
+                    runtime,
+                    err,
+                )));
+            }
+        };
         // Native formats (HTML, revealjs) render in-process. Every
         // pandoc-hybrid format (`FormatIdentifier::is_pandoc_hybrid`) routes
         // through Pandoc via `render_qmd_to_pandoc`. Only non-hybrid,
@@ -3799,6 +3960,129 @@ mod render_once_tests {
 
     fn quiet_presenter() -> impl FnMut(&RenderReport) {
         |_| {}
+    }
+
+    // ── The static preview's first render (bd-static-first-page-rgtdljr8) ──
+
+    fn first_page_args(dir: &Path, requested: Option<PathBuf>) -> RenderArgs {
+        RenderArgs {
+            first_page: Some(FirstPage { requested }),
+            ..args_for(dir)
+        }
+    }
+
+    fn discovered(dir: &Path) -> ProjectContext {
+        ProjectContext::discover(dir, &NativeRuntime::new()).expect("discover")
+    }
+
+    #[test]
+    fn a_first_page_render_writes_the_root_index_and_nothing_else() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        let report =
+            render_once(&first_page_args(&dir, None), &mut quiet_presenter()).expect("render ok");
+
+        assert_eq!(
+            report.target,
+            RenderTarget::Subset {
+                project_dir: dir.clone(),
+                targets: vec![dir.join("index.qmd")],
+            },
+            "the report says which page was chosen"
+        );
+        assert_eq!(
+            report.outputs(),
+            vec![(dir.join("index.qmd"), dir.join("_site/index.html"))]
+        );
+        assert!(!dir.join("_site/about.html").exists());
+        assert_eq!(
+            report.inputs.len(),
+            2,
+            "the report still lists every input of the project"
+        );
+    }
+
+    #[test]
+    fn a_first_page_render_writes_the_requested_page() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        let args = first_page_args(&dir, Some(dir.join("about.qmd")));
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+
+        assert_eq!(
+            report.outputs(),
+            vec![(dir.join("about.qmd"), dir.join("_site/about.html"))]
+        );
+        assert!(!dir.join("_site/index.html").exists());
+    }
+
+    /// `/` then redirects to the first page rendered, so that is the one
+    /// to render first.
+    #[test]
+    fn without_a_root_index_the_first_page_is_the_projects_first_file() {
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        std::fs::remove_file(dir.join("index.qmd")).unwrap();
+        write(&dir.join("sub/index.qmd"), "---\ntitle: Sub\n---\n\nSub.\n");
+        let project = discovered(&dir);
+        let first = project.files[0].input.clone();
+
+        assert_eq!(
+            first_page_of(&project, &FirstPage::default(), true),
+            Some(first),
+            "an index in a subdirectory is not the site's index"
+        );
+    }
+
+    /// Where one page first is no gain or not safe, the render is whole,
+    /// and its report says so.
+    #[test]
+    fn a_first_page_render_is_whole_when_one_page_first_would_not_do() {
+        // A page that is not one of the project's inputs.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(&dir.join("_draft.qmd"), "Not rendered.\n");
+        let args = first_page_args(&dir, Some(dir.join("_draft.qmd")));
+        let report = render_once(&args, &mut quiet_presenter()).expect("render ok");
+        assert!(matches!(report.target, RenderTarget::FullProject { .. }));
+        assert_eq!(report.outputs().len(), 2);
+
+        // Render scripts run once per render: a second render right after
+        // the first would run them twice.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: website\n  post-render: finish.py\n",
+        );
+        let project = discovered(&dir);
+        assert_eq!(first_page_of(&project, &FirstPage::default(), true), None);
+        assert_eq!(
+            first_page_of(&project, &FirstPage::default(), false),
+            Some(dir.join("index.qmd")),
+            "with scripts turned off there is nothing to run twice"
+        );
+
+        // A book is rendered as a whole.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        write(
+            &dir.join("_quarto.yml"),
+            "project:\n  type: book\nbook:\n  title: B\n  chapters:\n    - index.qmd\n    - about.qmd\n",
+        );
+        assert_eq!(
+            first_page_of(&discovered(&dir), &FirstPage::default(), true),
+            None
+        );
+
+        // One page: the whole project is that page.
+        let temp = TempDir::new().unwrap();
+        let dir = website(&temp);
+        std::fs::remove_file(dir.join("about.qmd")).unwrap();
+        assert_eq!(
+            first_page_of(&discovered(&dir), &FirstPage::default(), true),
+            None
+        );
     }
 
     #[test]

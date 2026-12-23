@@ -1,0 +1,27 @@
+---
+title: "Format resource not found"
+description: "A file listed in `format-resources` does not exist."
+code: Q-16-16
+subsystem: extension
+status: stub
+since: "99.9.9"
+categories:
+  - extension
+---
+
+# `Q-16-16` — Format resource not found
+
+> A file listed in `format-resources` does not exist.
+
+## What this means
+
+An extension format lists files under `format-resources`. One of them does not exist, so the render fails for every output format with the message `The referenced format resource '<file>' does not exist.` The message shows the entry as the extension's `_extension.yml` lists it. A glob that matches no file fails the same way, with the glob as written.
+
+## How to fix
+
+- Check the file name and path in `format-resources`. Paths resolve relative to the extension directory.
+- Add the missing file, or remove the entry.
+
+## Related errors
+
+- [`Q-16-17`](Q-16-17.qmd): `format-resources` is set on a route that cannot apply it.

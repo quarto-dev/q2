@@ -1,0 +1,59 @@
+# epic-lanes configuration for the format-extensions epic. Dependencies live in each plan's front matter.
+
+[epic]
+name = "format-extensions"
+short = "format-ext"
+title = "format extensions"
+integration_branch = "feature/format-extensions"
+integration_workspace = "workspace-8"
+branch_prefix = "plan/format-ext-"
+script = "scripts/epic-lanes.py"
+
+[[workers]]
+workspace = "workspace-4"
+
+[[workers]]
+workspace = "workspace-5"
+
+[[workers]]
+workspace = "workspace-6"
+
+[chains]
+# Each chain lists plans that edit one module and that no dependency orders, in landing order.
+# extension/read.rs
+read-rs = ["1.2", "1.3", "1.4"]
+# stage/stages/metadata_merge.rs
+metadata-merge = ["2.1", "2.2", "2.3", "2.4", "3.4", "5.1"]
+# extension/discover.rs
+discover-rs = ["1.3", "2.4"]
+# stage/stages/tex_compile/mod.rs and config_map.rs
+tex-compile = ["5.1", "5.3"]
+# stage/stages/typst_compile.rs
+typst-compile = ["6.1", "6.2"]
+# quarto-preview route_tests.rs, render_helper.rs and tests/integration/tex_pdf.rs
+preview-route = ["7.2", "7.3", "8.6"]
+
+[gates]
+plan = [
+  "cargo clippy -p <each crate you touched> --all-targets -- -D warnings",
+  "cargo nextest run -p <each crate you touched>   # plus the plan's own named tests",
+  "cargo fmt --all -- --check",
+  "(cd crates/wasm-quarto-hub-client && CC_wasm32_unknown_unknown=<LLVM clang> CFLAGS_wasm32_unknown_unknown=\"-isystem $PWD/wasm-sysroot\" cargo check --target wasm32-unknown-unknown)   # if you touched quarto-core or pampa; native clippy cannot see wasm32 cfg breaks (plan 5.5)",
+  "q2 render --strict <each claude-notes file you changed>   # one call, only if you changed notes",
+]
+block = [
+  "cargo nextest run -p quarto-core -p quarto -p quarto-preview   # the crates downstream of the block's edits",
+  "cd hub-client && npm run build:all && npm run test:ci   # block 6 only (plans 6.3, 6.4 touch hub-client/ and the WASM build)",
+]
+
+[classify]
+ignore = ["docs/"]
+graph = "cargo"
+couples = [["web", "crate:*"]]
+
+[classify.groups]
+web = ["hub-client/", "ts-packages/"]
+
+[[rebase_notices]]
+paths = ["hub-client/changelog.md"]
+message = "Correct the commit hashes in hub-client/changelog.md (they name the plan's commits before the rebase), commit, and land again."

@@ -1,0 +1,6 @@
+---
+title: Post 1
+date: 2018-09-21
+---
+
+Some first paragraph.

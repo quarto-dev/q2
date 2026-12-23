@@ -289,3 +289,32 @@ fn failed_listing_reparse_is_an_error() {
         "a failed listing re-parse must be an error: {reparse:#?}"
     );
 }
+
+/// GH #1683: `listing-title` and `no-anchor` belong on the heading, as in
+/// Quarto 1. `quarto-listing.scss` resets margins on `h3.listing-title`, and
+/// the anchor transform reads `no-anchor` from the heading only; on the link,
+/// both were inert and the title sat below its date with a hover anchor.
+#[test]
+fn default_listing_linked_title_classes_are_on_the_heading() {
+    let summary = render(write_markup_items);
+    let html = html_for(&summary, "index.html");
+    let (_, dflt, _) = listing_sections(&html);
+
+    let headings: Vec<&str> = dflt
+        .split("<h3")
+        .skip(1)
+        .map(|h| h.split("</h3>").next().unwrap())
+        .collect();
+    assert!(!headings.is_empty(), "default listing has titles: {dflt}");
+    for heading in headings {
+        let (tag, content) = heading.split_once('>').unwrap();
+        assert!(
+            tag.contains("class=\"no-anchor listing-title\""),
+            "heading carries both classes and is not `anchored`: <h3{heading}"
+        );
+        assert!(
+            content.starts_with("<a href=\"p/") && content.contains("class=\"no-external\""),
+            "the title is still a link: <h3{heading}"
+        );
+    }
+}

@@ -29,6 +29,7 @@ pub fn register_host_context(lua: &Lua, host: &HostContext) -> Result<()> {
     register_quarto_project(lua, host)?;
     register_quarto_doc_paths(lua, host)?;
     register_pandoc_state(lua, host)?;
+    register_cite_method(lua, host)?;
     if let Some(env) = &host.env {
         super::process_view::set_env_base(lua, env.clone());
     }
@@ -50,6 +51,26 @@ fn register_quarto_doc_paths(lua: &Lua, host: &HostContext) -> Result<()> {
     if let Some(output) = &host.output_file {
         doc.set("output_file", output.to_string_lossy().to_string())?;
     }
+    Ok(())
+}
+
+/// `quarto.doc.cite_method()` and `pdf_engine()` with their camelCase aliases
+/// (Q1's `init.lua` lines 968, 972 and 1087). `cite_method` returns `nil`
+/// when the render has none; `pdf_engine` falls back to Q1's `pdflatex`.
+fn register_cite_method(lua: &Lua, host: &HostContext) -> Result<()> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let doc: Table = quarto.get("doc")?;
+    let cite = host.cite_method.clone();
+    let cite_fn = lua.create_function(move |_, ()| Ok(cite.clone()))?;
+    doc.set("cite_method", cite_fn.clone())?;
+    doc.set("citeMethod", cite_fn)?;
+    let engine = host
+        .pdf_engine
+        .clone()
+        .unwrap_or_else(|| "pdflatex".to_string());
+    let engine_fn = lua.create_function(move |_, ()| Ok(engine.clone()))?;
+    doc.set("pdf_engine", engine_fn.clone())?;
+    doc.set("pdfEngine", engine_fn)?;
     Ok(())
 }
 
@@ -177,6 +198,44 @@ mod tests {
             &lua,
             "return quarto.project.profile:includes('drafts') and #quarto.project.profile == 2"
         ));
+    }
+
+    /// Q1's `quarto.doc.cite_method()` / `citeMethod()` and `pdf_engine()`
+    /// (`init.lua` lines 968, 972, 1087): the host's values, `nil` for a
+    /// missing cite method (never an error), and `pdflatex` for a missing
+    /// engine.
+    #[test]
+    fn cite_method_and_pdf_engine_come_from_the_host() {
+        let host = HostContext {
+            cite_method: Some("natbib".to_string()),
+            pdf_engine: Some("lualatex".to_string()),
+            ..Default::default()
+        };
+        let lua = lua_with(&host);
+        assert_eq!(
+            eval::<String>(&lua, "return quarto.doc.cite_method()"),
+            "natbib"
+        );
+        assert_eq!(
+            eval::<String>(&lua, "return quarto.doc.citeMethod()"),
+            "natbib"
+        );
+        assert_eq!(
+            eval::<String>(&lua, "return quarto.doc.pdf_engine()"),
+            "lualatex"
+        );
+        assert_eq!(
+            eval::<String>(&lua, "return quarto.doc.pdfEngine()"),
+            "lualatex"
+        );
+
+        let lua = lua_with(&HostContext::default());
+        assert!(eval::<bool>(&lua, "return quarto.doc.cite_method() == nil"));
+        assert!(eval::<bool>(&lua, "return quarto.doc.citeMethod() == nil"));
+        assert_eq!(
+            eval::<String>(&lua, "return quarto.doc.pdf_engine()"),
+            "pdflatex"
+        );
     }
 
     /// Q1 writes a dashboard with pandoc's `html` writer (so `FORMAT` is

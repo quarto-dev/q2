@@ -1,0 +1,29 @@
+document = "doc.qmd"
+extension = "quarto-journals/acm@7cdb5410434dcd6007d2699ed54d5637037d3e2e"
+
+[[output]]
+to = "acm-html"
+kind = "html"
+facts = "acm-html.q1.facts"
+# Extension effects only: the CSL's bibliography classes, the extension's
+# `number-sections: true` and `toc: true`, and the title block. Page chrome
+# (Bootstrap file names, generator, viewport, alternate-format links) differs
+# between Quarto 1 and Q2 for reasons unrelated to extensions.
+keep = [
+  "class: csl-",
+  "class: citation",
+  "class: references",
+  "class: header-section-number",
+  "class: quarto-title",
+  "class: abstract",
+  "class: author",
+  "class: affiliation",
+]
+
+[[output]]
+to = "acm-pdf"
+kind = "tex"
+facts = "acm-pdf.q1.facts"
+# The document class is the extension's effect. The generic preamble differs
+# between Quarto 1 and Q2 (the tables block, `pdfauthor`) independent of it.
+keep = ["tex: \\documentclass"]

@@ -432,6 +432,11 @@ pub struct RenderContext<'a> {
     /// transforms and read when constructing each writer's `*Config`.
     pub format_options: FormatOptions,
 
+    /// The extensions discovered once for this document by the render entry point
+    /// ([`crate::extension::discover_document_extensions`], plan 3.1a). `None` means the
+    /// pipeline discovers its own, as before (preview, tests).
+    pub shared_extensions: Option<Arc<crate::extension::DiscoveredExtensions>>,
+
     /// Optional engine registry override for this render.
     ///
     /// `None` (the default) means `run_pipeline` will use the registry
@@ -646,6 +651,7 @@ impl<'a> RenderContext<'a> {
             project_index: None,
             resource_resolver: None,
             source_context: None,
+            shared_extensions: None,
             observer: Arc::new(NoopObserver),
             user_grammar_provider: None,
             resource_report: crate::project_resources::DocumentResourceReport::new(),

@@ -25,7 +25,7 @@ $endif$
 $if(show.title)$
 $if(title)$
 $if(path)$
-### [$title$]($path$){.no-anchor .no-external .listing-title}
+### [$title$]($path$){.no-external} {.no-anchor .listing-title}
 $else$
 ### $title$ {.no-anchor .listing-title}
 $endif$

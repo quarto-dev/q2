@@ -136,6 +136,206 @@ pub fn resolve_format_config(metadata: &ConfigValue, target_format: &str) -> Con
     ConfigValue::new_map(result_entries, metadata.source_info.clone())
 }
 
+/// The keys for which Quarto 1 reads one string as a one-element list.
+///
+/// Verbatim from `fixupMergeableScalars` in `mergeQuartoConfigs`
+/// (`quarto-cli/src/command/render/render-contexts.ts`). Q1 wraps a string at
+/// each of these keys on every config before merging, so a project value and a
+/// document value combine (lower layer first) instead of the later one
+/// replacing the earlier.
+pub const SCALAR_LIST_KEYS: &[&str] = &[
+    "bibliography",
+    "css",
+    "header-includes",
+    "include-before",
+    "include-after",
+    "include-in-header",
+    "include-before-body",
+    "include-after-body",
+];
+
+/// Wrap a string value at each of `keys` in a one-element list, at the top
+/// level of `config` and in every `format.<fmt>` map.
+///
+/// Run it on a metadata layer *before* [`resolve_format_config`] flattens the
+/// layer, so a top-level `css: a.css` and a `format.html.css: b.css` in one
+/// file join as two lists. A string is a plain, `!path` or `!glob` scalar, or
+/// markdown-parsed text; any other value (a list, a map, a boolean, null) is
+/// left as it is, as in Q1, whose test is `typeof value === "string"`. The
+/// list takes the string's merge tag, so `!prefer` still replaces lower layers.
+/// `config` that is not a map is returned unchanged.
+pub fn normalize_scalar_list_keys(config: &ConfigValue, keys: &[&str]) -> ConfigValue {
+    let mut out = config.clone();
+    normalize_level(&mut out, keys, true);
+    out
+}
+
+/// The keys for which Quarto 1's generic array rule applies without the
+/// always-a-list coercion of [`SCALAR_LIST_KEYS`]: a string and a list combine
+/// as lists (lowest layer first), but two strings still replace.
+///
+/// Q1's `mergeArrayCustomizer` (`core/config.ts`) applies that rule to every
+/// key; q2 applies it to this named set (plan 2.3, decisions 16 and 17), and
+/// every other key keeps q2's shape-only merge. Later plans add keys here.
+pub const LIST_JOIN_KEYS: &[&str] = &["theme"];
+
+/// Within one metadata layer, wrap a string at each of `keys` in a one-element
+/// list when the same key holds a list elsewhere in the layer (top level or
+/// any `format.<fmt>` map), so [`resolve_format_config`] joins them.
+///
+/// Two strings are left alone, so the format-level one replaces the top-level
+/// one. Run it before [`resolve_format_config`].
+pub fn coerce_list_join_keys(config: &ConfigValue, keys: &[&str]) -> ConfigValue {
+    let mut out = config.clone();
+    let ConfigValueKind::Map(entries) = &mut out.value else {
+        return out;
+    };
+    for key in keys {
+        let mut group: Vec<&mut ConfigValue> = Vec::new();
+        for entry in entries.iter_mut() {
+            if entry.key == "format" {
+                if let ConfigValueKind::Map(formats) = &mut entry.value.value {
+                    for format_entry in formats.iter_mut() {
+                        if let ConfigValueKind::Map(settings) = &mut format_entry.value.value {
+                            group.extend(
+                                settings
+                                    .iter_mut()
+                                    .filter(|e| e.key == *key)
+                                    .map(|e| &mut e.value),
+                            );
+                        }
+                    }
+                }
+            } else if entry.key == *key {
+                group.push(&mut entry.value);
+            }
+        }
+        coerce_group(group);
+    }
+    out
+}
+
+/// Across metadata layers already flattened for one format, wrap a string at
+/// each of `keys` in a one-element list when any layer holds a list there, so
+/// the layers' merge joins them (lowest layer first). Two strings are left
+/// alone, and the higher layer replaces.
+pub fn coerce_list_join_layers(layers: &mut [ConfigValue], keys: &[&str]) {
+    for key in keys {
+        let mut group: Vec<&mut ConfigValue> = Vec::new();
+        for layer in layers.iter_mut() {
+            if let ConfigValueKind::Map(entries) = &mut layer.value {
+                group.extend(
+                    entries
+                        .iter_mut()
+                        .filter(|e| e.key == *key)
+                        .map(|e| &mut e.value),
+                );
+            }
+        }
+        coerce_group(group);
+    }
+}
+
+fn coerce_group(group: Vec<&mut ConfigValue>) {
+    if !group
+        .iter()
+        .any(|v| matches!(v.value, ConfigValueKind::Array(_)))
+    {
+        return;
+    }
+    for value in group {
+        if is_string_like(&value.value) {
+            let scalar = value.clone();
+            let mut item = scalar.clone();
+            item.merge_op = crate::types::MergeOp::default();
+            *value = ConfigValue {
+                value: ConfigValueKind::Array(vec![item]),
+                source_info: scalar.source_info,
+                merge_op: scalar.merge_op,
+            };
+        }
+    }
+}
+
+/// Drop an exact duplicate from the list at each of `keys` in the merged
+/// top-level `config`, keeping the first occurrence.
+///
+/// Q1's generic array merge removes duplicates, so project `css: a.css` plus
+/// document `css: a.css` links one stylesheet. [`MergedConfig`](crate::MergedConfig)
+/// only concatenates; call this on its materialized result for the
+/// [`SCALAR_LIST_KEYS`]. Only plain, `!path` and `!glob` strings are compared;
+/// other items are kept.
+pub fn dedup_scalar_list_keys(config: &mut ConfigValue, keys: &[&str]) {
+    let ConfigValueKind::Map(entries) = &mut config.value else {
+        return;
+    };
+    for entry in entries.iter_mut() {
+        if !keys.contains(&entry.key.as_str()) {
+            continue;
+        }
+        let ConfigValueKind::Array(items) = &mut entry.value.value else {
+            continue;
+        };
+        let mut seen: Vec<String> = Vec::new();
+        items.retain(|item| match plain_string(&item.value) {
+            Some(text) if seen.contains(&text) => false,
+            Some(text) => {
+                seen.push(text);
+                true
+            }
+            None => true,
+        });
+    }
+}
+
+fn plain_string(kind: &ConfigValueKind) -> Option<String> {
+    match kind {
+        ConfigValueKind::Scalar {
+            yaml: Yaml::String(s),
+            ..
+        } => Some(s.clone()),
+        ConfigValueKind::Path(s) | ConfigValueKind::Glob(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn normalize_level(level: &mut ConfigValue, keys: &[&str], descend_format: bool) {
+    let ConfigValueKind::Map(entries) = &mut level.value else {
+        return;
+    };
+    for entry in entries.iter_mut() {
+        if descend_format && entry.key == "format" {
+            if let ConfigValueKind::Map(formats) = &mut entry.value.value {
+                for format_entry in formats.iter_mut() {
+                    normalize_level(&mut format_entry.value, keys, false);
+                }
+            }
+        } else if keys.contains(&entry.key.as_str()) && is_string_like(&entry.value.value) {
+            let scalar = entry.value.clone();
+            let mut item = scalar.clone();
+            item.merge_op = crate::types::MergeOp::default();
+            entry.value = ConfigValue {
+                value: ConfigValueKind::Array(vec![item]),
+                source_info: scalar.source_info,
+                merge_op: scalar.merge_op,
+            };
+        }
+    }
+}
+
+fn is_string_like(kind: &ConfigValueKind) -> bool {
+    matches!(
+        kind,
+        ConfigValueKind::Scalar {
+            yaml: Yaml::String(_),
+            ..
+        } | ConfigValueKind::PandocInlines(_)
+            | ConfigValueKind::PandocBlocks(_)
+            | ConfigValueKind::Path(_)
+            | ConfigValueKind::Glob(_)
+    )
+}
+
 /// The execute options Quarto 1 accepts outside `execute:`.
 ///
 /// Verbatim copy of Q1's `kExecuteDefaultsKeys`
@@ -819,8 +1019,8 @@ mod tests {
 
     #[test]
     fn test_format_level_value_of_other_kind_replaces() {
-        // A scalar over a list (and a list over a scalar) replaces, as
-        // between metadata layers.
+        // `css` and `theme` are joined by the two normalizations that run
+        // before the flatten (plans 2.2 and 2.3).
         let metadata = map(vec![
             ("css", array(vec![scalar("a.css")])),
             ("theme", scalar("cosmo")),
@@ -835,9 +1035,96 @@ mod tests {
                 )]),
             ),
         ]);
+        // `theme` is a list-join key (plan 2.3): the top level's string
+        // and the format's list join, top level first. Without the
+        // coercion, `resolve_format_config` alone still replaces.
         let result = resolve_format_config(&metadata, "html");
-        assert_eq!(result.get("css").unwrap().as_str(), Some("b.css"));
         assert_eq!(strings(result.get("theme").unwrap()), ["darkly"]);
+        let coerced = coerce_list_join_keys(&metadata, LIST_JOIN_KEYS);
+        let result = resolve_format_config(&coerced, "html");
+        assert_eq!(strings(result.get("theme").unwrap()), ["cosmo", "darkly"]);
+        // `css` is one: a layer is normalized before it is flattened (plan
+        // 2.2), so the scalar `b.css` is a list that joins the top level's.
+        let normalized = normalize_scalar_list_keys(&metadata, SCALAR_LIST_KEYS);
+        let result = resolve_format_config(&normalized, "html");
+        assert_eq!(strings(result.get("css").unwrap()), ["a.css", "b.css"]);
+    }
+
+    #[test]
+    fn test_normalize_wraps_a_string_at_each_key_top_level_and_per_format() {
+        let mut entries: Vec<(&str, ConfigValue)> =
+            SCALAR_LIST_KEYS.iter().map(|k| (*k, scalar("x"))).collect();
+        entries.push(("title", scalar("T")));
+        let metadata = map(vec![
+            ("css", scalar("top.css")),
+            ("title", scalar("T")),
+            (
+                "format",
+                map(vec![("html", map(entries)), ("pdf", map(vec![]))]),
+            ),
+        ]);
+        let result = normalize_scalar_list_keys(&metadata, SCALAR_LIST_KEYS);
+        assert_eq!(strings(result.get("css").unwrap()), ["top.css"]);
+        assert_eq!(result.get("title").unwrap().as_str(), Some("T"));
+        let html = result.get("format").unwrap().get("html").unwrap();
+        for key in SCALAR_LIST_KEYS {
+            assert_eq!(strings(html.get(key).unwrap()), ["x"], "{key}");
+        }
+        assert_eq!(html.get("title").unwrap().as_str(), Some("T"));
+    }
+
+    #[test]
+    fn test_list_join_layers_wraps_a_string_only_when_a_list_is_present() {
+        let mut layers = vec![
+            map(vec![("theme", scalar("a"))]),
+            map(vec![("theme", scalar("b"))]),
+        ];
+        coerce_list_join_layers(&mut layers, LIST_JOIN_KEYS);
+        assert_eq!(layers[0].get("theme").unwrap().as_str(), Some("a"));
+        assert_eq!(layers[1].get("theme").unwrap().as_str(), Some("b"));
+        layers.push(map(vec![("theme", array(vec![scalar("c")]))]));
+        coerce_list_join_layers(&mut layers, LIST_JOIN_KEYS);
+        assert_eq!(strings(layers[0].get("theme").unwrap()), ["a"]);
+        assert_eq!(strings(layers[1].get("theme").unwrap()), ["b"]);
+        assert_eq!(strings(layers[2].get("theme").unwrap()), ["c"]);
+    }
+
+    #[test]
+    fn test_dedup_drops_exact_duplicates_keeping_the_first() {
+        let mut metadata = map(vec![
+            (
+                "css",
+                array(vec![scalar("a.css"), scalar("b.css"), scalar("a.css")]),
+            ),
+            ("other", array(vec![scalar("x"), scalar("x")])),
+        ]);
+        dedup_scalar_list_keys(&mut metadata, SCALAR_LIST_KEYS);
+        assert_eq!(strings(metadata.get("css").unwrap()), ["a.css", "b.css"]);
+        // Only the listed keys are touched.
+        assert_eq!(strings(metadata.get("other").unwrap()), ["x", "x"]);
+    }
+
+    #[test]
+    fn test_normalize_leaves_lists_and_other_kinds_alone_and_keeps_the_tag() {
+        let mut preferred = scalar("p.css");
+        preferred.merge_op = crate::types::MergeOp::Prefer;
+        let metadata = map(vec![
+            (
+                "bibliography",
+                array(vec![scalar("a.bib"), scalar("b.bib")]),
+            ),
+            ("header-includes", map(vec![("text", scalar("t"))])),
+            ("css", preferred),
+        ]);
+        let result = normalize_scalar_list_keys(&metadata, SCALAR_LIST_KEYS);
+        assert_eq!(
+            strings(result.get("bibliography").unwrap()),
+            ["a.bib", "b.bib"]
+        );
+        assert!(result.get("header-includes").unwrap().get("text").is_some());
+        let css = result.get("css").unwrap();
+        assert_eq!(strings(css), ["p.css"]);
+        assert_eq!(css.merge_op, crate::types::MergeOp::Prefer);
     }
 
     #[test]

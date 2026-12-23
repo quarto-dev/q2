@@ -225,6 +225,18 @@ impl Server {
     fn stderr(&self) -> String {
         self.stderr.lock().unwrap().clone()
     }
+
+    /// Wait for `needle` on stderr and return all of stderr. The session
+    /// serves its first page before the rest of the project is rendered
+    /// (bd-static-first-page-rgtdljr8), so what start-up prints is not
+    /// all printed by the time a page can be fetched.
+    fn stderr_with(&self, needle: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.stderr().contains(needle) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.stderr()
+    }
 }
 
 impl Drop for Server {
@@ -373,7 +385,10 @@ impl SseReader {
         }
     }
 
-    /// True when no `event:` line at all arrives within `window`.
+    /// True when no render event arrives within `window`. `search-index`
+    /// is not one: the search index is built behind the pages, so its
+    /// event follows start-up at no fixed distance, and it reloads
+    /// nothing (bd-static-first-page-rgtdljr8).
     fn is_quiet_for(&mut self, window: Duration) -> bool {
         self.reader
             .get_ref()
@@ -385,7 +400,9 @@ impl SseReader {
             match self.reader.read_line(&mut line) {
                 Ok(0) => return true,
                 Ok(_) => {
-                    if line.starts_with("event: ") {
+                    if let Some(name) = line.trim_end().strip_prefix("event: ")
+                        && name != "search-index"
+                    {
                         return false;
                     }
                 }
@@ -569,11 +586,12 @@ fn boot_with_a_failing_page_still_serves_the_rest() {
     );
     let server = Server::spawn(&dir, &[dir.to_str().unwrap()]);
     assert_eq!(server.get("/index.html").status, 200);
+    let stderr = server.stderr_with("Q-1-1");
     assert!(
-        server.stderr().contains("Q-1-1"),
-        "boot diagnostics printed; stderr:\n{}",
-        server.stderr()
+        stderr.contains("Q-1-1"),
+        "boot diagnostics printed; stderr:\n{stderr}"
     );
+    assert_eq!(server.get("/about.html").status, 200);
 }
 
 #[test]
@@ -582,6 +600,11 @@ fn no_watch_never_rerenders() {
     let dir = minimal_site(&temp);
     let server = Server::spawn(&dir, &["--no-watch", dir.to_str().unwrap()]);
     let mut sse = server.sse();
+    // The session serves its first page while the rest of the project
+    // renders (bd-static-first-page-rgtdljr8); an edit made before a
+    // page is first rendered is simply what gets rendered. This fetch
+    // returns once the page is.
+    assert_eq!(server.get("/about.html").status, 200);
     append(&dir.join("about.qmd"), "\n\nEDIT-MARKER-THREE\n");
     assert!(
         sse.is_quiet_for(Duration::from_secs(3)),
@@ -608,11 +631,16 @@ fn a_page_inside_the_project_opens_on_that_page() {
         server.url
     );
     assert_eq!(server.get("/about.html").status, 200);
-    let stderr = server.stderr();
-    assert!(
-        dir.join("_site/index.html").exists() && dir.join("_site/about.html").exists(),
-        "whole project rendered, not just the page; stderr:\n{stderr}"
+    // The requested page is rendered first and the rest of the project
+    // behind it (bd-static-first-page-rgtdljr8): a request for another
+    // page waits for that render rather than finding nothing.
+    assert_eq!(
+        server.get("/index.html").status,
+        200,
+        "whole project rendered, not just the page; stderr:\n{}",
+        server.stderr()
     );
+    assert!(dir.join("_site/index.html").exists() && dir.join("_site/about.html").exists());
 }
 
 #[test]

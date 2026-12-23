@@ -964,6 +964,11 @@ export async function renderPandocRequest(
     attributionJson?: string;
     /** The viewer's requested format; accepted for symmetry, the request names its own `format`. */
     to?: string;
+    /**
+     * The document's own declared format (`acme-typst`). A `typst-pdf` request resolves it in
+     * place of the bare `typst`, so the extension's template and partials apply.
+     */
+    declaredFormat?: string;
   } = {},
 ): Promise<RenderPandocRequestResponse> {
   const wasm = getWasm();
@@ -980,6 +985,7 @@ export async function renderPandocRequest(
       capturesByPath: options.capturesByPath,
       onProgress: options.onProgress,
       attributionJson: options.attributionJson,
+      declaredFormat: options.declaredFormat,
     },
   );
 }

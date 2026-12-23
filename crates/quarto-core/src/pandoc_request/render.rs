@@ -43,6 +43,10 @@ pub struct PandocRequestInput<'a> {
     pub content: &'a [u8],
     /// A `format:` key (`docx`, ...). Must be a downloadable format.
     pub format: &'a str,
+    /// The document's own declared format (`acme-typst`), when the host knows it. A `typst` or
+    /// `typst-pdf` request resolves it in place of the bare `typst`, so an extension's Typst
+    /// template and partials apply (plan 6.3). `None` resolves the bare format.
+    pub declared_format: Option<&'a str>,
     pub project: &'a ProjectContext,
     /// Seconds. Set as `SOURCE_DATE_EPOCH`; `None` leaves it unset.
     pub source_date_epoch: Option<i64>,
@@ -112,6 +116,7 @@ pub async fn render_pandoc_request(
         path,
         content,
         format: format_key,
+        declared_format,
         project,
         source_date_epoch,
         captures,
@@ -137,10 +142,24 @@ pub async fn render_pandoc_request(
         ));
     }
     let compile_typst = format_key == TYPST_PDF_KEY;
-    let format = match Format::resolve(
-        if compile_typst { "typst" } else { format_key },
-        &crate::early::EarlySettings::default(),
-    ) {
+    // The early fields come from the document's own extensions (plan 3.2): an extension format
+    // (`acme-typst`) that sets `output-ext` resolves with it.
+    // A Typst request resolves the document's declared extension format when the host sends one
+    // (the browser: its `acme-typst` is classed `typst-pdf`).
+    let is_typst_request = compile_typst || format_key == "typst";
+    let resolve_key = match declared_format {
+        Some(declared) if is_typst_request => declared,
+        _ if compile_typst => "typst",
+        _ => format_key,
+    };
+    let early = crate::early::resolve_discovering(
+        project,
+        runtime.as_ref(),
+        path,
+        std::str::from_utf8(content).unwrap_or_default(),
+        resolve_key,
+    );
+    let format = match Format::resolve(resolve_key, &early) {
         Ok(f) => f,
         Err(e) => return PandocRequestOutcome::failed(e.to_string()),
     };

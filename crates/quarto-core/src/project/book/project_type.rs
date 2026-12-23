@@ -63,7 +63,7 @@ impl ProjectType for BookProjectType {
     /// Books share the website's lib dir (Q1's `bookProjectType`
     /// inherits `websiteProjectType.libDir`).
     fn lib_dir(&self) -> String {
-        WebsiteProjectType.lib_dir()
+        WebsiteProjectType::default().lib_dir()
     }
 
     /// Book pre-render (port of Q1's `bookProjectConfig` +
@@ -163,7 +163,7 @@ impl ProjectType for BookProjectType {
         runtime: &dyn SystemRuntime,
         diagnostics: &mut Vec<DiagnosticMessage>,
     ) -> Result<()> {
-        WebsiteProjectType
+        WebsiteProjectType::default()
             .post_render(
                 project,
                 index,
@@ -186,7 +186,7 @@ impl ProjectType for BookProjectType {
         runtime: &dyn SystemRuntime,
         diagnostics: &mut Vec<DiagnosticMessage>,
     ) -> Result<()> {
-        WebsiteProjectType
+        WebsiteProjectType::default()
             .post_resources(project, index, project_artifacts, runtime, diagnostics)
             .await
     }

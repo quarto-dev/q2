@@ -1,0 +1,8 @@
+title: Fancy
+contributes:
+  filters:
+    - fancy-filter.lua
+    - path: late-filter.lua
+      at: post-quarto
+  shortcodes:
+    - fancy.lua

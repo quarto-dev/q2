@@ -322,25 +322,30 @@ pub fn combine_claims(
         .unwrap_or(LanguageClaim::None)
 }
 
-/// `Q-16-10` — warn when an External engine declares no static claims for one
-/// or more of `name`/`claims`/`file-extensions`/`claims-files`, naming exactly
-/// which. Returns `None` for `Reorder`, or for an `External` that declares all
-/// four (a field present-but-empty — `Some({})`/`Some([])` — counts as
-/// DECLARED: it is a real answer, "this engine handles none of these").
+/// `Q-16-10` — warn when an External engine makes Quarto start it to find out
+/// what it handles, or to convert a file it claims. Returns `None` for
+/// `Reorder`, and for an `External` that needs neither.
 ///
-/// The engines this fires for are **Quarto 1 engines that answer
-/// `claimsLanguage`/`claimsFile` at run time and have not been updated with
-/// static claiming**. They are not broken and nothing is absent that Quarto
-/// requires — they work exactly as designed. What they cost is a subprocess
-/// start on every render, because asking the engine is the only way to find
-/// out what it handles. Keep the wording on that footing: this is an
+/// Two declarations are checked, and one warning reports both:
+///
+/// - `name`/`claims`/`file-extensions`/`claims-files`: the warning names exactly
+///   which are absent. A field present-but-empty (`Some({})`/`Some([])`) counts
+///   as declared: it is a real answer, "this engine handles none of these".
+/// - A `claims-files` entry with no `processor:` (GH #576). Quarto then starts
+///   the engine in Pass-1 to call `markdownForFile`. Entries for natively owned
+///   extensions don't count: Quarto refuses those claims without starting the
+///   engine (`Q-2-51`).
+///
+/// The engines this fires for are **working engines** — typically Quarto 1
+/// engines that answer at run time and have not been updated with static
+/// claiming. Nothing is absent that Quarto requires; what they cost is a
+/// subprocess start. Keep the wording on that footing: this is an
 /// opt-into-the-faster-path message, not a "you forgot a required field" one.
 ///
 /// Deliberately NOT gated on the engine being *used* by the current render
-/// (bd-exhbc6h8 D1(c)): the load cost is paid per render regardless of use, so
-/// an engine that handles nothing in this project is precisely the case where
-/// the cost buys nothing. The render-impact half is `Q-16-11`, which the
-/// orchestrator emits only when at least one document actually fell through.
+/// (bd-exhbc6h8 D1(c)), nor on the project containing a matching file: the cost
+/// is a property of the extension. The render-impact half is `Q-16-11`, which
+/// the orchestrator emits only when at least one document actually fell through.
 ///
 /// The path shown is `extension_yml_path`, NOT the `.js` bundle: the manifest
 /// is the file a user edits to fix this; the bundle is a build artifact.
@@ -377,33 +382,63 @@ pub fn engine_contribution_static_claims_warning(
         missing.push("claims-files");
     }
 
-    if missing.is_empty() {
+    let processorless: Vec<String> = claims_files
+        .iter()
+        .flatten()
+        .filter(|claim| {
+            claim.processor.is_none()
+                && !crate::project::discovery::NATIVE_EXTENSIONS.contains(&claim.extension.as_str())
+        })
+        .map(|claim| format!("`.{}`", claim.extension))
+        .collect();
+
+    if missing.is_empty() && processorless.is_empty() {
         return None;
     }
 
-    let missing_list = missing.join(", ");
-    Some(
-        DiagnosticMessageBuilder::warning(format!(
-            "engine extension `{extension_label}` does not declare static claims"
-        ))
-        .with_code("Q-16-10")
-        .problem(
+    let (title, problem) = if missing.is_empty() {
+        (
+            format!("engine extension `{extension_label}` claims files without a processor"),
+            "so Quarto must start it as a subprocess to convert each file it claims.",
+        )
+    } else {
+        (
+            format!("engine extension `{extension_label}` does not declare static claims"),
             "so Quarto cannot tell which languages and file types it handles without \
              starting it as a subprocess, and must do so for any document that could \
              need an engine.",
         )
-        .add_detail(format!(
-            "not declared in {}: {missing_list}",
-            extension_yml_path.display()
-        ))
-        .add_hint(
-            "add these keys to the extension's `_extension.yml` to let Quarto read \
-             the answer instead of asking — e.g. `claims: [python]`. An empty value \
-             is a real answer: `claims-files: []` declares \"this engine handles no \
-             files\".",
-        )
-        .build(),
-    )
+    };
+
+    let mut builder = DiagnosticMessageBuilder::warning(title)
+        .with_code("Q-16-10")
+        .problem(problem);
+    let manifest = extension_yml_path.display();
+    if !missing.is_empty() {
+        builder = builder
+            .add_detail(format!(
+                "not declared in {manifest}: {}",
+                missing.join(", ")
+            ))
+            .add_hint(
+                "add these keys to the extension's `_extension.yml` to let Quarto read \
+                 the answer instead of asking — e.g. `claims: [python]`. An empty value \
+                 is a real answer: `claims-files: []` declares \"this engine handles no \
+                 files\".",
+            );
+    }
+    if !processorless.is_empty() {
+        builder = builder
+            .add_detail(format!(
+                "no `processor:` on `claims-files` in {manifest}: {}",
+                processorless.join(", ")
+            ))
+            .add_hint(
+                "name a built-in processor (`percent`, `spin`, or `ipynb`) on each entry. \
+                 If none fits, consider contributing one to Quarto.",
+            );
+    }
+    Some(builder.build())
 }
 
 /// A filter contributed by an extension.
@@ -787,6 +822,94 @@ mod tests {
             engine_contribution_static_claims_warning("my-ext", &contrib).is_none(),
             "Some(empty) counts as declared — no warning expected"
         );
+    }
+
+    // --- Q-16-10: claims-files entries without a processor (#576) ---
+
+    /// An `External` contribution that declares all four keys, with the given
+    /// `claims-files` entries as `(extension, processor)`.
+    fn make_external_claiming(
+        claims_files: &[(&str, Option<ProcessorSpec>)],
+    ) -> EngineContribution {
+        let mut contrib = make_full_external();
+        if let EngineContribution::External {
+            claims_files: slot, ..
+        } = &mut contrib
+        {
+            *slot = Some(
+                claims_files
+                    .iter()
+                    .map(|(extension, processor)| FileClaim {
+                        extension: extension.to_string(),
+                        processor: processor.clone(),
+                    })
+                    .collect(),
+            );
+        }
+        contrib
+    }
+
+    fn warning_text(contrib: &EngineContribution) -> Option<String> {
+        engine_contribution_static_claims_warning("my-ext", contrib).map(|w| {
+            assert_eq!(w.code.as_deref(), Some("Q-16-10"));
+            w.to_text(None)
+        })
+    }
+
+    #[test]
+    fn warning_for_claim_without_processor() {
+        let text = warning_text(&make_external_claiming(&[("echo", None)]))
+            .expect("a processor-less claim warns");
+        assert!(text.contains("without a processor"), "{text}");
+        assert!(text.contains("`.echo`"), "{text}");
+        for name in ["`percent`", "`spin`", "`ipynb`", "contributing"] {
+            assert!(text.contains(name), "hint should mention {name}:\n{text}");
+        }
+        assert!(!text.contains("not declared in"), "{text}");
+    }
+
+    /// Only the entries that lack a processor are named.
+    #[test]
+    fn warning_names_only_processorless_entries() {
+        let text = warning_text(&make_external_claiming(&[
+            ("nb", Some(ProcessorSpec::Ipynb)),
+            ("echo", None),
+        ]))
+        .expect("one processor-less claim is enough");
+        assert!(text.contains("`.echo`"), "{text}");
+        assert!(!text.contains("`.nb`"), "{text}");
+    }
+
+    #[test]
+    fn no_warning_when_every_claim_names_a_processor() {
+        let contrib = make_external_claiming(&[
+            ("nb", Some(ProcessorSpec::Ipynb)),
+            ("r", Some(ProcessorSpec::Spin)),
+        ]);
+        assert_eq!(warning_text(&contrib), None);
+    }
+
+    /// Quarto refuses a claim on a native extension without starting the engine
+    /// (`Q-2-51`), so a missing processor costs nothing there.
+    #[test]
+    fn no_warning_for_processorless_native_claims() {
+        let contrib = make_external_claiming(&[("md", None), ("qmd", None), ("markdown", None)]);
+        assert_eq!(warning_text(&contrib), None);
+    }
+
+    /// Missing keys and processor-less claims are reported in one warning.
+    #[test]
+    fn warning_combines_undeclared_keys_and_processorless_claims() {
+        let mut contrib = make_external_claiming(&[("echo", None)]);
+        if let EngineContribution::External { claims, .. } = &mut contrib {
+            *claims = None;
+        }
+        let text = warning_text(&contrib).expect("warns");
+        assert!(text.contains("does not declare static claims"), "{text}");
+        assert!(text.contains("not declared in"), "{text}");
+        assert!(text.contains("claims"), "{text}");
+        assert!(text.contains("`.echo`"), "{text}");
+        assert!(text.contains("`percent`"), "{text}");
     }
 
     /// Reorder variant → None.

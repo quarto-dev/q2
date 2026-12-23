@@ -244,7 +244,8 @@ pub fn render_book_download(
     let hook = CancelHook(params.cancellation.clone());
 
     let project_type = project_type_for(&project);
-    let format_str = format.identifier.to_string();
+    // The full key (`acme-typst`), so an extension's format is the run's format string (plan 7.3).
+    let format_str = format.target_format.clone();
     let outcome = {
         let mut pipeline = ProjectPipeline::new(
             &mut project,

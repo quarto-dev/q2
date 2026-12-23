@@ -804,23 +804,20 @@ impl PandocWriteStage {
             // `quarto-post/typst.lua`'s margin-citation `Cite` handler:
             // whether to use pre-rendered citeproc bibliography entries
             // in the margin note, or emit a bare native
-            // `#cite(<id>, form: "full")`. Unlike the LaTeX-only
-            // `cite-method` consumers in `bibliography.lua`/`meta.lua`
-            // (which default to `'citeproc'` when unset, since Pandoc's
-            // own citeproc pass is the ordinary default there), margin
-            // citations default to *native* Typst rendering — confirmed
-            // by `citation-margin-basic.qmd` (no `citeproc` key, asserts
-            // native `#cite(..., form: "full")` output) vs.
-            // `citation-margin-citeproc.qmd` (`citeproc: true`, asserts
-            // citeproc-rendered text). So only emit this key when the
-            // doc opts in explicitly; leaving it unset preserves the
-            // existing native-by-default margin behavior.
-            cite_method: doc
-                .ast
-                .meta
-                .get("citeproc")
-                .and_then(|value| value.as_bool())
-                .and_then(|is_citeproc| is_citeproc.then(|| "citeproc".to_string())),
+            // `#cite(<id>, form: "full")`. It is Quarto 1's `citeMethod()`
+            // (`crate::cite_method`) with the Typst writer's own default,
+            // `citeproc: false` (`format-typst.ts` line 67), so a
+            // bibliography alone gives nothing and margin citations stay
+            // native (`citation-margin-basic.qmd`), while `citeproc: true`
+            // gives `citeproc` (`citation-margin-citeproc.qmd`). A
+            // conflicting `cite-method` is reported by `UserFiltersStage`.
+            cite_method: crate::cite_method::cite_method(
+                &doc.ast.meta,
+                crate::cite_method::writer_citeproc_default(&ctx.format),
+            )
+            .ok()
+            .flatten()
+            .map(|m| m.as_str().to_string()),
             code_block_bg,
             asset_files: [light.as_ref(), dark.as_ref()]
                 .into_iter()
@@ -971,7 +968,20 @@ impl PandocWriteStage {
         // bd-ykjwiqcc: respell standalone images' alt text as `fig-alt`,
         // so the vendored Q1 filters don't read it as an implicit-figure
         // caption (see the module docs).
-        crate::pandoc_filters::image_alt_encode::encode_standalone_image_alt(&mut doc.ast.blocks);
+        //
+        // A figure's image alt moves too on the LaTeX-written TeX family only: the vendored
+        // `layout/pandoc3_figure.lua` overwrites the image's alt inlines with the figure caption
+        // and reads only `fig-alt`. Elsewhere Pandoc's writers read those inlines (gfm) and no
+        // filter reads `fig-alt`, so a figure's image is left alone.
+        let figure_alt_for_tex = matches!(
+            target,
+            Some(PandocTarget::Tex(tex))
+                if tex.dispatch.writer != crate::tex_dispatch::TexWriter::Context
+        );
+        crate::pandoc_filters::image_alt_encode::encode_standalone_image_alt(
+            &mut doc.ast.blocks,
+            figure_alt_for_tex,
+        );
 
         // pandoc-hybrid-typst Phase 1: `section-numbering`/
         // `shift-heading-level-by` (`format-typst.ts:82-100`) are
@@ -1436,6 +1446,13 @@ impl PandocWriteStage {
             typst_available_fonts: inputs.typst().available_fonts.clone(),
             host_inputs: Vec::new(),
             collect_dirs: Vec::new(),
+            extension_typst_packages:
+                crate::pandoc_request::extension_packages::owning_extension_packages(
+                    &ctx.format,
+                    opts.post,
+                    &ctx.extensions,
+                    ctx.runtime.as_ref(),
+                ),
         };
         validate_mounts(&mut request, opts.collect_resources)
             .map_err(|msg| PipelineError::stage_error(name, msg))?;
@@ -2009,6 +2026,7 @@ mod tests {
             typst_available_fonts: None,
             host_inputs: Vec::new(),
             collect_dirs: Vec::new(),
+            extension_typst_packages: Vec::new(),
         }
     }
 

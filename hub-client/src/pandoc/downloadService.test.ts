@@ -99,7 +99,7 @@ describe('isPdfArtifactKey', () => {
 
 describe('withOutputExt', () => {
   const typst = { key: 'typst', label: 'Typst source (.typ)', extension: 'typ', mime: 'text/plain' };
-  const resolved = (formats: { key: string; class: 'download' | 'neither'; extension?: string }[]) => ({ success: true as const, source: 'document' as const, formats });
+  const resolved = (formats: { key: string; class: 'download' | 'neither'; extension?: string; declared?: string }[]) => ({ success: true as const, source: 'document' as const, formats });
 
   it("names a typst source download with the document's literal output-ext", () => {
     const out = withOutputExt(typst, resolved([{ key: 'typst', class: 'download', extension: 'typst' }]));
@@ -111,6 +111,12 @@ describe('withOutputExt', () => {
     expect(withOutputExt(typst, resolved([{ key: 'typst-pdf', class: 'download' }]))).toBe(typst);
     expect(withOutputExt(typst, { success: false, error: 'x' })).toBe(typst);
     expect(withOutputExt(typst, null)).toBe(typst);
+  });
+
+  it("carries an extension typst format's declared key onto the pdf row", () => {
+    const pdf = { key: 'typst-pdf', label: 'PDF (.pdf)', extension: 'pdf', mime: 'application/pdf' };
+    const out = withOutputExt(pdf, resolved([{ key: 'typst-pdf', class: 'download', declared: 'acme-typst' }]));
+    expect(out).toEqual({ ...pdf, declared: 'acme-typst' });
   });
 
   it('does not touch another format whose key differs', () => {

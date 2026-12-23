@@ -1,0 +1,9 @@
+---
+title: Acme packages in the browser
+format: acme-typst
+---
+
+# Hello
+
+The page is tinted and has a header only if the extension's Typst packages
+reached the compile.

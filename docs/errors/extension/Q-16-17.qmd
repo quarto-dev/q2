@@ -1,0 +1,27 @@
+---
+title: "Format resources not applied"
+description: "`format-resources` is set for an output that cannot use it, so the files are ignored."
+code: Q-16-17
+subsystem: extension
+status: stub
+since: "99.9.9"
+categories:
+  - extension
+---
+
+# `Q-16-17` — Format resources not applied
+
+> `format-resources` is set for an output that cannot use it, so the files are ignored.
+
+## What this means
+
+An extension format lists files under `format-resources`. Quarto 2 applies them for Typst output, which copies them next to the generated file for the compile, and for PDF output that Quarto's own LaTeX loop builds, where an extension's `.cls`, `.sty`, and `.bst` files go on the TeX search path. It cannot apply them for PDF output that Pandoc builds (`latex-auto-mk: false`), or for formats such as HTML. Quarto ignores the listed files and warns you.
+
+## How to fix
+
+- Remove `format-resources` from formats that cannot use it.
+- For PDF output, leave `latex-auto-mk` unset so that Quarto's own LaTeX loop builds the PDF.
+
+## Related errors
+
+- [`Q-16-16`](Q-16-16.qmd): a listed format resource does not exist.

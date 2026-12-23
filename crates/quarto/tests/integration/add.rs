@@ -38,7 +38,7 @@ use crate::archive_server::{TestServer, tar_gz};
 const Q2_BIN: &str = env!("CARGO_BIN_EXE_q2");
 
 /// Run `q2 add <args...>` from `cwd`, never interactively.
-fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
+pub(crate) fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(Q2_BIN);
     cmd.current_dir(cwd);
     cmd.arg("add");
@@ -50,15 +50,15 @@ fn run_q2_add(cwd: &Path, args: &[&str]) -> std::process::Output {
     cmd.output().expect("spawn q2 binary")
 }
 
-fn stdout_str(out: &std::process::Output) -> String {
+pub(crate) fn stdout_str(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn stderr_str(out: &std::process::Output) -> String {
+pub(crate) fn stderr_str(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn assert_succeeded(out: &std::process::Output) {
+pub(crate) fn assert_succeeded(out: &std::process::Output) {
     assert!(
         out.status.success(),
         "expected success.\nstdout: {}\nstderr: {}",
@@ -89,7 +89,7 @@ fn write_tree(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn tree(files: &[(&str, &str)]) -> TempDir {
+pub(crate) fn tree(files: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().unwrap();
     write_tree(dir.path(), files);
     dir
@@ -111,7 +111,7 @@ fn demo_source(version: &str) -> TempDir {
     ])
 }
 
-fn project() -> TempDir {
+pub(crate) fn project() -> TempDir {
     tree(&[
         ("_quarto.yml", "project:\n  type: website\n"),
         ("index.qmd", "# Hi\n"),
@@ -139,6 +139,165 @@ fn demo_files(version: &str) -> Vec<(&'static str, String)> {
 
 fn as_refs<'a>(files: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
     files.iter().map(|(n, c)| (*n, c.as_str())).collect()
+}
+
+// ====================================================================
+// --embed: install inside an outer format extension (plan 4.1)
+// ====================================================================
+
+/// A project that already has the format extension `acme` installed.
+fn project_with_format_extension() -> TempDir {
+    let proj = project();
+    write_tree(
+        proj.path(),
+        &[
+            (
+                "_extensions/acme/_extension.yml",
+                "title: Acme\nversion: 1.0.0\ncontributes:\n  formats:\n    html:\n      toc: true\n",
+            ),
+            ("_extensions/acme/acme.scss", "body {}\n"),
+        ],
+    );
+    proj
+}
+
+#[test]
+fn embed_installs_inside_the_outer_extension() {
+    let src = demo_source("1.0.0");
+    let proj = project_with_format_extension();
+    let out = run_q2_add(proj.path(), &["--embed", "acme", &path_arg(src.path())]);
+    assert_succeeded(&out);
+
+    let embedded = proj
+        .path()
+        .join("_extensions")
+        .join("acme")
+        .join("_extensions")
+        .join("demo");
+    assert_eq!(read(&embedded.join("demo.lua")), DEMO_LUA);
+    assert!(embedded.join("_extension.yml").is_file());
+    assert!(embedded.join(".quarto-source.yml").is_file());
+    // Nothing lands at the project's own `_extensions/demo`.
+    assert!(!proj.path().join("_extensions").join("demo").exists());
+    // The outer extension's own files are untouched.
+    assert_eq!(
+        read(&proj.path().join("_extensions/acme/acme.scss")),
+        "body {}\n"
+    );
+}
+
+#[test]
+fn embed_of_a_missing_extension_fails_with_q1_wording() {
+    let src = demo_source("1.0.0");
+    let proj = project_with_format_extension();
+    let out = run_q2_add(proj.path(), &["--embed", "nosuch", &path_arg(src.path())]);
+    assert_failed(&out, "Unable to read the extension 'nosuch'.");
+    let stderr = stderr_str(&out);
+    assert!(
+        stderr.contains(
+            "Please ensure that you provided the correct id and that the extension is installed."
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !proj.path().join("_extensions/acme/_extensions").exists(),
+        "nothing written"
+    );
+}
+
+#[test]
+fn embed_in_an_extension_without_a_format_fails() {
+    let src = demo_source("1.0.0");
+    let proj = project();
+    // `demo` contributes only a shortcode.
+    assert_succeeded(&run_q2_add(
+        proj.path(),
+        &[&path_arg(demo_source("1.0.0").path())],
+    ));
+    let out = run_q2_add(proj.path(), &["--embed", "demo", &path_arg(src.path())]);
+    assert_failed(&out, "The extension demo does not contribute a format.");
+    let stderr = stderr_str(&out);
+    assert!(
+        stderr.contains(
+            "You can only embed extensions within an extension which itself contributes a format."
+        ),
+        "{stderr}"
+    );
+    assert!(!proj.path().join("_extensions/demo/_extensions").exists());
+}
+
+#[test]
+fn embed_dry_run_writes_nothing() {
+    let src = demo_source("1.0.0");
+    let proj = project_with_format_extension();
+    let out = run_q2_add(
+        proj.path(),
+        &["--embed", "acme", "--dry-run", &path_arg(src.path())],
+    );
+    assert_succeeded(&out);
+    let stdout = stdout_str(&out);
+    assert!(
+        stdout.contains("[Install]") && stdout.contains("nothing was written"),
+        "{stdout}"
+    );
+    assert!(!proj.path().join("_extensions/acme/_extensions").exists());
+}
+
+#[test]
+fn embed_reinstall_reports_no_change_and_local_edits_need_force() {
+    let src = demo_source("1.0.0");
+    let proj = project_with_format_extension();
+    let args = ["--embed", "acme", &path_arg(src.path())];
+    assert_succeeded(&run_q2_add(proj.path(), &args));
+
+    let out = run_q2_add(proj.path(), &args);
+    assert_succeeded(&out);
+    assert!(
+        stdout_str(&out).contains("No changes required"),
+        "{}",
+        stdout_str(&out)
+    );
+
+    let embedded = proj.path().join("_extensions/acme/_extensions/demo");
+    std::fs::write(embedded.join("demo.lua"), "-- my local tweak\n").unwrap();
+    let v2 = demo_source("1.1.0");
+    let out = run_q2_add(proj.path(), &["--embed", "acme", &path_arg(v2.path())]);
+    assert_failed(&out, "local changes");
+    assert_eq!(read(&embedded.join("demo.lua")), "-- my local tweak\n");
+
+    let out = run_q2_add(
+        proj.path(),
+        &["--embed", "acme", "--force", &path_arg(v2.path())],
+    );
+    assert_succeeded(&out);
+    assert_eq!(read(&embedded.join("demo.lua")), DEMO_LUA);
+}
+
+#[test]
+fn embed_in_a_built_in_extension_is_refused() {
+    let src = demo_source("1.0.0");
+    let proj = project();
+    // `lipsum` is a built-in extension: it has no directory in the project.
+    let out = run_q2_add(proj.path(), &["--embed", "lipsum", &path_arg(src.path())]);
+    assert_failed(&out, "Unable to read the extension 'lipsum'.");
+    assert!(!proj.path().join("_extensions").exists(), "nothing written");
+}
+
+#[test]
+fn embed_writes_no_gitattributes_inside_the_outer_extension() {
+    let src = demo_source("1.0.0");
+    let proj = project_with_format_extension();
+    assert_succeeded(&run_q2_add(
+        proj.path(),
+        &["--embed", "acme", &path_arg(src.path())],
+    ));
+    assert!(
+        !proj
+            .path()
+            .join("_extensions/acme/_extensions/.gitattributes")
+            .exists()
+    );
+    assert!(!proj.path().join("_extensions/acme/.gitattributes").exists());
 }
 
 // ====================================================================

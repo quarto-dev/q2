@@ -425,13 +425,13 @@ pub fn build_forwarded_args(
         // Pandoc prints `\citep` (natbib) or `\autocite` (biblatex) for a `Cite` only when told
         // to (Quarto 1: `cite-method` in the defaults); the default, `citeproc`, needs nothing.
         // A resolved `Cite` prints its resolved text without a flag (plan 3.7).
-        match meta
-            .get("cite-method")
-            .and_then(|v| v.as_plain_text())
-            .as_deref()
-        {
-            Some("natbib") => args.push(PandocArg::text("--natbib")),
-            Some("biblatex") => args.push(PandocArg::text("--biblatex")),
+        // The method is the shared rule (`crate::cite_method`), so `cite-method: natbib` with no
+        // bibliography passes no flag, as in Quarto 1.
+        match crate::cite_method::cite_method(meta, None).ok().flatten() {
+            Some(crate::cite_method::CiteMethod::Natbib) => args.push(PandocArg::text("--natbib")),
+            Some(crate::cite_method::CiteMethod::Biblatex) => {
+                args.push(PandocArg::text("--biblatex"))
+            }
             _ => {}
         }
     }
@@ -1305,7 +1305,8 @@ mod tests {
     #[test]
     fn test_tex_forwards_cite_method() {
         for (method, flag) in [("natbib", "--natbib"), ("biblatex", "--biblatex")] {
-            let meta = scalar_meta(&[("cite-method", method)]);
+            // The method needs a bibliography (plan 5.3: Quarto 1's `citeMethod()`).
+            let meta = scalar_meta(&[("bibliography", "r.bib"), ("cite-method", method)]);
             assert!(
                 tex_args(&meta, FormatIdentifier::Latex)
                     .iter()
@@ -1319,7 +1320,11 @@ mod tests {
                 "{method} on typst"
             );
         }
-        let meta = scalar_meta(&[("cite-method", "citeproc")]);
+        let meta = scalar_meta(&[("bibliography", "r.bib"), ("cite-method", "citeproc")]);
+        let args = tex_args(&meta, FormatIdentifier::Latex);
+        assert!(!args.iter().any(|a| a == "--natbib" || a == "--biblatex"));
+        // Edge case 2 (plan 5.3): natbib with no bibliography is no method, so no flag.
+        let meta = scalar_meta(&[("cite-method", "natbib")]);
         let args = tex_args(&meta, FormatIdentifier::Latex);
         assert!(!args.iter().any(|a| a == "--natbib" || a == "--biblatex"));
     }

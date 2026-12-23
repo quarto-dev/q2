@@ -21,6 +21,9 @@
 //!   path of the file the diagnostic is *about* (typically the page
 //!   the user is editing or viewing). Diagnostics with no associated
 //!   page (e.g. project-config-level) belong to the empty-string key.
+//! * **Engine registry warnings** have their own slot per page
+//!   ([`DiagnosticSink::set_registry`]), replaced on each engine run, so
+//!   they never stack.
 //! * **Cleared at the start of each run.** Each callsite calls
 //!   [`DiagnosticSink::replace_page`] with an empty vec before its
 //!   run, then [`emit`](DiagnosticSink::emit) for each diagnostic it
@@ -39,6 +42,9 @@ use axum::{
     extract::{Query, State},
     response::{IntoResponse, Response},
 };
+use quarto_core::diagnostic_policy::DiagnosticPolicy;
+use quarto_core::engine::EngineRegistry;
+use quarto_core::project::ProjectContext;
 use quarto_error_reporting::{DiagnosticMessage, JsonDiagnostic, diagnostic_to_json};
 use quarto_hub::context::SharedContext;
 use quarto_source_map::SourceContext;
@@ -52,6 +58,9 @@ pub struct DiagnosticSink {
     /// Project-relative path → diagnostics emitted for that page.
     /// Forward-slash paths.
     inner: RwLock<HashMap<String, Vec<DiagnosticMessage>>>,
+    /// Project-relative path → the engine registry's warnings, as of the
+    /// page's latest engine run.
+    registry: RwLock<HashMap<String, Vec<DiagnosticMessage>>>,
 }
 
 impl DiagnosticSink {
@@ -89,20 +98,57 @@ impl DiagnosticSink {
             .insert(page.to_string(), diags);
     }
 
+    /// Set `page`'s engine registry warnings, dropping repeats. Silent: the
+    /// terminal gets these once, at boot.
+    pub fn set_registry(&self, page: &str, diags: Vec<DiagnosticMessage>) {
+        let mut unique: Vec<DiagnosticMessage> = Vec::new();
+        for diag in diags {
+            if !unique.contains(&diag) {
+                unique.push(diag);
+            }
+        }
+        self.registry
+            .write()
+            .expect("DiagnosticSink RwLock poisoned")
+            .insert(page.to_string(), unique);
+    }
+
+    /// Drop `page`'s emitted diagnostics that carry `code`.
+    pub fn remove_code(&self, page: &str, code: &str) {
+        if let Some(diags) = self
+            .inner
+            .write()
+            .expect("DiagnosticSink RwLock poisoned")
+            .get_mut(page)
+        {
+            diags.retain(|d| d.code.as_deref() != Some(code));
+        }
+    }
+
     /// Snapshot of diagnostics for `page`. Returns an empty vec if
     /// the page has no entry — callers should not need to
     /// distinguish "never run" from "run with no diagnostics" for
     /// the SPA surface (both render as "nothing to show").
     pub fn get_for_page(&self, page: &str) -> Vec<DiagnosticMessage> {
-        self.inner
+        let mut diags = self
+            .registry
             .read()
             .expect("DiagnosticSink RwLock poisoned")
             .get(page)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        diags.extend(
+            self.inner
+                .read()
+                .expect("DiagnosticSink RwLock poisoned")
+                .get(page)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        diags
     }
 
-    /// Snapshot of the entire sink. Used by a future project-wide
+    /// Snapshot of every emitted diagnostic (registry warnings excluded). Used by a future project-wide
     /// surface (out of scope for this MVP) and useful for tests
     /// that want to assert "exactly these pages have entries."
     pub fn snapshot(&self) -> HashMap<String, Vec<DiagnosticMessage>> {
@@ -139,6 +185,32 @@ pub fn set_sink(sink: Arc<DiagnosticSink>) {
 /// `None` as "empty sink" → returns `{ diagnostics: [] }`.
 pub fn current_sink() -> Option<Arc<DiagnosticSink>> {
     SINK.get().cloned()
+}
+
+/// Add the engine registry's warnings to `page`'s list after the page's
+/// engines ran, or failed to (GH #576). A render drains the registry into its
+/// summary; the preview has no render summary, so it reads the registry here,
+/// under the project's `diagnostics:` policy. `registry_override` is the
+/// registry the run used in place of the project's, when there is one.
+pub(crate) fn report_registry_diagnostics(
+    page: &str,
+    project: &ProjectContext,
+    registry_override: Option<&EngineRegistry>,
+) {
+    let Some(sink) = current_sink() else {
+        return;
+    };
+    let mut diags: Vec<DiagnosticMessage> = std::iter::once(project.registry.as_ref())
+        .chain(registry_override)
+        .flat_map(|r| {
+            r.diagnostics
+                .lock()
+                .expect("registry diagnostics mutex poisoned")
+                .clone()
+        })
+        .collect();
+    DiagnosticPolicy::for_project(&project.config).apply(&mut diags);
+    sink.set_registry(page, diags);
 }
 
 // ─── HTTP handler ────────────────────────────────────────────────────────────

@@ -517,22 +517,29 @@ fn overlay_runtime(
     (overlay.apply(native), active)
 }
 
+// `tex_render_format`, `typst_render_format` and `pdf_route_key` resolve the document's
+// selection with the session's `--to` as the requested format, so a native PDF route previews
+// what `q2 preview --to <format>` asked for.
+
 /// The TeX-family format the document's own selection names, as the format to render for the
-/// `latex-pdf` key: `pdf`, `beamer` or `context`; `latex` builds no PDF, so it renders as `pdf`.
-/// `None` when the selection is not a TeX-family format.
+/// `latex-pdf` key: `pdf`, `beamer` or `context`. `latex` (bare or `<ext>-latex`) builds TeX
+/// source only, so it is `None` here (plan 7.2) and the PDF route answers with a notice.
+/// An extension's format (`<ext>-pdf`, `<ext>-beamer`, `<ext>-context`) is returned as itself, so
+/// the extension's template and metadata apply. `None` when the selection is not a TeX-family
+/// format.
 fn tex_render_format(
     project: &ProjectContext,
     active: &Path,
     content: Option<&str>,
     runtime: &dyn SystemRuntime,
-) -> Option<&'static str> {
+) -> Option<String> {
     use quarto_core::format::FormatIdentifier as Id;
     let selection = resolve_document_format(
         project,
         active,
         content,
         &ScopeRequest::chapter(),
-        None,
+        crate::render_flags::get().to.as_deref(),
         runtime,
     );
     let format = Format::resolve(
@@ -540,40 +547,91 @@ fn tex_render_format(
         &quarto_core::early::EarlySettings::default(),
     )
     .ok()?;
-    match format.identifier {
-        Id::Pdf | Id::Latex => Some("pdf"),
-        Id::Beamer => Some("beamer"),
-        Id::Context => Some("context"),
-        _ => None,
+    let bare = match format.identifier {
+        Id::Pdf => "pdf",
+        Id::Beamer => "beamer",
+        Id::Context => "context",
+        _ => return None,
+    };
+    if format.extension_name.is_some() {
+        Some(selection.key)
+    } else {
+        Some(bare.to_string())
     }
 }
 
+/// The extension Typst format (`<ext>-typst`) the document's own selection names, as the
+/// format to render for the `typst-pdf` key, so the extension's template applies. `None` for
+/// plain `typst` and for every other selection.
+fn typst_render_format(
+    project: &ProjectContext,
+    active: &Path,
+    content: Option<&str>,
+    runtime: &dyn SystemRuntime,
+) -> Option<String> {
+    let selection = resolve_document_format(
+        project,
+        active,
+        content,
+        &ScopeRequest::chapter(),
+        crate::render_flags::get().to.as_deref(),
+        runtime,
+    );
+    // An extension's Typst format, from the resolved `Format` and the discovered extensions.
+    let discovered = std::cell::OnceCell::new();
+    quarto_core::pandoc_request::formats::extension_format(&selection.key, || {
+        Some(
+            discovered
+                .get_or_init(|| {
+                    quarto_core::extension::discover_document_extensions(active, project, runtime)
+                        .extensions
+                })
+                .as_slice(),
+        )
+    })
+    .is_some_and(|f| f.identifier == quarto_core::format::FormatIdentifier::Typst)
+    .then_some(selection.key)
+}
+
+/// What `/api/preview/pdf` does for a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfRoute {
+    /// Render this artifact key to a PDF.
+    Key(&'static str),
+    /// The selection is `latex` (bare or `<ext>-latex`): it builds TeX source only, as in
+    /// Quarto 1, so the route renders nothing and answers with a notice (plan 7.2).
+    TexSourceOnly,
+}
+
 /// The artifact key `/api/preview/pdf` renders for a document, from its resolved selection
-/// (D32): the TeX family gives `latex-pdf`, anything else the typst PDF (what the route has
-/// always rendered). Reads the front matter only.
+/// (D32): the TeX family gives `latex-pdf`, `latex` gives no PDF, anything else the typst PDF
+/// (what the route has always rendered). Reads the front matter only.
 pub fn pdf_route_key(
     abs_path: &Path,
     content: Option<&str>,
     metadata: Option<&serde_json::Value>,
-) -> &'static str {
+) -> PdfRoute {
     let (runtime, active) = overlay_runtime(abs_path, content, metadata);
     let Ok(project) = ProjectContext::discover(abs_path, runtime.as_ref()) else {
-        return TYPST_PDF_KEY;
+        return PdfRoute::Key(TYPST_PDF_KEY);
     };
     let selection = resolve_document_format(
         &project,
         &active,
         content,
         &ScopeRequest::chapter(),
-        None,
+        crate::render_flags::get().to.as_deref(),
         runtime.as_ref(),
     );
     match Format::resolve(
         &selection.key,
         &quarto_core::early::EarlySettings::default(),
     ) {
-        Ok(f) if is_tex_family(f.identifier) => LATEX_PDF_KEY,
-        _ => TYPST_PDF_KEY,
+        Ok(f) if f.identifier == quarto_core::format::FormatIdentifier::Latex => {
+            PdfRoute::TexSourceOnly
+        }
+        Ok(f) if is_tex_family(f.identifier) => PdfRoute::Key(LATEX_PDF_KEY),
+        _ => PdfRoute::Key(TYPST_PDF_KEY),
     }
 }
 
@@ -621,12 +679,16 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
         }
     };
     let (default_key, requested_artifact) = render_format_and_target(&job.format_key);
-    let base_key: &str = if is_tex {
+    // The `typst-pdf` and `latex-pdf` keys render the document's own selection, so an extension's
+    // format (`<ext>-typst`, `<ext>-pdf`) is rendered as itself.
+    let selected_key: Option<String> = if job.format_key == TYPST_PDF_KEY {
+        typst_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
+    } else if is_tex {
         tex_render_format(project, &active, job.content.as_deref(), runtime.as_ref())
-            .unwrap_or(default_key)
     } else {
-        default_key
+        None
     };
+    let base_key: &str = selected_key.as_deref().unwrap_or(default_key);
     let format = match Format::resolve(base_key, &quarto_core::early::EarlySettings::default()) {
         Ok(f) => f,
         Err(e) => return RenderOutcome::Failed(RenderFailed::message(e.to_string())),
@@ -696,7 +758,10 @@ pub fn render_blocking(job: RenderJob) -> RenderOutcome {
             let request = BookDownloadRequest {
                 path: active.clone(),
                 content: job.content,
-                format: job.format_key.clone(),
+                // The document's own selection when it is an extension's format (plan 7.3, G6).
+                format: selected_key
+                    .clone()
+                    .unwrap_or_else(|| job.format_key.clone()),
                 requested_artifact,
                 request_dir,
                 hub_root: job.hub_root.clone(),
@@ -867,4 +932,83 @@ pub fn locate(ctx: &SharedContext, rel_path: &str) -> Result<(PathBuf, PathBuf),
     let hub_root = quarto_system_runtime::canonicalize(&project_root).unwrap_or(project_root);
     let abs_path = hub_root.join(rel_path);
     Ok((abs_path, hub_root))
+}
+
+#[cfg(test)]
+mod render_format_tests {
+    use super::*;
+
+    /// `tex_render_format` for a document whose front matter is `front`, resolved the way a
+    /// render job does (overlay runtime, discovered project). Resolution only: no TeX runs.
+    fn tex_format(front: &str) -> Option<String> {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let content = format!("---\ntitle: T\n{front}\n---\n\nHello.\n");
+        let path = root.join("doc.qmd");
+        std::fs::write(&path, &content).unwrap();
+        let (runtime, active) = overlay_runtime(&path, Some(&content), None);
+        let project = ProjectContext::discover(&path, runtime.as_ref()).unwrap();
+        tex_render_format(&project, &active, Some(&content), runtime.as_ref())
+    }
+
+    #[test]
+    fn the_bare_tex_formats_render_as_themselves() {
+        assert_eq!(tex_format("format: pdf").as_deref(), Some("pdf"));
+        assert_eq!(tex_format("format: beamer").as_deref(), Some("beamer"));
+        assert_eq!(tex_format("format: html").as_deref(), None);
+    }
+
+    /// Plan 7.2: `latex` and `<ext>-latex` build TeX source only, so neither maps to a PDF
+    /// render format (no bare `pdf` fallback).
+    #[test]
+    fn the_latex_formats_have_no_pdf_render_format() {
+        assert_eq!(tex_format("format: latex"), None);
+        assert_eq!(tex_format("format: acme-latex"), None);
+    }
+
+    /// `pdf_route_key` for a document whose front matter is `front`.
+    fn route(front: &str) -> PdfRoute {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let content = format!("---\ntitle: T\n{front}\n---\n\nHello.\n");
+        let path = root.join("doc.qmd");
+        std::fs::write(&path, &content).unwrap();
+        pdf_route_key(&path, Some(&content), None)
+    }
+
+    #[test]
+    fn the_latex_formats_get_the_tex_source_only_route() {
+        assert_eq!(route("format: latex"), PdfRoute::TexSourceOnly);
+        assert_eq!(route("format: acme-latex"), PdfRoute::TexSourceOnly);
+    }
+
+    #[test]
+    fn the_other_tex_formats_keep_the_latex_pdf_route() {
+        for f in [
+            "pdf",
+            "beamer",
+            "context",
+            "acme-pdf",
+            "acme-beamer",
+            "acme-context",
+        ] {
+            assert_eq!(
+                route(&format!("format: {f}")),
+                PdfRoute::Key(LATEX_PDF_KEY),
+                "{f}"
+            );
+        }
+        assert_eq!(route("format: typst"), PdfRoute::Key(TYPST_PDF_KEY));
+    }
+
+    /// An extension's LaTeX format renders as itself, so the extension's template and
+    /// metadata apply; reducing it to `pdf` dropped them (finding 3 of the #1591 review).
+    #[test]
+    fn an_extension_pdf_format_renders_as_itself() {
+        assert_eq!(tex_format("format: acme-pdf").as_deref(), Some("acme-pdf"));
+        assert_eq!(
+            tex_format("format: acme-beamer").as_deref(),
+            Some("acme-beamer")
+        );
+    }
 }

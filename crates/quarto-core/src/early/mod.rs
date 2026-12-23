@@ -16,10 +16,12 @@
 //! What a `null` or an unparseable value means is the field's
 //! [`NullPolicy`], never the lookup's.
 //!
-//! The view is wasm-pure and cheap (the hub calls it per keystroke). Known
-//! blind spots (format-resolution epic FR14): extensions are not discovered
-//! (`extensions: None`) and included metadata (`metadata-files`) is not
-//! followed; strand `bd-zgj7nfuv` tracks extension-aware resolution.
+//! The view is wasm-pure and cheap (the hub calls it per keystroke). Callers
+//! that pass the document's extension list (plan 3.2) also see the extension
+//! format layer; `metadata-files` includes are layers of their own
+//! (`crate::metadata_includes`), so this view and the merge stage agree on
+//! them. Callers with no extension list (selection, record paths) read no
+//! extension layer, by design.
 
 use std::path::{Path, PathBuf};
 
@@ -138,12 +140,16 @@ impl EarlyMetadata {
     /// `_metadata.yml` chain, document, runtime); with `None`, the
     /// document's front matter only (the hub with no project).
     ///
+    /// `target_format` (with `extensions`) adds the extension's format layer for that
+    /// target (`acme-html`, `acme-pdf`); selection and record callers pass `None`.
+    ///
     /// `content` is the document source: its leading YAML front matter is
     /// the document layer, whatever is on disk.
     pub fn build(
         location: Option<DocumentLocation<'_>>,
         content: &str,
         extensions: Option<&[Extension]>,
+        target_format: Option<&str>,
     ) -> Self {
         let Some(location) = location else {
             return Self::from_layers(vec![MetadataLayer {
@@ -163,7 +169,7 @@ impl EarlyMetadata {
             document_dir,
             document: DocumentLayer::Content(content),
             extensions,
-            target_format: None,
+            target_format,
             is_book: false,
             runtime: location.runtime,
         }))
@@ -211,7 +217,7 @@ impl EarlyMetadata {
         format_key: Option<&str>,
         include_runtime: bool,
     ) -> Option<Resolved<T>> {
-        // The merge stage flattens each layer on the full key when the layer declares it
+        // The merge stage flattens each layer on the full key for a derived target
         // (`foo-typst`, `latex+without`) and on the base format otherwise; so does this lookup.
         let base_key =
             format_key.map(|k| crate::extension::discover::parse_format_descriptor(k).base_format);
@@ -226,7 +232,7 @@ impl EarlyMetadata {
             if field.scope == FieldScope::FormatScoped
                 && let Some((target, base)) = keys
             {
-                let key = crate::format::format_key_for_layer(&layer.config, base, target);
+                let key = crate::format::format_key_for_layer(base, target);
                 let mut path = vec!["format", key];
                 path.extend_from_slice(field.path);
                 candidates.extend(layer.config.get_path(&path));
@@ -274,21 +280,46 @@ pub struct EarlySettings {
 }
 
 /// Read every declared field for a document, with the runtime layer
-/// included. `requested` is the format key; `extensions` is the optional
-/// extension list (D12, strand `bd-zgj7nfuv`): every caller passes `None`
-/// today.
+/// included. `requested` is the format key and doubles as the target format of the
+/// extension layer; `extensions` is the optional per-document extension list (D12, strand
+/// `bd-zgj7nfuv`): with it, an extension format's `output-ext`, `pdf-engine` and
+/// `latex-auto-mk` take effect, below the project and the document.
 pub fn resolve(
     location: Option<DocumentLocation<'_>>,
     content: &str,
     requested: Option<&str>,
     extensions: Option<&[Extension]>,
 ) -> EarlySettings {
-    let view = EarlyMetadata::build(location, content, extensions);
+    let view = EarlyMetadata::build(location, content, extensions, extensions.and(requested));
     EarlySettings {
         output_ext: view.get(&OUTPUT_EXT, requested, true).map(|r| r.value),
         pdf_engine: view.get(&PDF_ENGINE, requested, true).map(|r| r.value),
         latex_auto_mk: view.get(&LATEX_AUTO_MK, requested, true).map(|r| r.value),
     }
+}
+
+/// [`resolve`] for a host that has not discovered extensions: discovers the document's own
+/// (from its directory up to the project root, as the render does) and reads the early fields
+/// against them. The wasm entries and the pandoc request builder use it, so the format they
+/// resolve carries an extension format's `output-ext`, `pdf-engine` and `latex-auto-mk`.
+pub fn resolve_discovering(
+    project: &ProjectContext,
+    runtime: &dyn SystemRuntime,
+    path: &Path,
+    content: &str,
+    format_key: &str,
+) -> EarlySettings {
+    let discovered = crate::extension::discover_document_extensions(path, project, runtime);
+    resolve(
+        Some(DocumentLocation {
+            project,
+            runtime,
+            path,
+        }),
+        content,
+        Some(format_key),
+        Some(&discovered.extensions),
+    )
 }
 
 #[cfg(test)]
@@ -382,16 +413,13 @@ mod tests {
     }
 
     #[test]
-    fn an_undeclared_extension_format_reads_the_base_key() {
+    fn an_undeclared_extension_format_ignores_the_base_key() {
         let l = layer(
             LayerKind::Project,
             "format:\n  typst:\n    output-ext: base",
             "proj",
         );
-        assert_eq!(
-            get_ext(vec![l], Some("foo-typst"), true).as_deref(),
-            Some("base")
-        );
+        assert_eq!(get_ext(vec![l], Some("foo-typst"), true), None);
     }
 
     #[test]
@@ -590,7 +618,12 @@ mod tests {
             "---\noutput-ext: doc\n---\n",
             Some(json!({"output-ext": "rt"})),
         );
-        let m = EarlyMetadata::build(Some(f.location()), "---\noutput-ext: doc\n---\n", None);
+        let m = EarlyMetadata::build(
+            Some(f.location()),
+            "---\noutput-ext: doc\n---\n",
+            None,
+            None,
+        );
         let kinds: Vec<_> = m.layers().iter().map(|l| l.kind).collect();
         assert_eq!(
             kinds,
@@ -607,7 +640,7 @@ mod tests {
 
     #[test]
     fn build_without_location_reads_front_matter_only() {
-        let m = EarlyMetadata::build(None, "---\noutput-ext: doc\n---\n", None);
+        let m = EarlyMetadata::build(None, "---\noutput-ext: doc\n---\n", None, None);
         assert_eq!(m.layers().len(), 1);
         assert_eq!(m.layers()[0].kind, LayerKind::Document);
         assert_eq!(m.get(&OUTPUT_EXT, None, true).unwrap().value, "doc");
@@ -734,10 +767,10 @@ mod tests {
         }
     }
 
-    /// Documented exception: `metadata-files` includes are merged by the
-    /// stage but not seen by the early lookup (FR14).
+    /// `metadata-files` includes are layers (plan 3.2), so early resolution sees them as the
+    /// merge stage does.
     #[test]
-    fn parity_exception_metadata_files_includes() {
+    fn parity_metadata_files_includes() {
         let doc = "---\nmetadata-files:\n  - extra.yml\n---\n";
         let f = fixture(
             &[
@@ -748,7 +781,8 @@ mod tests {
             None,
         );
         let early = resolve(Some(f.location()), doc, Some("typst"), None).output_ext;
-        assert_eq!(early, None);
+        assert_eq!(early.as_deref(), Some("inc"));
+        assert_eq!(merged_output_ext(&f, doc, "typst"), early);
         let _ = &f.root;
     }
 }

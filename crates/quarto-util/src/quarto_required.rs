@@ -35,7 +35,7 @@
 //! `2.0.46-prerelease` does **not** satisfy `^2` unless the check is
 //! made with `satisfies_with_prerelease(.., true)`.
 
-use nodejs_semver::Range;
+use nodejs_semver::{Range, Version};
 
 /// Which Quarto major versions a `quarto-required` range admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +87,24 @@ pub fn classify_quarto_required(range: &str) -> Result<MajorCoverage, InvalidRan
         quarto1: parsed.allows_any(&quarto1),
         quarto2: parsed.allows_any(&quarto2),
     })
+}
+
+/// Does `version` satisfy the `quarto-required` `range`?
+///
+/// Prereleases are admitted (`2.0.54-prerelease.1` satisfies `^2` and
+/// `>=1.4.0`), a deliberate divergence from Quarto 1 so q2's 2.0.x
+/// builds are not refused by a `>=1.x` range. An unparseable range
+/// (or version) is an error carrying Quarto 1's wording,
+/// `TypeError: Invalid comparator: <range>`.
+pub fn satisfies(range: &str, version: &str) -> Result<bool, InvalidRange> {
+    let invalid = || InvalidRange {
+        reason: format!("TypeError: Invalid comparator: {range}"),
+    };
+    let parsed = Range::parse(range).map_err(|_| invalid())?;
+    let version = Version::parse(version).map_err(|_| InvalidRange {
+        reason: format!("TypeError: Invalid Version: {version}"),
+    })?;
+    Ok(parsed.satisfies_with_prerelease(&version, true))
 }
 
 #[cfg(test)]
@@ -180,5 +198,33 @@ mod tests {
             classify_quarto_required("").unwrap_err().reason,
             "the range is empty"
         );
+    }
+
+    #[test]
+    fn satisfies_matches_quarto1_answers_at_2_0_0() {
+        for (range, want) in [
+            (">=1.4.0", true),
+            ("^1", false),
+            ("<2", false),
+            (">=1.4.0 <2", false),
+            ("1.x || 2.x", true),
+            ("~1.4", false),
+            ("1.0.0 - 2.0.0", true),
+        ] {
+            assert_eq!(satisfies(range, "2.0.0").unwrap(), want, "{range}");
+        }
+    }
+
+    #[test]
+    fn satisfies_admits_prereleases() {
+        for range in ["^2", ">=1.4.0"] {
+            assert!(satisfies(range, "2.0.54-prerelease.1").unwrap(), "{range}");
+        }
+    }
+
+    #[test]
+    fn satisfies_invalid_range_uses_quarto1_wording() {
+        let err = satisfies("garbage", "2.0.0").unwrap_err();
+        assert_eq!(err.reason, "TypeError: Invalid comparator: garbage");
     }
 }

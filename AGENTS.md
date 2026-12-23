@@ -635,7 +635,11 @@ bd-ya2nacaa (legs needing Deno / wasm32 / the hub binary). The release
 pipeline (`release-pipeline.yml`, called by `release.yml` and the
 scheduled `nightly.yml`) is deliberately outside this mirror: it
 publishes rather than gates, and its own gates run on every nightly
-(see `claude-notes/instructions/release-runbook.md` § Nightlies).
+(see `claude-notes/instructions/release-runbook.md` § Nightlies). The scheduled
+staleness alarm (`pandoc-resources-pull-check.yml`, logic in `cargo xtask
+pandoc-resources-lag`) is outside it too: it is non-gating. It opens an
+issue when the vendored Quarto 1 resources fall behind quarto-cli, and
+blocks nothing.
 
 **Why this matters**: The `wasm-quarto-hub-client` crate depends on `quarto-core` types like `RenderOutput`. Changes to these types will break the WASM build even if `cargo build --workspace` succeeds (WASM uses a separate build target).
 

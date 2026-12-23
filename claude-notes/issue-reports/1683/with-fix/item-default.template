@@ -1,0 +1,93 @@
+::: {.quarto-post .image-right $metadata-attrs$}
+
+$if(show.image)$
+$if(image-html)$
+::: thumbnail
+$if(path)$
+[`$image-placeholder-begin$$image-html$$image-placeholder-end$`{=html}]($path$){.no-external}
+$else$
+`$image-placeholder-begin$$image-html$$image-placeholder-end$`{=html}
+$endif$
+:::
+$else$
+::: thumbnail
+$if(path)$
+[`$image-placeholder-begin$$image-placeholder-html$$image-placeholder-end$`{=html}]($path$){.no-external}
+$else$
+`$image-placeholder-begin$$image-placeholder-html$$image-placeholder-end$`{=html}
+$endif$
+:::
+$endif$
+$endif$
+
+::: body
+
+$if(show.title)$
+$if(title)$
+$if(path)$
+### [$title$]($path$){.no-external} {.no-anchor .listing-title}
+$else$
+### $title$ {.no-anchor .listing-title}
+$endif$
+$endif$
+$endif$
+
+$if(show.subtitle)$
+$if(subtitle)$
+$if(path)$
+[$subtitle$]($path$){.no-external .listing-subtitle}
+$else$
+[$subtitle$]{.listing-subtitle}
+$endif$
+$endif$
+$endif$
+
+$if(show.categories)$
+$if(category-html)$
+```{=html}
+$category-html$
+```
+$endif$
+$endif$
+
+$if(show.description)$
+$if(show-description)$
+::: {.delink .listing-description}
+```{=html}
+$description-placeholder-begin$
+```
+
+$if(description)$$description$$endif$
+
+```{=html}
+$description-placeholder-end$
+```
+:::
+$endif$
+$endif$
+
+:::
+
+::: metadata
+
+$if(show.date)$
+$if(date)$
+[$date$]{.listing-date}
+$endif$
+$endif$
+
+$if(show.author)$
+$if(author)$
+[$author$]{.listing-author}
+$endif$
+$endif$
+
+$if(show.reading-time)$
+$if(reading-time)$
+[$reading-time$]{.listing-reading-time}
+$endif$
+$endif$
+
+:::
+
+:::

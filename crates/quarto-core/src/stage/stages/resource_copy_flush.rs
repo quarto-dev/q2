@@ -93,7 +93,8 @@ impl PipelineStage for ResourceCopyFlushStage {
             .as_ref()
             .map(|r| r.allowed_output_roots())
             .unwrap_or_default();
-        let mut sink = OutputSink::new(allowed_roots);
+        let mut sink =
+            OutputSink::new(allowed_roots).with_copy_ledger(ctx.project.copy_ledger.clone());
         let warnings = enqueue_resource_copies(resource_copies, &mut sink, ctx.runtime.as_ref())
             .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
         ctx.diagnostics.extend(warnings);

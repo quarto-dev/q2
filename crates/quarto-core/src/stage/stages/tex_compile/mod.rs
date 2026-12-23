@@ -218,6 +218,24 @@ impl PipelineStage for TexCompileStage {
         let request = opt_ins.apply(request, &doc_dir);
 
         let (request, config) = ctx.tex_policy.cap(request, config);
+        // The selected extension's class and style files (plan 5.1). Merged after the cap and
+        // from the extension's own bundle, so a shared host's replacement of the document's
+        // `latex-input-paths` does not drop them and a document cannot add to them.
+        let is_book = ctx.project.config.project_kind == crate::project::ProjectKind::Book;
+        let mut resources = crate::format_resources::selected_resources(
+            &ctx.extensions,
+            &ctx.format.target_format,
+            is_book,
+        );
+        // Files a Lua filter registered with `quarto.doc.add_format_resource` (plan 5.4).
+        resources.extend(ctx.filter_format_resources.iter().map(|p| {
+            crate::format_resources::Resource {
+                raw: p.display().to_string(),
+                path: p.clone(),
+            }
+        }));
+        let extension_dirs = crate::format_resources::input_dirs(&resources);
+        let request = merge_input_dirs(request, &extension_dirs);
         let tectonic = engine == Engine::Tectonic;
         let shared = matches!(ctx.tex_policy, TexPolicy::Shared(_));
         let (compiler, package_manager, tex_root) = locate_compiler(config).map_err(|e| {
@@ -370,6 +388,20 @@ fn finish(
     }))
 }
 
+/// Append `dirs` to the request's input paths, skipping any already present. Called right after
+/// `TexPolicy::cap`, so the extension's directories survive the shared-host replacement.
+fn merge_input_dirs(
+    mut request: tinytex::CompileRequest,
+    dirs: &[PathBuf],
+) -> tinytex::CompileRequest {
+    for d in dirs {
+        if !request.input_paths.contains(d) {
+            request.input_paths.push(d.clone());
+        }
+    }
+    request
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +439,35 @@ mod tests {
         );
         assert_eq!(engine_name(Some("xelatex"), None), "xelatex");
         assert_eq!(engine_name(None, None), "lualatex");
+    }
+
+    // Plan 5.1: the extension directories survive the shared-host cap (moved with `merge_input_dirs`).
+    use tinytex::Config;
+    fn request_with(paths: &[&str]) -> tinytex::CompileRequest {
+        let mut r = tinytex::CompileRequest::default();
+        r.input_paths = paths.iter().map(PathBuf::from).collect();
+        r
+    }
+
+    #[test]
+    fn merged_after_the_cap_under_both_policies() {
+        let dirs = vec![PathBuf::from("/ext/acme")];
+        // Permissive: the document's own paths stay, the extension's are appended.
+        let (req, _) = TexPolicy::default().cap(request_with(&["/doc/dir"]), Config::default());
+        let req = merge_input_dirs(req, &dirs);
+        assert_eq!(
+            req.input_paths,
+            vec![PathBuf::from("/doc/dir"), PathBuf::from("/ext/acme")]
+        );
+        // Shared host: the cap replaces the document's paths (here `/etc`) with the host's
+        // (none), and the extension's directory is still there afterward.
+        let shared = TexPolicy::Shared(HostTexSettings::default());
+        let (req, _) = shared.cap(request_with(&["/etc"]), Config::default());
+        assert!(req.input_paths.is_empty());
+        let req = merge_input_dirs(req, &dirs);
+        assert_eq!(req.input_paths, vec![PathBuf::from("/ext/acme")]);
+        // No duplicates.
+        let req = merge_input_dirs(req, &dirs);
+        assert_eq!(req.input_paths.len(), 1);
     }
 }

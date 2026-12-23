@@ -243,7 +243,7 @@ jupyter-zmq-client = { version = "3", features = ["tokio-runtime", "test-kernel"
 quarto-error-catalog = { workspace = true }
 # P7 Task 11: the shared docx/pptx semantic extractor + pandoc-goldens
 # fixture manifest, also used by `cargo xtask capture-pandoc-goldens`.
-quarto-output-extract = { path = "../quarto-output-extract" }
+quarto-output-extract = { path = "../quarto-output-extract", features = ["pdf"] }
 # Enables `quarto_config::span_assert` for tests that assert *where* a
 # diagnostic points, not just which code it carries (bd-9yh3pzfu).
 quarto-config = { workspace = true, features = ["span-assert"] }

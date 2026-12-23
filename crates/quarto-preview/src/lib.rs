@@ -624,7 +624,8 @@ fn run_boot_pre_render_scripts(project_root: &std::path::Path) {
         }
     };
     // Not part of any render summary, so the project's `diagnostics:`
-    // policy is applied here (bd-i72u0l3v).
+    // policy is applied here (bd-i72u0l3v). The engine registry's warnings
+    // go with them (GH #576).
     let mut config_diagnostics: Vec<_> =
         render_scripts::underscore_typo_diagnostics(&project.config)
             .into_iter()
@@ -632,6 +633,15 @@ fn run_boot_pre_render_scripts(project_root: &std::path::Path) {
                 &project.config,
             ))
             .chain(project.config.config_diagnostics.iter().cloned())
+            .chain(
+                project
+                    .registry
+                    .diagnostics
+                    .lock()
+                    .expect("registry diagnostics mutex poisoned")
+                    .iter()
+                    .cloned(),
+            )
             .collect();
     quarto_core::diagnostic_policy::DiagnosticPolicy::for_project(&project.config)
         .apply(&mut config_diagnostics);

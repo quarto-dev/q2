@@ -26,7 +26,8 @@
 
 use quarto_pandoc_types::Slot;
 use quarto_pandoc_types::attr::Attr;
-use quarto_pandoc_types::block::Block;
+use quarto_pandoc_types::block::{Block, Figure};
+use quarto_pandoc_types::config_value::inlines_to_plain_text;
 use quarto_pandoc_types::custom::CustomNode;
 use quarto_pandoc_types::inline::{Image, Inline, Inlines};
 
@@ -41,6 +42,7 @@ pub(crate) fn for_each_image_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut Im
         on_image: &mut on_image,
         on_float_exit: None,
         standalone_pending: false,
+        figure_captions: Vec::new(),
     };
     walker.visit_blocks(blocks, None);
 }
@@ -55,6 +57,10 @@ pub(crate) struct ImageContext<'a> {
     /// `discoverFigure` / `discoverLinkedFigure` read as an implicit figure
     /// when the image has alt text.
     pub standalone: bool,
+    /// The image sits in a `Figure`'s content and its alt inlines differ
+    /// from the figure's caption. Pandoc 3 makes an implicit figure's image
+    /// inlines a copy of the caption, so inlines that differ are a real alt.
+    pub figure_alt: bool,
 }
 
 /// The `FloatRefTarget` an image belongs to: the nearest enclosing float
@@ -80,8 +86,22 @@ pub(crate) fn for_each_image_with_context_mut(
         on_image,
         on_float_exit: Some(on_float_exit),
         standalone_pending: false,
+        figure_captions: Vec::new(),
     };
     walker.visit_blocks(blocks, None);
+}
+
+/// The plain text of a figure's long caption.
+fn figure_caption_text(fig: &Figure) -> String {
+    let mut parts = Vec::new();
+    for block in fig.caption.long.iter().flatten() {
+        match block {
+            Block::Plain(p) => parts.push(inlines_to_plain_text(&p.content)),
+            Block::Paragraph(p) => parts.push(inlines_to_plain_text(&p.content)),
+            _ => {}
+        }
+    }
+    parts.join(" ")
 }
 
 /// `Para [Image]` or `Para [Link [Image]]`.
@@ -99,6 +119,8 @@ struct Walker<'f> {
     /// Set while entering a standalone-shaped paragraph; the first image
     /// visited — by the shape, the paragraph's only image — takes it.
     standalone_pending: bool,
+    /// The plain-text captions of the enclosing `Figure`s, innermost last.
+    figure_captions: Vec<String>,
 }
 
 impl Walker<'_> {
@@ -143,7 +165,9 @@ impl Walker<'_> {
             Block::Header(h) => self.visit_inlines(&mut h.content, scope),
             Block::Div(d) => self.visit_blocks(&mut d.content, scope),
             Block::Figure(fig) => {
+                self.figure_captions.push(figure_caption_text(fig));
                 self.visit_blocks(&mut fig.content, scope);
+                self.figure_captions.pop();
                 if let Some(short) = fig.caption.short.as_mut() {
                     self.visit_inlines(short, scope);
                 }
@@ -219,6 +243,10 @@ impl Walker<'_> {
                 let context = ImageContext {
                     float: scope,
                     standalone: std::mem::take(&mut self.standalone_pending),
+                    figure_alt: self.figure_captions.last().is_some_and(|caption| {
+                        let alt = inlines_to_plain_text(&img.content);
+                        !alt.is_empty() && alt != *caption
+                    }),
                 };
                 (self.on_image)(img, context);
                 self.visit_inlines(&mut img.content, scope);

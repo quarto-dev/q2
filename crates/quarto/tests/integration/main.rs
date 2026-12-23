@@ -2,6 +2,7 @@
 //! See bd-xvdop / claude-notes/plans/2026-05-28-integration-test-consolidation.md.
 
 pub mod add;
+pub mod add_embed_render;
 pub mod archive_server;
 pub mod attribution_cli_e2e;
 pub mod book_pptx_diagnostic_e2e;
@@ -23,6 +24,8 @@ pub mod docs_serve_cli;
 pub mod engine_diagnostics_cli;
 pub mod execute_env_cli_e2e;
 pub mod extension_config_spans;
+pub mod extension_early_fields;
+pub mod extension_writer_seam;
 pub mod format_resolution_cli;
 pub mod founding_crash_config_span_e2e;
 pub mod get_config_cli;

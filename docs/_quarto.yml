@@ -133,6 +133,7 @@ website:
             - guides/authoring/convert.qmd
             - guides/authoring/navigation.qmd
             - guides/authoring/extensions.qmd
+            - guides/authoring/format-extensions.qmd
             - guides/authoring/components.qmd
             - guides/authoring/templates.qmd
             - guides/publishing/index.qmd
@@ -483,6 +484,12 @@ website:
             - errors/extension/Q-16-11.qmd
             - errors/extension/Q-16-12.qmd
             - errors/extension/Q-16-13.qmd
+            - errors/extension/Q-16-14.qmd
+            - errors/extension/Q-16-15.qmd
+            - errors/extension/Q-16-16.qmd
+            - errors/extension/Q-16-17.qmd
+            - errors/extension/Q-16-18.qmd
+            - errors/extension/Q-16-19.qmd
         - section: "engine"
           contents:
             - errors/engine/Q-18-1.qmd
@@ -525,6 +532,8 @@ website:
             - errors/typst/Q-21-4.qmd
             - errors/typst/Q-21-5.qmd
             - errors/typst/Q-21-6.qmd
+            - errors/typst/Q-21-7.qmd
+            - errors/typst/Q-21-8.qmd
         - section: "math"
           contents:
             - errors/math/Q-22-1.qmd

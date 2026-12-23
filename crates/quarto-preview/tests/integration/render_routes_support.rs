@@ -60,6 +60,12 @@ impl Drop for Server {
 
 /// Boot a preview server over a project holding `files` (relative path, bytes).
 pub async fn boot(files: &[(&str, &[u8])]) -> Server {
+    boot_with(files, Default::default()).await
+}
+
+/// [`boot`] with the session's render flags (`--to`, `-M`, `--profile`). The flags are a
+/// process-global set once, so a test that passes any boots one server.
+pub async fn boot_with(files: &[(&str, &[u8])], render: quarto_preview::RenderFlags) -> Server {
     let project = tempfile::TempDir::with_prefix("q2-preview-routes-").unwrap();
     let root = project.path().canonicalize().unwrap();
     for (name, bytes) in files {
@@ -69,7 +75,7 @@ pub async fn boot(files: &[(&str, &[u8])]) -> Server {
     }
     let data = tempfile::TempDir::with_prefix("q2-preview-routes-data-").unwrap();
     let config = PreviewConfig {
-        render: Default::default(),
+        render,
         upstream: None,
         host: "127.0.0.1".to_string(),
         // The server binds port 0 and reports the port it got. A port picked

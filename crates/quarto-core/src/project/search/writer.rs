@@ -8,8 +8,13 @@
 //! The emit half of website search: turn the capture records of a
 //! render into the Pagefind bundle, its manifest, and `search.json`.
 //!
-//! Runs from `WebsiteProjectType::post_resources`, after every other
-//! producer of output-dir files, and writes:
+//! In two steps. [`plan_search_index`] runs from
+//! `WebsiteProjectType::post_resources`, after every other producer of
+//! output-dir files: it refreshes the capture cache and returns a
+//! [`SearchJob`]. The job builds and writes the index; `q2 render` runs
+//! it at once, and `q2 preview --static` runs it after the render has
+//! returned, so pages are served without waiting for it
+//! (bd-static-first-page-rgtdljr8). Together they write:
 //!
 //! - `<output>/<lib_dir>/quarto-search/pagefind/…` — the bundle from
 //!   [`build_bundle`](super::index_writer::build_bundle). The directory
@@ -122,25 +127,50 @@ struct WriterState {
 
 const STATE_VERSION: u32 = 2;
 
-fn search_state_dir(project: &ProjectContext) -> PathBuf {
-    project.dir.join(".quarto").join("search")
+/// Where a site's search index lives. Owned, so a [`SearchJob`] can
+/// outlive the render that planned it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SearchPaths {
+    project_dir: PathBuf,
+    output_dir: PathBuf,
+    /// `<output>/<lib_dir>/quarto-search`.
+    search_lib: PathBuf,
 }
 
-fn cache_dir(project: &ProjectContext) -> PathBuf {
-    search_state_dir(project).join("pages")
-}
+impl SearchPaths {
+    fn new(project: &ProjectContext, lib_dir: &str) -> Self {
+        Self {
+            project_dir: project.dir.clone(),
+            output_dir: project.output_dir.clone(),
+            search_lib: project.output_dir.join(lib_dir).join(SEARCH_LIB_SUBDIR),
+        }
+    }
 
-fn state_path(project: &ProjectContext) -> PathBuf {
-    search_state_dir(project).join("state.json")
-}
+    fn state_dir(&self) -> PathBuf {
+        self.project_dir.join(".quarto").join("search")
+    }
 
-fn cache_file_for(project: &ProjectContext, href: &str) -> PathBuf {
-    let digest = Sha256::digest(href.as_bytes());
-    cache_dir(project).join(format!("{}.json", &hex::encode(digest)[..24]))
-}
+    fn cache_dir(&self) -> PathBuf {
+        self.state_dir().join("pages")
+    }
 
-fn search_lib_dir(project: &ProjectContext, lib_dir: &str) -> PathBuf {
-    project.output_dir.join(lib_dir).join(SEARCH_LIB_SUBDIR)
+    fn state_path(&self) -> PathBuf {
+        self.state_dir().join("state.json")
+    }
+
+    fn cache_file_for(&self, href: &str) -> PathBuf {
+        let digest = Sha256::digest(href.as_bytes());
+        self.cache_dir()
+            .join(format!("{}.json", &hex::encode(digest)[..24]))
+    }
+
+    fn bundle_dir(&self) -> PathBuf {
+        self.search_lib.join(PAGEFIND_BUNDLE_SUBDIR)
+    }
+
+    fn manifest_path(&self) -> PathBuf {
+        self.search_lib.join("manifest.json")
+    }
 }
 
 fn io_err(what: &str, path: &Path, err: impl std::fmt::Display) -> QuartoError {
@@ -150,16 +180,16 @@ fn io_err(what: &str, path: &Path, err: impl std::fmt::Display) -> QuartoError {
     )))
 }
 
-fn read_state(project: &ProjectContext, runtime: &dyn SystemRuntime) -> WriterState {
+fn read_state(paths: &SearchPaths, runtime: &dyn SystemRuntime) -> WriterState {
     runtime
-        .file_read(&state_path(project))
+        .file_read(&paths.state_path())
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
 fn write_state(
-    project: &ProjectContext,
+    paths: &SearchPaths,
     runtime: &dyn SystemRuntime,
     search_json_sha256: Option<String>,
 ) -> Result<()> {
@@ -168,7 +198,7 @@ fn write_state(
         search_json: false,
         search_json_sha256,
     };
-    let state_file = state_path(project);
+    let state_file = paths.state_path();
     runtime
         .file_write(
             &state_file,
@@ -183,11 +213,11 @@ fn write_state(
 /// and (for a v2 state) its bytes are unchanged since. See the module
 /// docs, "Turning search off".
 fn remove_own_search_json(
-    project: &ProjectContext,
+    paths: &SearchPaths,
     state: &WriterState,
     runtime: &dyn SystemRuntime,
 ) -> Result<()> {
-    let path = project.output_dir.join("search.json");
+    let path = paths.output_dir.join("search.json");
     let ours = match &state.search_json_sha256 {
         Some(expected) => runtime
             .file_read(&path)
@@ -200,7 +230,8 @@ fn remove_own_search_json(
     Ok(())
 }
 
-fn remove_if_present(path: &Path, runtime: &dyn SystemRuntime) -> Result<()> {
+/// Remove `path` if it exists; `Ok(true)` when something was removed.
+fn remove_if_present(path: &Path, runtime: &dyn SystemRuntime) -> Result<bool> {
     match runtime.path_exists(path, None) {
         Ok(true) => {
             let is_dir = runtime
@@ -209,50 +240,63 @@ fn remove_if_present(path: &Path, runtime: &dyn SystemRuntime) -> Result<()> {
             if is_dir {
                 runtime
                     .dir_remove(path, true)
-                    .map_err(|e| io_err("remove", path, e))
+                    .map_err(|e| io_err("remove", path, e))?;
             } else {
                 runtime
                     .file_remove(path)
-                    .map_err(|e| io_err("remove", path, e))
+                    .map_err(|e| io_err("remove", path, e))?;
             }
+            Ok(true)
         }
-        _ => Ok(()),
+        _ => Ok(false),
     }
 }
 
 /// Remove everything a previous run wrote. Used when search is off.
-fn remove_outputs(
-    project: &ProjectContext,
-    lib_dir: &str,
-    runtime: &dyn SystemRuntime,
-) -> Result<()> {
-    let state = read_state(project, runtime);
-    remove_if_present(&search_lib_dir(project, lib_dir), runtime)?;
-    remove_own_search_json(project, &state, runtime)?;
-    remove_if_present(&search_state_dir(project), runtime)?;
+fn remove_outputs(paths: &SearchPaths, runtime: &dyn SystemRuntime) -> Result<()> {
+    let state = read_state(paths, runtime);
+    remove_if_present(&paths.search_lib, runtime)?;
+    remove_own_search_json(paths, &state, runtime)?;
+    remove_if_present(&paths.state_dir(), runtime)?;
     Ok(())
 }
 
-/// Write the search index for a website render. See the module docs.
-pub(crate) fn write_search_index(
+/// The cheap, render-bound half of the search write: refresh the
+/// per-page capture cache from this run's artifacts and gather every
+/// indexable page. Returns the [`SearchJob`] that builds and writes the
+/// index from them, or `None` when there is no index to write (not a
+/// website, or search is off, in which case earlier outputs are removed
+/// here).
+///
+/// Split from the build so `q2 preview --static` can serve pages while
+/// the index, which dominates a large site's render, is built behind
+/// them (bd-static-first-page-rgtdljr8). The job owns everything it
+/// needs and touches neither the capture cache nor any page, so it may
+/// run after the render that planned it has returned.
+pub(crate) fn plan_search_index(
     project: &ProjectContext,
     index: &ProjectIndex,
     project_artifacts: &ArtifactStore,
     lib_dir: &str,
     runtime: &dyn SystemRuntime,
     diagnostics: &mut Vec<DiagnosticMessage>,
-) -> Result<()> {
+) -> Result<Option<SearchJob>> {
     let Some(meta) = project.config.metadata.as_ref() else {
-        return Ok(());
+        return Ok(None);
     };
+    let paths = SearchPaths::new(project, lib_dir);
     let Some(opts) = resolve_website_search(meta, diagnostics) else {
-        return remove_outputs(project, lib_dir, runtime);
+        remove_outputs(&paths, runtime)?;
+        return Ok(None);
     };
 
     // ── Collect this run's pages: fresh captures, else the cache. ──
-    let cache = cache_dir(project);
+    let cache = paths.cache_dir();
     let mut pages: Vec<PageCapture> = Vec::new();
     let mut live_cache_files: Vec<PathBuf> = Vec::new();
+    // Whether this run changed what the index covers: a capture that
+    // differs from the cached one, or a page that left the index.
+    let mut changed = false;
     // Pages neither rendered this run nor cached: expected on a Subset
     // render of a site that has never been fully rendered, so this is
     // one informational note, not a warning per page (a warning would
@@ -260,24 +304,29 @@ pub(crate) fn write_search_index(
     let mut missing: Vec<String> = Vec::new();
     for profile in index.profiles() {
         let href = &profile.output_href;
-        let cache_file = cache_file_for(project, href);
+        let cache_file = paths.cache_file_for(href);
         if !profile_is_indexable(index, profile) {
-            remove_if_present(&cache_file, runtime)?;
+            changed |= remove_if_present(&cache_file, runtime)?;
             continue;
         }
         match project_artifacts.get(&artifact_key(href)) {
             Some(artifact) => match CaptureRecord::from_json(&artifact.as_string()) {
                 Some(CaptureRecord::Page(page)) => {
-                    runtime
-                        .file_write(&cache_file, artifact.as_string().as_bytes())
-                        .map_err(|e| io_err("write", &cache_file, e))?;
+                    let capture = artifact.as_string();
+                    let cached = runtime.file_read(&cache_file).ok();
+                    if cached.as_deref() != Some(capture.as_bytes()) {
+                        changed = true;
+                        runtime
+                            .file_write(&cache_file, capture.as_bytes())
+                            .map_err(|e| io_err("write", &cache_file, e))?;
+                    }
                     live_cache_files.push(cache_file);
                     pages.push(page);
                 }
                 // Rendered this run and opted out, or unreadable:
                 // either way the page is not in the index now.
                 Some(CaptureRecord::Excluded) | None => {
-                    remove_if_present(&cache_file, runtime)?;
+                    changed |= remove_if_present(&cache_file, runtime)?;
                 }
             },
             None => {
@@ -324,113 +373,228 @@ pub(crate) fn write_search_index(
             if entry.extension().is_some_and(|e| e == "json")
                 && !live_cache_files.iter().any(|keep| keep == &entry)
             {
-                remove_if_present(&entry, runtime)?;
+                changed |= remove_if_present(&entry, runtime)?;
             }
         }
     }
     pages.sort_by(|a, b| a.href.cmp(&b.href));
 
-    // ── Build. ────────────────────────────────────────────────────
-    let search_lib = search_lib_dir(project, lib_dir);
-    let bundle_dir = search_lib.join(PAGEFIND_BUNDLE_SUBDIR);
-    let index_pages: Vec<IndexPage> = pages
-        .iter()
-        .map(|p| IndexPage {
-            url: p.href.clone(),
-            html: synthesize_document(p),
-        })
-        .collect();
-    // Pagefind's indexing is single-threaded for most of its run (each
-    // `add_html_file` holds the index lock while it parses the page), so
-    // when `search.json` is wanted, extract its records on a second
-    // thread meanwhile; that took ~1 s on a 1600-page site, all on the
-    // critical path. `QUARTO_JOBS=1` keeps everything on this thread.
-    // Extraction is pure (no I/O), so doing it before the bundle result
-    // is known only wastes work on the error paths below.
-    let (bundle_result, early_records) =
-        if opts.search_json && crate::project::orchestrator::worker_count() > 1 {
-            std::thread::scope(|scope| {
-                let extraction =
-                    scope.spawn(|| pages.iter().flat_map(extract_records).collect::<Vec<_>>());
-                let bundle_result = build_bundle(index_pages);
-                let records = extraction
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                (bundle_result, Some(records))
-            })
-        } else {
-            (build_bundle(index_pages), None)
-        };
-    let bundle: Bundle = match bundle_result {
-        Ok(bundle) => bundle,
-        Err(err) => {
-            diagnostics.push(
-                DiagnosticMessageBuilder::warning("Could not build the website search index")
-                    .problem(format!(
-                        "{err}. The site rendered, but search will not work."
-                    ))
-                    .build(),
-            );
-            return Ok(());
-        }
-    };
-
-    // ── Write: bundle (replaced wholesale), manifest, search.json. ─
-    remove_if_present(&bundle_dir, runtime)?;
-    if pages.is_empty() {
-        // Nothing to search: leave no bundle behind, like Quarto 1
-        // (which never wrote an empty search.json).
-        remove_if_present(&search_lib, runtime)?;
-        remove_own_search_json(project, &read_state(project, runtime), runtime)?;
-        return write_state(project, runtime, None);
-    }
-    for file in &bundle.files {
-        let path = bundle_dir.join(&file.path);
-        runtime
-            .file_write(&path, &file.contents)
-            .map_err(|e| io_err("write", &path, e))?;
-    }
-
-    let languages = bundle
-        .files
-        .iter()
-        .find(|f| f.path.to_string_lossy() == "pagefind-entry.json")
-        .and_then(|f| serde_json::from_slice::<serde_json::Value>(&f.contents).ok())
-        .and_then(|entry| {
-            entry["languages"]
-                .as_object()
-                .map(|langs| langs.keys().cloned().collect::<Vec<_>>())
-        })
-        .unwrap_or_default();
-    let manifest = SearchManifest {
-        version: MANIFEST_VERSION,
-        quarto: crate::version().to_string(),
-        pagefind: bundle.pagefind_version.clone(),
+    Ok(Some(SearchJob {
+        paths,
+        pages,
+        search_json: opts.search_json,
         title: crate::project::website_config::website_title(meta),
-        languages,
-        bundle: format!("{PAGEFIND_BUNDLE_SUBDIR}/"),
-        pages: pages.len(),
-    };
-    let manifest_path = search_lib.join("manifest.json");
-    let manifest_json = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    runtime
-        .file_write(&manifest_path, manifest_json.as_bytes())
-        .map_err(|e| io_err("write", &manifest_path, e))?;
+        changed,
+    }))
+}
 
-    if !opts.search_json {
-        remove_own_search_json(project, &read_state(project, runtime), runtime)?;
-        return write_state(project, runtime, None);
+/// Where a render leaves its [`SearchJob`] when the caller asked to run
+/// it itself (`ProjectPipeline::with_deferred_search`). Shared: the
+/// caller keeps one clone and takes the job after the render returns.
+#[derive(Debug, Clone, Default)]
+pub struct DeferredSearch(std::sync::Arc<std::sync::Mutex<Option<SearchJob>>>);
+
+impl DeferredSearch {
+    /// Replace the slot's contents with this render's job (or with
+    /// nothing, when the render has no index to build).
+    pub(crate) fn put(&self, job: Option<SearchJob>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = job;
     }
-    let records: Vec<_> =
-        early_records.unwrap_or_else(|| pages.iter().flat_map(extract_records).collect());
-    let search_json_path = project.output_dir.join("search.json");
-    let records_json = serde_json::to_string_pretty(&records).expect("records serialize");
-    runtime
-        .file_write(&search_json_path, records_json.as_bytes())
-        .map_err(|e| io_err("write", &search_json_path, e))?;
-    write_state(
-        project,
-        runtime,
-        Some(hex::encode(Sha256::digest(records_json.as_bytes()))),
-    )
+
+    /// Take the job out, leaving the slot empty.
+    pub fn take(&self) -> Option<SearchJob> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+/// The expensive half of the search write: build the Pagefind bundle
+/// from the planned pages, then write it. See [`plan_search_index`].
+#[derive(Debug, Clone)]
+pub struct SearchJob {
+    paths: SearchPaths,
+    pages: Vec<PageCapture>,
+    search_json: bool,
+    title: Option<String>,
+    changed: bool,
+}
+
+impl SearchJob {
+    /// Whether the render that planned this job changed what the index
+    /// covers, compared with the capture cache it found. `false` does
+    /// *not* mean the bundle on disk is current: an earlier job may
+    /// never have run. A caller that skips unchanged jobs must itself
+    /// know that the last job it was given completed.
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
+    /// `<output>/<lib_dir>/quarto-search`: the directory holding the
+    /// manifest and the bundle, the only files a job writes besides
+    /// `<output>/search.json`.
+    pub fn search_lib_dir(&self) -> &Path {
+        &self.paths.search_lib
+    }
+
+    /// The output directory the job writes under.
+    pub fn output_dir(&self) -> &Path {
+        &self.paths.output_dir
+    }
+
+    /// Whether a manifest from an earlier job is on disk, i.e. whether
+    /// there is an index (possibly stale) to search meanwhile.
+    pub fn has_index_on_disk(&self, runtime: &dyn SystemRuntime) -> bool {
+        runtime
+            .path_exists(&self.paths.manifest_path(), None)
+            .unwrap_or(false)
+    }
+
+    /// Build the bundle in memory. No file is read or written, so the
+    /// index on disk stays whole and searchable while this runs. `Err`
+    /// is Pagefind's message.
+    pub fn build(self) -> std::result::Result<BuiltSearch, String> {
+        let index_pages: Vec<IndexPage> = self
+            .pages
+            .iter()
+            .map(|p| IndexPage {
+                url: p.href.clone(),
+                html: synthesize_document(p),
+            })
+            .collect();
+        // Pagefind's indexing is single-threaded for most of its run (each
+        // `add_html_file` holds the index lock while it parses the page), so
+        // when `search.json` is wanted, extract its records on a second
+        // thread meanwhile; that took ~1 s on a 1600-page site, all on the
+        // critical path. `QUARTO_JOBS=1` keeps everything on this thread.
+        // Extraction is pure (no I/O), so doing it before the bundle result
+        // is known only wastes work on the error path.
+        let pages = &self.pages;
+        let (bundle_result, early_records) =
+            if self.search_json && crate::project::orchestrator::worker_count() > 1 {
+                std::thread::scope(|scope| {
+                    let extraction =
+                        scope.spawn(|| pages.iter().flat_map(extract_records).collect::<Vec<_>>());
+                    let bundle_result = build_bundle(index_pages);
+                    let records = extraction
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                    (bundle_result, Some(records))
+                })
+            } else {
+                (build_bundle(index_pages), None)
+            };
+        let bundle = bundle_result?;
+        let records_json = self.search_json.then(|| {
+            let records: Vec<_> = early_records
+                .unwrap_or_else(|| self.pages.iter().flat_map(extract_records).collect());
+            serde_json::to_string_pretty(&records).expect("records serialize")
+        });
+        Ok(BuiltSearch {
+            paths: self.paths,
+            page_count: self.pages.len(),
+            title: self.title,
+            bundle,
+            records_json,
+        })
+    }
+
+    /// [`Self::build`] then [`BuiltSearch::write`]. A bundle that cannot
+    /// be built is a warning, not an error: the site rendered.
+    pub fn run(
+        self,
+        runtime: &dyn SystemRuntime,
+        diagnostics: &mut Vec<DiagnosticMessage>,
+    ) -> Result<()> {
+        match self.build() {
+            Ok(built) => built.write(runtime),
+            Err(err) => {
+                diagnostics.push(build_failure_warning(&err));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The warning for a bundle Pagefind could not build.
+pub fn build_failure_warning(err: &str) -> DiagnosticMessage {
+    DiagnosticMessageBuilder::warning("Could not build the website search index")
+        .problem(format!(
+            "{err}. The site rendered, but search will not work."
+        ))
+        .build()
+}
+
+/// A built index, not yet on disk. See [`SearchJob::build`].
+#[derive(Debug, Clone)]
+pub struct BuiltSearch {
+    paths: SearchPaths,
+    page_count: usize,
+    title: Option<String>,
+    bundle: Bundle,
+    /// `search.json`, when wanted.
+    records_json: Option<String>,
+}
+
+impl BuiltSearch {
+    /// Write the bundle (replaced wholesale), the manifest and
+    /// `search.json`. Between the first removal and the last write the
+    /// directory holds neither the old index nor the new one.
+    pub fn write(self, runtime: &dyn SystemRuntime) -> Result<()> {
+        let paths = &self.paths;
+        let bundle_dir = paths.bundle_dir();
+        remove_if_present(&bundle_dir, runtime)?;
+        if self.page_count == 0 {
+            // Nothing to search: leave no bundle behind, like Quarto 1
+            // (which never wrote an empty search.json).
+            remove_if_present(&paths.search_lib, runtime)?;
+            remove_own_search_json(paths, &read_state(paths, runtime), runtime)?;
+            return write_state(paths, runtime, None);
+        }
+        for file in &self.bundle.files {
+            let path = bundle_dir.join(&file.path);
+            runtime
+                .file_write(&path, &file.contents)
+                .map_err(|e| io_err("write", &path, e))?;
+        }
+
+        let languages = self
+            .bundle
+            .files
+            .iter()
+            .find(|f| f.path.to_string_lossy() == "pagefind-entry.json")
+            .and_then(|f| serde_json::from_slice::<serde_json::Value>(&f.contents).ok())
+            .and_then(|entry| {
+                entry["languages"]
+                    .as_object()
+                    .map(|langs| langs.keys().cloned().collect::<Vec<_>>())
+            })
+            .unwrap_or_default();
+        let manifest = SearchManifest {
+            version: MANIFEST_VERSION,
+            quarto: crate::version().to_string(),
+            pagefind: self.bundle.pagefind_version.clone(),
+            title: self.title.clone(),
+            languages,
+            bundle: format!("{PAGEFIND_BUNDLE_SUBDIR}/"),
+            pages: self.page_count,
+        };
+        let manifest_path = paths.manifest_path();
+        let manifest_json = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
+        runtime
+            .file_write(&manifest_path, manifest_json.as_bytes())
+            .map_err(|e| io_err("write", &manifest_path, e))?;
+
+        let Some(records_json) = &self.records_json else {
+            remove_own_search_json(paths, &read_state(paths, runtime), runtime)?;
+            return write_state(paths, runtime, None);
+        };
+        let search_json_path = paths.output_dir.join("search.json");
+        runtime
+            .file_write(&search_json_path, records_json.as_bytes())
+            .map_err(|e| io_err("write", &search_json_path, e))?;
+        write_state(
+            paths,
+            runtime,
+            Some(hex::encode(Sha256::digest(records_json.as_bytes()))),
+        )
+    }
 }

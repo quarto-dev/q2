@@ -33,6 +33,11 @@ pub enum ReloadEvent {
     /// percent-encoded URL such as `/posts/foo.html`) the client
     /// navigates there; without one it reloads in place.
     Reload { target: Option<String> },
+    /// The website search index was replaced on disk, some time after
+    /// the pages it covers (bd-static-first-page-rgtdljr8). The client
+    /// tells the page's search script, which drops the index it loaded;
+    /// nothing reloads.
+    SearchIndex,
 }
 
 impl ReloadEvent {
@@ -42,6 +47,7 @@ impl ReloadEvent {
             ReloadEvent::RenderStart => "render-start",
             ReloadEvent::RenderStop { .. } => "render-stop",
             ReloadEvent::Reload { .. } => "reload",
+            ReloadEvent::SearchIndex => "search-index",
         }
     }
 

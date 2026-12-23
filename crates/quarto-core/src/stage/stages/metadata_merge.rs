@@ -20,14 +20,18 @@
 use std::path::Path;
 
 use async_trait::async_trait;
-use quarto_config::{MergedConfig, resolve_format_config};
+use quarto_config::{
+    LIST_JOIN_KEYS, MergedConfig, SCALAR_LIST_KEYS, coerce_list_join_keys, coerce_list_join_layers,
+    dedup_scalar_list_keys, normalize_scalar_list_keys, resolve_format_config,
+};
 use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
 use quarto_system_runtime::SystemRuntime;
 
 use crate::format::format_key_for_layer;
 use crate::metadata_layers::{
-    DocumentLayer, LayerInputs, LayerKind, MetadataLayer, collect_metadata_layers,
+    DocumentLayer, ExtensionFormatLookup, LayerInputs, LayerKind, MetadataLayer,
+    collect_metadata_layers, extension_format_layer,
 };
 use crate::project::adjust_paths_to_project_root;
 use crate::stage::{
@@ -53,17 +57,25 @@ fn prepare_layer(
 ) -> (ConfigValue, Vec<quarto_error_reporting::DiagnosticMessage>) {
     use crate::project::format_paths::mark_format_path_values;
 
-    // A format name with variants or modifiers (`latex+without`, `latex-smart`) or an
+    // A format name with variants or modifiers (`latex+without`, `html-smart`) or an
     // extension prefix (`foo-typst`, GH #1630) is its own entry in a `format:` map, as in
-    // Quarto 1: the base entry's settings do not apply to it. When the layer has no entry
-    // under the full name, flatten on the base as before.
-    let base_format = format_key_for_layer(&layer.config, base_format, target_format);
+    // Quarto 1: only that exact entry applies to it, at every layer, and the base entry's
+    // settings never do (plan 2.1).
+    let base_format = format_key_for_layer(base_format, target_format);
+
+    // Q1's `fixupMergeableScalars`: one string at these keys is a one-element
+    // list, per layer and before the layer is flattened, so layers combine
+    // (plan 2.2).
+    let config = normalize_scalar_list_keys(&layer.config, SCALAR_LIST_KEYS);
+    // Q1's array rule for `theme`: a string beside a list in one layer joins
+    // it (plan 2.3).
+    let config = coerce_list_join_keys(&config, LIST_JOIN_KEYS);
 
     match layer.kind {
         // Extension metadata fills gaps below the project; its `!path`
         // values are relative to the extension dir.
         LayerKind::ExtensionContribution => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             adjust_paths_to_project_root(&mut flattened, &layer.base_dir, project_dir);
             (flattened, Vec::new())
         }
@@ -72,7 +84,7 @@ fn prepare_layer(
         // rebased exactly once (bd-format-css-not-copied-crn3bjdz;
         // generalized for bd-oejuizi9 / GH #455, see project/format_paths.rs).
         LayerKind::Project => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             adjust_paths_to_project_root(&mut flattened, project_dir, project_dir);
             let _ = mark_format_path_values(&mut flattened, project_dir, project_dir, runtime);
             (flattened, Vec::new())
@@ -80,7 +92,7 @@ fn prepare_layer(
         // Already specific to the target format (looked up by full format
         // name), so not flattened again.
         LayerKind::ExtensionFormat => {
-            let mut config = layer.config.clone();
+            let mut config = config;
             adjust_paths_to_project_root(&mut config, &layer.base_dir, project_dir);
             (config, Vec::new())
         }
@@ -90,7 +102,7 @@ fn prepare_layer(
         // front-matter `!path` is rewritten here so every marked value
         // is in pivot form (bd-okqrjh8v).
         LayerKind::Directory | LayerKind::Document => {
-            let mut flattened = resolve_format_config(&layer.config, base_format);
+            let mut flattened = resolve_format_config(&config, base_format);
             if layer.kind == LayerKind::Document {
                 adjust_paths_to_project_root(&mut flattened, &layer.base_dir, project_dir);
             }
@@ -98,10 +110,7 @@ fn prepare_layer(
                 mark_format_path_values(&mut flattened, &layer.base_dir, project_dir, runtime);
             (flattened, diagnostics)
         }
-        LayerKind::Runtime => (
-            resolve_format_config(&layer.config, base_format),
-            Vec::new(),
-        ),
+        LayerKind::Runtime => (resolve_format_config(&config, base_format), Vec::new()),
     }
 }
 
@@ -118,13 +127,15 @@ fn site_html_theme(
     runtime: &dyn SystemRuntime,
 ) -> Option<ConfigValue> {
     let html = crate::format::FormatIdentifier::Html.as_str();
-    let prepared: Vec<ConfigValue> = collected
+    let mut prepared: Vec<ConfigValue> = collected
         .iter()
         .map(|layer| prepare_layer(layer, html, html, project_dir, runtime).0)
         .collect();
-    let merged = MergedConfig::new(prepared.iter().collect())
+    coerce_list_join_layers(&mut prepared, LIST_JOIN_KEYS);
+    let mut merged = MergedConfig::new(prepared.iter().collect())
         .materialize()
         .ok()?;
+    dedup_scalar_list_keys(&mut merged, LIST_JOIN_KEYS);
     merged.get("theme").cloned()
 }
 
@@ -218,6 +229,7 @@ impl PipelineStage for MetadataMergeStage {
             .parent()
             .map_or_else(|| ctx.project.dir.clone(), |p| p.to_path_buf());
         let is_book = ctx.project.config.project_kind == crate::project::ProjectKind::Book;
+        check_extension_bundle(ctx, target_format, is_book)?;
         let collected = collect_metadata_layers(&LayerInputs {
             project: &ctx.project,
             document_path: &ctx.document.input,
@@ -313,7 +325,7 @@ impl PipelineStage for MetadataMergeStage {
         // surfaced through this document's own diagnostics
         // (bd-format-css-not-copied-crn3bjdz; bd-oejuizi9).
         let mut css_diagnostics: Vec<quarto_error_reporting::DiagnosticMessage> = Vec::new();
-        let prepared: Vec<(LayerKind, ConfigValue)> = collected
+        let mut prepared: Vec<(LayerKind, ConfigValue)> = collected
             .iter()
             .map(|layer| {
                 let (config, diagnostics) = prepare_layer(
@@ -337,6 +349,15 @@ impl PipelineStage for MetadataMergeStage {
         #[cfg(target_arch = "wasm32")]
         drop(css_diagnostics);
 
+        // Q1's array rule for `theme` across layers: a string beside a list in
+        // any layer joins it, lowest layer first (plan 2.3).
+        {
+            let mut configs: Vec<ConfigValue> = prepared.iter().map(|(_, c)| c.clone()).collect();
+            coerce_list_join_layers(&mut configs, LIST_JOIN_KEYS);
+            for ((_, slot), config) in prepared.iter_mut().zip(configs) {
+                *slot = config;
+            }
+        }
         let has_kind = |kind: LayerKind| prepared.iter().any(|(k, _)| *k == kind);
         let layers: Vec<&ConfigValue> = prepared.iter().map(|(_, c)| c).collect();
         let dir_layer_count = prepared
@@ -347,7 +368,10 @@ impl PipelineStage for MetadataMergeStage {
         // Merge all layers
         let layer_count = layers.len();
         let merged = MergedConfig::new(layers);
-        if let Ok(materialized) = merged.materialize() {
+        if let Ok(mut materialized) = merged.materialize() {
+            // Q1's array merge drops an exact duplicate (plan 2.2).
+            dedup_scalar_list_keys(&mut materialized, SCALAR_LIST_KEYS);
+            dedup_scalar_list_keys(&mut materialized, LIST_JOIN_KEYS);
             let has_ext = if has_kind(LayerKind::ExtensionFormat) {
                 " + ext"
             } else {
@@ -529,11 +553,205 @@ fn activate_trace_from_metadata(
     }
 }
 
+/// The one emitter of extension-bundle diagnostics in this stage (plan 2.4).
+///
+/// - A `format:` naming an extension that is not installed fails the render
+///   (Q-16-14), as Quarto 1 does; when discovery recorded a load failure for
+///   that name the message says so and points at the Q-16-1 warning.
+/// - An installed extension that lacks the requested format warns (Q-16-15)
+///   and the bare format renders.
+///
+/// Plans 3.4 and 5.1 add their checks beside these.
+fn check_extension_bundle(
+    ctx: &mut StageContext,
+    target_format: &str,
+    is_book: bool,
+) -> Result<(), PipelineError> {
+    // Internal preview pseudo-formats (`q2-dashboard` parses as extension `q2`)
+    // are not extension references.
+    if crate::format::is_builtin_pseudo_format(target_format) {
+        return Ok(());
+    }
+    match extension_format_layer(&ctx.extensions, target_format, is_book) {
+        ExtensionFormatLookup::NotInstalled { name } => {
+            let failed = ctx.failed_extensions.iter().find(|f| f.matches(&name));
+            let builder =
+                quarto_error_reporting::DiagnosticMessageBuilder::error("Extension not installed")
+                    .with_code("Q-16-14");
+            let diag = match failed {
+                Some(f) => builder
+                    .problem(format!(
+                        "The extension '{name}' named in `format` is installed but failed to load."
+                    ))
+                    .add_detail(format!("Manifest: {}", f.manifest.display()))
+                    .add_hint("See the Q-16-1 (\"Extension not loaded\") message for the cause.")
+                    .build(),
+                None => builder
+                    .problem(format!(
+                        "Unable to read the extension '{name}'. Please ensure that you provided \
+                         the correct id and that the extension is installed."
+                    ))
+                    .build(),
+            };
+            Err(PipelineError::stage_error_with_diagnostics(
+                "metadata-merge",
+                vec![diag],
+            ))
+        }
+        ExtensionFormatLookup::FormatAbsent {
+            name,
+            requested,
+            offered,
+        } => {
+            let offers = if offered.is_empty() {
+                "no formats".to_string()
+            } else {
+                offered
+                    .iter()
+                    .map(|f| format!("`{f}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            ctx.add_diagnostic(
+                quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                    "Extension does not provide the format",
+                )
+                .with_code("Q-16-15")
+                .problem(format!(
+                    "The extension '{name}' is installed but does not provide the format \
+                     `{requested}`; it offers {offers}. Rendering the bare format."
+                ))
+                .add_hint("Check the spelling of the format name in `format:`.")
+                .build(),
+            );
+            Ok(())
+        }
+        ExtensionFormatLookup::Found(bundle, _) => {
+            warn_unapplied_revealjs_plugins(ctx, target_format, &bundle);
+            check_format_resources(ctx, target_format, is_book)
+        }
+        ExtensionFormatLookup::NoExtensionNamed => Ok(()),
+    }
+}
+
+/// The selected format's `format-resources` (plan 5.1).
+///
+/// A listed file that does not exist fails the render for every format (Q-16-16, Quarto 1's
+/// wording, with the raw string). On a route that cannot apply the key (the Pandoc-built TeX
+/// route, and every non-TeX format other than Typst) a non-empty list warns once (Q-16-17).
+/// The source is the extension's own bundle, never merged metadata: a document-set
+/// `format-resources` is not copied on any route (a small departure from Quarto 1).
+fn check_format_resources(
+    ctx: &mut StageContext,
+    target_format: &str,
+    is_book: bool,
+) -> Result<(), PipelineError> {
+    use crate::format_resources::{Applies, applies, selected_resources};
+
+    let resources = selected_resources(&ctx.extensions, target_format, is_book);
+    if resources.is_empty() {
+        return Ok(());
+    }
+    let missing: Vec<_> = resources.iter().filter(|r| !r.path.exists()).collect();
+    if !missing.is_empty() {
+        let diagnostics = missing
+            .iter()
+            .map(|r| {
+                quarto_error_reporting::DiagnosticMessageBuilder::error("Format resource not found")
+                    .with_code("Q-16-16")
+                    .problem(format!(
+                        "The referenced format resource '{}' does not exist.",
+                        r.raw
+                    ))
+                    .build()
+            })
+            .collect();
+        return Err(PipelineError::stage_error_with_diagnostics(
+            "metadata-merge",
+            diagnostics,
+        ));
+    }
+    if applies(ctx.format.pandoc_target) == Applies::Unapplied {
+        let listed = resources
+            .iter()
+            .map(|r| format!("`{}`", r.raw))
+            .collect::<Vec<_>>()
+            .join(", ");
+        ctx.add_diagnostic(
+            quarto_error_reporting::DiagnosticMessageBuilder::warning(
+                "Format resources not applied",
+            )
+            .with_code("Q-16-17")
+            .problem(format!(
+                "`format-resources` ({listed}) cannot be applied for `{target_format}`, so the \
+                 files are ignored."
+            ))
+            .add_hint(
+                "Quarto 2 applies `format-resources` for Typst output and for PDF output built \
+                 with Quarto's own LaTeX loop (leave `latex-auto-mk` unset).",
+            )
+            .build(),
+        );
+    }
+    Ok(())
+}
+
+/// Q-16-18 (plan 3.4): the selected format's bundle lists `revealjs-plugins`, which q2 cannot
+/// apply yet. One warning per render (the check sees only the selected format's bundle, so
+/// it is once per extension). A map entry is named by its `path` or `name` key.
+fn warn_unapplied_revealjs_plugins(
+    ctx: &mut StageContext,
+    target_format: &str,
+    bundle: &quarto_pandoc_types::config_value::ConfigValue,
+) {
+    let Some(items) = bundle
+        .get("revealjs-plugins")
+        .and_then(|plugins| plugins.as_array())
+    else {
+        return;
+    };
+    let mut names: Vec<String> = Vec::new();
+    for item in items {
+        let name = item.as_plain_text().or_else(|| {
+            ["path", "name"]
+                .iter()
+                .find_map(|k| item.get(k).and_then(|v| v.as_plain_text()))
+        });
+        if let Some(name) = name
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return;
+    }
+    let extension = crate::extension::discover::parse_format_descriptor(target_format)
+        .extension_name
+        .unwrap_or_default();
+    let listed = names
+        .iter()
+        .map(|n| format!("`{n}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    ctx.add_diagnostic(
+        quarto_error_reporting::DiagnosticMessageBuilder::warning("Reveal.js plugins not applied")
+            .with_code("Q-16-18")
+            .problem(format!(
+                "The extension '{extension}' lists `revealjs-plugins` for `{target_format}` \
+                 ({listed}); Quarto 2 cannot apply Reveal.js plugins yet, so they are ignored."
+            ))
+            .build(),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::format::Format;
-    use crate::metadata_layers::{extension_contribution_layers, extension_format_layer};
+    use crate::metadata_layers::{
+        ExtensionFormatLookup, extension_contribution_layers, extension_format_layer,
+    };
     use crate::project::{DocumentInfo, ProjectConfig, ProjectContext};
     use crate::stage::DocumentAst;
     use quarto_pandoc_types::pandoc::Pandoc;
@@ -1805,6 +2023,10 @@ mod tests {
         let format = Format::resolve("acm-html", &crate::early::EarlySettings::default()).unwrap();
 
         let mut ctx = StageContext::new(runtime, format, project, doc).unwrap();
+        // The named extension must be installed (plan 2.4: otherwise the render fails).
+        let mut formats = std::collections::HashMap::new();
+        formats.insert("html".to_string(), config_map(vec![]));
+        ctx.extensions.push(make_extension("acm", formats));
         let stage = MetadataMergeStage::new();
 
         let doc_metadata = config_map(vec![
@@ -2322,7 +2544,7 @@ mod tests {
         );
         let ext = make_extension("acm", formats);
 
-        let layer = extension_format_layer(&[ext], "acm-html", false);
+        let layer = extension_format_layer(&[ext], "acm-html", false).into_found();
         assert!(layer.is_some());
         let (cv, ext_path) = layer.unwrap();
         assert_eq!(cv.get("toc").unwrap().as_bool(), Some(true));
@@ -2339,46 +2561,64 @@ mod tests {
         );
         let ext = make_extension("acm", formats);
 
-        // Wrong extension name
-        let layer = extension_format_layer(&[ext.clone()], "other-html", false);
-        assert!(layer.is_none());
+        // Wrong extension name: not installed (G1's error).
+        assert!(matches!(
+            extension_format_layer(&[ext.clone()], "other-html", false),
+            ExtensionFormatLookup::NotInstalled { name } if name == "other"
+        ));
 
         // Plain format (no extension prefix)
-        let layer = extension_format_layer(&[ext.clone()], "html", false);
-        assert!(layer.is_none());
+        assert!(matches!(
+            extension_format_layer(&[ext.clone()], "html", false),
+            ExtensionFormatLookup::NoExtensionNamed
+        ));
 
-        // Right extension but wrong base format
-        let layer = extension_format_layer(&[ext], "acm-pdf", false);
-        assert!(layer.is_none());
+        // Right extension but wrong base format: installed, format absent (G1's warning).
+        match extension_format_layer(&[ext], "acm-pdf", false) {
+            ExtensionFormatLookup::FormatAbsent {
+                name,
+                requested,
+                offered,
+            } => {
+                assert_eq!(name, "acm");
+                assert_eq!(requested, "pdf");
+                assert_eq!(offered, vec!["html".to_string()]);
+            }
+            other => panic!("expected FormatAbsent, got {other:?}"),
+        }
     }
 
     #[test]
     fn test_build_extension_metadata_layer_no_extensions() {
-        let layer = extension_format_layer(&[], "acm-html", false);
+        let layer = extension_format_layer(&[], "acm-html", false).into_found();
         assert!(layer.is_none());
     }
 
     #[test]
     fn test_no_extensions_existing_behavior_unchanged() {
         // Regression test: with no extensions, behavior is identical to before
-        let layer = extension_format_layer(&[], "html", false);
+        let layer = extension_format_layer(&[], "html", false).into_found();
         assert!(layer.is_none());
     }
 
     // === plan 3.5: a format name with variants or modifiers is its own `format:` key ===
 
     #[test]
-    fn a_variant_key_flattens_on_its_own_entry_when_declared() {
-        let cfg =
-            quarto_pandoc_types::ConfigValue::from_path(&["format", "latex+without"], "default");
+    fn a_derived_target_reads_its_own_key_at_every_layer() {
         assert_eq!(
-            format_key_for_layer(&cfg, "latex", "latex+without"),
+            format_key_for_layer("latex", "latex+without"),
             "latex+without"
         );
-        // No entry under the full name: fall back to the base, as before.
-        assert_eq!(format_key_for_layer(&cfg, "latex", "latex-smart"), "latex");
-        assert_eq!(format_key_for_layer(&cfg, "latex", "latex"), "latex");
-        assert_eq!(format_key_for_layer(&cfg, "html", "acm-html"), "html");
+        assert_eq!(format_key_for_layer("latex", "latex-smart"), "latex-smart");
+        assert_eq!(format_key_for_layer("html", "acm-html"), "acm-html");
+        assert_eq!(format_key_for_layer("latex", "latex"), "latex");
+        // Not derived: the preview pseudo-formats keep their base.
+        assert_eq!(format_key_for_layer("html", "q2-preview"), "html");
+        assert_eq!(
+            format_key_for_layer("dashboard", "q2-dashboard"),
+            "dashboard"
+        );
+        assert_eq!(format_key_for_layer("revealjs", "q2-slides"), "revealjs");
     }
 
     /// A document layer whose front matter is `yaml`, prepared for `target`
@@ -2418,14 +2658,52 @@ mod tests {
         assert_eq!(flat.get("keep-typ"), None);
     }
 
+    // Plan 2.1: an undeclared derived key contributes nothing; the base key does not apply.
     #[test]
-    fn an_extension_format_key_is_used_when_declared() {
-        let cfg = quarto_pandoc_types::ConfigValue::from_path(&["format", "foo-typst"], "default");
-        assert_eq!(
-            format_key_for_layer(&cfg, "typst", "foo-typst"),
-            "foo-typst"
+    fn an_undeclared_extension_format_ignores_the_base_key() {
+        let flat = prepare_document_layer(
+            "format:\n  typst:\n    keep-typ: true",
+            "typst",
+            "foo-typst",
         );
-        assert_eq!(format_key_for_layer(&cfg, "html", "foo-html"), "html");
+        assert_eq!(flat.get("keep-typ"), None);
+    }
+
+    // The extension's bundle is `formats[base+modifiers]` else `formats[base]`, never merged.
+    #[test]
+    fn extension_bundle_takes_modifiers_key_else_base_never_merged() {
+        let mut formats = std::collections::HashMap::new();
+        formats.insert(
+            "html".to_string(),
+            config_map(vec![("toc", config_bool(true)), ("a", config_bool(true))]),
+        );
+        formats.insert(
+            "html+draft".to_string(),
+            config_map(vec![("b", config_bool(true))]),
+        );
+        formats.insert(
+            "acme-html".to_string(),
+            config_map(vec![("ignored", config_bool(true))]),
+        );
+        let ext = make_extension("acme", formats);
+        let (draft, _) = extension_format_layer(&[ext.clone()], "acme-html+draft", false)
+            .into_found()
+            .unwrap();
+        assert!(draft.get("b").is_some());
+        assert!(draft.get("a").is_none(), "html+draft replaces html");
+        let (plain, _) = extension_format_layer(&[ext.clone()], "acme-html", false)
+            .into_found()
+            .unwrap();
+        assert!(plain.get("a").is_some());
+        assert!(
+            plain.get("ignored").is_none(),
+            "<ext>-<base> key is never read"
+        );
+        // An unlisted modifier falls back to the base key.
+        let (other, _) = extension_format_layer(&[ext], "acme-html+other", false)
+            .into_found()
+            .unwrap();
+        assert!(other.get("a").is_some());
     }
 
     // === extension `contributes.metadata` layers (bd-ad7i1pc6 Phase 5) ===
@@ -2505,7 +2783,12 @@ mod tests {
         let layers = build_metadata_contribution_layers(&[ext], "html", Path::new("/project"));
         assert_eq!(layers.len(), 1);
         assert_eq!(
-            layers[0].get("css").and_then(|v| v.as_str()),
+            // `css` is a scalar-list key: a string is a one-element list (plan 2.2).
+            layers[0]
+                .get("css")
+                .and_then(|v| v.as_array())
+                .and_then(|items| items.first())
+                .and_then(|v| v.as_str()),
             Some("_extensions/meta-ext/assets/extra.css"),
             "Path-kind values rebase ext dir → document dir"
         );
@@ -2602,7 +2885,7 @@ mod tests {
         );
         let ext = make_extension("myext", formats);
 
-        let layer = extension_format_layer(&[ext], "myext-html", false);
+        let layer = extension_format_layer(&[ext], "myext-html", false).into_found();
         assert!(layer.is_some());
         let (cv, ext_path) = layer.unwrap();
         assert_eq!(ext_path, PathBuf::from("/extensions/myext"));

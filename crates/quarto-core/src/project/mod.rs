@@ -35,6 +35,7 @@ pub mod index;
 pub mod listing;
 pub mod orchestrator;
 pub mod pass2_renderer;
+pub mod perf_steps;
 pub mod profile_cache;
 pub mod project_profile;
 pub mod render_scripts;
@@ -763,7 +764,7 @@ fn apply_metadata_project_contributions(
 /// bundled file (builtin theme names like `cosmo`, command lines, and
 /// project-relative references simply don't exist under the extension
 /// dir and pass through verbatim).
-const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
+pub(crate) const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
     &["format", "*", "theme"],
     &["format", "*", "css"],
     &["format", "*", "include-in-header"],
@@ -772,6 +773,21 @@ const FRAGMENT_PATH_PATTERNS: &[&[&str]] = &[
     &["format", "*", "format-resources"],
     &["format", "*", "template"],
     &["format", "*", "template-partials"],
+    &["format", "*", "csl"],
+    &["format", "*", "bibliography"],
+    &["format", "*", "reference-doc"],
+    &["format", "*", "epub-cover-image"],
+    &["format", "*", "epub-metadata"],
+    &["format", "*", "epub-embed-font"],
+    &["format", "*", "components"],
+    &["format", "*", "toc-component"],
+    &["format", "*", "font-paths"],
+    &["format", "*", "latex-input-paths"],
+    &["format", "*", "latex-output-dir"],
+    &["format", "*", "highlight-style"],
+    &["format", "*", "language"],
+    &["format", "*", "title-block-banner"],
+    &["format", "*", "logo"],
     &["project", "pre-render"],
     &["project", "post-render"],
     &["project", "resources"],
@@ -1964,6 +1980,11 @@ pub struct ProjectContext {
     /// browser's pandoc request renders alone though the book does not list
     /// it. Empty for every native render.
     pub extra_render_files: Vec<PathBuf>,
+    /// Finished resource copies, shared by the pages of the pass 2 that is
+    /// running so each shared file is copied once. The orchestrator sets it
+    /// for each pass 2 and clears it afterwards; `None` means every page
+    /// makes its own copies.
+    pub copy_ledger: Option<Arc<crate::copy_ledger::CopyLedger>>,
 }
 
 /// What [`ProjectContext::apply_project_profiles`] resolved: the
@@ -2296,6 +2317,7 @@ impl ProjectContext {
             tabled_engines,
             book_render_items: None,
             extra_render_files: Vec::new(),
+            copy_ledger: None,
         })
     }
 
@@ -2342,6 +2364,7 @@ impl ProjectContext {
             tabled_engines: std::collections::HashSet::new(),
             book_render_items: None,
             extra_render_files: Vec::new(),
+            copy_ledger: None,
         })
     }
 

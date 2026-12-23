@@ -1,0 +1,8 @@
+title: Format With Lua FORMAT Check
+author: Test
+contributes:
+  formats:
+    typst:
+      keep-typ: true
+      filters:
+        - filter.lua

@@ -1,0 +1,30 @@
+---
+title: "Extension does not provide the format"
+description: "The extension is installed but does not offer the requested format, so the base format renders instead."
+code: Q-16-15
+subsystem: extension
+status: stub
+since: "99.9.9"
+categories:
+  - extension
+---
+
+# `Q-16-15` — Extension does not provide the format
+
+> The extension is installed but does not offer the requested format, so the base format renders instead.
+
+## What this means
+
+A `format` value such as `acme-typst` names an extension and a format. The extension is installed, but its `contributes.formats` does not include that format. Quarto renders the bare base format (here, `typst`) and warns you, because a misspelled format name is the usual cause.
+
+The message names the extension and lists the formats it offers.
+
+## How to fix
+
+- Correct the format name in `format:` to one the message lists.
+- If the format should exist, ask the extension's author, or add it to `contributes.formats` in the extension's `_extension.yml`.
+
+## Related errors
+
+- [`Q-16-14`](Q-16-14.qmd): the extension is not installed or failed to load.
+- [`Q-16-1`](Q-16-1.qmd): an extension failed to load.

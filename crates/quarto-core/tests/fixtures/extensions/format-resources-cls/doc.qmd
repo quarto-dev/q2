@@ -1,0 +1,5 @@
+---
+title: Format resources fixture
+---
+
+Body text.

@@ -17,6 +17,14 @@ quick-xml.workspace = true
 scraper.workspace = true
 serde.workspace = true
 toml.workspace = true
+# Optional: PDF text for the Typst extension facts (`extension_facts::typst_facts_from_pdf`).
+# Off by default so crates that only need the docx/epub/dashboard extractors
+# (quarto-pandoc-recording) do not pull the PDF stack. Same pinned fork as
+# quarto-core's dev-dependency and quarto-test.
+pdf-extract = { git = "https://github.com/gordonwoodhull/pdf-extract", rev = "b1371931381491fe2557c013d99cc3671f6e28c3", optional = true }
+
+[features]
+pdf = ["dep:pdf-extract"]
 
 [lints]
 workspace = true

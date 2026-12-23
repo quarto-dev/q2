@@ -20,6 +20,7 @@ const listeners = new Set<() => void>();
 const FORMAT = { key: 'typst-pdf', label: 'PDF', extension: 'pdf', mime: 'application/pdf' };
 
 vi.mock('../../pandoc/downloadService', () => ({
+  withOutputExt: <T,>(format: T) => format,
   formatByKey: (key: string) => (formatKeysAsked.push(key), { ...FORMAT, key }),
   createNativePdfPreviewController: (cb: typeof onPdf) => {
     nativeCreated++;

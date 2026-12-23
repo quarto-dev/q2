@@ -510,6 +510,14 @@ fn builtin_pseudo_format(name: &str) -> Option<(&'static str, Option<&'static st
     }
 }
 
+/// Whether `name` is one of the internal preview pseudo-formats (`q2-slides`,
+/// `q2-dashboard`, ...). These are never written in a document and are not
+/// extension references, although `q2-dashboard` parses as extension `q2` over
+/// `dashboard`; the missing-extension check (plan 2.4) skips them.
+pub(crate) fn is_builtin_pseudo_format(name: &str) -> bool {
+    builtin_pseudo_format(name).is_some()
+}
+
 /// Whether a `target_format` string should build the reveal.js slide tree
 /// (`RevealSlidesTransform` replacing the generic title-block + sectionize).
 /// True for the native render format (`revealjs`), its preview
@@ -537,22 +545,22 @@ pub fn flatten_base_format<'a>(target_format: &str, fallback: &'a str) -> &'a st
     }
 }
 
-/// The `format:` key a metadata layer flattens on: the full `target_format` when it is a
-/// derived name (variants or modifiers, `latex+without`; or an extension format,
-/// `foo-typst`) and the layer declares that exact key, otherwise `base_format`.
+/// The `format:` key a metadata layer flattens on.
 ///
-/// As in Quarto 1, a declared derived key is its own entry: the base entry's settings do
-/// not apply to it (GH #1630). `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`]
-/// both call this, so the two cannot drift.
-pub fn format_key_for_layer<'a>(
-    config: &ConfigValue,
-    base_format: &'a str,
-    target_format: &'a str,
-) -> &'a str {
+/// A derived target (variants or modifiers, `latex+without`, `html-smart`; or an extension
+/// format, `foo-typst`) reads exactly its own `format.<target_format>` entry at every layer,
+/// as in Quarto 1: the base entry's settings never apply to it, and a layer that does not
+/// declare the entry contributes only its top-level keys. Any other target reads the base
+/// key. `MetadataMergeStage` and [`crate::early::EarlyMetadata::get`] both call this, so the
+/// two cannot drift.
+pub fn format_key_for_layer<'a>(base_format: &'a str, target_format: &'a str) -> &'a str {
+    // The preview pseudo-formats (`q2-dashboard` parses as extension `q2` of `dashboard`)
+    // are not derived: users write the base key for them.
+    if builtin_pseudo_format(target_format).is_some() {
+        return base_format;
+    }
     let desc = parse_format_descriptor(target_format);
-    if (desc.extension_name.is_some() || !desc.suffix.is_empty())
-        && config.get_path(&["format", target_format]).is_some()
-    {
+    if desc.extension_name.is_some() || !desc.suffix.is_empty() {
         target_format
     } else {
         base_format
@@ -704,8 +712,20 @@ pub fn lua_format_for(target_format: &str) -> &str {
         "dashboard" => "html",
         other if parse_format_descriptor(other).base_format == "dashboard" => "html",
         // Pandoc sets `FORMAT` to the bare writer name: `latex-smart` and `latex+without`
-        // are `latex`, so `isLatexOutput()` stays true in the vendored filters.
-        other => crate::extension::discover::without_format_tokens(other),
+        // are `latex`, so `isLatexOutput()` stays true in the vendored filters. An extension
+        // format (`foo-typst`) is written by its base format's writer, so Lua sees that
+        // base (bd-an083eqw).
+        other => {
+            let desc = parse_format_descriptor(other);
+            match desc.extension_name {
+                // Layout is `<extension>-<base><suffix>`.
+                Some(ext) => {
+                    let start = ext.len() + 1;
+                    &other[start..start + desc.base_format.len()]
+                }
+                None => crate::extension::discover::without_format_tokens(other),
+            }
+        }
     }
 }
 
@@ -2193,13 +2213,29 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(lua_format_for("acm-pdf"), "acm-pdf");
         assert!(is_revealjs_target("revealjs-smart"));
         assert!(is_revealjs_target("demo-revealjs+smart"));
         assert_eq!(
             PipelineProfile::from_format("html+smart"),
             PipelineProfile::HtmlRender
         );
+    }
+
+    /// bd-an083eqw: Quarto 1's `FORMAT` is the pandoc writer name, so an extension
+    /// format (`foo-typst`, `acm-pdf+smart`) reports its base format to Lua.
+    #[test]
+    fn test_extension_formats_use_base_writer_for_lua_format() {
+        for (name, base) in [
+            ("foo-typst", "typst"),
+            ("acm-typst+smart", "typst"),
+            ("acm-pdf", "pdf"),
+            ("acm-pdf+smart", "pdf"),
+            ("acm-latex", "latex"),
+            ("demo-revealjs+smart", "revealjs"),
+            ("acm-html", "html"),
+        ] {
+            assert_eq!(lua_format_for(name), base, "{name}");
+        }
     }
 
     /// For every Pandoc-routed format without a dedicated writer arm, the
@@ -3151,6 +3187,21 @@ mod tests {
         assert_eq!(f.identifier, FormatIdentifier::Dashboard);
         assert_eq!(f.extension_name.as_deref(), Some("acme"));
         assert_eq!(f.output_extension, "html");
+    }
+
+    /// G11: the resolved format of an extension's key carries the extension's name; a plain
+    /// format carries none.
+    #[test]
+    fn a_resolved_format_carries_its_extension_name() {
+        for (key, ext) in [
+            ("acme-html", Some("acme")),
+            ("acme-typst", Some("acme")),
+            ("html", None),
+            ("typst", None),
+        ] {
+            let f = Format::from_format_string(key).unwrap();
+            assert_eq!(f.extension_name.as_deref(), ext, "{key}");
+        }
     }
 
     #[test]

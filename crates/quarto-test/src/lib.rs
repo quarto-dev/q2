@@ -65,6 +65,7 @@ pub mod skip_ledger;
 mod spec;
 pub mod tex_gate;
 pub mod tex_sandbox;
+pub mod typst_gate;
 
 pub use assertions::{Assertion, Polarity, VerifyContext};
 pub use report::{
@@ -76,6 +77,7 @@ pub use runner::{
     run_test_file, run_test_file_with_project_cache, run_test_file_with_project_cache_retrying,
     run_test_files, run_test_files_report,
 };
-pub use skip_ledger::{skip_allowed, skip_network, skip_tex, tex_gate_or_skip};
+pub use skip_ledger::{skip_allowed, skip_network, skip_tex, tex_gate_or_skip, typst_gate_or_skip};
 pub use spec::{RunConfig, TestSpec};
 pub use tex_gate::{TexGate, Tool, tex_gate, tex_gate_status};
+pub use typst_gate::{TypstGate, typst_gate, typst_gate_status};

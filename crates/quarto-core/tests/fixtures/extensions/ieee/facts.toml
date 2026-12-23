@@ -1,0 +1,7 @@
+document = "doc.qmd"
+extension = "quarto-ext/typst-templates@79fcc3a4cd1b59543d962367c6d6d257c7beab56"
+
+[[output]]
+to = "ieee-typst"
+kind = "typst"
+facts = "ieee-typst.q1.facts"

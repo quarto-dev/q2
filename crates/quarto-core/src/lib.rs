@@ -46,9 +46,11 @@ pub mod brand_fonts;
 pub mod cell_options;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod child_runner;
+pub mod cite_method;
 pub mod components;
 pub mod config_paths;
 pub mod config_sources;
+pub mod copy_ledger;
 pub mod crossref;
 pub mod css_refs;
 pub mod dashboard;
@@ -64,6 +66,7 @@ pub mod extension;
 pub mod filter_resolve;
 pub mod format;
 pub mod format_resolution;
+pub(crate) mod format_resources;
 pub mod get_config;
 pub mod glob;
 pub mod import;
@@ -73,6 +76,7 @@ pub mod lmd;
 pub mod math_method;
 pub mod metadata;
 pub mod metadata_flag;
+pub mod metadata_includes;
 pub mod metadata_layers;
 pub mod output_ext;
 pub mod output_sink;
@@ -108,7 +112,9 @@ pub mod theme_diagnostic;
 pub mod transform;
 pub mod transforms;
 pub mod typst_citations;
+pub mod typst_format_resources;
 pub mod typst_google_fonts;
+pub mod typst_packages;
 
 // Re-export commonly used types
 pub use artifact::{Artifact, ArtifactMergeConflict, ArtifactScope, ArtifactStore, MergeStats};
