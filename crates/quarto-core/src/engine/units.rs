@@ -15,6 +15,8 @@
 //!   any blockquote prefix) whose info string is `{lang}` or
 //!   `{lang tail}`. Raw `{=format}` fences and doubled-brace `{{lang}}`
 //!   fences are not cells. A fence that never closes yields no cell.
+//!   Neither does a fence on a list marker line (`` - ```{python} ``): knitr's
+//!   chunk pattern does not open there, so the fence is literal.
 //! * **Spans:** `` `{lang} expr` `` in prose and in the document's leading
 //!   front matter. Never inside a fence of any kind (braced, raw,
 //!   doubled-brace or plain: a fenced block is literal, EXR-2 decision 2 as
@@ -252,6 +254,8 @@ static OPENER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(patterns::FENCE_OPENER_LINE).expect("opener regex"));
 static CLOSER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(patterns::FENCE_CLOSER_LINE).expect("closer regex"));
+static LIST_CLOSER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(patterns::LIST_FENCE_CLOSER_LINE).expect("list closer regex"));
 static BRACED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&patterns::braced_info_pattern()).expect("braced regex"));
 static SPAN: LazyLock<Regex> =
@@ -270,8 +274,8 @@ enum FenceKind {
         lang: String,
         tail: String,
     },
-    /// Any other fence (`{=format}`, `{{lang}}`, plain): content is literal
-    /// and never scanned.
+    /// Any other fence (`{=format}`, `{{lang}}`, plain, or any fence on a list
+    /// marker line): content is literal and never scanned.
     Opaque,
 }
 
@@ -339,12 +343,12 @@ struct Closer {
     next_line: usize,
 }
 
-fn find_closer(input: &str, from: usize, min_ticks: usize) -> Option<Closer> {
+fn find_closer(input: &str, from: usize, min_ticks: usize, closer: &Regex) -> Option<Closer> {
     let mut pos = from;
     while pos < input.len() {
         let line_end = input[pos..].find('\n').map_or(input.len(), |i| pos + i);
         let line = input[pos..line_end].trim_end_matches('\r');
-        if let Some(c) = CLOSER.captures(line) {
+        if let Some(c) = closer.captures(line) {
             let ticks = c.name("ticks").unwrap();
             if ticks.as_str().len() >= min_ticks {
                 return Some(Closer {
@@ -397,11 +401,16 @@ pub fn scan_units(input: &str) -> Vec<Unit> {
             flush(&mut segments, prose_start, pos);
             let ticks = open.name("ticks").unwrap();
             let info = open.name("info").unwrap().as_str();
-            let closer = find_closer(input, next, ticks.as_str().len());
+            let (kind, closer_re) = if open["list"].is_empty() {
+                (classify(info), &CLOSER)
+            } else {
+                (FenceKind::Opaque, &LIST_CLOSER)
+            };
+            let closer = find_closer(input, next, ticks.as_str().len(), closer_re);
             // Only a terminated braced fence is a cell. Every other fence
-            // (raw, doubled-brace, plain, unterminated) is literal: its content
-            // is never scanned and it yields no unit.
-            if let (FenceKind::Cell { lang, tail }, Some(c)) = (classify(info), &closer) {
+            // (raw, doubled-brace, plain, unterminated, on a list marker line)
+            // is literal: its content is never scanned and it yields no unit.
+            if let (FenceKind::Cell { lang, tail }, Some(c)) = (kind, &closer) {
                 let info_m = open.name("info").unwrap();
                 let brace_end = pos + info_m.end();
                 // `info` is trimmed; the closing brace is its last byte.
@@ -670,6 +679,47 @@ mod tests {
     fn comment_marker_shown_in_a_fence_does_not_hide_later_spans() {
         let input = "```text\n<!-- not a comment\n```\n`{python} 1`\n";
         assert_eq!(span_codes(input), ["1"]);
+    }
+
+    // ── fences on a list marker line (GH #1704) ─────────────────────────
+
+    // The opener shares the marker's line, so the closer is the only fence line
+    // with nothing but indentation before it. Read as an opener, it hid the next
+    // cell and every span up to it.
+    #[test]
+    fn fence_on_a_list_marker_line_does_not_hide_later_units() {
+        for (open, rest) in [
+            ("- ", "  "),
+            ("* ", "  "),
+            ("+ ", "  "),
+            ("1.  ", "    "),
+            ("12) ", "    "),
+            ("(@)  ", "    "),
+            ("* 1.  ", "      "),
+            ("> - ", ">   "),
+            ("- > ", "  > "),
+            ("> 1. > - ", ">    >   "),
+            ("1.  * > ", "      > "),
+            ("-\t", "\t"),
+        ] {
+            for info in ["", "python", "{=html}", "{python}"] {
+                let input = format!(
+                    "{open}```{info}\n{rest}`{{python}} 1`\n{rest}```\n\n\
+                     `{{python}} 2`\n\n```{{python}}\n3\n```\n"
+                );
+                let context = format!("opener {open:?}, info {info:?}");
+                assert_eq!(span_codes(&input), ["2"], "{context}");
+                let codes: Vec<_> = cells(&input).into_iter().map(|c| c.code).collect();
+                assert_eq!(codes, ["3\n"], "{context}");
+            }
+        }
+    }
+
+    #[test]
+    fn inline_code_after_a_list_marker_is_not_a_fence() {
+        let input = "- ```x``` and `{python} 1`\n\n```{python}\n2\n```\n";
+        assert_eq!(span_codes(input), ["1"]);
+        assert_eq!(cells(input).len(), 1);
     }
 
     // ── cells ───────────────────────────────────────────────────────────
