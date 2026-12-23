@@ -23,11 +23,16 @@ the author to upgrade.
 - The check lives in `engine_contribution_static_claims_warning`
   (`crates/quarto-core/src/extension/types.rs`).
 - It fires when any `claims-files` entry has no `processor:`, and names those
-  extensions. `claims-files: []` doesn't warn.
+  extensions. `claims-files: []` doesn't warn, and neither does an entry for a
+  natively owned extension (`.md`, `.qmd`, `.markdown`): Quarto refuses that
+  claim without starting the engine (`Q-2-51`).
 - An extension with missing keys and processor-less claims gets one warning that
   reports both.
 - Like the existing warning, it isn't gated on the project containing a matching
   file.
+- The docs explain a processor's two jobs, claiming a file and converting it, in
+  one section. The hint gets no separate caveat.
+- The PR closes #576, and the follow-up comment records the changed expectation.
 - The hint names the built-in processors (`percent`, `spin`, `ipynb`). If none
   fits, it asks the author to consider contributing one to Quarto.
 
@@ -85,6 +90,9 @@ fails `q2 render --strict`, until Quarto has a processor for that format.
 - An unknown processor name, or `percent` without `language`, drops the whole
   extension with a `Q-16-1` warning. `docs/guides/projects/render-list.qmd` still
   calls it a hard error.
+- Live `q2 preview` starts a dynamic engine and shows neither `Q-16-10` nor
+  `Q-16-12`; `q2 preview --static` shows both. Only the render pipeline drains the
+  registry's diagnostics.
 - A processor replaces the engine's `claimsFile` answer with its own content
   check. `percent` needs a `[markdown]` or `[raw]` cell marker, and `spin` needs a
   `#'` YAML header. A file that fails the check isn't claimed.
