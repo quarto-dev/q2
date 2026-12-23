@@ -133,6 +133,7 @@ website:
             - guides/authoring/convert.qmd
             - guides/authoring/navigation.qmd
             - guides/authoring/extensions.qmd
+            - guides/authoring/format-extensions.qmd
             - guides/authoring/components.qmd
             - guides/authoring/templates.qmd
             - guides/publishing/index.qmd

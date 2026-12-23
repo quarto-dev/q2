@@ -105,6 +105,14 @@ for `q2 render` ([Render options](render-options.qmd)); for instance
 - With `--share`, the `-M` values and `--to` are sent to every guest's
   browser. Do not put secrets in `-M`.
 
+### Extension formats in the preview
+
+A preview shows one format per session, so a comma-separated `--to` list is
+not supported. Editing any file under `_extensions/` re-renders the
+preview. The `latex` format and an extension's `<ext>-latex` format show no
+PDF pane. A book whose format comes from an extension downloads as that
+format. For more, see [Custom formats](../authoring/format-extensions.qmd#preview-and-download).
+
 ## The editor UI
 
 ``` {.bash filename="Terminal"}

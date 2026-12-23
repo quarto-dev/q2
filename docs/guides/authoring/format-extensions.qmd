@@ -1,0 +1,234 @@
+---
+title: Custom formats
+description: Write, install, and use format extensions, which add formats such as a journal template or a company slide theme to the built-in ones.
+---
+
+## Overview
+
+A format extension adds a format to the built-in ones (`html`, `typst`, `pdf`, `docx`, `revealjs`, and so on). A custom format can set default options, bundle a theme, template, or logo, and carry other extensions such as filters and shortcodes. Organizations use them to share a baseline for documents or slides, and journals use them to publish a submission template.
+
+Use a custom format beneath the `format` key, as you would a built-in one:
+
+``` {.yaml filename="document.qmd"}
+---
+title: "My document"
+format:
+  acme-typst:
+    toc: true
+---
+```
+
+A custom format derives from one built-in format, and the name ends with it: `acme-typst` derives from `typst`, and `acme-html` from `html`. One extension can offer several formats that derive from different built-in formats:
+
+``` {.yaml filename="document.qmd"}
+---
+title: "My document"
+toc: true
+format:
+  acme-typst: default
+  acme-html: default
+---
+```
+
+Options that all formats share, such as `toc` above, can sit at the top level of the document.
+
+This page covers writing and using format extensions. For installing extensions, see [Using Quarto extensions](extensions.qmd).
+
+## Quick start
+
+`q2` has no command that creates an extension skeleton, so you write the manifest by hand or start from an installed example. This example makes an HTML format that turns on the table of contents and adds a stylesheet:
+
+``` {.default}
+my-project/
+  template.qmd
+  _extensions/
+    lexdoc/
+      _extension.yml
+      custom.scss
+```
+
+``` {.yaml filename="_extensions/lexdoc/_extension.yml"}
+title: Lexdoc
+author: LexCorp
+version: 1.0.0
+contributes:
+  formats:
+    html:
+      toc: true
+      theme: [yeti, custom.scss]
+```
+
+``` {.markdown filename="template.qmd"}
+---
+title: "Lexdoc example"
+format:
+  lexdoc-html: default
+---
+
+## Introduction
+
+Text.
+```
+
+The extension is named after its directory (`lexdoc`), and the format key is the extension name, a hyphen, and the built-in format (`lexdoc-html`). Paths in `_extension.yml`, such as `custom.scss`, are relative to the extension directory.
+
+Render `template.qmd` while you develop the format:
+
+``` {.bash filename="Terminal"}
+q2 render template.qmd
+q2 preview template.qmd
+```
+
+A preview re-renders when you change any file under `_extensions/`.
+
+An extension can use either `format:` or `formats:` under `contributes`. If an extension sets both, `formats:` wins.
+
+## Choose a format
+
+`q2` looks up the document's `format:` key by its exact name. A key such as `acme-html+draft` or `acme-html-smart` finds only an extension format with that whole name. It does not fall back to `acme-html:` or to `html:`.
+
+Three situations can leave the extension's format out. In each, the message names the extension:
+
+- **The extension is not installed.** The render fails with [Q-16-14](../../errors/extension/Q-16-14.qmd).
+- **The extension is installed but does not offer the format.** The render warns with [Q-16-15](../../errors/extension/Q-16-15.qmd) and uses the built-in format.
+- **The extension did not load**, because it needs a newer `q2` (`quarto-required`) or its manifest is broken. `q2` skips it and warns, and the same message appears when a document then asks for one of its formats.
+
+## What a format applies
+
+When a document selects a format that an extension contributes, `q2` applies the extension's options underneath the document's own. The document wins wherever both set a value. Lists combine, with the extension's entries first.
+
+- **`theme`.** A document `theme` list layers over the extension's theme. A document `theme: [cosmo]` with an extension `theme: [yeti, custom.scss]` gives one combined list, with the document's entries last. A string and a list join, too. A string that meets a string replaces it.
+- **`css`, `bibliography`, and the include keys.** A project value and a document value combine instead of the document value replacing the project one. This applies to `bibliography`, `css`, `header-includes`, `include-before`, `include-after`, `include-in-header`, `include-before-body`, and `include-after-body`. A single string is treated as a one-item list.
+- **`common`.** See [Common metadata](#common-metadata).
+
+To replace a list instead of extending it, tag your value with `!prefer`, as described in [Using Quarto extensions](extensions.qmd#merge-rules).
+
+## Multiple formats
+
+A single extension can contribute more than one format. Add each built-in format as a key:
+
+``` {.yaml filename="_extension.yml"}
+contributes:
+  formats:
+    html:
+      # html-specific options
+    typst:
+      # typst-specific options
+```
+
+## Common metadata
+
+Metadata that applies to every format of the extension goes under `common`:
+
+``` {.yaml filename="_extension.yml"}
+contributes:
+  formats:
+    common:
+      filters:
+        - filter.lua
+      shortcodes:
+        - acme/fancy-text
+    html:
+      # html-specific
+    typst:
+      # typst-specific
+```
+
+## Format resources
+
+Files in an extension directory are usually found through relative paths in `_extension.yml`, and `q2` resolves those paths for you. Some files must instead sit next to the rendered output, for example a Typst file that the `.typ` source imports. List them under `format-resources`:
+
+``` {.yaml filename="_extension.yml"}
+contributes:
+  formats:
+    typst:
+      format-resources:
+        - acme-logo.svg
+        - acme-helpers.typ
+```
+
+What happens to the files depends on the output route:
+
+- **Typst.** `q2` copies each file next to the generated `.typ` before compiling, and removes the copy afterward. It never overwrites a file that already exists there. If a different file with the same name is already there, `q2` leaves it alone and warns with [Q-21-8](../../errors/typst/Q-21-8.qmd).
+- **TeX built by Pandoc and every non-Typst format.** `q2` copies nothing. If the format lists `format-resources`, the render warns with [Q-16-17](../../errors/extension/Q-16-17.qmd) and ignores the list.
+- **A document's own list.** A `format-resources` list in a document or `_quarto.yml` is never copied. Only the extension's list counts.
+- **A missing file.** A listed file that does not exist fails the render for every format, with [Q-16-16](../../errors/extension/Q-16-16.qmd).
+
+## Extension embedding
+
+A format extension can bundle other extensions, such as a filter or shortcode. Install the bundled extension with `--embed` and the name of the outer extension, so that it lands inside the outer one and cannot conflict with a copy the user installs:
+
+``` {.bash filename="Terminal"}
+q2 add acme/fancy-text --embed lexdoc
+```
+
+This produces:
+
+``` {.default}
+_extensions/
+  lexdoc/
+    _extension.yml
+    _extensions/
+      acme/
+        fancy-text/
+```
+
+Run `q2 add --embed` first, and then name the embedded extension in `filters:` or `shortcodes:` in the outer manifest. An outer extension that names a missing extension does not load, so `--embed` refuses it. `--embed` also refuses an outer extension that contributes no format.
+
+Updating the outer extension replaces everything inside it, embedded extensions included, so run `q2 add --embed` again afterward.
+
+`q2 add <source> --dir _extensions/lexdoc` also installs under the outer extension, but it does not do the checks that `--embed` does.
+
+## Distributing formats
+
+Share a format extension as a Git repository, or as a `.zip` or `.tar.gz` archive. Users install it with `q2 add`:
+
+``` {.bash filename="Terminal"}
+q2 add lexcorp/lexdoc
+```
+
+The repository needs only the `_extensions/` directory. Anything above it, such as a `README.md`, a `LICENSE`, or a `template.qmd` that demonstrates the format, is for your own use and is not installed.
+
+## Metadata strings parse as markdown
+
+String values in format metadata, such as `title` or `affiliation`, are parsed as markdown. A value that is not valid markdown, such as a string with an unbalanced `*` or `_`, is read as plain text, and `q2` reports [Q-1-20](../../errors/yaml/Q-1-20.qmd) and suggests a `!str` tag:
+
+``` {.yaml}
+author-note: !str "Corresponding author: a_b*c"
+```
+
+Some published templates (the `acm` and `elsevier` journal formats among them) hold values that trigger this message. Tag such values with `!str`.
+
+## Preview and download
+
+`q2 preview` shows one format per session. With a custom format:
+
+- The preview picks the format from the document's `format:` key, or from `--to`. A list for `--to`, such as `--to acme-html,acme-typst`, is not supported.
+- Formats that go through LaTeX, `latex` and `acme-latex`, show no PDF pane. They render the `.tex` source. See [PDF through LaTeX](../formats/pdf/index.qmd).
+- Typst formats from an extension show a PDF pane, and re-render when you edit the extension.
+- A book whose format comes from an extension downloads as that format.
+
+## Custom writers and reveal.js plugins
+
+Two parts of a format extension are not supported yet:
+
+- **Custom writers.** A format that sets `writer: acme.lua` fails with [Q-16-19](../../errors/extension/Q-16-19.qmd). The message names the extension and the format.
+- **`revealjs-plugins`.** A reveal.js format that lists plugins renders without them and warns with [Q-16-18](../../errors/extension/Q-16-18.qmd).
+
+## The browser
+
+In the browser version of quarto-hub, a Typst format sends the Typst packages that the format's own extension bundles to the compiler. Packages from other extensions in the project are not sent.
+
+## Differences from Quarto 1
+
+Format extensions work as they do in Quarto 1, except for the following.
+
+- A `format:` key that names an extension format the extension does not provide warns ([Q-16-15](../../errors/extension/Q-16-15.qmd)). Quarto 1 is silent.
+- An extension that needs a newer `q2` (`quarto-required`, which counts prereleases) or that has a broken manifest is skipped with a warning. Quarto 1 fails every render.
+- The exact name of a document's `format:` key is looked up for every target. `html+draft` does not fall back to `html:`.
+- `q2 preview` shows one format per session, and `--to` lists are not supported (tracked in strand `bd-mfwe9mp4`).
+- Neither `acme-latex` nor `latex` shows a PDF in the preview.
+- `format-resources` is copied only for Typst. The TeX route built by Pandoc, and non-Typst formats, copy nothing and warn. A document's own `format-resources` is never copied.
+- Typst copies go beside the generated `.typ` (in the output directory in a project, where Quarto 1 copies into the input directory), are removed after the render, and never overwrite an existing file.
+- A custom writer (`writer: x.lua`) is an error.
+- In the browser, Typst packages come only from the format's own extension.

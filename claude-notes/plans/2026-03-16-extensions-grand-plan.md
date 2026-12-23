@@ -2,7 +2,7 @@
 title: 'Quarto Extensions Grand Plan'
 date: 2026-03-16
 description: 'Roadmap for implementing the Quarto extension system in the Rust rewrite, covering the seven contribution types declared in `_extension.yml` files and the phases that deliver each one.'
-status: in-progress  # In Progress (Phases 1, 2, 3, 4 complete)
+status: in-progress  # Phases 1 to 4, 5a, 9, 10 and 11 complete; 12 partial (the engine gate remains); 5 (custom writers), 6 (extension reveal.js plugins) and 7 (project extensions) open; 8 superseded. Reconciled 2026-12-22 in plan 9.2 of the format-extensions epic.
 ---
 
 **Sub-plans**:
@@ -404,7 +404,7 @@ shortcode processing pipeline. Includes block-level shortcode support and a new
   template context alongside `css`.
 - **Detail plan**: `claude-notes/plans/2026-03-16-extensions-phase4-templates.md`
 
-### Phase 5a: Format Extensions (resolution & apply)
+### Phase 5a: Format Extensions (resolution & apply) ✅
 
 **Goal**: Extension-contributed output formats — the **common** Quarto 1 case
 (journal templates like ACM/AGU/JSS, presentation themes) — resolve and apply
@@ -419,23 +419,26 @@ Pandoc target. A custom writer (Phase 5) is a `.lua` writer that *does*. They
 are orthogonal — a format extension may also carry `writer: x.lua` (→ Phase
 5) — and most real Q1 extensions are format extensions, not custom writers.
 
-- [ ] Wire extension context into format resolution so `<ext>-<base>` loads the
+- [x] Wire extension context into format resolution so `<ext>-<base>` loads the
   extension's `formats[base]` (+ `common`) bundle
-- [ ] Apply the bundle (metadata merge base→ext→user; per-format
+- [x] Apply the bundle (metadata merge base→ext→user; per-format
   filters/shortcodes; `template-partials`; `format-resources` copying;
   SCSS/theme layering)
-- [ ] Validate the extension actually contributes the requested base format
+- [x] Validate the extension actually contributes the requested base format
   (loud error if not)
-- [ ] Tests against a real journal fixture (ACM/AGU)
+- [x] Tests against a real journal fixture (ACM/AGU)
 
-**Detail plan**: `claude-notes/plans/2026-06-22-format-extensions.md` (draft, ready for review)
+**Detail plan**: `claude-notes/plans/2026-06-22-format-extensions.md` (the outline of the format-extensions epic; its 33 plans are in `claude-notes/plans/2026-12-21-format-extensions-epic/`)
 
-**Status**: In progress on branch `feature/format-extensions`. The metadata,
-filter, shortcode, template and theme-rebase parts work (Phases 1–4,
-`bd-of20unsb`); the preview of extension Typst and TeX formats landed
-(PR #1591 and follow-ups). Validation, early resolution, `format-resources`,
-the `contributes.format` alias and the real-template tests remain; see the
-detail plan.
+**Status**: Complete (the format-extensions epic, integration branch
+`feature/format-extensions`, closed by plan 9.2 on 2026-12-22). Resolution, the
+bundle's layering, the missing-extension diagnostics, early resolution,
+`format-resources` (TeX and Typst), the singular `contributes.format`, the
+`quarto.doc` members, the browser preview of extension Typst formats, and the
+`ieee`, `elsevier` and `acm` fixtures all landed. Not done, by decision: the
+`Download as` menu (`bd-w1leh7ox`), several formats in one `--to`
+(`bd-mfwe9mp4`), custom writers (Phase 5) and extension reveal.js plugins
+(Phase 6).
 
 ### Phase 5: Custom Writers
 
@@ -444,7 +447,7 @@ keys that define a *new* output target) — distinct from Phase 5a format
 extensions, which layer on a *known* base. A format extension may carry a
 custom writer via `writer: x.lua`; this phase handles that `.lua`-writer path.
 
-- [ ] Detect format keys ending in `.lua` → custom writer format
+- [ ] Detect format keys ending in `.lua` → custom writer format (partly: `custom_writer_format` detects the key and a render fails with Q-16-19, which names custom writers as unsupported; the epic's plan 3.4)
 - [ ] Resolve writer path relative to extension directory
 - [ ] Wire into rendering pipeline (likely replaces `RenderHtmlBodyStage`)
 - [ ] Tests
@@ -455,50 +458,17 @@ custom writer via `writer: x.lua`; this phase handles that `.lua`-writer path.
 
 ### Phase 6: RevealJS Plugin Support (extension-contributed)
 
-**Goal**: Extensions can contribute reveal.js plugins via
-`contributes: revealjs-plugins:` (Q1 shape: plugin `name` + `script[]` +
-`stylesheet[]`, with a `plugin.yml` carrying name/scripts/stylesheets/config).
-At render, the listed plugins\' assets are registered and their globals injected
-into the `Reveal.initialize({ plugins: [...] })` call, with config merged
-(plugin defaults → user front-matter).
+**Plan**: `claude-notes/plans/2026-12-22-revealjs-extension-plugins.md` (rewritten 2026-12-22
+against the code as it is; the earlier text of this phase assumed plugin plumbing that does not
+exist).
 
-**RevealJS output now exists** (this answers the original open questions). The
-`q2 render` path produces **static reveal.js HTML via Rust AST transforms** —
-`RevealSlidesTransform` + `render_revealjs_document`, with `reveal_config_json()`
-in `crates/quarto-core/src/revealjs/assemble.rs` emitting
-`<script>Reveal.initialize({config})</script>`; reveal.js 6 is vendored at
-`resources/revealjs/`. (The render path is **Rust, not React** — only the
-hub-client *preview* renders the same shared slide-split AST via
-`@revealjs/react`, kept in parity by golden tests.) See
-`claude-notes/plans/2026-06-08-revealjs-presentations.md`.
+**Goal**: A deck can use reveal.js plugins from an extension's `contributes: revealjs-plugins:`,
+from a plugin directory with a `plugin.yml`, and from an embedded extension, as in Quarto 1.
 
-**Hard dependency — there is no plugin plumbing yet.** Today q2 loads **zero**
-reveal.js plugins: `reveal_config_json()` has no `plugins:` key, no asset
-registration for plugin JS/CSS, and not even the core plugins (Notes/Search/
-Zoom/Math). The **revealjs epic's own Phase 6 (Plugins/chrome)** is what vendors
-+ wires the *built-in* plugins and adds the `plugins: [...]` init plumbing.
-**Extension-contributed plugins (this phase) depend on that plumbing** — so
-sequence this after (or co-design it with) the revealjs epic's plugin work, and
-reuse its registration + init-emission seam rather than building a parallel one.
-
-- [ ] Add a `revealjs_plugins` field to the `Contributes` struct + parse
-  `contributes: revealjs-plugins:` (Q1 shape: `name`, `script[]`,
-  `stylesheet[]`; read the plugin's `plugin.yml` for name/scripts/stylesheets/config)
-- [ ] Discover plugin contributions via the extension system when a document
-  lists `revealjs-plugins: [...]`
-- [ ] Register plugin JS/CSS as artifacts (reuse the artifact store / theme-CSS
-  keying; copy to `site_libs/revealjs/plugin/<name>/`)
-- [ ] Emit plugin globals + merged config into `Reveal.initialize({ plugins: [...] })`
-  in `assemble.rs`, reusing the built-in-plugin init seam
-- [ ] Render/preview parity: the `@revealjs/react` preview path must load the
-  same plugins (or be documented as not-yet-at-parity)
-- [ ] Per-format reveal plugins; tests with a real plugin extension (menu/chalkboard)
-
-**Open questions**:
-- Sequencing/co-design with the revealjs epic's built-in-plugin Phase 6 — share
-  one registration + `plugins: [...]` init seam for built-ins and extensions.
-- Preview path (`@revealjs/react`): how reveal.js plugins (which target the
-  global `Reveal`) load under the React wrapper.
+**Status**: Open. Today q2 registers one plugin, the vendored `line-highlight`, with a
+hard-coded line in `assemble.rs`; there is no general mechanism. A selected format that lists
+`revealjs-plugins` warns (Q-16-18: not applied). The format-extensions epic added that warning
+and the embedded-name expansion (plan 1.3); applying a plugin is this phase.
 
 ### Phase 7: Project Extensions
 
@@ -582,46 +552,52 @@ integration that was originally scoped here.
 - Engine selection uses metadata-based detection (`detect_engine()` in `detection.rs`);
   the TS engine plan adds a 4-phase claiming algorithm (file ext → YAML → language scan → fallback)
 
-### Phase 9: Embedded Extensions
+### Phase 9: Embedded Extensions ✅
 
 **Goal**: Extensions can contain other extensions in `_extensions/` subdirectories.
 
-- [ ] During `read_extension()`, recursively read `_extensions/` within extension dir
-- [ ] When resolving filter/shortcode/plugin names in format configs, check embedded
+- [x] During `read_extension()`, recursively read `_extensions/` within extension dir
+- [x] When resolving filter/shortcode/plugin names in format configs, check embedded
   extensions first
-- [ ] If name matches an embedded extension, substitute its contributions
-- [ ] Tests: extension with embedded extension, name resolution priority
+- [x] If name matches an embedded extension, substitute its contributions
+- [x] Tests: extension with embedded extension, name resolution priority
 
-### Phase 10: Extension Installation
+**Status**: Complete (format-extensions epic, plan 1.3: `read_extension` reads a format extension's `_extensions/` and expands embedded names in `filters`, `shortcodes` and `revealjs-plugins`; plan 4.1: `q2 add --embed`).
+
+### Phase 10: Extension Installation ✅
 
 **Goal**: `quarto install extension` command support.
 
-- [ ] GitHub source detection (`org/repo[@version][/subdir]`)
-- [ ] Archive URL support
-- [ ] Local path support
-- [ ] Trust verification prompt
-- [ ] Staging, validation, and installation to `_extensions/`
-- [ ] `--embedded` flag for installing into another extension
-- [ ] Tests
+- [x] GitHub source detection (`org/repo[@version][/subdir]`)
+- [x] Archive URL support
+- [x] Local path support
+- [x] Trust verification prompt
+- [x] Staging, validation, and installation to `_extensions/`
+- [x] `--embed` flag for installing into another extension (q2's spelling)
+- [x] Tests
 
-**Open questions**:
-- Is this a q2 CLI feature or out of scope for now?
-- What trust model do we want?
+**Status**: Complete. `q2 add`, `install`, `update`, `remove`, `list` and `uninstall` exist
+(`crates/quarto/src/commands/add/`; `quarto_source_fetch::resolve_target` accepts a local folder
+or archive, a GitHub `<org>/<repo>[/<subdir>][@<ref>]`, and a `.tar.gz` or `.zip` URL). A remote
+source needs `--trust` or a prompt that defaults to no. The stub
+`2026-07-03-extensions-management-commands-stub.md` predates those commands.
 
-### Phase 11: Built-in Extensions
+### Phase 11: Built-in Extensions ✅
 
 **Goal**: Ship built-in extensions with q2.
 
-- [ ] Create `resources/extensions/` directory structure
-- [ ] Port essential built-in extensions from TS Quarto (video, kbd, etc.)
-- [ ] Built-in extension discovery (searched first, before project extensions)
-- [ ] Tests
+- [x] Create `resources/extensions/` directory structure
+- [x] Port essential built-in extensions from TS Quarto (video, kbd, etc.)
+- [x] Built-in extension discovery (searched first, before project extensions)
+- [x] Tests
 
-**Open questions**:
-- Which built-in extensions are essential for initial release?
-- Can we bundle TS Quarto's built-in extensions directly, or do they need porting?
+**Status**: Complete. `resources/extensions/quarto/` ships `kbd`, `lipsum`, `pagebreak`,
+`placeholder`, `version` and `video`; `resources/extension-subtrees/` ships `orange-book` and
+`julia-engine`. Both are embedded and searched first (`all_builtin_extension_roots` in
+`crates/quarto-core/src/extension/mod.rs`). Which further Quarto 1 built-ins to port is
+decided per extension, not tracked here.
 
-### Phase 12: Semver Validation for `quarto-required`
+### Phase 12: Semver Validation for `quarto-required` (extension gate done)
 
 **Goal**: Validate `quarto-required` against the running Quarto version. q2 has **two surfaces that
 share one semver gate**: (1) the **extension-package** field `quarto-required` in `_extension.yml`
@@ -630,15 +606,15 @@ share one semver gate**: (1) the **extension-package** field `quarto-required` i
 RTQ ENG-1; Q1 `engine.ts` `checkEngineVersionRequirement`). Both check a semver range against
 `cli_version()`.
 
-- [ ] Add `semver` crate dependency (dtolnay's — the de facto Rust standard)
-- [ ] **Extension-package gate:** parse `quarto-required` as `VersionReq` during `read_extension()`;
+- [x] Add `semver` crate dependency (dtolnay's — the de facto Rust standard)
+- [x] **Extension-package gate** (format-extensions epic, plan 1.2: enforced at load in `read_extension`, counting prereleases, a deliberate divergence from Quarto 1; `crates/quarto-util/src/quarto_required.rs`): parse `quarto-required` as `VersionReq` during `read_extension()`;
       check against `quarto_util::version::cli_version()` during extension discovery; emit a
       diagnostic when unsatisfied.
-- [ ] **Engine-discovery gate:** when `LoadEngineResult.quarto_required` (RTQ ENG-1) is set, check it
+- [ ] **Engine-discovery gate** (open on 2026-12-22: no `engine_compat_version` and no check at engine registration exists): when `LoadEngineResult.quarto_required` (RTQ ENG-1) is set, check it
       at engine registration — the q2 analogue of Q1's `checkEngineVersionRequirement` (`engine.ts:62`).
       Reuse the same `VersionReq` / `cli_version()` helper.
 - [ ] Optionally parse and store the extension's `version` field as `semver::Version`
-- [ ] Tests (both gates)
+- [ ] Tests (both gates): the extension gate is tested (format-extensions epic, plan 1.2); the engine gate is open
 
 **Notes**:
 - `cli_version()` returns `"99.9.9-dev"` during development. Under strict semver,

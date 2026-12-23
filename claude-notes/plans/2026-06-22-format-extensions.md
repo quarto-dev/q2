@@ -1,9 +1,9 @@
 ---
 title: 'Format extensions: resolve, apply, validate and preview (extensions epic, Phase 5a)'
 date: 2026-06-22
-date-modified: 2026-12-21
+date-modified: 2026-12-22
 description: 'Makes format extensions, which layer a bundle from an extension''s `contributes.formats` onto a known base format such as `pdf` or `typst`, work the way Quarto 1 does from resolution through preview and download.'
-status: approved  # Seven reviews settled every design question (2026-12-18 to 2026-12-21). Split into 33 plans on 2026-12-21; the plans are in 2026-12-21-format-extensions-epic/. Part of the work landed already (Phase C items below). Becomes done in plan 9.2.
+status: done  # All 33 plans landed on feature/format-extensions; closed by plan 9.2 on 2026-12-22. The recorded browser check of the live Typst preview (plans 6.3, 6.4) is the owner's and was not done; the epic is done only if Gordon accepts that.
 ---
 
 **Part of:** the extensions epic (`claude-notes/plans/2026-03-16-extensions-grand-plan.md`,
@@ -17,9 +17,12 @@ files should land).
 with when the epic merges (see plan 9.2).
 **Related strands:** `bd-zgj7nfuv` (early resolution ignores extension settings),
 `bd-ptb0v2lk` (`format-resources` is inert), `bd-mamqirfz` (the singular
-`contributes.format` alias), `bd-pdskhcnk` (`quarto.doc.cite_method`), `bd-3z5bubrf`
-(`quarto-required`, superseded by plan 1.2), `bd-w1leh7ox` (download extension formats from
-the menu, q2-only, out of this epic).
+`contributes.format` alias), `bd-pdskhcnk` (`quarto.doc.cite_method`) and `bd-3z5bubrf`
+(`quarto-required`) are closed. `bd-w1leh7ox` (download extension formats from the menu,
+q2-only) stays open, out of this epic.
+**Follow-on:** reveal.js plugins from extensions, in
+[2026-12-22-revealjs-extension-plugins.md](2026-12-22-revealjs-extension-plugins.md) (Phase 6 of
+the extensions grand plan).
 
 This document is the **outline**. Until 2026-12-21 it was a single 1,949-line plan that
 held the Quarto 1 reference, the gap analysis, every phase checklist and the record of seven
@@ -183,13 +186,62 @@ subject:
 - The recorded browser check of the live Typst preview, and the hub-client changelog hashes after
   rebases (plans 6.3 and 6.4).
 - The one-time Quarto 1 capture of the facts files if the workers' machines lack Quarto 1 (8.3 to 8.5).
+- Rebasing the branch onto `origin/main` before the push. It was cut from `origin/main` at
+  `95756c63c` (2026-12-21) and `origin/main` has moved on (12 commits to `71504271a`, Release 2.0.55
+  on 2026-12-22). A dry-run merge conflicts in one file, `crates/quarto-core/tests/integration/main.rs`
+  (both sides register new test modules; keep both, alphabetized). Rebasing rewrites every commit
+  hash, so re-derive the block-end commits (plan 9.2, Details) and regenerate the commit hashes in
+  `hub-client/changelog.md` afterwards, then rerun `cargo xtask verify`.
 - Slicing the finished branch into a stack with `gh stack`, and dealing with PR #1591 at merge (9.2).
 
 ## Evidence
 
-The end-to-end records the project requires (invocation, an output snippet, an explicit note that
-the output was inspected) are written into each plan's checklist as it lands, and gathered here by
-plan 9.2.
+Each plan recorded its own end-to-end run in its checklist as it landed. Plan 9.2 repeated the
+main ones on 2026-12-22 against the integration branch (`target/debug/q2`, version 2.0.54, built
+by `cargo xtask verify`), on scratch copies of the fixtures under the session scratch directory.
+Every output below was inspected.
+
+**`cargo xtask verify`, in full** (not `--skip-hub-build`): exit 0. Step 5 ran
+`22715 tests run: 22715 passed (6 slow), 202 skipped` in 1180 s; the strict render of
+`claude-notes`, the no-op rebuild check, the WASM and hub-client builds, the hub-client tests (294,
+522 and 655 passed) and the shared package tests all passed.
+
+**`q2 render` of the three fixtures** (`crates/quarto-core/tests/fixtures/extensions/<ext>`):
+
+- `q2 render doc.qmd --to ieee-typst` in `ieee/`: wrote `doc.pdf` (52,083 bytes). `pdftotext`
+  begins "A typesetting system to untangle the scientific writing process", "Martin Haug",
+  "Laurenz Mädje", "Co-Founder", "Typst GmbH", the lines in `ieee-typst.q1.facts`. Only the
+  "unknown font family: tex gyre" warnings, which the plan records as expected.
+- `q2 render doc.qmd --to elsevier-html` in `elsevier/`: `doc.html` has
+  `<div class="quarto-title">`, `<title>Short Paper`. `--to elsevier-pdf`: `doc.tex` starts
+  `\documentclass[ authoryear, preprint]{elsarticle}`, and `doc.pdf`'s text begins "Short Paper",
+  "A Short Subtitle", "Alice Anonymousa,1,∗, Bob Securityb,2".
+- `q2 render doc.qmd --to acm-html` and `--to acm-pdf` in `acm/`: `doc.html`; `doc.tex` starts
+  `\documentclass[manuscript,screen]{acmart}`, and `doc.pdf`'s text begins "The Name of the Title
+  Is Hope", "BEN TROVATO and G.K.M. TOBIN, Institute for Clarity in Documentation, USA". The render
+  prints one warning, Q-1-20, for the upstream value `conference-acronym: "Conference acronym 'XX"`
+  (an unclosed single quote; the parser difference of G15).
+
+**`q2 preview --to` over HTTP, an extension Typst format:** `q2 preview doc.qmd --to ieee-typst
+--no-browser --port 4399` in `ieee/` served the viewer (HTTP 200). `POST /api/preview/pdf` with
+`{"path":"doc.qmd"}` returned HTTP 200, `content-type: application/pdf`, a `%PDF-1.7` body of 52,083
+bytes, the same size as the render, with the text "A typesetting system to untangle the scientific
+writing process / Martin Haug". The `x-q2-diagnostics` header carried the typst font warnings from
+`@preview/charged-ieee:0.1.4`, so the extension's own package was staged. The session's `--to` chose
+the format: the request named none.
+
+**The hub download path, without a browser (plan 7.3):** a book project with `format: acme-typst` and
+an `_extensions/acme` Typst partial (`#show: doc => [ACME-PARTIAL-VISIBLE #doc]`).
+`q2 preview . --no-browser --port 4398`, then `POST /api/preview/render` with
+`{"path":"one.qmd","format":"typst-pdf","metadata":{"book-scope":"book"}}`: HTTP 200, `%PDF-1.7`, text
+beginning "ACME-PARTIAL-VISIBLE / Home / Home text. / One", so the whole-book PDF used the extension's
+format.
+
+**Not exercised:** a browser session. The live Typst preview of an extension format in the browser,
+and the **Download** button, belong to the owner (plans 6.3 and 6.4, "Deferred to the owner"); the
+browser PDF compile is covered only by the unit and integration tests of those plans. The Windows
+runtime is not exercised, and four of the five crates could not be type-checked for Windows (see
+plan 9.2).
 
 ## References
 
