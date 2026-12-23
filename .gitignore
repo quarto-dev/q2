@@ -108,6 +108,10 @@ AGENTS.local.md
 # already-tracked file.
 crates/quarto-core/tests/fixtures/extensions/*/dist/
 
+# What book_refactor_guard.rs got when a golden doesn't match; written next to
+# the golden for diffing.
+crates/quarto-core/tests/integration/book_refactor_guard/*.actual.txt
+
 # Posit Assistant per-machine settings and state
 .posit/
 
