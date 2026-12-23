@@ -133,7 +133,7 @@ error" line about unknown processors needs correcting.
 
 ### After the PR is up
 
-- [ ] Update the [follow-up comment](#follow-up-comment-for-576) and post it on
+- [x] Update the [follow-up comment](#follow-up-comment-for-576) and post it on
   #576, after approval
 
 ## Verification record
@@ -214,9 +214,7 @@ starts in Pass-1 for another engine's script. Its behavior stays as it is:
 
 ## Follow-up comment for #576
 
-Once the PR is up, update this draft to match what the PR does, and then post it
-on the issue. The last paragraph describes the change as planned, so it needs
-rewording at that point.
+Posted on the issue on 2026-12-23, after #1694 was opened.
 
 ````markdown
 **Updated expectation: a TypeScript engine can run in Pass-1, but Quarto warns about it**
@@ -233,7 +231,7 @@ claims-files:
 
 With a processor, Quarto converts the file natively and doesn't start your engine. The built-in processors are `percent`, `spin`, and `ipynb`. If none of them suits your format, consider contributing one. Until then, your engine still runs, and the warning remains. Because it's a warning, `q2 render --strict` fails while it remains.
 
-The planned change extends `Q-16-10` to cover a `claims-files` entry that has no `processor:`, so that Quarto warns in every case. Today it warns only when one of the four keys is missing.
+#1694 extends `Q-16-10` to cover a `claims-files` entry that has no `processor:`; until now it warned only when one of the four keys was missing. It also makes live `q2 preview` show the warning. Hub execute doesn't show it yet.
 ````
 
 ## Reproduction
