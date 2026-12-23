@@ -43,13 +43,14 @@ fails `q2 render --strict`, until Quarto has a processor for that format.
   a processor-less claim
 - [ ] CLI test in `crates/quarto/tests/integration/engine_diagnostics_cli.rs`:
   the warning appears for a fully declared extension with no processor
-- [ ] Run both and confirm that they fail
+- [ ] Run both and confirm that the processor-less cases fail (the
+  all-processors and `claims-files: []` cases are guards that pass already)
 
 ### Implementation
 
 - [ ] Extend the check and word the variant
-- [ ] Update tests and fixtures that the new warning reaches (`echo-engine`
-  declares a processor-less claim)
+- [ ] Update tests and fixtures that the new warning reaches, if any (see
+  [Review findings](#review-findings))
 - [ ] Update the `Q-16-10` entry in `error_catalog.json`
 - [ ] Update `docs/errors/extension/Q-16-10.qmd`: add the variant, show
   `processor:` in the example, and invite processor contributions
@@ -65,6 +66,30 @@ fails `q2 render --strict`, until Quarto has a processor for that format.
 
 - [ ] Update the [follow-up comment](#follow-up-comment-for-576) and post it on
   #576, after approval
+
+## Review findings
+
+- Loading: every TypeScript engine reaches the registry through an extension, so
+  the registry-build check sees all of them. A `path:` entry under `engines:` in
+  `_quarto.yml` is skipped (`engine_entry_name`), and a claim table there affects
+  only languages. The only load triggers are `claims_language`, `claims_file`,
+  `valid_extensions`, `markdown_for_file`, `intermediate_files`, and `execute`.
+  Post-load validation runs inside `ensure_loaded` and starts nothing.
+- Fixtures: `echo-engine` is the only committed extension with a processor-less
+  claim. No test that loads it expects an empty registry diagnostic list or runs
+  `--strict`. The julia engine names a processor, the marimo fixtures declare
+  `claims-files: []`, and no smoke-all or `docs/` extension contributes an engine.
+- The CLI test needs neither Node nor a built bundle: the warning is raised at
+  registry build, which only checks that the `.js` file exists. A stub file and a
+  Markdown-only document are enough.
+- An unknown processor name, or `percent` without `language`, drops the whole
+  extension with a `Q-16-1` warning. `docs/guides/projects/render-list.qmd` still
+  calls it a hard error.
+- A processor replaces the engine's `claimsFile` answer with its own content
+  check. `percent` needs a `[markdown]` or `[raw]` cell marker, and `spin` needs a
+  `#'` YAML header. A file that fails the check isn't claimed.
+- With the built `q2`, the percent example renders in Pass-1 without starting
+  `node`; the same extension without `processor:` starts it.
 
 ## Decision: engines without static claims
 
