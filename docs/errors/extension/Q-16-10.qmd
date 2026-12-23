@@ -37,7 +37,17 @@ whether the engine is needed without starting it, so it pays that cost
 for any document that could need an engine — including documents this
 engine turns out not to handle.
 
+The same warning covers a second case. An engine can declare which file
+types it claims without saying how to convert them: a `claims-files`
+entry with no `processor:`. Quarto then starts the engine to convert
+each file that it claims, before it renders anything.
+
 ## How to fix
+
+The warning lists the keys that are missing, the file types that have no
+processor, or both.
+
+### Declare the missing keys
 
 Add the declarations to the extension's `_extension.yml`:
 
@@ -53,6 +63,7 @@ contributes:
       file-extensions: [".py"]
       claims-files:
         - extension: ".py"
+          processor: { name: percent, language: python }
 ```
 
 Each key answers one question:
@@ -62,8 +73,8 @@ Each key answers one question:
 - `claims` — which languages the engine executes.
 - `file-extensions` — which file extensions it can handle at all. Used
   as a fast pre-filter.
-- `claims-files` — which file extensions it claims *unconditionally*,
-  without needing to look inside the file.
+- `claims-files` — which file extensions it claims as its own, and
+  [which processor](#name-a-processor) converts them.
 
 An empty value counts as a real answer. If your engine genuinely handles
 no files, write `claims-files: []` — that tells Quarto "none", which is
@@ -71,6 +82,41 @@ different from not saying anything.
 
 The warning names exactly which of these keys are absent, so you only
 need to add the ones it lists.
+
+### Name a processor
+
+A `claims-files` entry without a processor claims every file that has its
+extension, and Quarto starts your engine to convert each one. A processor
+takes over both of these jobs:
+
+- **Claiming:** Quarto reads the file and claims it only if it passes the
+  processor's check.
+- **Conversion:** Quarto converts the file to Quarto Markdown itself,
+  without calling your engine's `claimsFile` or `markdownForFile`
+  functions.
+
+| Processor | Claims a file that contains | Converts |
+|---|---|---|
+| `percent` | A `%% [markdown]` or `%% [raw]` marker after the comment character | Cells that `%%` markers separate, with code in the `language` you name |
+| `spin` | A `#'` YAML header | `#'` lines to prose, and other code to R cells |
+| `ipynb` | Notebook JSON with a `cells` array | Notebook cells |
+
+For example, this entry converts Julia percent scripts:
+
+```yaml
+claims-files:
+  - extension: .jl
+    processor: { name: percent, language: julia }
+```
+
+A file that fails the check isn't claimed, even though its extension
+matches. If no other engine claims it, the render fails with
+`Can't determine execution engine`.
+
+Name a processor if its check accepts your files and its conversion gives
+the result you want. If none does, omit `processor:`. Your engine keeps
+working, and the warning remains. Consider contributing a processor to
+Quarto.
 
 ## If you do not maintain the extension
 

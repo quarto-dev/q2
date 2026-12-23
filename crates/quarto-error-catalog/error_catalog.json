@@ -1374,7 +1374,7 @@
   "Q-16-10": {
     "subsystem": "extension",
     "title": "Engine Extension Does Not Declare Static Claims",
-    "message_template": "An engine extension answers `claimsLanguage` / `claimsFile` at run time (the Quarto 1 model) rather than declaring `claims`, `file-extensions`, and `claims-files` in its `_extension.yml`. The engine works, but Quarto cannot tell what it handles without starting it as a subprocess, and must do so for any document that could need an engine. Adding the declarations opts the engine into the no-load path; `[]` or `{}` declares \"this engine handles none of these\".",
+    "message_template": "An engine extension answers `claimsLanguage` / `claimsFile` at run time (the Quarto 1 model) rather than declaring `claims`, `file-extensions`, and `claims-files` in its `_extension.yml`. The engine works, but Quarto cannot tell what it handles without starting it as a subprocess, and must do so for any document that could need an engine. Adding the declarations opts the engine into the no-load path; `[]` or `{}` declares \"this engine handles none of these\". The same code reports a `claims-files` entry that names no `processor:`, because Quarto must start the engine to convert each file it claims.",
     "docs_url": "https://quarto.org/docs/errors/extension/Q-16-10",
     "since_version": "99.9.9"
   },

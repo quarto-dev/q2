@@ -97,26 +97,26 @@ error" line about unknown processors needs correcting.
 
 ### Tests first
 
-- [ ] Unit tests for the warning matrix: processor-less claim, mixed claims,
+- [x] Unit tests for the warning matrix: processor-less claim, mixed claims,
   every claim with a processor, empty `claims-files`, missing keys combined with
   a processor-less claim
-- [ ] CLI test in `crates/quarto/tests/integration/engine_diagnostics_cli.rs`:
+- [x] CLI test in `crates/quarto/tests/integration/engine_diagnostics_cli.rs`:
   the warning appears for a fully declared extension with no processor
-- [ ] Run both and confirm that the processor-less cases fail (the
+- [x] Run both and confirm that the processor-less cases fail (the
   all-processors and `claims-files: []` cases are guards that pass already)
 
 ### Implementation
 
-- [ ] Extend the check and word the variant
-- [ ] Update tests and fixtures that the new warning reaches, if any (see
-  [Review findings](#review-findings))
-- [ ] Update the `Q-16-10` entry in `error_catalog.json`
-- [ ] Update `docs/errors/extension/Q-16-10.qmd`: add the variant, show
+- [x] Extend the check and word the variant
+- [x] Update tests and fixtures that the new warning reaches, if any (see
+  [Review findings](#review-findings)): none needed
+- [x] Update the `Q-16-10` entry in `error_catalog.json`
+- [x] Update `docs/errors/extension/Q-16-10.qmd`: add the variant, show
   `processor:` in the example, and invite processor contributions
 
 ### Preview
 
-- [ ] Failing tests: the registry's warnings reach the terminal at startup and the
+- [x] Failing tests: the registry's warnings reach the terminal at startup and the
   page's diagnostic list, once each
 - [ ] Print the warnings at startup
 - [ ] Add them to the page list after an engine run or a failed one
