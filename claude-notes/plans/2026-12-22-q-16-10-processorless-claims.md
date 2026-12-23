@@ -43,7 +43,7 @@ fails `q2 render --strict`, until Quarto has a processor for that format.
 
 Live `q2 preview` collects the engine registry's warnings and never shows them.
 It already has two places for warnings: the terminal at startup, and a list per
-page that the preview app shows in its overlay (`DiagnosticSink`). Proposed:
+page that the preview app shows in its overlay (`DiagnosticSink`). Decided:
 
 - At startup, print the registry's warnings next to the configuration warnings.
 - After preview runs, or tries to run, a page's engines, add the registry's
@@ -51,6 +51,16 @@ page that the preview app shows in its overlay (`DiagnosticSink`). Proposed:
 
 `Q-16-10` then appears in the browser on each such page. Hub execute has the same
 gap and gets a braid strand, not a change here.
+
+Code locations, all in `crates/quarto-preview/src/`:
+
+- `lib.rs`, `run_boot_pre_render_scripts`: prints the configuration warnings and
+  applies the project's `diagnostics:` policy. Check that single-file preview
+  reaches it.
+- `capture_driver.rs`, `record_one`, and `re_execute.rs`, `run_engine_stage`:
+  each discovers its own project, and so has its own registry.
+- `diagnostics.rs`: the sink. `capture_driver.rs` also has a clear-and-re-emit
+  step that keeps a warning from stacking.
 
 ## Docs section (draft)
 
