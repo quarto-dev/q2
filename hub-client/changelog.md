@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-22
+
+- [`336ac7a25`](https://github.com/quarto-dev/q2/commits/336ac7a25): Documents that use a journal or other format extension's Typst template now show a live PDF preview and download as a PDF with the extension's own styling.
+
 ### 2026-12-19
 
 - [`b60245aa9`](https://github.com/quarto-dev/q2/commits/b60245aa9): The HTML preview no longer starts a render, or updates its state, after it has been closed
