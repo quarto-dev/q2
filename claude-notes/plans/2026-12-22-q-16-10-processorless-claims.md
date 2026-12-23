@@ -39,6 +39,50 @@ the author to upgrade.
 Accepted consequence: an engine with a custom format warns on every render, and
 fails `q2 render --strict`, until Quarto has a processor for that format.
 
+## Preview warnings
+
+Live `q2 preview` collects the engine registry's warnings and never shows them.
+It already has two places for warnings: the terminal at startup, and a list per
+page that the preview app shows in its overlay (`DiagnosticSink`). Proposed:
+
+- At startup, print the registry's warnings next to the configuration warnings.
+- After preview runs, or tries to run, a page's engines, add the registry's
+  warnings to that page's list, without duplicates when the page runs again.
+
+`Q-16-10` then appears in the browser on each such page. Hub execute has the same
+gap and gets a braid strand, not a change here.
+
+## Docs section (draft)
+
+For `docs/errors/extension/Q-16-10.qmd`, with the YAML example after the table.
+It also gets linked from `docs/guides/projects/render-list.qmd`, whose "hard
+error" line about unknown processors needs correcting.
+
+> ## Name a processor
+>
+> A `claims-files` entry without a processor claims every file that has its
+> extension, and Quarto starts your engine to convert each one. A processor takes
+> over both of these jobs:
+>
+> - **Claiming:** Quarto reads the file and claims it only if it passes the
+>   processor's check.
+> - **Conversion:** Quarto converts the file to Quarto Markdown itself, without
+>   calling your engine's `claimsFile` or `markdownForFile` functions.
+>
+> | Processor | Claims a file that contains | Converts |
+> |---|---|---|
+> | `percent` | A `%% [markdown]` or `%% [raw]` marker after the comment character | Cells that `%%` markers separate, with code in the `language` you name |
+> | `spin` | A `#'` YAML header | `#'` lines to prose, and other code to R cells |
+> | `ipynb` | Notebook JSON with a `cells` array | Notebook cells |
+>
+> A file that fails the check isn't claimed, even though its extension matches.
+> If no other engine claims it, the render fails with `Can't determine execution
+> engine`.
+>
+> Name a processor if its check accepts your files and its conversion gives the
+> result you want. If none does, omit `processor:`. Your engine keeps working,
+> and the warning remains. Consider contributing a processor to Quarto.
+
 ## Checklist
 
 ### Tests first
@@ -60,11 +104,21 @@ fails `q2 render --strict`, until Quarto has a processor for that format.
 - [ ] Update `docs/errors/extension/Q-16-10.qmd`: add the variant, show
   `processor:` in the example, and invite processor contributions
 
+### Preview
+
+- [ ] Failing tests: the registry's warnings reach the terminal at startup and the
+  page's diagnostic list, once each
+- [ ] Print the warnings at startup
+- [ ] Add them to the page list after an engine run or a failed one
+- [ ] File the hub execute strand
+
 ### Verification
 
 - [ ] `cargo clippy` and `cargo nextest run` for `quarto-core`, `quarto`, and
   `quarto-error-catalog`
 - [ ] Render a fixture project with the built `q2` and read the warning
+- [ ] Run live `q2 preview` and read the warning in the terminal and the browser
+- [ ] `cargo clippy` and `cargo nextest run` for `quarto-preview`
 - [ ] Render the changed docs page and this plan with `--strict`
 
 ### After the PR is up
