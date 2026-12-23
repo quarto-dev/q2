@@ -263,3 +263,57 @@ fn single_file_render_uses_document_dir_as_project_and_no_profiles() {
     // No project, no `_environment`: file-only variables do not exist.
     assert_eq!(doc["Q2_TEST_FILE_ONLY"], "nil");
 }
+
+/// GH #1698: `quarto.utils.resolve_path_relative_to_document` finds a file
+/// next to a document in a subdirectory, from a filter and a shortcode that
+/// both live at the project root.
+#[test]
+fn resolve_path_relative_to_document_finds_a_file_next_to_the_document() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "_quarto.yml",
+        "project:\n  type: website\nfilters: [notice.lua]\nshortcodes: [notice-sc.lua]\n",
+    );
+    write(
+        root,
+        "notice.lua",
+        r#"
+function Pandoc(doc)
+  local path = quarto.utils.resolve_path_relative_to_document("notice.txt")
+  local file = assert(io.open(path, "r"))
+  doc.blocks:insert(pandoc.Para("FILTER-" .. file:read("a")))
+  file:close()
+  return doc
+end
+"#,
+    );
+    write(
+        root,
+        "notice-sc.lua",
+        r#"
+return {
+  ["notice"] = function()
+    local path = quarto.utils.resolve_path_relative_to_document("notice.txt")
+    local file = assert(io.open(path, "r"))
+    local text = file:read("a")
+    file:close()
+    return pandoc.Str("SHORTCODE-" .. text)
+  end
+}
+"#,
+    );
+    write(root, "sub/index.qmd", "Hello.\n\n{{< notice >}}\n");
+    write(root, "sub/notice.txt", "example");
+
+    let out = q2(root, &["render", "--to", "html"]);
+    assert!(
+        out.status.success(),
+        "render failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let html = std::fs::read_to_string(root.join("_site").join("sub").join("index.html")).unwrap();
+    assert!(html.contains("FILTER-example"), "{html}");
+    assert!(html.contains("SHORTCODE-example"), "{html}");
+}
