@@ -1,0 +1,6 @@
+---
+title: "About"
+toc: false
+---
+
+A short page with no table of contents. It shows how the layout behaves when there is little to lay out.

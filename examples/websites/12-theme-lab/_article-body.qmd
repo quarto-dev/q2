@@ -1,0 +1,74 @@
+Most published technical writing still looks like a web framework's defaults. This page is placeholder text for judging a theme, so read it for its *texture*: the color of a paragraph, the rhythm of its lines, and how quickly your eye finds the next heading. It includes [a link to Quarto](https://quarto.org), some `inline code`, and **a bold phrase** in ordinary running text.
+
+A second paragraph shows paragraph spacing. Numerals such as 1984, 3.14 and 10,512 appear in the text, along with an em---dash, "quotation marks", and difficult letter pairs like *fjord*, *affluent* and *WAVE*.[^note]
+
+[^note]: Footnotes are where small text gets its hardest test. This one is long enough to wrap onto a second line, so that you can judge the line height as well as the size.
+
+## See it in action
+
+A figure wide enough to fill the text column, with a caption that runs to two lines.
+
+![**Accuracy over training.** The proposed method converges faster than the baseline and the ablation. All values are placeholders and do not describe a real experiment.](/images/chart.svg){#fig-chart fig-alt="Line chart with three placeholder curves that rise and level off."}
+
+The text after a figure refers back to it, as in @fig-chart, and should be clearly separate from the caption.
+
+::: {#fig-matrices layout="[33,-4,63]"}
+![Low-rank factor](/images/matrix-a.svg){fig-alt="Tall grid of colored cells."}
+
+![Reconstruction](/images/matrix-b.svg){fig-alt="Square grid of colored cells."}
+
+**Two panels.** Subfigures have their own captions, and the pair has a shared one.
+:::
+
+## Method
+
+### Assumptions
+
+The method rests on three assumptions:
+
+- Readers skim before they read, so headings carry the argument.
+- Interface text is quieter than body text, and it is set in a different voice.
+- The accent color is rare, which is why it is noticed.
+
+### Procedure
+
+1. Set the body text first.
+2. Set everything else relative to it.
+3. Remove what is left over.
+
+> A theme is finished when a reader can describe the article and not the page it was on.
+
+Display math needs room above and below it:
+
+$$
+\Delta W = \gamma\, B A, \qquad B \in \mathbb{R}^{d \times r},\; A \in \mathbb{R}^{r \times k}
+$$
+
+```python
+def reconstruct(b, a, gamma=1.0):
+    """Return the low-rank update."""
+    return gamma * (b @ a)  # shape (d, k)
+```
+
+## Results
+
+| Model    | Accuracy | Latency (ms) | Parameters |
+|:---------|---------:|-------------:|-----------:|
+| Proposed |     87.4 |          212 |      1.2 B |
+| Baseline |     81.9 |          240 |      1.2 B |
+| Ablation |     76.3 |          198 |      0.9 B |
+
+: **Placeholder results.** Numbers are invented to exercise the table style. {#tbl-results}
+
+@tbl-results has right-aligned numeric columns, which show whether the figures in the interface font line up.
+
+## Limitations
+
+::: callout-note
+## A note on scope
+Callouts are the loudest thing Bootstrap gives us. See the [Components](/components.qmd) page for all five.
+:::
+
+## Conclusion
+
+A closing paragraph gives the last table of contents entry something to scroll to. A long page also lets you check that the active marker moves from one entry to the next as you read.

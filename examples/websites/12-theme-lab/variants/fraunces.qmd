@@ -1,0 +1,10 @@
+---
+title: "Setting Text Without Regret"
+subtitle: "Fraunces + Libre Franklin"
+toc-location: left
+format:
+  html:
+    theme: [../theme.scss, brand, fraunces.scss]
+---
+
+{{< include ../_article-body.qmd >}}

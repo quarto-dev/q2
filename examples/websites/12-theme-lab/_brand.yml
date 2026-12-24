@@ -1,0 +1,55 @@
+# Theme Lab: a working draft of a modern built-in theme.
+#
+# Colors and fonts are here. Everything brand.yml cannot say is in theme.scss.
+
+# 1. Color ------------------------------------------------------------
+color:
+  palette:
+    ink: "#282828"
+    gray: "#676767"        # 5.7:1 on white (WCAG AA for text)
+    paper: "#ffffff"
+    mist: "#f5f3f0"
+    line: "#dedad5"
+    clay: "#d7804f"        # the accent. 2.96:1 on white: decoration only
+    clay-deep: "#ac5927"   # same hue, darkened to WCAG AA (4.5:1) on paper and mist: text
+  background: paper
+  foreground: ink
+  primary: clay-deep
+  secondary: gray
+  tertiary: mist
+  light: mist
+  dark: ink
+
+# 2. Typography -------------------------------------------------------
+# All three families are on Google Fonts under the SIL Open Font License.
+typography:
+  fonts:
+    - family: Newsreader
+      source: google
+      weight: 400..700
+      style: [normal, italic]
+    - family: Libre Franklin
+      source: google
+      weight: 400..700
+      style: [normal, italic]
+    - family: IBM Plex Mono
+      source: google
+      weight: [400, 600]
+  base:
+    family: Newsreader
+    line-height: 1.6
+  headings:
+    family: Newsreader
+    weight: 600
+    line-height: 1.35
+  monospace:
+    family: IBM Plex Mono
+    size: 0.82em
+  monospace-inline:
+    color: ink
+    background-color: mist
+  monospace-block:
+    background-color: mist
+    line-height: 1.55
+  link:
+    color: clay-deep

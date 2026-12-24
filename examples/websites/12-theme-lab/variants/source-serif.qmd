@@ -1,0 +1,10 @@
+---
+title: "Setting Text Without Regret"
+subtitle: "Source Serif 4 + Public Sans"
+toc-location: left
+format:
+  html:
+    theme: [../theme.scss, brand, source-serif.scss]
+---
+
+{{< include ../_article-body.qmd >}}

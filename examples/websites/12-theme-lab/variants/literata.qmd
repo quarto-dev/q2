@@ -1,0 +1,10 @@
+---
+title: "Setting Text Without Regret"
+subtitle: "Literata + Hanken Grotesk"
+toc-location: left
+format:
+  html:
+    theme: [../theme.scss, brand, literata.scss]
+---
+
+{{< include ../_article-body.qmd >}}

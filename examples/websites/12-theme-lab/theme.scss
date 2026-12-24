@@ -1,0 +1,264 @@
+/*-- scss:defaults --*/
+
+// The palette ($brand-*) and the text fonts come from _brand.yml.
+// List this file before `brand` in `theme:`. The defaults of later entries
+// compile first, so that order lets this file read the brand's variables.
+
+// The interface font. brand.yml has no slot for a second text family, so
+// the rules below read it from this variable.
+$font-family-sans-serif: "Libre Franklin", system-ui, -apple-system, "Segoe UI", sans-serif !default;
+
+$h1-font-size: 1.8rem !default;
+$h2-font-size: 1.37rem !default;
+$h3-font-size: 1.2rem !default;
+$h4-font-size: 1.05rem !default;
+
+// Navbar on the page background
+$navbar-bg: $body-bg !default;
+$navbar-fg: $brand-ink !default;
+$navbar-hl: $brand-clay-deep !default;
+$navbar-brand: $brand-gray !default;
+
+$toc-font-size: 0.8rem !default;
+$toc-color: $brand-ink !default;
+$toc-inactive-border: transparent !default;
+$toc-active-border: transparent !default;
+$sidebar-font-size: 0.85rem !default;
+
+$border-color: $brand-line !default;
+$table-border-color: $brand-line !default;
+$grid-body-width: 710px !default;
+
+// Callouts. Titles and icons use the first set of colors, panels the
+// second. Every pair is at least 4.5:1, and so is the callout link color
+// on every panel.
+$callout-color-note: #6f6961 !default;
+$callout-color-tip: #4c7253 !default;
+$callout-color-warning: #806724 !default;
+$callout-color-caution: #98581e !default;
+$callout-color-important: #a9464e !default;
+$callout-icon-scale: 0% !default;
+$callout-panels: (
+  "note": ($callout-color-note, #f3f1ed),
+  "tip": ($callout-color-tip, #eaf4ec),
+  "warning": ($callout-color-warning, #fbf1d9),
+  "caution": ($callout-color-caution, #fcebdf),
+  "important": ($callout-color-important, #f9e8e8)
+) !default;
+$callout-link-color: #a4511d !default;
+
+/*-- scss:rules --*/
+
+// Serif for reading, sans for everything around it.
+.navbar,
+.sidebar,
+.quarto-page-breadcrumbs,
+.nav-footer,
+.page-navigation,
+.quarto-title-meta,
+figcaption,
+caption,
+.table,
+.nav-tabs,
+.callout-title-container,
+.btn {
+  font-family: $font-family-sans-serif;
+}
+
+.navbar {
+  font-size: 0.94rem;
+}
+
+.navbar-brand {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.breadcrumb {
+  font-size: 0.8rem;
+}
+
+// Title block, centered except on documentation pages, where the
+// breadcrumbs above it start at the left edge
+#title-block-header {
+  text-align: center;
+  margin-block: 2.5rem 3rem;
+  .quarto-title-meta {
+    justify-content: center;
+    color: $brand-gray;
+    font-size: 0.88rem;
+  }
+  &:has(.breadcrumb) {
+    text-align: left;
+    margin-block: 1rem 2rem;
+  }
+}
+
+h2 {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-top: 3rem;
+}
+
+// Links: readable text color, accent-colored underline
+main a:not(.btn, .anchorjs-link, .nav-link, .nav-page a) {
+  text-decoration: underline;
+  text-decoration-color: $brand-clay;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+// TOC: gray items, and a dot beside the active one
+.sidebar nav[role="doc-toc"] {
+  color: $brand-gray;
+  > h2 {
+    display: none;
+  }
+  > ul a {
+    position: relative;
+    line-height: 1.4;
+    padding-block: 0.3rem;
+  }
+  a.active::before {
+    content: "";
+    position: absolute;
+    left: -0.25rem;
+    top: 0.85em;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: $brand-clay;
+  }
+}
+
+figure {
+  margin-block: 2rem;
+  img {
+    border-radius: 6px;
+  }
+}
+figcaption,
+caption {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin-top: 0.75rem;
+  text-align: left;
+  color: $brand-gray;
+}
+
+.table {
+  font-size: 0.8rem;
+  th {
+    font-weight: 500;
+    color: $brand-gray;
+  }
+}
+
+div.sourceCode,
+pre {
+  border-radius: 6px;
+}
+
+blockquote {
+  border-left: 3px solid $brand-clay;
+  color: $brand-ink;
+  font-style: italic;
+}
+
+// Callouts: a tinted panel, with no border, bar or header band
+div.callout.callout {
+  border: 0;
+  border-radius: 6px;
+  padding: 0.85rem 1.1rem;
+  margin-block: 1.75rem;
+
+  > .callout-header {
+    align-items: center;
+    padding: 0;
+    margin: 0;
+    background: none;
+    opacity: 1;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+
+  .callout-icon-container {
+    display: flex;
+    padding: 0 !important; // Quarto has a more specific rule for each type
+    margin-right: 0.45rem;
+  }
+  .callout-icon,
+  .callout-toggle {
+    display: flex;
+    line-height: 1;
+  }
+  &.no-icon .callout-icon-container {
+    display: none;
+  }
+
+  .callout-title-container {
+    margin: 0;
+  }
+
+  .callout-btn-toggle {
+    padding: 0 !important;
+    .callout-toggle::before {
+      margin: 0;
+    }
+  }
+
+  &:is(.callout-style-default, .callout-style-simple) .callout-body {
+    padding: 0;
+    margin: 0;
+    font-size: 1rem;
+  }
+  &.callout-titled.callout:is(.callout-style-default, .callout-style-simple) .callout-body {
+    padding: 0.4rem 0 0;
+  }
+  .callout-body-container {
+    > :first-child {
+      margin-top: 0;
+      padding-top: 0;
+    }
+    // !important: Quarto's own rule for this element is more specific
+    > :last-child {
+      margin-bottom: 0 !important;
+      padding-bottom: 0 !important;
+    }
+  }
+
+  a:not(.btn) {
+    color: $callout-link-color;
+  }
+
+  // Code sits on the page color, because its usual gray is lost on a tint
+  div.sourceCode,
+  pre,
+  :not(pre) > code {
+    background-color: $body-bg;
+  }
+  pre.sourceCode {
+    padding-left: 0.6em;
+  }
+
+  // appearance="simple" and "minimal": an outline instead of a fill
+  &.callout-style-simple {
+    border: 1px solid $brand-line;
+  }
+}
+
+@each $name, $colors in $callout-panels {
+  div.callout.callout-#{$name} {
+    > .callout-header {
+      color: nth($colors, 1);
+    }
+    &.callout-style-default {
+      background-color: nth($colors, 2);
+    }
+  }
+}

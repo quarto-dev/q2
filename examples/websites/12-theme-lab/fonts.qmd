@@ -1,0 +1,77 @@
+---
+title: "Fonts"
+subtitle: "Candidates from Google Fonts, all under the SIL Open Font License"
+include-in-header: fonts-head.html
+---
+
+## Body text
+
+These stand in for Iowan Old Style.
+
+### Fraunces
+
+::: {style="font-family: 'Fraunces', serif"}
+**Reading at length.** In contrast, the quiet page asks for *patience*: 1984 affluent fjords, set at the size and line height of the article. Today's readers skim first and read second, so the paragraph's overall gray matters more than any one letter.
+:::
+
+### Newsreader
+
+::: {style="font-family: 'Newsreader', serif"}
+**Reading at length.** In contrast, the quiet page asks for *patience*: 1984 affluent fjords, set at the size and line height of the article. Today's readers skim first and read second, so the paragraph's overall gray matters more than any one letter.
+:::
+
+### Source Serif 4
+
+::: {style="font-family: 'Source Serif 4', serif"}
+**Reading at length.** In contrast, the quiet page asks for *patience*: 1984 affluent fjords, set at the size and line height of the article. Today's readers skim first and read second, so the paragraph's overall gray matters more than any one letter.
+:::
+
+### Literata
+
+::: {style="font-family: 'Literata', serif"}
+**Reading at length.** In contrast, the quiet page asks for *patience*: 1984 affluent fjords, set at the size and line height of the article. Today's readers skim first and read second, so the paragraph's overall gray matters more than any one letter.
+:::
+
+## Interface text
+
+These stand in for GT America, at the sizes the theme uses.
+
+### Libre Franklin
+
+::: {style="font-family: 'Libre Franklin', sans-serif; font-size: 0.8rem; color: #676767"}
+See it in action · Model updates · Benchmarks · Limitations · Try it today
+
+**Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
+:::
+
+### Public Sans
+
+::: {style="font-family: 'Public Sans', sans-serif; font-size: 0.8rem; color: #676767"}
+See it in action · Model updates · Benchmarks · Limitations · Try it today
+
+**Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
+:::
+
+### Hanken Grotesk
+
+::: {style="font-family: 'Hanken Grotesk', sans-serif; font-size: 0.8rem; color: #676767"}
+See it in action · Model updates · Benchmarks · Limitations · Try it today
+
+**Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
+:::
+
+### Schibsted Grotesk
+
+::: {style="font-family: 'Schibsted Grotesk', sans-serif; font-size: 0.8rem; color: #676767"}
+See it in action · Model updates · Benchmarks · Limitations · Try it today
+
+**Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
+:::
+
+### Instrument Sans
+
+::: {style="font-family: 'Instrument Sans', sans-serif; font-size: 0.8rem; color: #676767"}
+See it in action · Model updates · Benchmarks · Limitations · Try it today
+
+**Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
+:::

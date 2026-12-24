@@ -1,0 +1,10 @@
+---
+title: "Setting Text Without Regret"
+author: "A. Placeholder"
+date: 2026-12-24
+toc-location: left
+---
+
+![](/images/hero.svg){fig-alt="Placeholder cover image made of wavy lines."}
+
+{{< include _article-body.qmd >}}

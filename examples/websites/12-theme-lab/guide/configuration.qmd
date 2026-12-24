@@ -1,0 +1,20 @@
+---
+title: "Configuration"
+---
+
+## Project options
+
+| Option  | Default | Description               |
+|:--------|:--------|:--------------------------|
+| `brand` | none    | Path to a brand file      |
+| `toc`   | `false` | Show a table of contents  |
+
+: Placeholder options.
+
+### Nested heading
+
+Text under a nested heading, which appears indented in the table of contents.
+
+## Format options
+
+More placeholder text.

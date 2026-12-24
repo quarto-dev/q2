@@ -1,0 +1,118 @@
+---
+title: "Components"
+subtitle: "The parts Bootstrap usually styles for us"
+---
+
+## Callouts
+
+::: callout-note
+Notes are the most common callout, so they are the quietest: gray, with no accent color.
+:::
+
+::: callout-tip
+## Tip with a title
+A tip with some `inline code`, [a link](https://quarto.org), and enough text to wrap onto a second line of the panel, so that you can judge the line height too.
+:::
+
+::: callout-warning
+A warning callout.
+:::
+
+::: callout-caution
+A caution callout.
+:::
+
+::: callout-important
+An important callout.
+:::
+
+### Longer content
+
+::: callout-tip
+## Rendering one page
+You can render a single page:
+
+```bash
+q2 render article.qmd
+```
+
+- It is faster than rendering the whole site.
+- It does not update the other pages.
+:::
+
+### Collapsed
+
+::: {.callout-note collapse="true"}
+## Closed by default
+The body of a collapsed callout.
+:::
+
+::: {.callout-warning collapse="false"}
+## Open by default
+The body of an open, collapsible callout.
+:::
+
+### Other appearances
+
+::: {.callout-note appearance="simple"}
+## Simple
+An outline instead of a fill.
+:::
+
+::: {.callout-important appearance="minimal"}
+## Minimal
+The same, without an icon.
+:::
+
+::: {.callout-tip icon=false}
+## No icon
+The default panel without its icon.
+:::
+
+## Code
+
+``` {.yaml filename="_quarto.yml"}
+website:
+  title: "Theme Lab"   # a comment
+  navbar: true
+```
+
+```r
+penguins |>
+  filter(!is.na(bill_length_mm)) |>
+  summarize(mean = mean(bill_length_mm), .by = species)
+```
+
+## Tabs
+
+::: panel-tabset
+### Python
+Content of the first tab.
+
+### R
+Content of the second tab.
+:::
+
+## Buttons
+
+[Primary](#buttons){.btn .btn-primary} [Secondary](#buttons){.btn .btn-secondary} [Outline](#buttons){.btn .btn-outline-primary}
+
+## Headings
+
+### Third level
+
+Text under a third-level heading.
+
+#### Fourth level
+
+Text under a fourth-level heading.
+
+## Margin content
+
+Quarto 1 places this figure in the right margin. Quarto 2's HTML output currently leaves it in the text column.
+
+::: column-margin
+![A margin figure and its caption.](images/matrix-b.svg){fig-alt="Square grid of colored cells."}
+:::
+
+A paragraph after it.
