@@ -151,10 +151,6 @@
     "owner": "gordon",
     "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
   },
-  "project-output-dir": {
-    "owner": "gordon",
-    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
-  },
   "quarto-custom-format": {
     "owner": "gordon",
     "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
