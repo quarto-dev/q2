@@ -7,6 +7,7 @@ $headings-font-family: "Fraunces", Georgia, serif !default;
 $headings-font-weight: 500 !default;
 $ui-headings-tracking: -0.01em !default;
 
+@include ui-follow-page(#fefaf8, #2b2428, #9b4c7c);
 $body-bg: #fefaf8 !default;
 $body-color: #2b2428 !default;
 $ui-muted: #6a6065 !default;

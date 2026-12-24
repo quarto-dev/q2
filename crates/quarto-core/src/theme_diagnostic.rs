@@ -132,7 +132,7 @@ pub fn sass_error_to_parse_error_at(
                 ))
                 .add_hint(
                     "Use one of the built-in theme names (e.g. `clay`, `cosmo`), \
-                     `default` for plain Bootstrap, a path to a `.scss`/`.css` file, \
+                     `quarto-1-default` for plain Bootstrap, a path to a `.scss`/`.css` file, \
                      or `theme: none` to suppress Bootstrap?",
                 );
             if let Some(loc) = location {

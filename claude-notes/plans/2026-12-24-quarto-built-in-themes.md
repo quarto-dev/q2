@@ -48,6 +48,30 @@ Out of scope: reveal.js decks (they have their own theme list) and PDF output.
   text below 4.5:1 on a light page. The base resets it for the title block and
   the footnotes.
 
+## `clay` is the default theme
+
+The user asked for `clay` to be the default for Quarto 2, with the old default
+kept as `quarto-1-default`.
+
+- **Names.** No `theme:`, `theme: default` and `theme: clay` give the same CSS.
+  `quarto-1-default` is plain Bootstrap, byte-identical to the old default (the
+  `phase5-single-doc-baseline` hashes pin this).
+- **Scope.** All Bootstrap HTML output: websites, single documents and
+  dashboards.
+- **Brands.** `brand:` alone goes on top of `clay`. The themes derive their
+  muted text, lines, code background, links and callouts from the page's own
+  colors, so a brand with a dark background stays readable (`ui-follow-page`).
+- **Custom SCSS.** A list with no built-in theme still starts from plain
+  Bootstrap, so existing custom themes keep their look. `[default, x.scss]`
+  starts from `clay`.
+- **`pandoc`.** Still ignored with a warning, and still gives plain Bootstrap.
+- **Title banners.** The themes draw a dark band with light text in both modes,
+  so pages that set only a dark banner color or an image stay readable, as with
+  the old default. A light banner color still needs `title-block-banner-color`.
+- **`title-block-style: plain` and `none`** drop the themes' title block rules.
+- **Hub preview.** `Q2SandboxedPreviewIframe` now inlines the theme's fonts too,
+  through the shared `readThemeCss()`.
+
 ## Checklist
 
 - [x] Tests first: names, dark slot, layer order, code palette, contrast, fonts published
@@ -60,6 +84,18 @@ Out of scope: reveal.js decks (they have their own theme list) and PDF output.
 - [x] User documentation
 - [x] Verify in a browser: render, preview, light, dark, phone width
 - [x] `cargo xtask verify`
+
+Default theme:
+
+- [x] `clay` as the default, `quarto-1-default` for plain Bootstrap
+- [x] Readable text with a light or dark brand on top
+- [x] Listings, title block categories, announcement and dashboard tabs in `clay`
+- [x] Fonts in the hub's sandboxed preview
+- [x] Documentation and error messages
+- [x] Title banners, and `title-block-style: plain` and `none`
+- [x] Check an unset theme in live preview
+- [x] Full Rust suite, lint, clippy, and the hub-client and preview-renderer tests
+- [ ] Browser (E2E) tests, which run in CI
 
 ## Found on the way
 

@@ -26,6 +26,9 @@ use crate::layer::parse_layer;
 use crate::resources::THEMES_RESOURCES;
 use crate::types::SassLayer;
 
+/// The theme of a page that sets no `theme:`, and what `theme: default` means.
+pub const DEFAULT_THEME: BuiltInTheme = BuiltInTheme::Clay;
+
 /// Built-in themes.
 ///
 /// These are the 25 themes available in Bootswatch 5.3.1, matching
@@ -272,6 +275,7 @@ impl ThemeSpec {
     /// # Resolution Rules
     ///
     /// - Strings ending in `.scss` or `.css` → [`ThemeSpec::Custom`]
+    /// - `default` → [`DEFAULT_THEME`]
     /// - Other strings → looked up as built-in theme names
     ///
     /// # Errors
@@ -309,6 +313,10 @@ impl ThemeSpec {
         // `format-html-scss.ts:216`.
         if s_lower == "brand" {
             return Ok(ThemeSpec::Brand);
+        }
+
+        if s_lower == "default" {
+            return Ok(ThemeSpec::BuiltIn(DEFAULT_THEME));
         }
 
         // Try to parse as built-in theme name

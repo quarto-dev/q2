@@ -1,13 +1,5 @@
 /*-- scss:defaults --*/
 
-// Dark values shared by Quarto's own themes.
+// What the dark versions of Quarto's own themes share.
 
-$ui-scrim: rgba(0, 0, 0, 0.6) !default;
-$callout-color-tip: #88b891 !default;
-$callout-color-warning: #c5a963 !default;
-$callout-color-caution: #e49b68 !default;
-$callout-color-important: #ed9295 !default;
-$callout-panel-tip: #1f2b21 !default;
-$callout-panel-warning: #2e2716 !default;
-$callout-panel-caution: #352317 !default;
-$callout-panel-important: #372121 !default;
+@include ui-hues(true);

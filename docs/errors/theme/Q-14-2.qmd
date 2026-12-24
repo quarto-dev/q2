@@ -19,8 +19,8 @@ categories:
 The `theme:` key (under `format.html` or a similar HTML-like
 format) accepts these values: the name of a built-in
 theme (`clay`, `cosmo`, `darkly`, ...), `default`
-for plain Bootstrap, a path to a `.scss` or `.css` file in the
-project, or `none` to suppress the Bootstrap-derived default. This error fires when the value
+for the default theme, `quarto-1-default` for plain Bootstrap, a
+path to a `.scss` or `.css` file in the project, or `none` to suppress the Bootstrap-derived default. This error fires when the value
 matches none of those — it is not a built-in name, and Quarto
 cannot find a file at the path.
 
@@ -43,7 +43,7 @@ Pick a value Quarto can resolve:
 - A built-in theme name: one of
   [Quarto's own](/guides/formats/html/themes.qmd#quarto-themes), or
   one listed in the Bootswatch documentation.
-- `theme: default` for plain Bootstrap.
+- `theme: quarto-1-default` for plain Bootstrap.
 - A path to a `.scss` or `.css` file inside the project.
 - `theme: none` to suppress Bootstrap entirely.
 

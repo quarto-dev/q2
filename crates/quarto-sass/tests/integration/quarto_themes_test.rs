@@ -114,8 +114,8 @@ fn names_parse_and_round_trip() {
     }
 }
 
-#[test]
-fn text_meets_wcag_aa_in_every_theme() {
+/// The text and background variables that appear together on a page.
+fn text_pairs() -> Vec<(String, String)> {
     const CALLOUTS: [&str; 5] = ["note", "tip", "warning", "caution", "important"];
     const CODE: [&str; 6] = [
         "comment", "string", "keyword", "function", "constant", "type",
@@ -131,6 +131,7 @@ fn text_meets_wcag_aa_in_every_theme() {
         ("link-color", "ui-soft-bg"),
         ("navbar-fg", "navbar-bg"),
         ("navbar-hl", "navbar-bg"),
+        ("title-banner-color", "title-banner-bg"),
     ]
     .map(|(a, b)| (a.to_string(), b.to_string()))
     .to_vec();
@@ -145,7 +146,12 @@ fn text_meets_wcag_aa_in_every_theme() {
         // Code inside a callout sits on the page color.
         pairs.push((format!("code-{token}"), "body-bg".to_string()));
     }
+    pairs
+}
 
+/// The pairs of [`text_pairs`] under 4.5:1, for a list of `theme:` entries.
+fn unreadable_pairs(specs: &[&str], dir: &Path) -> Vec<String> {
+    let pairs = text_pairs();
     let mut vars: Vec<&str> = pairs
         .iter()
         .flat_map(|(a, b)| [a.as_str(), b.as_str()])
@@ -153,17 +159,83 @@ fn text_meets_wcag_aa_in_every_theme() {
     vars.sort_unstable();
     vars.dedup();
 
-    let mut failures = Vec::new();
-    for name in all_variants() {
-        let values = probes(&compile(&[&name], &vars));
-        for (fg, bg) in &pairs {
+    let parsed = specs.iter().map(|s| ThemeSpec::parse(s).unwrap()).collect();
+    let values = probes(&compile_config(&ThemeConfig::new(parsed, true), dir, &vars));
+    pairs
+        .iter()
+        .filter_map(|(fg, bg)| {
             let ratio = contrast(&values[fg], &values[bg]);
-            if ratio < 4.5 {
-                failures.push(format!("{name}: ${fg} on ${bg} is {ratio:.2}:1"));
-            }
+            (ratio < 4.5).then(|| {
+                let (fg_value, bg_value) = (&values[fg], &values[bg]);
+                format!("{specs:?}: ${fg} {fg_value} on ${bg} {bg_value} is {ratio:.2}:1")
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn text_meets_wcag_aa_in_every_theme() {
+    let failures: Vec<String> = all_variants()
+        .iter()
+        .flat_map(|name| unreadable_pairs(&[name], Path::new("/doc")))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A brand or a user's SCSS can set the page colors to anything, such as a
+/// dark page on a light theme. The rest of the palette has to follow.
+#[test]
+fn text_stays_readable_on_other_page_colors() {
+    let dir = tempfile::tempdir().unwrap();
+    let pages = [
+        (
+            "navy",
+            "$body-bg: #10132a; $body-color: #e8eaff; $primary: #9fb0ff;",
+        ),
+        ("black", "$body-bg: #000000; $body-color: #ffffff;"),
+        (
+            "blue",
+            "$body-bg: #f3f6ff; $body-color: #1b1f3b; $primary: #3344cc;",
+        ),
+        ("white", "$body-bg: #ffffff; $body-color: #111111;"),
+    ];
+    let mut failures = Vec::new();
+    for (page, defaults) in pages {
+        let file = format!("{page}.scss");
+        std::fs::write(
+            dir.path().join(&file),
+            format!("/*-- scss:defaults --*/\n{defaults}\n"),
+        )
+        .unwrap();
+        for name in all_variants() {
+            failures.extend(unreadable_pairs(&[&name, &file], dir.path()));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_primary_color_replaces_the_accent_and_the_links() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("p.scss"),
+        "/*-- scss:defaults --*/\n$primary: #3344cc;\n",
+    )
+    .unwrap();
+    let vars = [
+        "ui-accent",
+        "link-color",
+        "callout-link-color",
+        "ui-soft-bg",
+    ];
+    let specs = ["clay", "p.scss"].map(|s| ThemeSpec::parse(s).unwrap());
+    let css = compile_config(&ThemeConfig::new(specs.to_vec(), true), dir.path(), &vars);
+    let values = probes(&css);
+    for name in &vars[..3] {
+        assert_eq!(values[*name], "#34c", "{name}");
+    }
+    // The page colors are still the theme's, and so is the rest.
+    assert_eq!(values["ui-soft-bg"], "#f5f3f0");
 }
 
 #[test]
@@ -308,4 +380,58 @@ fn themes_can_be_layered_on_a_missing_document_dir() {
             .iter()
             .all(|f| f.starts_with("/__quarto_resources__"))
     );
+}
+
+// === The default theme ===
+
+fn themes_for(theme: Option<ConfigValue>) -> (Vec<ThemeSpec>, Option<Vec<ThemeSpec>>) {
+    let entries = theme.map(|t| ("theme", t)).into_iter().collect::<Vec<_>>();
+    let config = ThemeConfig::from_config_value(&map(entries)).unwrap();
+    let dark = config.dark_variant().map(|d| d.themes);
+    (config.themes, dark)
+}
+
+#[test]
+fn clay_is_the_default_theme() {
+    let clay = vec![ThemeSpec::BuiltIn(BuiltInTheme::Clay)];
+    let clay_dark = vec![ThemeSpec::BuiltIn(BuiltInTheme::ClayDark)];
+
+    assert_eq!(themes_for(None), (clay.clone(), None));
+    for name in ["default", "Default", "clay"] {
+        assert_eq!(themes_for(Some(text(name))), (clay.clone(), None), "{name}");
+    }
+    let pair = map(vec![("light", text("default")), ("dark", text("default"))]);
+    assert_eq!(themes_for(Some(pair)), (clay.clone(), Some(clay_dark)));
+    // A pair without a light half gets the default there.
+    let darkly = vec![ThemeSpec::BuiltIn(BuiltInTheme::Darkly)];
+    let dark_only = map(vec![("dark", text("darkly"))]);
+    assert_eq!(themes_for(Some(dark_only)), (clay, Some(darkly)));
+}
+
+#[test]
+fn quarto_1_default_is_plain_bootstrap() {
+    for name in ["quarto-1-default", "Quarto-1-Default"] {
+        assert_eq!(themes_for(Some(text(name))), (vec![], None), "{name}");
+    }
+    let pair = map(vec![
+        ("light", text("quarto-1-default")),
+        ("dark", text("darkly")),
+    ]);
+    assert_eq!(themes_for(Some(pair)).0, vec![]);
+}
+
+#[test]
+fn a_brand_alone_goes_on_top_of_the_default_theme() {
+    let brand = map(vec![("color", map(vec![("primary", text("#123456"))]))]);
+    let config = ThemeConfig::from_config_value(&map(vec![("brand", brand)])).unwrap();
+    assert_eq!(
+        config.themes,
+        vec![ThemeSpec::BuiltIn(BuiltInTheme::Clay), ThemeSpec::Brand]
+    );
+}
+
+#[test]
+fn custom_scss_alone_still_starts_from_bootstrap() {
+    let (themes, _) = themes_for(Some(text("custom.scss")));
+    assert_eq!(themes, vec![ThemeSpec::Custom("custom.scss".into())]);
 }

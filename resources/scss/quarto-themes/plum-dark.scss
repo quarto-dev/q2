@@ -2,6 +2,7 @@
 
 // The dark values of plum.scss, and nothing else.
 
+@include ui-follow-page(#191316, #e4dee1, #d984b5);
 $body-bg: #191316 !default;
 $body-color: #e4dee1 !default;
 $ui-muted: #a59ba0 !default;

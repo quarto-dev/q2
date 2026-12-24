@@ -1,8 +1,6 @@
 import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { vfsReadBinaryFile, vfsReadFile } from '@quarto/preview-runtime';
-import { DEFAULT_CSS_ARTIFACT_PATH, THEME_CSS_PUBLISHED_PATHS } from '../types/artifactPaths';
-import { inlineCssUrls } from '../utils/makeSelfContainedHtml';
+import { readThemeCss } from '../utils/themeCss';
 import { buildAssetManifest, type ManifestCacheEntry } from '../q2-preview/assetWalker';
 import { ProjectLinkPolicyContext } from '../q2-preview/ProjectLinkPolicyContext';
 import { scrollIframeToLine, getIframeScrollRatio, lineForClickTarget } from './scrollSyncDom';
@@ -18,32 +16,6 @@ import { scrollIframeToLine, getIframeScrollRatio, lineForClickTarget } from './
 export interface Q2PreviewIframeHandle {
   scrollToLine: (line: number) => void;
   getScrollRatio: () => number | null;
-}
-
-/** Reads for {@link inlineCssUrls}, from the VFS. */
-const vfsReaders = {
-  readText: (path: string): string | null => {
-    const result = vfsReadFile(path);
-    return result.success ? (result.content ?? null) : null;
-  },
-  readBinaryBase64: (path: string): string | null => {
-    const result = vfsReadBinaryFile(path);
-    return result.success ? (result.content ?? null) : null;
-  },
-};
-
-/**
- * The compiled theme with the fonts that ship beside it (`url(fonts/…)`, from
- * a built-in theme or a brand) inlined. The iframe loads the text from a
- * `blob:` URL, against which a relative URL does not resolve.
- */
-function readThemeCss(): string | null {
-  const css = vfsReaders.readText(DEFAULT_CSS_ARTIFACT_PATH);
-  if (!css) return null;
-  return THEME_CSS_PUBLISHED_PATHS.reduce(
-    (text, path) => inlineCssUrls(text, path, vfsReaders),
-    css,
-  );
 }
 
 interface Q2PreviewIframeProps {

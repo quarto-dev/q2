@@ -2,6 +2,7 @@
 
 // The dark values of moss.scss, and nothing else.
 
+@include ui-follow-page(#131611, #dde1dc, #88ab75);
 $body-bg: #131611 !default;
 $body-color: #dde1dc !default;
 $ui-muted: #9ba098 !default;

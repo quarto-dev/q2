@@ -7,6 +7,7 @@ $font-family-base: $font-family-sans-serif !default;
 $font-size-base: 0.95rem !default;
 $ui-headings-tracking: -0.01em !default;
 
+@include ui-follow-page(#ffffff, #20282a, #137184);
 $body-bg: #ffffff !default;
 $body-color: #20282a !default;
 $ui-muted: #5a6669 !default;

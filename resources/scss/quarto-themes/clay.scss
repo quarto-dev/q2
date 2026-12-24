@@ -4,6 +4,7 @@
 
 $font-family-base: "Newsreader", Georgia, serif !default;
 
+@include ui-follow-page(#ffffff, #282828, #ac5927);
 $body-bg: #ffffff !default;
 $body-color: #282828 !default;
 $ui-muted: #676767 !default;

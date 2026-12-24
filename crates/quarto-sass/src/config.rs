@@ -22,7 +22,7 @@
 //!   - cosmo
 //!   - custom.scss
 //!
-//! # No theme (absent) - uses default Bootstrap
+//! # No theme (absent) - uses the default theme, `clay`
 //! {}
 //! ```
 
@@ -35,7 +35,7 @@ use quarto_system_runtime::SystemRuntime;
 
 use crate::brand_layer::brand_err;
 use crate::error::SassError;
-use crate::themes::ThemeSpec;
+use crate::themes::{DEFAULT_THEME, ThemeSpec};
 
 /// Extracted theme configuration from document/project metadata.
 ///
@@ -51,14 +51,14 @@ use crate::themes::ThemeSpec;
 /// // From merged project + document config
 /// let config = ThemeConfig::from_config_value(&merged_config)?;
 ///
-/// // Or use the default (Bootstrap default theme)
-/// let default_config = ThemeConfig::default_bootstrap();
+/// // Or use the default theme
+/// let default_config = ThemeConfig::default_theme();
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct ThemeConfig {
     /// Theme specifications (built-in names or file paths).
     ///
-    /// Empty means use default Bootstrap theme (no Bootswatch customization).
+    /// Empty means plain Bootstrap (`quarto-1-default`).
     pub themes: Vec<ThemeSpec>,
 
     /// Source location of each entry in `themes`, parallel by index
@@ -258,10 +258,14 @@ impl ThemeConfig {
         }
     }
 
-    /// Create config for default Bootstrap theme (no Bootswatch customization).
-    ///
-    /// This produces Bootstrap CSS with Quarto's customizations but without
-    /// any Bootswatch theme applied.
+    /// The configuration of a page that sets no `theme:`, the same as
+    /// `theme: default` ([`DEFAULT_THEME`]).
+    pub fn default_theme() -> Self {
+        Self::new(vec![ThemeSpec::BuiltIn(DEFAULT_THEME)], true)
+    }
+
+    /// Plain Bootstrap with Quarto's customizations and no theme:
+    /// `theme: quarto-1-default`, which was Quarto 1's default.
     pub fn default_bootstrap() -> Self {
         Self {
             themes: Vec::new(),
@@ -289,7 +293,7 @@ impl ThemeConfig {
     ///   half fills the top-level fields, the dark half becomes
     ///   [`ThemeConfig::dark`] (with the key-order rule deciding
     ///   [`DarkThemeConfig::is_default`]).
-    /// - Null/absent: use default Bootstrap theme
+    /// - Null/absent: the default theme ([`DEFAULT_THEME`])
     ///
     /// # Arguments
     ///
@@ -320,7 +324,7 @@ impl ThemeConfig {
         let brand_refs = extract_brand_refs(config.get("brand"))?;
 
         let mut result = match theme_value {
-            None => Self::default_bootstrap(),
+            None => Self::default_theme(),
             Some(value) => match light_dark_pair(value) {
                 Some(pair) => {
                     // The pair form is top-level only: each half goes
@@ -329,9 +333,9 @@ impl ThemeConfig {
                     // sentinel), where a nested map is invalid.
                     let mut cfg = match pair.light {
                         Some(light_value) => Self::from_theme_value(light_value)?,
-                        // Only `dark:` configured → default Bootstrap
+                        // Only `dark:` configured → the default theme
                         // for the light variant.
-                        None => Self::default_bootstrap(),
+                        None => Self::default_theme(),
                     };
                     cfg.dark = match pair.dark {
                         Some((dark_value, key_source)) => {
@@ -455,7 +459,7 @@ impl ThemeConfig {
     /// up, top-level only) is `SassError::InvalidThemeConfig`.
     fn from_theme_value(value: &ConfigValue) -> Result<Self, SassError> {
         if value.is_null() {
-            return Ok(Self::default_bootstrap());
+            return Ok(Self::default_theme());
         }
         if let Some(s) = config_value_as_text(value)
             && s.eq_ignore_ascii_case("none")
@@ -1419,18 +1423,18 @@ fn light_dark_pair(value: &ConfigValue) -> Option<LightDarkPair<'_>> {
     })
 }
 
-/// Quarto 1 theme names that contribute no Bootswatch layer and are
-/// skipped by [`extract_theme_specs`] (GH #1036):
+/// Theme names that contribute no layer and are skipped by
+/// [`extract_theme_specs`] (GH #1036):
 ///
-/// - `default` — plain Bootstrap, exactly what an absent `theme:`
-///   compiles.
+/// - `quarto-1-default` — plain Bootstrap, which is what `default` and an
+///   absent `theme:` meant in Quarto 1.
 /// - `pandoc` — in Quarto 1, a Pandoc-style page without Bootstrap.
 ///   Quarto 2 does not implement that page yet (it needs a different
 ///   HTML pipeline), so the entry is ignored and the page gets plain
 ///   Bootstrap; [`ignored_pandoc_themes`] reports the entries so
 ///   quarto-core can warn (Q-14-12).
 fn is_layerless_theme_name(s: &str) -> bool {
-    s.eq_ignore_ascii_case("default") || is_pandoc_theme_name(s)
+    s.eq_ignore_ascii_case("quarto-1-default") || is_pandoc_theme_name(s)
 }
 
 fn is_pandoc_theme_name(s: &str) -> bool {
@@ -1672,8 +1676,7 @@ mod tests {
         let config = empty_config();
         let theme_config = ThemeConfig::from_config_value(&config).unwrap();
 
-        assert!(theme_config.themes.is_empty());
-        assert!(!theme_config.has_themes());
+        assert_eq!(theme_config.themes, vec![ThemeSpec::BuiltIn(DEFAULT_THEME)]);
     }
 
     #[test]
@@ -1697,7 +1700,7 @@ mod tests {
         };
 
         let theme_config = ThemeConfig::from_config_value(&config).unwrap();
-        assert!(theme_config.themes.is_empty());
+        assert_eq!(theme_config.themes, vec![ThemeSpec::BuiltIn(DEFAULT_THEME)]);
     }
 
     #[test]
@@ -1923,8 +1926,7 @@ mod tests {
         let config = empty_config();
         let theme_config = ThemeConfig::from_config_value(&config).unwrap();
 
-        assert!(theme_config.themes.is_empty());
-        assert!(!theme_config.has_themes());
+        assert_eq!(theme_config.themes, vec![ThemeSpec::BuiltIn(DEFAULT_THEME)]);
     }
 
     #[test]
@@ -1984,8 +1986,7 @@ mod tests {
         };
 
         let theme_config = ThemeConfig::from_config_value(&config).unwrap();
-        assert!(theme_config.themes.is_empty());
-        assert!(!theme_config.has_themes());
+        assert_eq!(theme_config.themes, vec![ThemeSpec::BuiltIn(DEFAULT_THEME)]);
     }
 
     // === Source-location propagation tests (bd-pgczr) ===
@@ -2168,11 +2169,11 @@ mod tests {
     // === Quarto 1's `default` / `pandoc` theme names (GH #1036) ===
 
     #[test]
-    fn test_default_and_pandoc_themes_contribute_no_layer() {
-        // `default` is plain Bootstrap; `pandoc` is ignored (with a
+    fn test_quarto_1_default_and_pandoc_themes_contribute_no_layer() {
+        // `quarto-1-default` is plain Bootstrap; `pandoc` is ignored (with a
         // Q-14-12 warning from quarto-core). Either way the compile
         // sees no theme layer and Bootstrap stays on.
-        for name in ["default", "Default", "pandoc", "PANDOC"] {
+        for name in ["quarto-1-default", "Quarto-1-Default", "pandoc", "PANDOC"] {
             let config = ThemeConfig::from_config_value(&flattened_config_with_theme_string(name))
                 .unwrap_or_else(|e| panic!("theme: {name} should parse, got {e:?}"));
             assert!(config.themes.is_empty(), "theme: {name}");
@@ -2182,9 +2183,9 @@ mod tests {
     }
 
     #[test]
-    fn test_default_and_pandoc_skipped_in_arrays_and_pairs() {
+    fn test_quarto_1_default_and_pandoc_skipped_in_arrays_and_pairs() {
         let config = ThemeConfig::from_config_value(&config_with_theme_value(array_value(&[
-            "default",
+            "quarto-1-default",
             "custom.scss",
             "pandoc",
         ])))
@@ -2196,7 +2197,7 @@ mod tests {
         assert_eq!(config.theme_locations.len(), 1);
 
         let config = ThemeConfig::from_config_value(&config_with_theme_value(map_value(vec![
-            map_entry("light", scalar_value("default")),
+            map_entry("light", scalar_value("quarto-1-default")),
             map_entry("dark", scalar_value("darkly")),
         ])))
         .unwrap();
@@ -2369,15 +2370,15 @@ mod tests {
 
     #[test]
     fn test_theme_map_dark_only_defaults_light_and_is_default_dark() {
-        // Only `dark:` configured → the light variant is default
-        // Bootstrap (NOT suppressed — the page still gets default
+        // Only `dark:` configured → the light variant is the default
+        // theme (NOT suppressed — the page still gets default
         // styling), the dark variant carries the spec, and dark is the
         // author default (it is the first — only — key).
         let theme_value = map_value(vec![map_entry("dark", scalar_value("darkly"))]);
         let theme_config =
             ThemeConfig::from_config_value(&config_with_theme_value(theme_value)).unwrap();
 
-        assert!(theme_config.themes.is_empty());
+        assert_eq!(theme_config.themes, vec![ThemeSpec::BuiltIn(DEFAULT_THEME)]);
         assert!(!theme_config.suppress_bootstrap);
         let dark = theme_config.dark.as_ref().expect("dark half parsed");
         assert_eq!(dark.themes.len(), 1);

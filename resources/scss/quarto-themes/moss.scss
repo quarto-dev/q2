@@ -5,6 +5,7 @@
 $font-family-base: "Literata", Georgia, serif !default;
 $font-size-base: 0.97rem !default;
 
+@include ui-follow-page(#fafcf9, #242822, #50703d);
 $body-bg: #fafcf9 !default;
 $body-color: #242822 !default;
 $ui-muted: #60655d !default;

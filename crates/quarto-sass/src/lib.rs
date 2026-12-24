@@ -82,8 +82,8 @@ pub use resources::{
     all_resources, default_load_paths,
 };
 pub use themes::{
-    BuiltInTheme, ResolvedTheme, ThemeContext, ThemeLayerResult, ThemeSpec, load_custom_theme,
-    load_quarto_customization_layer, load_theme_layer, process_theme_specs, resolve_theme,
-    resolve_theme_spec,
+    BuiltInTheme, DEFAULT_THEME, ResolvedTheme, ThemeContext, ThemeLayerResult, ThemeSpec,
+    load_custom_theme, load_quarto_customization_layer, load_theme_layer, process_theme_specs,
+    resolve_theme, resolve_theme_spec,
 };
 pub use types::SassLayer;

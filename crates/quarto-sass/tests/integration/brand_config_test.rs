@@ -85,11 +85,13 @@ fn brand_key_as_string_path_produces_brand_ref() {
 fn brand_key_alone_auto_injects_brand_into_theme_list() {
     let config = flattened_config(vec![("brand", scalar_string("_brand.yml"))]);
     let theme_config = ThemeConfig::from_config_value(&config).unwrap();
-    assert_eq!(theme_config.themes.len(), 1);
-    assert!(
-        theme_config.themes[0].is_brand(),
-        "expected auto-injected Brand spec, got {:?}",
-        theme_config.themes
+    // The brand goes on top of the default theme.
+    assert_eq!(
+        theme_config.themes,
+        [
+            ThemeSpec::BuiltIn(quarto_sass::DEFAULT_THEME),
+            ThemeSpec::Brand
+        ]
     );
 }
 

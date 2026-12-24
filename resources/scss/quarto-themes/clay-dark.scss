@@ -2,6 +2,7 @@
 
 // The dark values of clay.scss, and nothing else.
 
+@include ui-follow-page(#171412, #e3dfda, #d7804f);
 $body-bg: #171412 !default;
 $body-color: #e3dfda !default;
 $ui-muted: #a19c96 !default;

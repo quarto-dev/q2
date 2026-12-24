@@ -773,11 +773,11 @@ impl PipelineStage for CompileThemeCssStage {
                 .with_code("Q-14-12")
                 .problem(
                     "Quarto 2 does not implement the Bootstrap-free `pandoc` theme yet; \
-                     the entry is ignored and the page uses the default Bootstrap theme.",
+                     the entry is ignored and the page uses plain Bootstrap.",
                 )
                 .add_hint(
-                    "Use `theme: none` to drop Bootstrap entirely, or `theme: default` \
-                     for plain Bootstrap?",
+                    "Use `theme: none` to drop Bootstrap entirely, or \
+                     `theme: quarto-1-default` for plain Bootstrap?",
                 )
                 .with_location(location)
                 .build(),
@@ -1035,7 +1035,7 @@ async fn variant_css(
         trace_event!(
             ctx,
             EventLevel::Debug,
-            "no theme / no doc-vars, compiling default Bootstrap + Quarto layer"
+            "plain Bootstrap / no doc-vars, compiling the shared Bootstrap + Quarto layer"
         );
         sass_perf::COMPILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !cache_ok {
@@ -1961,16 +1961,17 @@ mod tests {
 
     #[tokio::test]
     async fn default_theme_compiles_plain_bootstrap_without_warning() {
-        // GH #1036: Quarto 1's `theme: default` means plain Bootstrap.
+        // `theme: quarto-1-default` is plain Bootstrap, which Quarto 1
+        // called `default` (GH #1036).
         let runtime: Arc<dyn quarto_system_runtime::SystemRuntime> =
             Arc::new(quarto_system_runtime::NativeRuntime::new());
         let mut ctx = make_stage_context(runtime);
         let stage = CompileThemeCssStage::new();
 
         stage
-            .run(make_doc_ast(meta_with_theme("default")), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
-            .expect("`theme: default` must not fail the stage");
+            .expect("`theme: quarto-1-default` must not fail the stage");
 
         let css = get_css_artifact(&ctx);
         assert_ne!(css, DEFAULT_CSS);
@@ -2149,7 +2150,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_no_theme_path_writes_runtime_cache() {
+    async fn test_plain_bootstrap_path_writes_runtime_cache() {
         // After a successful first compile, the default-cache key and the
         // version sentinel should both be present in the runtime cache.
         // Proves the no-theme path routes through cache_set_lru +
@@ -2163,7 +2164,7 @@ mod tests {
         let mut ctx = make_stage_context(runtime.clone());
         let stage = CompileThemeCssStage::new();
         stage
-            .run(make_doc_ast(empty_meta()), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
             .unwrap();
 
@@ -2182,7 +2183,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_no_theme_path_uses_cached_value_on_subsequent_run() {
+    async fn test_plain_bootstrap_path_uses_cached_value_on_subsequent_run() {
         // Pre-populating the cache with a recognizable sentinel string
         // makes a second-run hit observable: the stage must return the
         // sentinel unchanged rather than recompiling.
@@ -2213,7 +2214,7 @@ mod tests {
         let mut ctx = make_stage_context(runtime.clone());
         let stage = CompileThemeCssStage::new();
         stage
-            .run(make_doc_ast(empty_meta()), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
             .unwrap();
 

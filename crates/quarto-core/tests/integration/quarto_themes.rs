@@ -165,3 +165,24 @@ fn a_brand_font_with_the_name_of_a_theme_font_is_an_error() {
         .unwrap_err();
     assert!(format!("{error:?}").contains("Q-14-10"), "{error:?}");
 }
+
+#[test]
+fn a_page_without_a_theme_gets_clay() {
+    let render = |front_matter: &str| {
+        let site = render_website(&[
+            ("_quarto.yml", "project:\n  type: website\n"),
+            (
+                "index.qmd",
+                &format!("---\ntitle: Home\n{front_matter}---\n\nHello.\n"),
+            ),
+        ]);
+        let css = css_with_fonts(&site);
+        assert_eq!(css.len(), 1, "{front_matter:?}");
+        assert_fonts_resolve(&css[0].0, &css[0].1);
+        css[0].1.clone()
+    };
+    let unset = render("");
+    assert!(unset.contains("Newsreader"));
+    assert_eq!(unset, render("theme: default\n"));
+    assert_eq!(unset, render("theme: clay\n"));
+}

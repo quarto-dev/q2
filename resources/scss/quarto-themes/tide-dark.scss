@@ -2,6 +2,7 @@
 
 // The dark values of tide.scss, and nothing else.
 
+@include ui-follow-page(#0f1618, #dae1e3, #59acbf);
 $body-bg: #0f1618 !default;
 $body-color: #dae1e3 !default;
 $ui-muted: #95a1a4 !default;
