@@ -1071,7 +1071,7 @@ mod tests {
     /// from pinch-zooming a slide in browsers that honor them (#1695).
     #[test]
     fn viewport_leaves_pinch_zoom_enabled() {
-        let html = render_revealjs_document("", &meta(vec![]), &[], &[]);
+        let html = render_revealjs_document("", &meta(vec![]), &[], &[], &[]);
         let viewports: Vec<&str> = html
             .lines()
             .filter(|l| l.contains("name=\"viewport\""))
