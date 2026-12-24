@@ -244,6 +244,8 @@ quarto-error-catalog = { workspace = true }
 # P7 Task 11: the shared docx/pptx semantic extractor + pandoc-goldens
 # fixture manifest, also used by `cargo xtask capture-pandoc-goldens`.
 quarto-output-extract = { path = "../quarto-output-extract", features = ["pdf"] }
+# QPR 4a: `pandoc_replay_identity` replays the committed recordings against the live share tree.
+quarto-pandoc-recording = { path = "../quarto-pandoc-recording" }
 # Enables `quarto_config::span_assert` for tests that assert *where* a
 # diagnostic points, not just which code it carries (bd-9yh3pzfu).
 quarto-config = { workspace = true, features = ["span-assert"] }

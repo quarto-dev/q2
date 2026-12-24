@@ -37,6 +37,18 @@ enum Cmd {
         /// Extra pandoc argument inserted before the recorded ones.
         #[arg(long = "arg", allow_hyphen_values = true)]
         args: Vec<String>,
+        /// Replace the recorded share tree with this directory.
+        #[arg(long)]
+        share_dir: Option<PathBuf>,
+        /// `NAME=DIR` replaces the recorded `/__q2_tmp__/NAME` (a staged template directory).
+        #[arg(long = "template-dir")]
+        template_dirs: Vec<String>,
+        /// `NAME=VALUE` sets a key of the decoded filter params (VALUE is JSON or a bare string).
+        #[arg(long = "param")]
+        params: Vec<String>,
+        /// Write pandoc's stderr here.
+        #[arg(long)]
+        stderr_out: Option<PathBuf>,
         /// Skip the byte comparison against the reference (exploration).
         #[arg(long)]
         no_compare: bool,
@@ -58,14 +70,40 @@ fn main() -> Result<()> {
             out,
             env,
             args,
+            share_dir,
+            template_dirs,
+            params,
+            stderr_out,
             no_compare,
         } => {
+            let split = |what: &str, v: &str| -> Result<(String, String)> {
+                v.split_once('=')
+                    .map(|(a, b)| (a.to_string(), b.to_string()))
+                    .ok_or_else(|| anyhow::anyhow!("--{what} wants NAME=VALUE, got {v}"))
+            };
+            let template_dirs = template_dirs
+                .iter()
+                .map(|t| split("template-dir", t).map(|(n, d)| (n, PathBuf::from(d))))
+                .collect::<Result<Vec<_>>>()?;
+            let params = params
+                .iter()
+                .map(|p| split("param", p))
+                .collect::<Result<Vec<_>>>()?;
             let work = replay::canonical_work_dir(&name);
-            let overrides = replay::Overrides { env, args };
+            let overrides = replay::Overrides {
+                env,
+                args,
+                share_dir,
+                template_dirs,
+                params,
+            };
             let res =
                 replay::replay_with(&set_root.join(&name), &set_root, &pandoc, &work, &overrides)?;
             if let (Some(p), Some(bytes)) = (&out, &res.output) {
                 std::fs::write(p, bytes)?;
+            }
+            if let Some(p) = &stderr_out {
+                std::fs::write(p, &res.stderr)?;
             }
             if res.status != 0 {
                 bail!("pandoc exited {}: {}", res.status, res.stderr);

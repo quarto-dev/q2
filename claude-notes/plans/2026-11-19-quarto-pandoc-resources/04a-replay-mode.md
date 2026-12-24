@@ -2,7 +2,7 @@
 title: '04a - Replay mode, trace payload and first captures'
 date: 2026-12-01
 description: 'Builds the identity proof the epic needs: replaying recorded native pandoc runs against the live share tree and staged templates (the share-tree and template swap, parameter override and stderr comparison), the request-manifest trace commit, and the Linux recapture of the baseline recordings.'
-status: draft
+status: done
 id: "4a"
 depends-on: ["0"]
 files:
@@ -261,23 +261,40 @@ recording-set id, not traces.
 
 - [x] PR #1271 merged (CI green, including the WASM leg). Merged as `0ac753bd8`.
 - [x] Confirm that PR #1271 (`0ac753bd8`) is an ancestor of the branch (`git merge-base --is-ancestor`); verified after the one-time rebase onto `main` (`git rebase --onto main 1369cebe7`).
-- [ ] Add the share-tree and template-directory swap options, `--param` and `--stderr-out` to the recording
+- [x] Add the share-tree and template-directory swap options, `--param` and `--stderr-out` to the recording
   replay, with the path rewriting the recordings already use.
-- [ ] **TeX family in the oracle (decision 165).** Add `latex` and `beamer` to `FORMATS` in `capture_pandoc_recordings.rs` (and update the "6 fixtures x 4 formats" count `recordings.rs` asserts), capture them at the plan 00 baseline before any refactor (this is the baseline-freeze rule; plan 00 owns the baseline capture, so agree with it which plan runs the capture), and make the identity driver handle them: the staged `pandoc-tex-template` and `pandoc-beamer-template` directories are swapped through `--template-dir`, and the TeX request\'s own files and params replay like the others. The census (plan 06a), the leave-one-out corpus and plan 04b\'s Q1 differentials include these formats.
+- [x] **TeX family in the oracle (decision 165).** Add `latex` and `beamer` to `FORMATS` in `capture_pandoc_recordings.rs` (and update the "6 fixtures x 4 formats" count `recordings.rs` asserts), capture them at the plan 00 baseline before any refactor (this is the baseline-freeze rule; plan 00 owns the baseline capture, so agree with it which plan runs the capture), and make the identity driver handle them: the staged `pandoc-tex-template` and `pandoc-beamer-template` directories are swapped through `--template-dir`, and the TeX request\'s own files and params replay like the others. The census (plan 06a), the leave-one-out corpus and plan 04b\'s Q1 differentials include these formats.
 - [x] **Docx single-file-book fixture: deferred (ruled 2026-12-22).** Not in the recording set. q2's docx single-file book does not render the chapter title block yet, so a recording now would freeze the gap. The fixture is added when bd-ock6cyiy builds the block (the strand carries the note).
-- [ ] Build the identity driver: a `quarto-core` integration-test module, `pandoc_replay_identity`, Unix-only and
+- [x] Build the identity driver: a `quarto-core` integration-test module, `pandoc_replay_identity`, Unix-only and
   skipped without pandoc at `PANDOC_PIN` on `PATH`, gated like `recordings.rs`. It stages the live share tree with
   `extract_share_tree` and the live templates through the same stagers a request uses (the Typst template,
   `pandoc_target/tex.rs` for TeX and Beamer, and epub\'s `pandoc-formats/`), calls `replay_with` per
   recording and compares per format (below), stderr included.
-- [ ] Define the comparison per format: docx, pptx, typst, gfm and odt byte-equal under
+- [x] Define the comparison per format: docx, pptx, typst, gfm and odt byte-equal under
   `SOURCE_DATE_EPOCH`; epub by `quarto-output-extract compare`; latex and beamer (the pandoc leg; pdf shares latex\'s) byte-equal on the `.tex` the pandoc run writes, in addition to the `tex_goldens` snapshots and
   the Q1 smoke tier (check on the first replay that the `.tex` bytes are deterministic across two replays under the same name, and add the normalization if not); the normalized `stderr.txt` for every format (replay directory and ANSI codes stripped); and the normalization
   for any remaining nondeterminism.
-- [ ] **The expected-diff list (decision 142).** A fix-class commit (the epub fix once it lands; row 11 is already in the carry tree the recordings were captured on, so it has no entry) legitimately changes bytes against the frozen baseline. The identity driver reads `expected-diffs.toml` beside the recordings (an absent file is an empty list, and the file is created by the first commit that adds an entry): one entry per `{recording, format, commit, reason}`, naming the commit that changes it. A recording named there must differ from its recorded bytes (an entry whose recording no longer differs fails the test as stale), and any difference not named there fails. The commit that adds an entry carries the test that flips when it lands; the entry is deleted in the commit that re-records the baseline. Plans 08a and 08c write their entries here.
-- [ ] The oracle reports how many recordings it replayed, and every plan that cites an oracle result records that count (24 of 24, or more once plan 04b's set is in), not "green": `pandoc_replay_identity` skips without pandoc 3.13 on `PATH`, so a skipped run would look green (decision 101).
-- [ ] The foundational trace commit with the request manifest (above), separate from everything else.
-- [ ] **Linux recapture (decision 68).** After plan 00, run `cargo xtask capture-pandoc-recordings --out-dir <dir>` (the option is plan 00\'s checklist item; the command takes no arguments today) on a
+- [x] **The expected-diff list (decision 142).** A fix-class commit (the epub fix once it lands; row 11 is already in the carry tree the recordings were captured on, so it has no entry) legitimately changes bytes against the frozen baseline. The identity driver reads `expected-diffs.toml` beside the recordings (an absent file is an empty list, and the file is created by the first commit that adds an entry): one entry per `{recording, format, commit, reason}`, naming the commit that changes it. A recording named there must differ from its recorded bytes (an entry whose recording no longer differs fails the test as stale), and any difference not named there fails. The commit that adds an entry carries the test that flips when it lands; the entry is deleted in the commit that re-records the baseline. Plans 08a and 08c write their entries here.
+- [x] The oracle reports how many recordings it replayed, and every plan that cites an oracle result records that count (24 of 24, or more once plan 04b's set is in), not "green": `pandoc_replay_identity` skips without pandoc 3.13 on `PATH`, so a skipped run would look green (decision 101).
+- [x] The foundational trace commit with the request manifest (above), separate from everything else.
+- [ ] **Linux recapture (decision 68; deferred to the owner, see "Deferred to the owner").** After plan 00, run `cargo xtask capture-pandoc-recordings --out-dir <dir>` (the option is plan 00\'s checklist item; the command takes no arguments today) on a
   Linux runner (a `workflow_dispatch` job or a Linux machine, with pandoc 3.13) and require zero diff against the
   committed recordings for the strict files (18 docx, pptx and typst files today, plus the latex and beamer ones) and `quarto-output-extract compare` equality for
   the six epubs. Record the result in this plan, before Gate 2 (plan 09 lists this result among the Gate 2 evidence). A nonzero diff means the Linux capture becomes the baseline and plan 00 is reopened; the user decides (decision 131). The job is a Linux machine or a `workflow_dispatch` workflow on a q2 branch, and a worker cannot run either, so the user runs it or approves the workflow push.
+
+## Details (recorded by the worker)
+
+- **Replay options.** `Overrides` gained `share_dir`, `template_dirs` and `params`; the CLI gained `--share-dir`, `--template-dir NAME=DIR`, `--param NAME=VALUE` (JSON or a bare string) and `--stderr-out`. `--param` re-encodes the decoded `QUARTO_FILTER_PARAMS` (`apply_param_overrides`, unit-tested).
+- **TeX family.** Plan 00 had already captured latex and beamer, so the 36 recordings (6 fixtures x 6 formats) are the baseline. The driver stages `pandoc-typst-template`, `pandoc-tex-template`, `pandoc-beamer-template` and `pandoc-formats` (epub's two `formats/` files) from the embedded dirs and passes each through `--template-dir` only when the recording holds that directory. Latex and beamer `.tex` bytes are deterministic across replays (byte-equal 12 of 12).
+- **Driver.** `crates/quarto-core/tests/integration/pandoc_replay_identity.rs` (Unix only; skips with a printed "replayed 0" line without pandoc 3.13). docx, pptx, typst, latex, beamer: byte-equal; epub: `quarto-output-extract` equality; every recording: normalized stderr (replay roots mapped back to placeholders, ANSI stripped) equals `stderr.txt`. `Overrides.args` is exposed through `run_identity(.., args_for)` for plan 08c's `--metadata editorial-marks=true`. Each run prints `replayed N of N recordings`; the test asserts N = 36.
+- **Mutation checks** (all in the driver module): a `io.stderr:write` prepended to `main.lua` fails 36 of 36 on stderr and none on bytes; a comment-and-define edit to `definitions.typ` fails only `*-typst` recordings; a docx callout color edit in `modules/callouts.lua` fails `callouts-docx`.
+- **Expected diffs.** `recordings/expected-diffs.toml` (absent = empty) holds `[[diff]]` entries `{recording, format, commit, reason}`; a listed recording must differ, any other difference fails. No file exists yet; plans 08a and 08c create it.
+- **Serialization.** Replays use one fixed directory per recording, so a nextest group `pandoc-replay-canonical-dir` (max-threads 1) in `.config/nextest.toml` covers the identity tests and the recording crate's integration tests.
+- **Trace commit** `f765c4a0b`: `request_manifest` sub-object (`files` and `resource_refs` as `{path, sha256, size}`, `env`, `share_tree_version`, `doc_dir`, `project_root`, `output_path`, `expected_pandoc_wasm_sha256`, `pandoc_version`, `host: null` for plan 3b). Existing payload keys did not move.
+- **Baseline share-tree id:** `266a70096c3b7ca1` (all 36 recordings). Replay commit: `git log` entry "QPR 4a: replay options" on the plan branch (hash not recorded here; `land` amends).
+- **Oracle count:** 36 of 36 replayed (24 strict docx/pptx/typst plus 12 latex/beamer byte-equal; 6 epub normalized; stderr compared on all 36).
+- **End to end.** `./target/debug/pandoc-recording replay <set> callouts-docx --share-dir <share tree> --param quarto-cli-path=/x --stderr-out f` printed `byte-equal` with an empty `f`; `tables-pptx` printed `byte-equal` and wrote the 185-byte `floatreftarget` warning. Output inspected.
+
+## Deferred to the owner
+
+- **Linux recapture (decision 68).** Run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on a Linux machine with pandoc 3.13 (or approve a `workflow_dispatch` on a q2 branch) and require zero diff against the committed recordings for the strict files, `quarto-output-extract compare` equality for the six epubs. A nonzero diff makes the Linux capture the baseline and reopens plan 00 (decision 131). A worker cannot run this; record the result here before Gate 2.

@@ -2,9 +2,10 @@
 //! file tree under a work directory, maps the placeholder roots to it, and
 //! runs the recorded argv and env.
 
-use crate::mapping::{DOC_ROOT, OUT_ROOT, PathMap, SHARE_ROOT, TMP_ROOT};
+use crate::mapping::{DOC_ROOT, OUT_ROOT, PARAMS_VAR, PathMap, SHARE_ROOT, TMP_ROOT};
 use crate::rewrite::Meta;
 use anyhow::{Context, Result};
+use base64::Engine;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,6 +18,14 @@ pub struct Overrides {
     pub env: Vec<String>,
     /// Extra arguments inserted before the recorded ones.
     pub args: Vec<String>,
+    /// Replaces the recorded share tree (`/__q2_share__`) with this directory.
+    pub share_dir: Option<PathBuf>,
+    /// `(NAME, DIR)`: replaces the recorded `/__q2_tmp__/NAME` directory
+    /// (a staged template directory) with `DIR`.
+    pub template_dirs: Vec<(String, PathBuf)>,
+    /// `(NAME, VALUE)`: sets a key of the decoded `QUARTO_FILTER_PARAMS`
+    /// (VALUE is JSON, or a bare string when it is not valid JSON).
+    pub params: Vec<(String, String)>,
 }
 
 pub struct ReplayResult {
@@ -26,6 +35,34 @@ pub struct ReplayResult {
     pub output: Option<Vec<u8>>,
     /// The recording's native reference output.
     pub reference: Option<Vec<u8>>,
+}
+
+/// Sets keys of the decoded `QUARTO_FILTER_PARAMS` in `env` and re-encodes it.
+/// A value is JSON when it parses as JSON, else a bare string.
+fn apply_param_overrides(
+    env: &mut BTreeMap<String, String>,
+    params: &[(String, String)],
+) -> Result<()> {
+    if params.is_empty() {
+        return Ok(());
+    }
+    let engine = base64::engine::general_purpose::STANDARD;
+    let blob = env
+        .get(PARAMS_VAR)
+        .with_context(|| format!("{PARAMS_VAR} is not recorded"))?;
+    let mut json: serde_json::Value = serde_json::from_slice(&engine.decode(blob)?)?;
+    let obj = json
+        .as_object_mut()
+        .context("recorded params are not a JSON object")?;
+    for (k, v) in params {
+        let val = serde_json::from_str(v).unwrap_or_else(|_| serde_json::Value::from(v.clone()));
+        obj.insert(k.clone(), val);
+    }
+    env.insert(
+        PARAMS_VAR.to_string(),
+        engine.encode(serde_json::to_vec(&json)?),
+    );
+    Ok(())
 }
 
 fn placeholder_roots(rec: &Path) -> Result<Vec<String>> {
@@ -114,6 +151,8 @@ pub fn replay_with(
         };
     }
 
+    apply_param_overrides(&mut env, &overrides.params)?;
+
     let work = work.to_path_buf();
     if work.exists() {
         std::fs::remove_dir_all(&work)?;
@@ -131,13 +170,20 @@ pub fn replay_with(
     );
 
     std::fs::create_dir_all(real(OUT_ROOT))?;
-    copy_mapped(
-        &set_root.join("share").join(&meta.share_tree),
-        &real(SHARE_ROOT),
-        &map,
-    )?;
+    let share_src = match &overrides.share_dir {
+        Some(dir) => dir.clone(),
+        None => set_root.join("share").join(&meta.share_tree),
+    };
+    copy_mapped(&share_src, &real(SHARE_ROOT), &map)?;
     if rec.join("fs").is_dir() {
         copy_mapped(&rec.join("fs"), &work, &map)?;
+    }
+    for (name, dir) in &overrides.template_dirs {
+        let dest = real(TMP_ROOT).join(name);
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest)?;
+        }
+        copy_mapped(dir, &dest, &map)?;
     }
     let output_path = PathBuf::from(map.apply(&meta.output));
     if let Some(parent) = output_path.parent() {
@@ -166,4 +212,56 @@ pub fn replay_with(
             None => None,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env_with(json: &str) -> BTreeMap<String, String> {
+        let mut env = BTreeMap::new();
+        env.insert(
+            PARAMS_VAR.to_string(),
+            base64::engine::general_purpose::STANDARD.encode(json),
+        );
+        env
+    }
+
+    fn decoded(env: &BTreeMap<String, String>) -> serde_json::Value {
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(&env[PARAMS_VAR])
+            .unwrap();
+        serde_json::from_slice(&raw).unwrap()
+    }
+
+    #[test]
+    fn param_override_sets_json_and_bare_string_values() {
+        let mut env = env_with(r#"{"keep":1,"quarto-cli-path":"/dev/q2"}"#);
+        apply_param_overrides(
+            &mut env,
+            &[
+                ("quarto-cli-path".into(), "/live/q2".into()),
+                ("flag".into(), "true".into()),
+            ],
+        )
+        .unwrap();
+        let json = decoded(&env);
+        assert_eq!(json["keep"], 1);
+        assert_eq!(json["quarto-cli-path"], "/live/q2");
+        assert_eq!(json["flag"], true);
+    }
+
+    #[test]
+    fn no_overrides_leaves_the_blob_byte_for_byte() {
+        let mut env = env_with(r#"{"a":1}"#);
+        let before = env.clone();
+        apply_param_overrides(&mut env, &[]).unwrap();
+        assert_eq!(env, before);
+    }
+
+    #[test]
+    fn override_without_recorded_params_is_an_error() {
+        let mut env = BTreeMap::new();
+        assert!(apply_param_overrides(&mut env, &[("a".into(), "b".into())]).is_err());
+    }
 }

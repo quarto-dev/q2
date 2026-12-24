@@ -301,3 +301,48 @@ byte_equal_replays! {
     tables_latex => "tables-latex",
     tables_beamer => "tables-beamer",
 }
+
+/// The replay CLI's identity options: `--stderr-out` writes pandoc's stderr,
+/// `--param` rewrites a key of the decoded filter params, and
+/// `--share-dir` swaps the recorded share tree.
+#[cfg(unix)]
+#[test]
+fn replay_cli_takes_share_dir_param_and_stderr_out() {
+    require_pinned_pandoc();
+    let root = set_root();
+    let name = "callouts-typst";
+    let scratch = tempfile::tempdir().unwrap();
+    let stderr_file = scratch.path().join("stderr.txt");
+    // The recorded share tree, copied out, is a valid `--share-dir`.
+    let recorded = quarto_pandoc_recording::rewrite::list_recordings(&root).unwrap();
+    assert!(!recorded.is_empty());
+    let meta: quarto_pandoc_recording::rewrite::Meta =
+        serde_json::from_slice(&std::fs::read(root.join(name).join("meta.json")).unwrap()).unwrap();
+    let share = root.join("share").join(&meta.share_tree);
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pandoc-recording"))
+            .args(["replay"])
+            .arg(&root)
+            .arg(name)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[
+        "--share-dir",
+        share.to_str().unwrap(),
+        "--param",
+        "quarto-cli-path=/nonexistent/q2",
+        "--stderr-out",
+        stderr_file.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stderr_file.is_file(), "--stderr-out writes the file");
+    // A malformed option is refused, not ignored.
+    let bad = run(&["--param", "no-equals-sign"]);
+    assert!(!bad.status.success());
+}

@@ -89,6 +89,9 @@ fn writer_variants(target_format: &str, meta: &quarto_pandoc_types::ConfigValue)
 ///   so nothing is lost silently.
 /// - `to_format`, `argv`, `job_id`: the writer, the whole argv and the
 ///   request's job id.
+/// - `request_manifest`: path, SHA-256 and size of every request file and
+///   resource ref, the env, share tree version, directories and pandoc pin
+///   (see [`request_manifest`]).
 ///
 /// Built before pandoc runs, so a run that fails still leaves its input.
 pub fn pandoc_invocation_payload(request: &PandocRequest) -> serde_json::Value {
@@ -113,6 +116,41 @@ pub fn pandoc_invocation_payload(request: &PandocRequest) -> serde_json::Value {
         "to_format": request.writer,
         "argv": request.argv,
         "job_id": request.job_id,
+        "request_manifest": request_manifest(request),
+    })
+}
+
+/// The `request_manifest` sub-object of the invocation payload (QPR plan 4a):
+/// what a diagnosis needs beyond the AST, without the bytes. `files` and
+/// `resource_refs` are `{path, sha256, size}`; the remaining fields echo the
+/// request. `host` is reserved for the host-side identity (repo commit, profile
+/// `api_version` and modes), which plan 03b fills.
+fn request_manifest(request: &PandocRequest) -> serde_json::Value {
+    use sha2::{Digest, Sha256};
+
+    let describe = |files: &[RequestFile]| -> Vec<serde_json::Value> {
+        files
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "path": f.path,
+                    "sha256": hex::encode(Sha256::digest(&f.bytes)),
+                    "size": f.bytes.len(),
+                })
+            })
+            .collect()
+    };
+    serde_json::json!({
+        "files": describe(&request.files),
+        "resource_refs": describe(&request.resource_refs),
+        "env": request.env,
+        "share_tree_version": request.share_tree_version,
+        "doc_dir": request.doc_dir,
+        "project_root": request.project_root,
+        "output_path": request.output_path,
+        "expected_pandoc_wasm_sha256": request.expected_pandoc_wasm_sha256,
+        "pandoc_version": crate::pandoc_filters::PANDOC_PIN,
+        "host": serde_json::Value::Null,
     })
 }
 
@@ -2059,6 +2097,50 @@ mod tests {
         assert_eq!(payload["job_id"], "0123456789abcdef");
         assert_eq!(payload["argv"][0], "pandoc");
         assert_eq!(payload["argv"][5], "/tmp/pw/input.json");
+    }
+
+    /// QPR 4a: the payload's `request_manifest` records every request file by
+    /// path, SHA-256 and size (no bytes), plus the env, share tree version,
+    /// directories and the pandoc pin; existing payload keys do not move.
+    #[test]
+    fn test_invocation_payload_carries_a_request_manifest() {
+        use sha2::{Digest, Sha256};
+        let mut request = sample_request(
+            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[]}"#,
+            None,
+        );
+        request.share_tree_version = "treever".to_string();
+        request
+            .resource_refs
+            .push(crate::pandoc_request::RequestFile {
+                path: "/tmp/pw/doc/a.png".to_string(),
+                bytes: b"png".to_vec(),
+            });
+        let payload = pandoc_invocation_payload(&request);
+        let m = &payload["request_manifest"];
+        let files = m["files"].as_array().expect("files array");
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0]["path"], "/tmp/pw/deps.txt");
+        assert_eq!(files[0]["size"], 0);
+        assert_eq!(files[0]["sha256"], hex::encode(Sha256::digest(b"")));
+        assert!(files[0].get("bytes").is_none(), "bytes are not recorded");
+        assert_eq!(m["resource_refs"][0]["path"], "/tmp/pw/doc/a.png");
+        assert_eq!(
+            m["resource_refs"][0]["sha256"],
+            hex::encode(Sha256::digest(b"png"))
+        );
+        assert_eq!(m["resource_refs"][0]["size"], 3);
+        assert_eq!(m["env"]["QUARTO_SHARE_PATH"], "/tmp/pw/share");
+        assert_eq!(m["share_tree_version"], "treever");
+        assert_eq!(m["doc_dir"], "/tmp/pw/doc");
+        assert_eq!(m["project_root"], "/tmp/pw/doc");
+        assert_eq!(m["output_path"], "/tmp/pw/out.docx");
+        assert_eq!(m["expected_pandoc_wasm_sha256"], "");
+        assert_eq!(m["pandoc_version"], crate::pandoc_filters::PANDOC_PIN);
+        assert!(m["host"].is_null(), "host identity is plan 3b's to fill");
+        // the original keys are untouched
+        assert_eq!(payload["job_id"], "0123456789abcdef");
+        assert_eq!(payload["to_format"], "docx");
     }
 
     /// Nothing is lost silently when the pieces are not the expected

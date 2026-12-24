@@ -44,6 +44,8 @@ cache (fonts, unread by pandoc).
 
 ## Replaying and comparing
 
+`replay` also takes `--share-dir DIR` (swap the recorded share tree), `--template-dir NAME=DIR` (swap a staged template directory under `/__q2_tmp__`), `--param NAME=VALUE` and `--stderr-out FILE`. `crates/quarto-core/tests/integration/pandoc_replay_identity.rs` uses them to replay every recording against the live tree.
+
 `pandoc-recording replay recordings <name>` materializes a recording under
 `/tmp/q2-pandoc-replay/<name>` (a fixed path: outputs embed the path pandoc ran at,
 for example docx image descriptions) and checks the output against `reference/`.

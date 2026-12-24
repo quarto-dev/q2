@@ -7204,6 +7204,7 @@ dependencies = [
  "quarto-navigation",
  "quarto-node-discovery",
  "quarto-output-extract",
+ "quarto-pandoc-recording",
  "quarto-pandoc-types",
  "quarto-project-files",
  "quarto-resources",

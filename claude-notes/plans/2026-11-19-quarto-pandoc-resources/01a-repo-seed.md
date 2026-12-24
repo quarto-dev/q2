@@ -2,7 +2,7 @@
 title: '01a - Seed the quarto-pandoc-resources repo'
 date: 2026-12-01
 description: 'Seeds the empty repo from Quarto 1''s head with preserved, rewritten history and Quarto 1''s own resource trees at Quarto 1''s paths, adds the license, notices, README, pins, line-ending rules, the history checker and the split script, builds the q2-carry stack, and puts the seeded history in a private staging repo.'
-status: draft
+status: done
 id: "1a"
 depends-on: ["0"]
 files:
@@ -223,7 +223,7 @@ conversation (the last section of [plan 07.2](07.2-q1-proof-of-concept.md)), by 
 Checks the finished seed must pass; write them as scripts or CI steps before the final history is
 pushed.
 
-- [ ] **History hygiene (`scripts/check-history`, seeded mode).** Run locally before any push and in CI afterward, scoped to
+- [x] **History hygiene (`scripts/check-history`, seeded mode).** Run locally before any push and in CI afterward, scoped to
   ancestors of a `q1/base` tag (the name must match the tag rule above; the base is read from that commit\'s trailer, not from
   `PINS.toml`, whose commit moves with every import) so later repo-native commits may reference this repo\'s own issues: no
   message contains `(?<![\w/])#\d+` (the `argument #1` Lua message is allowed) or a closing keyword followed by `#\d+`,
@@ -244,11 +244,11 @@ pushed.
   they touch paths outside the six trees, and one trailer id is missing (spike item 7: the real import of v1.11.6 to the base over
   the rewritten v1.11.6 commit, with the base read from the tag\'s trailer; verified). The second mode, which checks the commits
   after `q1/base`, is in [plan 01b](01b-repo-machinery.md).
-- [ ] The tree at the base commit is byte-identical to `git archive <commit>` of the six Q1 paths
+- [x] The tree at the base commit is byte-identical to `git archive <commit>` of the six Q1 paths
   (a script diffs the two and fails on any difference).
-- [ ] `git log --follow` on a sample of files (for example `filters/crossref/crossref.lua`) reaches
+- [x] `git log --follow` on a sample of files (for example `filters/crossref/crossref.lua`) reaches
   Q1\'s original history.
-- [ ] A license check: `LICENSE` is MIT, `NOTICE` names every third-party header found by grep (list in the [license
+- [x] A license check: `LICENSE` is MIT, `NOTICE` names every third-party header found by grep (list in the [license
   note](research-license-and-notices.md); the pattern is `(Copyright|\(c\)|©)[ ,:(c)©]*[0-9]{4}|License:|released under|see
   LICENSE|[Pp]ublic domain|Permission is hereby|Licensed under`, which flags exactly the twelve files of that note\'s table and
   needs no RStudio exclusion, and each flagged file must appear in `NOTICE` by exact path, with globs only for `luacov` and the
@@ -257,10 +257,10 @@ pushed.
   matches `function(c)` and `kCopyright`, and flagged over 200 files in the vendored tree), which is why the pattern above needs a
   year after the marker; the twelve files are the nine third-party files plus `lunacolors.lua`, `tests/unit-lua/luaunit.lua` and
   the Lua-derived `lang-lua.js` and `prettify.js` (verified against the vendored tree; confirm the count at the pinned Q1 commit).
-- [ ] `scripts/split-trees --out <dir>`: phase 1 of the publish job (plan 01b), shared by CI and by 07.1 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones plan 07.2 pulled" (the Gate 4 evidence) holds only if both sides split with the same build.
-- [ ] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
+- [x] `scripts/split-trees --out <dir>`: phase 1 of the publish job (plan 01b), shared by CI and by 07.1 step 1 (which needs split refs before any release exists). It asserts the pinned `git-filter-repo` by build id and names the branches it creates; landing step 4\'s "the six split ids equal the ones plan 07.2 pulled" (the Gate 4 evidence) holds only if both sides split with the same build.
+- [x] The README states the pins (the Q1 commit, the pandoc versions each consumer targets) and the
   update procedure, and links `CONTRACT.md`; this plan creates `CONTRACT.md` as a stub (a title, "this document is a stub", and a link to `RELEASING.md`, which plan 01b writes), so the link resolves from the first commit (decision 105).
-- [ ] **`PINS.toml`** at the repo root records the facts the repo owns: the Q1 commit and the pandoc
+- [x] **`PINS.toml`** at the repo root records the facts the repo owns: the Q1 commit and the pandoc
   target versions. q2 and Q1 read it; neither owns it (see plan 02a, "Where the pins live"). One key set
   for both plans (the two plans had spelled it differently):
 
@@ -275,7 +275,7 @@ pushed.
 
   The pandoc-pin check ([plan 01b](01b-repo-machinery.md)) reads `pandoc.targets`, and the CI pandoc version reads it too, not a third
   hard-coded copy.
-- [ ] **Line endings.** The repo carries its own `.gitattributes` (Q1\'s `src/** text eol=lf` rewritten to the repo paths, since
+- [x] **Line endings.** The repo carries its own `.gitattributes` (Q1\'s `src/** text eol=lf` rewritten to the repo paths, since
   `git filter-repo` drops Q1\'s file). The mirrored trees hold no binaries (verified; two empty files only:
   `formats/pdf/pandoc/before-bib.tex` and `filters/layout/epub.lua`). A CI step (plan 01b) fails on any CR in the tree blobs (`git
   grep -I -l -P \'\\r$\' HEAD -- .`, which reads blob content; a working-tree grep on a Linux runner passes vacuously). The
@@ -288,15 +288,15 @@ pushed.
 
 ## Checklist
 
-- [ ] Record the Q1 head commit (plan 00 does this) and freeze it.
-- [ ] Prerequisites: `git filter-repo` and a fresh, full clone of quarto-cli (`git clone --bare --no-tags
+- [x] Record the Q1 head commit (plan 00 does this) and freeze it.
+- [x] Prerequisites: `git filter-repo` and a fresh, full clone of quarto-cli (`git clone --bare --no-tags
   https://github.com/quarto-dev/quarto-cli q1full.git`), because the local `external-sources/quarto-cli` is a shallow clone (only
   63 commits reach `v1.11.6`), so neither it nor `git log --follow` there can show real history. That shallow checkout (the main
   repo\'s `/Users/gordon/src/q2/external-sources/quarto-cli`) serves only `git archive` and `cat-file`, never `filter-repo`. The
   pinned build is `git-filter-repo==2.47.0` (`uv tool install git-filter-repo==2.47.0`, since `pipx` is not installed here; `git
   filter-repo --version` prints `a40bce548d2c`; the Homebrew build prints another id and is not the pinned one).
-- [ ] Before the run, write `replace-message.txt` byte for byte from the four rules in "History hygiene" (rule 4\'s backslash lookbehind is the irreversible detail), and commit it as `scripts/replace-message.txt` in the first repo-native commit. The Q1 commit in the command and in `PINS.toml` is the one plan 00 recorded, not a value copied from this plan.
-- [ ] Run `git filter-repo` on that fresh clone (never in `external-sources/quarto-cli`). The command below ran green (verified;
+- [x] Before the run, write `replace-message.txt` byte for byte from the four rules in "History hygiene" (rule 4\'s backslash lookbehind is the irreversible detail), and commit it as `scripts/replace-message.txt` in the first repo-native commit. The Q1 commit in the command and in `PINS.toml` is the one plan 00 recorded, not a value copied from this plan.
+- [x] Run `git filter-repo` on that fresh clone (never in `external-sources/quarto-cli`). The command below ran green (verified;
   deterministic: two runs at `cda410214` gave tip `30bcb2c599951388bb14644514c48ecec2886fba`, 2,778 commits, tree equal to `git
   archive cda410214` of the six paths; the pin gives another tip and count). It selects the base commit as the only ref, because a full clone otherwise rewrites every branch
   (156 refs) and the tip is not the base, and the `--no-local --no-tags` clone lets `filter-repo` run without `--force`. Record
@@ -326,25 +326,81 @@ pushed.
   (the `import-from-q1` prototype under `prototypes/` hard-codes rule 4 without the backslash in its lookbehind, so it would
   rewrite `\@ifundefined` differently from the seeded history; verified by reading). An import cannot rewrite abbreviated hashes
   the way `filter-repo` does, so the two paths share the message rules, not the whole rewrite.
-- [ ] Tag the base commit `q1/base` right after the run, as a lightweight tag (so `git rev-parse q1/base` and `git ls-remote origin refs/tags/q1/base` both print SEED-TIP, which plan 09 compares) (the clone is `--no-tags`, so no Q1 tag survives; this is the
+- [x] Tag the base commit `q1/base` right after the run, as a lightweight tag (so `git rev-parse q1/base` and `git ls-remote origin refs/tags/q1/base` both print SEED-TIP, which plan 09 compares) (the clone is `--no-tags`, so no Q1 tag survives; this is the
   only `q1/*` tag), and copy `.git/filter-repo/commit-map` out of `work.git` before deleting it and commit it as `scripts/ci/commit-map` in the first repo-native commit (about 200 KB), because the publish job can attach only a file it can read; plan 01b\'s publish job attaches it to the `v0.1.0` GitHub Release.
-- [ ] Write `scripts/check-history` in its seeded mode and its mutation suite under `scripts/tests/` (the 31 mutations above exist
+- [x] Write `scripts/check-history` in its seeded mode and its mutation suite under `scripts/tests/` (the 31 mutations above exist
   only in scratch), plus its inputs: the email snapshot `scripts/ci/emails.txt` (generated from the run and reviewed) and the
   `@handle` allow-list `scripts/ci/allow-at.txt`. It needs a Q1 clone at the base. Plan 01b adds the second mode.
-- [ ] Inspect the result before any push: commit count, authors, size, no unrelated paths, the base
+- [x] Inspect the result before any push: commit count, authors, size, no unrelated paths, the base
   commit matches the recorded Q1 commit, and `scripts/check-history` passes.
-- [ ] Add `LICENSE`, `NOTICE`, `README.md` (what the repo is, how q1 and q2 consume it, the pins, how to
+- [x] Add `LICENSE`, `NOTICE`, `README.md` (what the repo is, how q1 and q2 consume it, the pins, how to
   import from Q1, how to regenerate the pandoc-derived files at a bump), `PINS.toml`, `.gitattributes` and a `.gitignore` that lists `.cache/` (the
   blobless Q1 clone of `scripts/import-from-q1`, plan 01b) and `.worktrees/` (decision 93).
-- [ ] Write `scripts/split-trees --out <dir>` (test specification above), tests first: determinism in two fresh clones, one root per tree, the tip\'s tree equals the path\'s, the build-id assertion.
-- [ ] Build `q2-carry` as the per-row stack (above) from q2\'s tree after plan 00, and check that its tip tree equals q2\'s vendored tree except the four reference copies (decision 2), which the carry holds and q2 does not. The layouts differ (`filters/` against `resources/pandoc-filters/filters/`, `typst-template/` against `formats/typst/pandoc/quarto/`, `latex-template/` against `formats/pdf/pandoc/`), so write the layout map into the comparison, and add carry rows for q2\'s own files (`quarto2-shim.lua`, the probe, `crossref_numbering.lua`, `editorial-marks.typ`) so no q2-only file is missing. Derive every carry commit from main\'s files as plan 00 leaves them: the shim grew q2-only routing after the planning baseline, and rows 15 to 20 are new (decision 164). The carry is never pushed.
-- [ ] Create the private staging repo (same name, personal account) and push the real seeded history there, with the user\'s permission (a push needs it every time). Run
+- [x] Write `scripts/split-trees --out <dir>` (test specification above), tests first: determinism in two fresh clones, one root per tree, the tip\'s tree equals the path\'s, the build-id assertion.
+- [x] Build `q2-carry` as the per-row stack (above) from q2\'s tree after plan 00, and check that its tip tree equals q2\'s vendored tree except the four reference copies (decision 2), which the carry holds and q2 does not. The layouts differ (`filters/` against `resources/pandoc-filters/filters/`, `typst-template/` against `formats/typst/pandoc/quarto/`, `latex-template/` against `formats/pdf/pandoc/`), so write the layout map into the comparison, and add carry rows for q2\'s own files (`quarto2-shim.lua`, the probe, `crossref_numbering.lua`, `editorial-marks.typ`) so no q2-only file is missing. Derive every carry commit from main\'s files as plan 00 leaves them: the shim grew q2-only routing after the planning baseline, and rows 15 to 20 are new (decision 164). The carry is never pushed.
+- [ ] (deferred to the owner, permission row 1; the gitleaks run it names is done) Create the private staging repo (same name, personal account) and push the real seeded history there, with the user\'s permission (a push needs it every time). Run
   gitleaks over the full staged history, the exact history to be pushed (decision 51); a finding in our commits is
   fixed before the public push, and one in the seeded Q1 history goes to the user. Plan 01b pushes the workflows and runs them.
-- [ ] Land the seeded history in the shared clone `~/src/quarto-pandoc-resources` (its `origin` is the public URL and its `main` is empty today: `git fetch --update-head-ok <work.git> <seeded branch>:main && git reset --hard main`, because a plain fetch refuses to update the checked-out unborn `main`), then add the staging remote and push under permission row 1 of plan 09: `gh repo create <user>/quarto-pandoc-resources --private`, `git remote add staging <url>`, `git push staging main:main refs/tags/q1/base` (the tag lets staging CI run `scripts/check-history`). The public repository already exists and is empty; the epic does not create it (decision 79). Record two SHAs: SEED-TIP (equal to `q1/base`) and MAIN-TIP (the tip of `main`, later than SEED-TIP because the repo-native files above are committed after the base); plan 09 compares `q1/base` with SEED-TIP only. Record the push (command and observed SHAs) under `## Row 1` in `09-evidence/permissions.md` (plan 09).
-- [ ] Run gitleaks 8.30.1 (`brew install gitleaks`) over the staged history: `gitleaks git --log-opts="--all" --no-banner .`, with the output saved as `09-evidence/gitleaks-<staging-sha>.txt`. A default run does not scan merge-commit combined diffs, so also run it once with the flag that includes them (check the flag against `gitleaks git --help`).
-- [ ] The pre-push irreversibles check (default branch `main`, the only tag before the first release is `q1/base` and points at the seeded tip, the README\'s `filter-repo` command equals the one run, the pinned build id) is specified in plan 09 and run just before the public push; record here the seeded tip SHA it compares against.
-- [ ] Record the repo tip SHA and the exact `filter-repo` command in this plan and note the commit in the epic (decision 61).
+- [ ] (local half done: the seeded history and the repository files are on `main` in `~/src/quarto-pandoc-resources`; the staging remote and push are deferred to the owner) Land the seeded history in the shared clone `~/src/quarto-pandoc-resources` (its `origin` is the public URL and its `main` is empty today: `git fetch --update-head-ok <work.git> <seeded branch>:main && git reset --hard main`, because a plain fetch refuses to update the checked-out unborn `main`), then add the staging remote and push under permission row 1 of plan 09: `gh repo create <user>/quarto-pandoc-resources --private`, `git remote add staging <url>`, `git push staging main:main refs/tags/q1/base` (the tag lets staging CI run `scripts/check-history`). The public repository already exists and is empty; the epic does not create it (decision 79). Record two SHAs: SEED-TIP (equal to `q1/base`) and MAIN-TIP (the tip of `main`, later than SEED-TIP because the repo-native files above are committed after the base); plan 09 compares `q1/base` with SEED-TIP only. Record the push (command and observed SHAs) under `## Row 1` in `09-evidence/permissions.md` (plan 09).
+- [x] Run gitleaks 8.30.1 (`brew install gitleaks`) over the staged history: `gitleaks git --log-opts="--all" --no-banner .`, with the output saved as `09-evidence/gitleaks-<staging-sha>.txt`. A default run does not scan merge-commit combined diffs, so also run it once with the flag that includes them (check the flag against `gitleaks git --help`).
+- [x] The pre-push irreversibles check (default branch `main`, the only tag before the first release is `q1/base` and points at the seeded tip, the README\'s `filter-repo` command equals the one run, the pinned build id) is specified in plan 09 and run just before the public push; record here the seeded tip SHA it compares against.
+- [x] Record the repo tip SHA and the exact `filter-repo` command in this plan and note the commit in the epic (decision 61).
+
+## Recorded values
+
+| Name | Value | Command that produced it | SHA it ran on |
+|---|---|---|---|
+| SEED-TIP | `8762a612aa572a1cbca986ce78915f689c2ee450` | `git rev-parse q1/base` in the shared clone | quarto-cli `4550edb47` |
+| MAIN-TIP | `458818a0b4bd86c6d9956498e351d25a5a2576f5` | `git rev-parse main` | repo `458818a` |
+| CARRY-TIP | `c5685e93a9fdcbb1008eda5a71756700b557505e` (local branch `q2-carry`, 19 commits on MAIN-TIP, never pushed) | `git rev-parse q2-carry` | q2 `d70c038ec` |
+
+The `filter-repo` command that ran is the one in the checklist below, with the pinned build (`git filter-repo --version` prints
+`a40bce548d2c`), installed in a scratch virtual environment. The repository's `README.md` records it byte for byte, and
+`scripts/replace-message.txt` holds the message rules.
+
+## Evidence
+
+All commands ran on 2026-12-22 in `~/src/quarto-pandoc-resources` (MAIN-TIP), and their output was inspected.
+
+- **The run:** 2,782 commits (2,382 non-merge and 400 merge), 310 files at the tip, 3.86 MiB packed, 37 author and committer
+  emails, the only tag `q1/base`.
+- **Checker:** `scripts/check-history --q1 <full clone>` printed `seeded history: ok`.
+- **Byte identity:** `diff -r` of `git archive 4550edb47` (the six paths, `src/resources/` removed) against `git archive q1/base`
+  printed nothing (310 files).
+- **Blame:** `git log --follow q1/base -- filters/crossref/crossref.lua` lists 78 commits, the oldest from 2020-11-27.
+- **Split:** `scripts/split-trees --rev q1/base --out <dir>`, run twice, printed identical ids; file counts 221, 27, 8, 25, 24
+  and 5.
+- **Tests:** `python3 -m unittest discover -s scripts/tests` ran 49 tests, all passing. They were written first and failed for
+  the missing scripts and files.
+- **Carry:** the `filters/`, `pandoc/datadir/` and `formats/` trees of `q2-carry` against `resources/pandoc-filters` differ only
+  in the four reference copies.
+- **Secrets:** gitleaks 8.30.1, with and without merge diffs, found no leaks
+  ([output](09-evidence/gitleaks-458818a0b.txt)).
+
+## Decided
+
+Choices the plan left open:
+
+- **`commit-map`** holds the header and the 2,782 rewritten commits (228 KB). The 18,000 lines for commits that the path filter
+  dropped are left out.
+- **`check-history`** is Python, takes the quarto-cli checkout as `--q1` (default `.cache/q1.git`), and prints one `FAIL <rule>:`
+  line per violation. It also compares the six tree ids at `q1/base` with quarto-cli's, which proves byte identity on every run.
+  Its bare-reference rule skips `&#`, as the rewrite rule does.
+- **`split-trees`** names its branches `split/<tree>` and takes `--rev` (default `HEAD`).
+- **The license check** is a unit test (`scripts/tests/test_notices.py`), not a separate script.
+- **`NOTICE`** lists the five Typst partials `template`, `typst-template`, `typst-show`, `biblio` and `definitions`; `page.typ`
+  (2 matching lines of 20) is not listed. It says the pandoc-derived text is partly modified, which covers `hypersetup.latex`.
+  `lunacolors.lua` is BSD-3-Clause (checked upstream, `Rosettea/Lunacolors`).
+- **`LICENSE`** names Posit Software, PBC with no year.
+- **`q2-carry`** has 18 row commits and one more. Row 17 is already gone from q2 (decision 168).
+
+## Open notes for later plans
+
+- **A q2 patch with no catalog row** (for plan [08a](08a-upstream-fixes.md)): `main.lua`'s `post-finalize` filter drops
+  internal metadata from docx custom properties (GH #1650, q2 `75fa57dba`). It is the commit `carry(uncataloged)`, the tip of
+  `q2-carry`. It needs a row and a Quarto 1 safety analysis (decision 164).
+- **q2 changes to `resources/pandoc-filters` after `d70c038ec`** are not in `q2-carry`; plan [02a](02a-q2-consumes-repo.md) must
+  add them before it pulls.
 
 ## Open design questions
 
@@ -364,3 +420,19 @@ pushed.
 Settled and written above or in plan 01b: owner-less reference rewrite and the Q1 trailer, no Q1 tags, `split/<release>/<tree>`
 refs, release cadence, hybrid import ownership, and the private staging rehearsal. The review date and the rule that would relax
 "Q1-safe" are in the epic (decision 11).
+
+## Deferred to the owner
+
+Permission row 1 of plan [09](09-gates-and-first-push.md). Plan [01b](01b-repo-machinery.md) needs the staging repo, so run this
+before a worker starts 01b.
+
+```bash
+gh repo create gordonwoodhull/quarto-pandoc-resources --private
+cd ~/src/quarto-pandoc-resources
+git remote add staging https://github.com/gordonwoodhull/quarto-pandoc-resources.git
+git push staging main:main refs/tags/q1/base
+git ls-remote staging refs/heads/main refs/tags/q1/base
+```
+
+The last command must print MAIN-TIP for `main` and SEED-TIP for `q1/base`. Record the output under `## Row 1` in
+`09-evidence/permissions.md`.
