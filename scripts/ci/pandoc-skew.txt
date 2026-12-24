@@ -1,0 +1,3 @@
+# <path>	<pandoc version>	<reason>: a copy that may differ from pandoc at that version.
+formats/pdf/pandoc/hypersetup.latex	3.13	Deliberate: pdfauthor is joined with "; " when a host passes a list; pandoc passes a string, so the output is the same.
+formats/beamer/pandoc/hypersetup.latex	3.13	Deliberate: pdfauthor is joined with "; " when a host passes a list; pandoc passes a string, so the output is the same.

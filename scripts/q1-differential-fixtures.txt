@@ -1,0 +1,20 @@
+# One fixture per line: <path><TAB><format>[,<format>...]  (default: typst,docx,html,latex)
+# A path is relative to the repository root when a file exists there, otherwise to the Quarto 1 root.
+tests/docs/callouts.qmd	typst,docx,html,latex,beamer
+tests/docs/crossrefs/all.qmd	html,latex
+tests/docs/crossrefs/all-docx.qmd	docx
+tests/docs/crossrefs/equations.qmd	typst,html,latex
+tests/docs/smoke-all/dashboard/2-layout-divs.qmd	dashboard
+scripts/ci/fixtures/mixed.qmd	typst,docx,html,latex,beamer,revealjs,epub,pptx,gfm,jats,asciidoc
+scripts/ci/fixtures/tex-features.qmd	latex,beamer,typst
+scripts/ci/fixtures/row16-margin-table.qmd	latex
+scripts/ci/fixtures/row17-implicit-figure-alt.qmd	latex,docx
+scripts/ci/fixtures/row18-callout-lang.qmd	latex,typst
+scripts/ci/fixtures/row19-table-foot-bodyhead.qmd	typst
+scripts/ci/fixtures/row20-author-string.qmd	latex,beamer
+scripts/ci/fixtures/row20-author-list.qmd	latex,beamer
+scripts/ci/fixtures/row21-pdfstandard.qmd	latex
+scripts/ci/fixtures/extension	html,typst,docx,latex
+scripts/ci/fixtures/book	html,epub,docx,latex
+scripts/ci/fixtures/shortcodes-fold.qmd	typst,docx,html,latex
+scripts/ci/fixtures/row11-margin-citation.qmd	typst

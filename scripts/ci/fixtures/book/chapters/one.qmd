@@ -1,0 +1,12 @@
+# One
+
+A markdown image and a raw one, both relative to this chapter.
+
+![A figure](img.png){#fig-one}
+
+Inline raw: `<img src="img.png" alt="inline">`{=html}
+
+```{=html}
+<img src="img.png" alt="block">
+<a href="img.png">link</a>
+```

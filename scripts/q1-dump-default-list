@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Dump Quarto 1's default filter list for one format.
+
+Runs Quarto 1's own `main.lua` (from a Quarto 1 checkout or a bare `filters`
+tree) with a dumper inserted before the call `inject_user_filters_at_entry_points(`
+and writes the `list` array of the loader's dump schema as JSON:
+
+    { "list": [ { name, display_name, kind = "entry" | "marker",
+                  traverser, flags, plural } ] }
+
+The input blob is the base64 `QUARTO_FILTER_PARAMS` of a real Quarto 1 render
+(`scripts/ci/q1-params-<format>.b64`). Nothing from Quarto 1 is modified: the
+filters tree is copied to a scratch directory and the copy is patched.
+"""
+
+import argparse
+import base64
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ANCHOR = "inject_user_filters_at_entry_points("
+MARKERS = [
+    "pre-ast", "post-ast", "pre-quarto", "post-quarto",
+    "pre-render", "post-render", "pre-finalize", "post-finalize",
+]
+
+DUMPER = """
+do
+  local __json = require("pandoc.json")
+  local __markers = { %s }
+  local __is_marker = {}
+  for _, m in ipairs(__markers) do __is_marker[m] = true end
+  local __list = {}
+  for _, e in ipairs(quarto_filter_list) do
+    local flags = pandoc.List({})
+    for _, f in ipairs(e.flags or {}) do table.insert(flags, f) end
+    table.insert(__list, {
+      name = e.name,
+      display_name = e.name,
+      kind = __is_marker[e.name] and "marker" or "entry",
+      traverser = e.traverser or __json.null,
+      flags = flags,
+      plural = e.filters ~= nil,
+    })
+  end
+  local __out = assert(io.open(os.getenv("QPR_Q1_DUMP"), "w"))
+  __out:write(__json.encode({ list = __list }))
+  __out:close()
+  os.exit(0)
+end
+""" % ", ".join('"%s"' % m for m in MARKERS)
+
+
+def find_trees(q1_root: Path):
+    """Return (filters dir, pandoc datadir) for a Quarto 1 checkout or a repo."""
+    for filters, datadir in (
+        (q1_root / "src/resources/filters", q1_root / "src/resources/pandoc/datadir"),
+        (q1_root / "filters", q1_root / "pandoc/datadir"),
+    ):
+        if (filters / "main.lua").is_file():
+            return filters, datadir
+    sys.exit(f"no filters/main.lua under {q1_root}")
+
+
+def dump(q1_root, blob_path, out_path, pandoc="pandoc"):
+    filters, datadir = find_trees(Path(q1_root))
+    blob = Path(blob_path).read_text().strip()
+    q1_root = Path(q1_root).resolve()
+    if (q1_root / "src/resources/extensions").is_dir():
+        # A committed blob names Quarto 1's own files (the built-in shortcode
+        # extensions) as /scrubbed/q1/...; point them at this checkout.
+        text = base64.b64decode(blob).decode().replace("/scrubbed/q1", str(q1_root))
+        blob = base64.b64encode(text.encode()).decode()
+    with tempfile.TemporaryDirectory(prefix="q1-dump-") as tmp:
+        tmp = Path(tmp)
+        shutil.copytree(filters, tmp / "filters")
+        (tmp / "pandoc").mkdir()
+        shutil.copytree(datadir, tmp / "pandoc/datadir")
+        main = tmp / "filters/main.lua"
+        text = main.read_text()
+        if text.count(ANCHOR) != 1:
+            sys.exit(f"{main}: the anchor `{ANCHOR}` occurs {text.count(ANCHOR)} times, expected 1")
+        i = text.index(ANCHOR)
+        main.write_text(text[:i] + DUMPER + "\n" + text[i:])
+        env = dict(os.environ, QUARTO_FILTER_PARAMS=blob, QPR_Q1_DUMP=str(out_path),
+                   QUARTO_SHARE_PATH=str(tmp))
+        if Path(out_path).exists():
+            Path(out_path).unlink()
+        r = subprocess.run(
+            [pandoc, "--data-dir", str(tmp / "pandoc/datadir"), "-f", "markdown", "-t", "native",
+             "-L", str(main)],
+            input="x\n", capture_output=True, text=True, env=env)
+        if not Path(out_path).exists() or Path(out_path).stat().st_size == 0:
+            sys.stderr.write(r.stderr)
+            sys.exit("the dumper wrote nothing (stderr above)")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--q1-root", required=True, help="Quarto 1 checkout (src/resources/...) or this repo's root")
+    p.add_argument("--blob", required=True, help="base64 QUARTO_FILTER_PARAMS file")
+    p.add_argument("--out", required=True)
+    p.add_argument("--pandoc", default=os.environ.get("QPR_PANDOC", "pandoc"))
+    a = p.parse_args()
+    dump(a.q1_root, a.blob, a.out, a.pandoc)
+
+
+if __name__ == "__main__":
+    main()

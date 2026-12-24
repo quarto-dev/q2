@@ -1,0 +1,1 @@
+# Handles that seeded commit messages may keep, one per line, without the "@".

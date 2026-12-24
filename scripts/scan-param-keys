@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""List the top-level keys the Lua of the six trees reads with `param(...)`.
+
+    scripts/scan-param-keys [--root DIR] [--json]
+
+`param(name, default)` reads one top-level key of the Quarto 1 params blob
+(pandoc/datadir/init.lua). A literal grep misses the reads through the `k*`
+constants (`param(kTblColwidths, true)`, `param(_quarto.modules.constants.kX)`),
+so this resolves them: every `kName = "literal"` in the tree (a local, or a
+field of the constants table) maps the name to its literal. A name with several
+values resolves to all of them. A key built by concatenation
+(`"crossref-" .. type .. "-title"`) is reported as a glob (`crossref-*-title`).
+An argument it cannot resolve (a variable that holds no literal) is reported
+as `?<expression>`; the guard treats those as unresolved, not as keys.
+
+Used by scripts/check-param-keys (the stale-blob guard) and by
+scripts/gen-host-lock.
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TREE_DIRS = ["filters", "pandoc", "formats"]
+
+DEFINITION = re.compile(r"""\b(k[A-Z]\w*)\s*=\s*(["'])([^"'\n]*)\2\s*(?:,|;|$|--)""")
+ALIAS = re.compile(r"\b(?:local\s+)?(k[A-Z]\w*)\s*=\s*(?:require\([^)]*\)\s*\.|[\w.]*\.)?(k[A-Z]\w*)\s*$")
+LOCAL = re.compile(r"\blocal\s+(\w+)\s*=\s*(.+)$", re.M)
+FUNCTION = re.compile(r"\bfunction\s+([\w.:]+)\s*\(([^)]*)\)")
+CALL = re.compile(r"(?<![\w.:])param\s*\(")
+STRING = re.compile(r"""^(["'])((?:(?!\1).)*)\1""")
+
+
+def lua_files(root):
+    for d in TREE_DIRS:
+        yield from sorted((root / d).rglob("*.lua"))
+
+
+def strip_comment(line):
+    in_s = None
+    for i, c in enumerate(line):
+        if in_s:
+            if c == in_s and line[i - 1] != "\\":
+                in_s = None
+        elif c in "\"'":
+            in_s = c
+        elif line.startswith("--", i):
+            return line[:i]
+    return line
+
+
+def collect_constants(files):
+    table, aliases = {}, []
+    for f in files:
+        for line in f.read_text().splitlines():
+            line = strip_comment(line)
+            m = DEFINITION.search(line)
+            if m:
+                table.setdefault(m[1], set()).add(m[3])
+            m = ALIAS.search(line.strip())
+            if m and m[1] != m[2]:
+                aliases.append((m[1], m[2]))
+    for _ in range(3):  # aliases of aliases
+        for name, target in aliases:
+            if target in table:
+                table.setdefault(name, set()).update(table[target])
+    return table
+
+
+def first_argument(text):
+    """The text of the first argument of a call whose `(` was just consumed."""
+    depth, in_s = 0, None
+    for i, c in enumerate(text):
+        if in_s:
+            if c == in_s and text[i - 1] != "\\":
+                in_s = None
+        elif c in "\"'":
+            in_s = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return text[:i].strip()
+            depth -= 1
+        elif c == "," and depth == 0:
+            return text[:i].strip()
+    return text.strip()
+
+
+def resolve(arg, constants):
+    """Return (keys, unresolved): the keys one argument names."""
+    arg = arg.strip()
+    m = STRING.match(arg)
+    if m and m.end() == len(arg):
+        return {m[2]}, None
+    if ".." in arg:
+        parts = [p.strip() for p in re.split(r"\.\.", arg)]
+        glob = ""
+        for p in parts:
+            s = STRING.match(p)
+            if s and s.end() == len(p):
+                glob += s[2]
+            else:
+                name = p.rsplit(".", 1)[-1]
+                vals = constants.get(name)
+                glob += next(iter(vals)) if vals and len(vals) == 1 else "*"
+        return {glob}, None
+    name = arg.rsplit(".", 1)[-1]
+    if name in constants:
+        return set(constants[name]), None
+    return set(), arg
+
+
+def split_arguments(text):
+    """All arguments of a call whose `(` was just consumed."""
+    args, depth, in_s, start = [], 0, None, 0
+    for i, c in enumerate(text):
+        if in_s:
+            if c == in_s and text[i - 1] != "\\":
+                in_s = None
+        elif c in "\"'":
+            in_s = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                args.append(text[start:i].strip())
+                return args
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append(text[start:i].strip())
+            start = i + 1
+    return args
+
+
+def through_indirection(ident, text, pos, texts, constants):
+    """Resolve an identifier that is not a constant: a local assigned before
+    `pos` in the same file, or a parameter of the enclosing function, taken
+    from the arguments of its callers in the tree."""
+    before = text[:pos]
+    for m in reversed(list(LOCAL.finditer(before))):
+        if m[1] == ident:
+            return resolve(m[2], constants)
+    functions = list(FUNCTION.finditer(before))
+    if functions:
+        fn = functions[-1]
+        params = [x.strip() for x in fn[2].split(",")]
+        if ident in params:
+            idx, name = params.index(ident), fn[1].split(".")[-1].split(":")[-1]
+            keys = set()
+            call = re.compile(r"(?<![\w.:])" + re.escape(name) + r"\s*\(")
+            for other in texts.values():
+                for c in call.finditer(other):
+                    if other[max(0, c.start() - 9):c.start()].strip().endswith("function"):
+                        continue
+                    args = split_arguments(other[c.end():])
+                    if idx < len(args):
+                        got, _ = resolve(args[idx], constants)
+                        keys |= got
+            if keys:
+                return keys, None
+    return set(), ident
+
+
+def scan(root):
+    root = Path(root)
+    files = list(lua_files(root))
+    constants = collect_constants(files)
+    keys, unresolved = {}, {}
+    # Join each file so a call split over lines is seen whole.
+    texts = {f: "\n".join(strip_comment(l) for l in f.read_text().splitlines()) for f in files}
+    for f in files:
+        rel = f.relative_to(root).as_posix()
+        text = texts[f]
+        for m in CALL.finditer(text):
+            if text[max(0, m.start() - 9):m.start()].strip().endswith("function"):
+                continue  # the definition, not a read
+            line = text.count("\n", 0, m.start()) + 1
+            found, bad = resolve(first_argument(text[m.end():]), constants)
+            if bad is not None and re.fullmatch(r"\w+", bad):
+                found, bad = through_indirection(bad, text, m.start(), texts, constants)
+            for k in found:
+                keys.setdefault(k, []).append(f"{rel}:{line}")
+            if bad is not None:
+                unresolved.setdefault(bad, []).append(f"{rel}:{line}")
+    return keys, unresolved
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--root", type=Path, default=ROOT)
+    p.add_argument("--json", action="store_true", help="keys with their read sites, and the unresolved arguments")
+    a = p.parse_args()
+    keys, unresolved = scan(a.root)
+    if a.json:
+        json.dump({"keys": keys, "unresolved": unresolved}, sys.stdout, indent=1, sort_keys=True)
+        print()
+    else:
+        print("\n".join(sorted(keys)))
+        for expr in sorted(unresolved):
+            print(f"unresolved: {expr}  ({unresolved[expr][0]})", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

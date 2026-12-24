@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Without a host profile, a render writes nothing about the loader to stderr.
+
+    scripts/check-loader-silent [--pandoc PATH]
+
+Runs filters/main.lua on a one-line document with quarto-cli's captured Typst
+parameters and fails when anything is written to stderr.
+"""
+
+import argparse
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--pandoc", default=os.environ.get("QPR_PANDOC", "pandoc"))
+    a = p.parse_args()
+    blob = json.loads(base64.b64decode((ROOT / "scripts/ci/q1-params-typst.b64").read_text()))
+    # quarto-cli's built-in shortcode extensions are not in this repository
+    blob["shortcodes"] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        blob["results-file"] = str(Path(tmp) / "results")
+        blob["quarto-source"] = str(Path(tmp) / "doc.qmd")
+        env = dict(os.environ, QUARTO_SHARE_PATH=str(ROOT),
+                   QUARTO_FILTER_PARAMS=base64.b64encode(json.dumps(blob).encode()).decode())
+        (Path(tmp) / "dependencies").touch()
+        env["QUARTO_FILTER_DEPENDENCY_FILE"] = str(Path(tmp) / "dependencies")
+        env.pop("QUARTO_HOST_DUMP", None)
+        r = subprocess.run([a.pandoc, "--data-dir", str(ROOT / "pandoc/datadir"),
+                            "-f", str(ROOT / "filters/qmd-reader.lua"), "-t", "native",
+                            "-L", str(ROOT / "filters/main.lua")],
+                           input="x\n", capture_output=True, text=True, env=env)
+    if r.returncode or r.stderr:
+        print(f"FAIL the loader is not silent (exit {r.returncode}):\n{r.stderr}")
+        sys.exit(1)
+    print("loader: silent")
+
+
+if __name__ == "__main__":
+    main()

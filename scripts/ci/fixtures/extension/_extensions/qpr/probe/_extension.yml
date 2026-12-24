@@ -1,0 +1,21 @@
+title: Entry-point probe
+author: quarto-pandoc-resources
+version: 1.0.0
+contributes:
+  filters:
+    - at: pre-ast
+      path: probe.lua
+    - at: pre-quarto
+      path: probe.lua
+    - at: post-quarto
+      path: probe.lua
+    - at: pre-render
+      path: probe.lua
+    - at: post-render
+      path: probe.lua
+    - at: pre-finalize
+      path: probe.lua
+    - at: post-finalize
+      path: probe.lua
+  shortcodes:
+    - hello.lua

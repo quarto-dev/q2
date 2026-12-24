@@ -1,0 +1,64 @@
+name: import-dry-run
+
+# GitHub disables schedules after 60 days without repository activity.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.dry-run.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      # Uploaded before anything fetched from quarto-cli is in the workspace.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: rolling-issue, path: scripts/rolling-issue }
+      - name: Install pandoc
+        run: |
+          scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+          dirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"
+      - name: Dry run against quarto-cli's main
+        id: dry-run
+        run: |
+          code=0
+          python3 -I scripts/import-from-q1 --dry-run --to main --keep-worktree "$RUNNER_TEMP/dry" > report.txt || code=$?
+          # The default list and the param() reads at the import target.
+          if [ "$code" = 0 ] && [ -d "$RUNNER_TEMP/dry" ]; then
+            to=$(git -C .cache/q1 rev-parse main)
+            { echo; echo "== params blobs against the Lua at $to =="; } >> report.txt
+            python3 -I scripts/check-param-keys --root "$RUNNER_TEMP/dry" --blobs scripts/ci \
+              --allowlist scripts/ci/q1-params-allowlist.txt >> report.txt || code=4
+            { echo; echo "== default list identity at $to =="; } >> report.txt
+            if python3 -I scripts/check-identity --q1-ref "$to" --repo "$RUNNER_TEMP/dry" >> report.txt; then :
+            elif [ -f "$RUNNER_TEMP/dry/filters/modules/filter_loader.lua" ]; then code=1
+            else echo "expected-red until the loader lands" >> report.txt; fi
+          fi
+          cat report.txt
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          test "$code" != 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: report, path: report.txt }
+
+  issue:
+    needs: dry-run
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: rolling-issue }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: report }
+      - name: File or update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODE: ${{ needs.dry-run.outputs.code }}
+        run: python3 -I rolling-issue --code "$CODE" --report report.txt

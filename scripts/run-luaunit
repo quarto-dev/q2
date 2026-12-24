@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Run tests/unit-lua with `pandoc lua`, as quarto-cli's smoke tests do.
+
+Three files are scripts. quarto-version-repr.test.lua is a filter run with the
+repository's data directory, once per version case of quarto-cli's test.
+"""
+
+import argparse
+import base64
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ["path", "mediabag", "typst-css", "filter-loader",
+           "host-profile", "lazy-shortcodes", "crossref-numbering", "crossref-format",
+           "typst-brand-yaml"]
+VERSIONS = [("1.9.13", "1.9.13"), ("1.2.3.4", "1.2.3.4"),
+            ("1.9.13+test.20260910", "1.9.13"), ("unknown", "0")]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--pandoc", default="pandoc")
+    parser.add_argument("--only", action="append", choices=SCRIPTS,
+                        help="run only these test scripts")
+    args = parser.parse_args()
+    env = dict(os.environ, QUARTO_SHARE_PATH=str(ROOT),
+               LUA_PATH="tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;")
+    runs = [(f"{n}.test.lua", ["lua", f"tests/unit-lua/{n}.test.lua"], env, None)
+            for n in args.only or SCRIPTS]
+    for version, expected in [] if args.only else VERSIONS:
+        params = json.dumps({"quarto-version": version, "expected-version": expected})
+        runs.append((
+            f"quarto-version-repr.test.lua {version}",
+            ["--data-dir", "pandoc/datadir", "-f", "markdown", "-t", "plain",
+             "--lua-filter", "tests/unit-lua/quarto-version-repr.test.lua"],
+            dict(env, QUARTO_FILTER_PARAMS=base64.b64encode(params.encode()).decode()), "test\n"))
+    failed = []
+    for name, command, run_env, stdin in runs:
+        print(f"== {name}", flush=True)
+        if subprocess.run([args.pandoc, *command], cwd=ROOT, env=run_env, input=stdin,
+                          text=True).returncode:
+            failed.append(name)
+    if failed:
+        sys.exit(f"failed: {', '.join(failed)}")
+
+
+if __name__ == "__main__":
+    main()

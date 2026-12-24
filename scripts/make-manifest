@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Print a release's manifest.json (schema 1) from the splits of its commit."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+from qpr import git  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--release", required=True)
+    parser.add_argument("--splits", type=Path, required=True,
+                        help="the directory split-trees or publish-splits wrote")
+    args = parser.parse_args()
+    commit = git(args.repo, "rev-parse", f"refs/tags/{args.release}^{{commit}}")
+    trees = {}
+    for tree in qpr.TREES:
+        split = git(args.splits, "rev-parse", f"refs/heads/split/{tree}")
+        tree_id = git(args.repo, "rev-parse", f"{commit}:{tree}")
+        if git(args.splits, "rev-parse", f"{split}^{{tree}}") != tree_id:
+            sys.exit(f"split/{tree} is not the split of {args.release}")
+        trees[tree] = {"split": split, "tree": tree_id}
+    json.dump({"schema": 1, "release": args.release, "commit": commit,
+               "root_tree": git(args.repo, "rev-parse", f"{commit}^{{tree}}"),
+               "trees": trees}, sys.stdout, indent=2)
+    print()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,12 @@
+# <fixture-path><TAB><output-file-or-glob><TAB><reason>; a row is added only for a declared change
+scripts/ci/fixtures/row11-margin-citation.qmd	*.typ	declared change: margin citations under citeproc, Typst: \( becomes ( in .typ text; PDF unchanged
+scripts/ci/fixtures/row18-callout-lang.qmd	*.tex	declared fix, quarto-cli#15557
+scripts/ci/fixtures/row19-table-foot-bodyhead.qmd	row19-table-foot-bodyhead.*	declared fix, quarto-cli#15560
+scripts/ci/fixtures/row16-margin-table.qmd	*.tex	declared fix, quarto-cli#15561
+tests/docs/callouts.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+tests/docs/crossrefs/all-docx.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+scripts/ci/fixtures/mixed.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+scripts/ci/fixtures/row17-implicit-figure-alt.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+scripts/ci/fixtures/extension	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+scripts/ci/fixtures/book	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+scripts/ci/fixtures/shortcodes-fold.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property

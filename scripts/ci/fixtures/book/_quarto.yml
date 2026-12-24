@@ -1,0 +1,7 @@
+project:
+  type: book
+book:
+  title: Raw image book
+  chapters:
+    - index.qmd
+    - chapters/one.qmd

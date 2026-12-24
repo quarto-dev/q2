@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""The stale-blob guard.
+
+    scripts/check-param-keys [--root DIR] [--blobs DIR] [--allowlist FILE]
+
+Fails when a `param("...")` key that the Lua of the six trees reads
+(scripts/scan-param-keys) has no value in the decoded Quarto 1 params blob of
+a format (scripts/ci/q1-params-<format>.b64) and is not in the allowlist. The
+identity job's two sides read the same blob, so without this a stale blob
+leaves the lists in agreement and a gated entry passes silently. A key is
+compared by its top-level name (`param(name)` reads one top-level key,
+pandoc/datadir/init.lua). A key present in a blob and read nowhere is allowed.
+A glob key (`crossref-*-title`) is present when any blob key matches it.
+
+The allowlist, scripts/ci/q1-params-allowlist.txt, has one row per line:
+
+    <key or glob> TAB <format[,format]... or *> TAB <reason>
+
+A key read only by the Lua of a format whose one-line document cannot carry it
+is the legitimate case. Each row needs its reason.
+"""
+
+import argparse
+import base64
+import fnmatch
+import importlib.machinery
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FORMATS = ["typst", "html", "docx", "latex"]
+
+
+def load_scan():
+    loader = importlib.machinery.SourceFileLoader("scan_param_keys", str(HERE / "scan-param-keys"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def read_allowlist(path):
+    rows = []
+    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or not all(f.strip() for f in fields):
+            sys.exit(f"{path}:{n}: want `key<TAB>formats<TAB>reason`, got {line!r}")
+        rows.append((fields[0].strip(), [f.strip() for f in fields[1].split(",")], fields[2].strip()))
+    return rows
+
+
+def blob_keys(path):
+    return set(json.loads(base64.b64decode(Path(path).read_text())))
+
+
+def present(key, have):
+    if "*" in key:
+        return any(fnmatch.fnmatchcase(h, key) for h in have)
+    return key in have
+
+
+def check(root, blobs, allowlist):
+    keys, unresolved = load_scan().scan(root)
+    rows = read_allowlist(allowlist)
+    failures = []
+    for fmt in FORMATS:
+        have = blob_keys(Path(blobs) / f"q1-params-{fmt}.b64")
+        for key in sorted(keys):
+            if present(key, have):
+                continue
+            if any(k == key and ("*" in fs or fmt in fs) for k, fs, _ in rows):
+                continue
+            failures.append(
+                f"FAIL {fmt}: the Lua reads param(\"{key}\") ({keys[key][0]}) but the blob has no value for it; "
+                f"recapture with `scripts/capture-q1-params {fmt} --q1-root <q1 checkout>`, "
+                f"or allowlist it in scripts/ci/q1-params-allowlist.txt with a reason")
+    for expr, sites in sorted(unresolved.items()):
+        failures.append(f"FAIL scan: cannot resolve param({expr}) at {sites[0]}; teach scripts/scan-param-keys")
+    return failures, keys
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--root", type=Path, default=ROOT)
+    p.add_argument("--blobs", type=Path, default=None)
+    p.add_argument("--allowlist", type=Path, default=None)
+    a = p.parse_args()
+    blobs = a.blobs or a.root / "scripts/ci"
+    allowlist = a.allowlist or a.root / "scripts/ci/q1-params-allowlist.txt"
+    failures, keys = check(a.root, blobs, allowlist)
+    print("\n".join(failures) or f"param keys: ok ({len(keys)} keys read)")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

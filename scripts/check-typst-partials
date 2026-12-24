@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Every partial the Typst templates call is one quarto-cli passes, or declared.
+
+quarto-cli's list is read from format-typst.ts at the pinned commit. A partial
+this repository adds goes in scripts/ci/q1-declared-partials.txt, because
+quarto-cli needs a matching change.
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+from qpr import git  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--q1", type=Path, help="default: .cache/q1")
+    args = parser.parse_args()
+    pin = qpr.pins_commit((args.repo / "PINS.toml").read_text())
+    source = git(args.q1 or args.repo / ".cache" / "q1", "show",
+                 f"{pin}:src/format/typst/format-typst.ts")
+    listed = re.search(r"partials:\s*\[(.*?)\]", source, re.S)
+    if not listed:
+        sys.exit("no `partials: [` array in format-typst.ts")
+    known = set(re.findall(r'"([^"]+\.typ)"', listed[1]))
+    declared = (args.repo / "scripts/ci/q1-declared-partials.txt").read_text()
+    known |= {line.strip() for line in declared.splitlines()
+              if line.strip() and not line.startswith("#")}
+    failures = []
+    for template in sorted((args.repo / "formats/typst/pandoc/quarto").rglob("*.typ")):
+        for name in re.findall(r"\$([\w-]+\.typ)\(\)\$", template.read_text()):
+            if name not in known:
+                failures.append(f"FAIL {template.name} calls {name}, which quarto-cli does not pass")
+    print("\n".join(failures) or "typst partials: ok")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

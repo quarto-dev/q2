@@ -1,0 +1,12 @@
+# Check out every text file with LF endings on every platform: the trees are
+# compared byte for byte, and the CI shell scripts must run.
+* text=auto eol=lf
+
+# The mirrored trees (quarto-cli's `src/** text eol=lf`, at this repo's paths).
+filters/** text eol=lf
+pandoc/** text eol=lf
+formats/** text eol=lf
+tests/** text eol=lf
+
+*.b64 text eol=lf
+scripts/ci/emails.txt text eol=lf

@@ -1,0 +1,13 @@
+---
+title: "Row 18: numbered simple callout, non-English"
+lang: de
+crossref:
+  custom: []
+---
+
+::: {#nte-a .callout-note appearance="simple"}
+## Titel
+Inhalt.
+:::
+
+Siehe @nte-a.

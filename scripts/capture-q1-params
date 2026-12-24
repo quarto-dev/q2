@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Capture the Quarto 1 filter params blob for one format.
+
+    scripts/capture-q1-params <format> --q1-root <configured quarto-cli checkout> [--out FILE]
+
+`--q1-root` is a quarto-cli checkout that has been configured once (its
+`package/dist/bin` holds the Deno tools and cache; `./configure.sh` creates
+them, run it with a scratch `HOME` because it repoints `~/bin/quarto`). The
+script never runs `configure.sh` itself. It
+
+ 1. builds a fake root from a full `git archive` of the pin (`--pin`, default
+    the quarto-cli commit of PINS.toml): the dev wrapper is copied, the tools
+    and Deno cache are symlinked, and `package/dist/config/{deno-version,dev-config}`
+    are written, so Quarto 1 never tries to reconfigure;
+ 2. renders a one-line document with QUARTO_PANDOC set to
+    `scripts/pandoc-capture.sh` and reads QUARTO_FILTER_PARAMS from the
+    captured env;
+ 3. scrubs every path (the blob lands in a public repo);
+ 4. verifies the blob: (a) the identity dump of Quarto 1's own `main.lua` with
+    the scrubbed blob lists the same entries as with the raw blob and as the
+    head list, (b) the decoded JSON holds no `$HOME`, `/Users/`, `/private/`,
+    `/tmp/`, `/var/folders` or `/home/`, (c) scrubbed and raw dumps are equal.
+
+The one-line document sets a title and an author, so the format's front-matter
+dependent keys are present.
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FORMATS = ["typst", "html", "docx", "latex"]
+DOC = "---\ntitle: Capture\nauthor: Author\n---\n\nHello.\n"
+FORBIDDEN = ["/Users/", "/private/", "/tmp/", "/var/folders", "/home/"]
+ABS = re.compile(r"^(/(Users|private|var|tmp|home|opt)/|[A-Za-z]:\\)")
+
+
+def run(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        sys.exit(f"{' '.join(map(str, cmd))} failed ({r.returncode}):\n{r.stderr}")
+    return r.stdout
+
+
+def md5(p):
+    return hashlib.md5(Path(p).read_bytes()).hexdigest()
+
+
+def build_fake_root(q1_root, pin, dest):
+    dist = Path(q1_root) / "package/dist"
+    if not (dist / "bin/tools").exists():
+        sys.exit(f"{q1_root} is not configured: no package/dist/bin/tools (run configure.sh with a scratch HOME)")
+    arc = subprocess.run(["git", "-C", str(q1_root), "archive", pin], capture_output=True)
+    if arc.returncode:
+        sys.exit(f"git archive {pin} failed: {arc.stderr.decode()}")
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=arc.stdout, check=True)
+    bin_dir = dest / "package/dist/bin"
+    bin_dir.mkdir(parents=True)
+    shutil.copy2(dist / "bin/quarto", bin_dir / "quarto")
+    for name in ("tools", "deno_cache"):
+        os.symlink((dist / "bin" / name).resolve(), bin_dir / name)
+    cfg = dest / "package/dist/config"
+    cfg.mkdir()
+    (cfg / "deno-version").write_text((dist / "config/deno-version").read_text())
+    dev = json.loads((dist / "config/dev-config").read_text())
+    dev["script"] = md5(bin_dir / "quarto")
+    dev["importMap"] = md5(dest / "src/import_map.json")
+    (cfg / "dev-config").write_text(json.dumps(dev, indent=2))
+
+
+def capture(fake, fmt, scratch, pandoc):
+    docs = scratch / "docs"
+    docs.mkdir(exist_ok=True)
+    doc = docs / "capture.qmd"
+    doc.write_text(DOC)
+    cap = scratch / f"cap-{fmt}"
+    cap.mkdir()
+    env = dict(os.environ,
+               PANDOC_CAPTURE_DIR=str(cap), PANDOC_CAPTURE_REAL=pandoc,
+               QUARTO_PANDOC=str(HERE / "pandoc-capture.sh"),
+               QUARTO_NO_TYPECHECK="1", SOURCE_DATE_EPOCH="1",
+               QUARTO_ROOT=str(fake))
+    run([str(fake / "package/dist/bin/quarto"), "render", str(doc), "--to", fmt],
+        env=env, cwd=scratch)
+    for run_dir in sorted(cap.glob("run-*")):
+        for line in (run_dir / "env.txt").read_text().splitlines():
+            if line.startswith("QUARTO_FILTER_PARAMS="):
+                return line.split("=", 1)[1]
+    sys.exit(f"no run of the {fmt} render carried QUARTO_FILTER_PARAMS")
+
+
+def scrub(value, prefixes):
+    if isinstance(value, dict):
+        return {k: scrub(v, prefixes) for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub(v, prefixes) for v in value]
+    if isinstance(value, str):
+        for prefix, repl in prefixes:
+            value = value.replace(prefix, repl)
+        if ABS.match(value):
+            # a temp or machine path: keep only the final component
+            value = "/scrubbed/" + re.split(r"[\\/]", value.rstrip("/\\"))[-1]
+        return value
+    return value
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument("format", choices=FORMATS)
+    ap.add_argument("--q1-root", required=True)
+    ap.add_argument("--pin", help="quarto-cli commit (default: PINS.toml)")
+    ap.add_argument("--out", help=f"default scripts/ci/q1-params-<format>.b64")
+    ap.add_argument("--pandoc", default=os.environ.get("QPR_PANDOC", "pandoc"))
+    a = ap.parse_args()
+
+    pin = a.pin or tomllib.loads((ROOT / "PINS.toml").read_text())["quarto-cli"]["commit"]
+    out = Path(a.out) if a.out else HERE / "ci" / f"q1-params-{a.format}.b64"
+    q1_root = Path(a.q1_root).resolve()
+    dump = HERE / "q1-dump-default-list"
+    pandoc = shutil.which(a.pandoc) or a.pandoc
+
+    with tempfile.TemporaryDirectory(prefix="capture-q1-") as t:
+        t = Path(t)
+        fake = t / "root"
+        fake.mkdir()
+        build_fake_root(q1_root, pin, fake)
+        raw_b64 = capture(fake, a.format, t, pandoc)
+        raw = json.loads(base64.b64decode(raw_b64))
+        prefixes = [(str(fake.resolve()), "/scrubbed/q1"), (str(fake), "/scrubbed/q1"), (str(q1_root), "/scrubbed/q1"),
+                    (str(Path.home()), "/scrubbed/user")]
+        scrubbed = scrub(raw, prefixes)
+        text = json.dumps(scrubbed, separators=(",", ":"), ensure_ascii=False)
+
+        # (b) no machine path in the decoded JSON
+        bad = [f for f in FORBIDDEN + [str(Path.home())] if f in text]
+        if bad:
+            sys.exit(f"scrubbed blob still contains {bad}")
+        scrubbed_b64 = base64.b64encode(text.encode()).decode()
+        (t / "raw.b64").write_text(raw_b64)
+        (t / "scrubbed.b64").write_text(scrubbed_b64)
+
+        # (a) and (c): identity dumps of Quarto 1's own main.lua
+        d = {}
+        for tag in ("raw", "scrubbed"):
+            run([sys.executable, str(dump), "--q1-root", str(fake), "--blob", str(t / f"{tag}.b64"),
+                 "--out", str(t / f"{tag}.json"), "--pandoc", pandoc])
+            d[tag] = json.loads((t / f"{tag}.json").read_text())
+        if d["raw"] != d["scrubbed"]:
+            sys.exit("the scrubbed blob produces a different dump than the raw one")
+        n = len(d["raw"]["list"])
+        if n == 0:
+            sys.exit("the dump is empty")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(scrubbed_b64 + "\n")
+        print(f"{a.format}: {n} entries, {len(raw)} keys, wrote {out} (pin {pin[:9]})")
+
+
+if __name__ == "__main__":
+    main()
