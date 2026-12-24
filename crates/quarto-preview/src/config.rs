@@ -561,9 +561,10 @@ pub fn resolve_project_resource_files(
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SingleFileDeps {
     /// Text dependencies (project-root-relative), synced as **text** without
-    /// surfacing in the render list: included `.qmd` files, plus declared
-    /// `render-components:` `.tsx` overrides (GH #402 / bd-ue80chl0). The
-    /// field name predates the `.tsx` addition; both ride the same
+    /// surfacing in the render list: included `.qmd` files, declared
+    /// `render-components:` `.tsx` overrides (GH #402 / bd-ue80chl0), and
+    /// custom `theme:` files with their partials (bd-3zm8g9ep). The field
+    /// name predates the last two; all ride the same
     /// `single_file_text_deps` channel into discovery's `text_dep_files`.
     pub qmd_files: Vec<std::path::PathBuf>,
     /// Referenced image assets (project-root-relative). Synced as **binary**.
@@ -589,6 +590,8 @@ pub struct SingleFileDeps {
 /// - **Images** come from `collect_referenced_asset_urls` over the *expanded*
 ///   AST, resolved relative to the **deck dir** (the same anchor
 ///   `ResourceCollectorTransform` uses — render parity for free).
+/// - **Theme files** come from [`theme_files_read`]: the files the renderer's
+///   own theme stages read.
 ///
 /// `single_file_rel` is the deck path relative to `project_root` (its parent
 /// directory in single-file mode). On any parse / IO error this returns an
@@ -798,12 +801,103 @@ pub fn resolve_single_file_deps(
         }
     }
 
+    // Custom `theme:` files and the partials they import. Last, because it
+    // consumes the document.
+    for path in theme_files_read(doc, &ctx) {
+        let Ok(canon) = quarto_system_runtime::canonicalize(&path) else {
+            continue;
+        };
+        if let Some(rel) = to_in_tree_rel(canon)
+            && seen_qmd.insert(rel.clone())
+        {
+            qmd_files.push(rel);
+        }
+    }
+
     qmd_files.sort();
     binary_files.sort();
     SingleFileDeps {
         qmd_files,
         binary_files,
     }
+}
+
+/// The style files the renderer reads for `doc`'s custom theme (bd-3zm8g9ep).
+///
+/// Runs the renderer's own metadata merge and theme compile, and records what
+/// they read. That covers `@import`ed partials, light/dark pairs and reveal
+/// decks without a second import resolver. A failing compile still counts:
+/// the files read up to the failure are the ones the author is about to fix.
+///
+/// Returns nothing, and compiles nothing, when no `theme:` entry is a file.
+fn theme_files_read(
+    doc: quarto_core::stage::DocumentAst,
+    ctx: &quarto_core::stage::StageContext,
+) -> Vec<std::path::PathBuf> {
+    use std::sync::Arc;
+
+    use quarto_core::Format;
+    use quarto_core::format::format_key_from_config_value;
+    use quarto_core::stage::{
+        CompileThemeCssStage, MetadataMergeStage, PipelineData, PipelineStage, StageContext,
+    };
+
+    // `theme:` is read for the format the preview shows: the document's own
+    // when it is an HTML one (reveal decks resolve themes differently).
+    let format = doc
+        .ast
+        .meta
+        .get("format")
+        .and_then(format_key_from_config_value)
+        .and_then(|key| Format::from_format_string(&key).ok())
+        .filter(Format::is_html)
+        .unwrap_or_else(Format::html);
+
+    let recorder = Arc::new(crate::read_recorder::ReadRecorder::new(ctx.runtime.clone()));
+    let Ok(mut ctx) = StageContext::new(
+        recorder.clone(),
+        format,
+        ctx.project.clone(),
+        ctx.document.clone(),
+    ) else {
+        return Vec::new();
+    };
+    let merged =
+        pollster::block_on(MetadataMergeStage::new().run(PipelineData::DocumentAst(doc), &mut ctx));
+    let Ok(PipelineData::DocumentAst(doc)) = merged else {
+        return Vec::new();
+    };
+    if !doc.ast.meta.get("theme").is_some_and(names_a_style_file) {
+        return Vec::new();
+    }
+    let _ = pollster::block_on(
+        CompileThemeCssStage::new().run(PipelineData::DocumentAst(doc), &mut ctx),
+    );
+    recorder
+        .reads()
+        .into_iter()
+        .filter(|path| is_style_file(path))
+        .collect()
+}
+
+/// Whether a `theme:` value (a name, a list, or a light/dark map of either)
+/// names a file rather than only built-in themes.
+fn names_a_style_file(theme: &quarto_pandoc_types::ConfigValue) -> bool {
+    if let Some(items) = theme.as_array() {
+        items.iter().any(names_a_style_file)
+    } else if let Some(entries) = theme.as_map_entries() {
+        entries.iter().any(|e| names_a_style_file(&e.value))
+    } else {
+        theme
+            .as_plain_text()
+            .is_some_and(|text| is_style_file(std::path::Path::new(&text)))
+    }
+}
+
+fn is_style_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["scss", "sass", "css"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[cfg(test)]
@@ -1020,6 +1114,120 @@ mod tests {
             "missing/escaping/non-tsx entries must all be dropped; got {:?}",
             deps.qmd_files,
         );
+    }
+
+    /// Write `files` into a fresh deck dir and resolve `main.qmd`'s closure.
+    fn deps_of(files: &[(&str, &str)]) -> SingleFileDeps {
+        let temp = TempDir::new().unwrap();
+        for (rel, text) in files {
+            let path = temp.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        resolve_single_file_deps(temp.path(), std::path::Path::new("main.qmd"), native_arc())
+    }
+
+    fn paths(rels: &[&str]) -> Vec<std::path::PathBuf> {
+        rels.iter().map(std::path::PathBuf::from).collect()
+    }
+
+    /// A custom `theme:` file and everything it imports, transitively, are
+    /// text deps (bd-3zm8g9ep). Without them the preview fails with Q-14-4.
+    /// Files the theme does not import stay out.
+    #[test]
+    fn single_file_deps_theme_and_nested_partials() {
+        let deps = deps_of(&[
+            (
+                "main.qmd",
+                "---\ntitle: T\nformat:\n  html:\n    theme: [cosmo, theme.scss]\n---\n\nHi\n",
+            ),
+            (
+                "theme.scss",
+                "/*-- scss:defaults --*/\n@import \"parts/colors\";\n$body-bg: $bg;\n",
+            ),
+            ("parts/_colors.scss", "@import \"base\";\n$bg: $base-bg;\n"),
+            ("parts/_base.scss", "$base-bg: #ff0102;\n"),
+            ("unrelated.scss", "$x: 1;\n"),
+        ]);
+        assert_eq!(
+            deps.qmd_files,
+            paths(&["parts/_base.scss", "parts/_colors.scss", "theme.scss"])
+        );
+        assert!(deps.binary_files.is_empty());
+    }
+
+    /// Both halves of a light/dark theme are deps.
+    #[test]
+    fn single_file_deps_light_dark_theme() {
+        let deps = deps_of(&[
+            (
+                "main.qmd",
+                "---\nformat:\n  html:\n    theme:\n      light: light.scss\n      dark: [darkly, dark.scss]\n---\n\nHi\n",
+            ),
+            (
+                "light.scss",
+                "/*-- scss:defaults --*/\n$body-bg: #fefefe;\n",
+            ),
+            ("dark.scss", "/*-- scss:defaults --*/\n$body-bg: #010101;\n"),
+        ]);
+        assert_eq!(deps.qmd_files, paths(&["dark.scss", "light.scss"]));
+    }
+
+    /// A reveal deck's theme goes through its own resolver, which rejects
+    /// Bootstrap names and accepts reveal ones.
+    #[test]
+    fn single_file_deps_revealjs_theme() {
+        let deps = deps_of(&[
+            (
+                "main.qmd",
+                "---\nformat:\n  revealjs:\n    theme: [dracula, deck.scss]\n---\n\n## Hi\n",
+            ),
+            (
+                "deck.scss",
+                "/*-- scss:defaults --*/\n@import \"colors\";\n$body-bg: $bg;\n",
+            ),
+            ("_colors.scss", "$bg: #ff0102;\n"),
+        ]);
+        assert_eq!(deps.qmd_files, paths(&["_colors.scss", "deck.scss"]));
+    }
+
+    /// A theme that does not compile still yields the files that were read:
+    /// they are what the author is about to fix, so they must be watched.
+    #[test]
+    fn single_file_deps_survive_a_broken_theme() {
+        let main = (
+            "main.qmd",
+            "---\nformat:\n  html:\n    theme: theme.scss\n---\n\nHi\n",
+        );
+        let deps = deps_of(&[
+            main,
+            (
+                "theme.scss",
+                "/*-- scss:defaults --*/\n@import \"colors\";\n@import \"gone\";\n",
+            ),
+            ("_colors.scss", "$bg: #ff0102;\n"),
+        ]);
+        assert_eq!(deps.qmd_files, paths(&["_colors.scss", "theme.scss"]));
+
+        let deps = deps_of(&[main, ("theme.scss", "/*-- scss:defaults --*/\n$a: (;\n")]);
+        assert_eq!(deps.qmd_files, paths(&["theme.scss"]));
+    }
+
+    /// Theme files outside the deck dir are not synced, like every other dep.
+    #[test]
+    fn single_file_deps_theme_guard_drops_escapes() {
+        let temp = TempDir::new().unwrap();
+        let deck_dir = temp.path().join("deck");
+        std::fs::create_dir(&deck_dir).unwrap();
+        std::fs::write(temp.path().join("shared.scss"), "/*-- scss:defaults --*/\n").unwrap();
+        std::fs::write(
+            deck_dir.join("main.qmd"),
+            "---\nformat:\n  html:\n    theme: ../shared.scss\n---\n\nHi\n",
+        )
+        .unwrap();
+        let deps =
+            resolve_single_file_deps(&deck_dir, std::path::Path::new("main.qmd"), native_arc());
+        assert_eq!(deps, SingleFileDeps::default());
     }
 
     /// A document whose include cannot be resolved still yields its other
