@@ -9,6 +9,7 @@ color:
     gray: "#676767"        # 5.7:1 on white (WCAG AA for text)
     paper: "#ffffff"
     mist: "#f5f3f0"
+    haze: "#faf9f7"        # between paper and mist: code blocks
     line: "#dedad5"
     clay: "#d7804f"        # the accent. 2.96:1 on white: decoration only
     clay-deep: "#ac5927"   # same hue, darkened to WCAG AA (4.5:1) on paper and mist: text
@@ -49,7 +50,7 @@ typography:
     color: ink
     background-color: mist
   monospace-block:
-    background-color: mist
+    background-color: haze
     line-height: 1.55
   link:
     color: clay-deep

@@ -47,6 +47,15 @@ $callout-panels: (
 ) !default;
 $callout-link-color: #a4511d !default;
 
+// Syntax highlighting. Each color is at least 5:1 on the code block
+// background. Everything not listed here is the text color.
+$code-comment: #706b64 !default;
+$code-string: #4b7554 !default;
+$code-keyword: #a85522 !default;
+$code-function: #447094 !default;
+$code-constant: #905a84 !default;
+$code-type: #816825 !default;
+
 /*-- scss:rules --*/
 
 // Serif for reading, sans for everything around it.
@@ -162,6 +171,71 @@ caption {
 div.sourceCode,
 pre {
   border-radius: 6px;
+}
+
+// The filename is part of the block: same background, with a line below
+.code-with-filename {
+  .code-with-filename-file {
+    padding: 0.4rem 0.63rem;
+    border: 0;
+    border-bottom: 1px solid $brand-line;
+    border-radius: 6px 6px 0 0;
+    background-color: $brand-haze;
+    pre {
+      background: none;
+      color: $brand-gray;
+      font-size: 0.75rem;
+    }
+  }
+  div.sourceCode,
+  div.sourceCode pre {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}
+
+// Syntax highlighting, in the same hues as the callouts
+code.sourceCode [class*="hl-"] {
+  color: $brand-ink;
+}
+code.sourceCode {
+  [class*="hl-keyword"] {
+    color: $code-keyword;
+    font-weight: 400;
+  }
+  [class*="hl-string"],
+  .hl-character,
+  .hl-markup-raw {
+    color: $code-string;
+  }
+  [class*="hl-number"],
+  [class*="hl-constant"],
+  .hl-boolean,
+  .hl-escape,
+  .hl-string-escape {
+    color: $code-constant;
+  }
+  [class*="hl-comment"] {
+    color: $code-comment;
+  }
+  [class*="hl-function"],
+  [class*="hl-constructor"],
+  [class*="hl-property"],
+  .hl-attribute,
+  .hl-label,
+  .hl-tag,
+  .hl-markup-heading,
+  [class*="hl-markup-link"] {
+    color: $code-function;
+  }
+  [class*="hl-type"],
+  .hl-namespace,
+  .hl-module {
+    color: $code-type;
+  }
+  .hl-error {
+    color: $callout-color-important;
+  }
 }
 
 blockquote {

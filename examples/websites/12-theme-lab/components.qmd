@@ -77,6 +77,22 @@ website:
   navbar: true
 ```
 
+```python
+import numpy as np
+
+class Encoder:
+    """Turn a list of tokens into vectors."""
+
+    def __init__(self, size: int = 128, scale: float = 0.5):
+        self.size = size  # the embedding width
+        self.scale = scale
+
+    def encode(self, tokens):
+        if not tokens:
+            return None
+        return np.ones((len(tokens), self.size)) * self.scale
+```
+
 ```r
 penguins |>
   filter(!is.na(bill_length_mm)) |>
