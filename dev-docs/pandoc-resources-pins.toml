@@ -4,8 +4,8 @@
 # is edited by hand. Checked by `cargo xtask lint` and the quarto-core tests.
 
 [subtree]
-commit = "7815b4dcbab7b22e3b30bd2c63ca456390162304"
-sha256 = "70906c5bf27a53260a363f9621d8f1875031ef32b469fff4dda20b6affaebf48"
+commit = "a79d5c55c1a694dbd7258175902c858076636911"
+sha256 = "116a2ba123b065f517792525e45bfee0eac4904b9b7bbf5d8079b3073fda8623"
 
 [pandoc]
 # Must equal PANDOC_PIN in crates/quarto-core/src/pandoc_filters/mod.rs.
