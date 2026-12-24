@@ -77,6 +77,16 @@ function serve(target) {
   return { child, url };
 }
 
+// The URL is printed before the server accepts connections.
+async function open(page, url) {
+  for (let tries = 50; ; tries--) {
+    try { return await page.goto(url); } catch (e) {
+      if (!tries || !/ERR_CONNECTION_REFUSED/.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
+
 async function backgrounds(page) {
   const seen = [];
   for (const frame of page.frames()) {
@@ -118,7 +128,7 @@ async function run(browser, name, c) {
     const page = await (await browser.newContext()).newPage();
     const errors = [];
     page.on('console', (m) => { if (/Q-14-\d|Pass 2 failed/.test(m.text())) errors.push(m.text().slice(0, 300)); });
-    await page.goto(await server.url);
+    await open(page, await server.url);
     const first = await waitFor(page, rgb(RED), 25_000);
     lines.push(`  preview theme: ${first.ok ? `ok (${first.ms} ms)` : `FAILED, saw ${JSON.stringify(first.last)}`}`);
     if (first.ok && c.edit) {

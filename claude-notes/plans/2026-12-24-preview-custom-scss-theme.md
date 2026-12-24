@@ -2,7 +2,7 @@
 title: 'q2 preview: project-level custom SCSS theme fails with Q-14-4 (bd-cmefgkq8)'
 date: 2026-12-24
 description: 'Project SCSS themes already work in q2 preview since PR #1159; two neighbouring gaps are filed separately.'
-status: draft  # Investigation — close recommended, pending the user's agreement
+status: done  # fixed by PR #1159; strand closed 2026-12-24
 braid:
   strand: bd-cmefgkq8
 ---
@@ -11,7 +11,7 @@ braid:
 
 ## Triage verdict
 
-**Already fixed; recommend close.** PR #1159 (commit `997ad463a`, merged
+**Already fixed; closed 2026-12-24.** PR #1159 (commit `997ad463a`, merged
 2026-11-12) fixed the bug without referencing this strand.
 
 ## Issue context
@@ -63,17 +63,12 @@ every case.
   theme files or their partials.
 - **bd-ni13fxtq** (P3): `.sass` is missing from both extension lists.
 
-## Proposed phases (draft)
+## Decision
 
-None for this strand.
+The user agreed to close this strand and to start on bd-3zm8g9ep
+(`2026-12-24-single-file-preview-scss-theme.md`).
 
-## Open design questions for the user
+## Test coverage
 
-1. **Close.** OK to close bd-cmefgkq8 as fixed by PR #1159?
-2. **Next.** Should bd-3zm8g9ep be picked up now? It gives the same error as this
-   strand, for a standalone document.
-
-## Risks / tradeoffs (draft)
-
-Only the Rust unit tests guard the fix. A break further along, in the SPA or
-the WASM render, would not fail them.
+Only Rust unit tests guarded the fix. The bd-3zm8g9ep work adds a browser spec
+for project mode too (`q2-preview-spa/e2e/custom-scss-theme.spec.ts`).

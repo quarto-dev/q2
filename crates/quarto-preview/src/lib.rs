@@ -35,6 +35,7 @@ pub mod import_route;
 pub mod join_frontend;
 pub mod pdf_preview;
 pub mod re_execute;
+pub mod read_recorder;
 pub mod record_lookup;
 pub mod render_download;
 pub mod render_flags;
@@ -722,7 +723,8 @@ fn shutdown_message(share: bool) -> &'static str {
 fn build_hub_config(config: &PreviewConfig) -> HubConfig {
     // bd-9cyza5vy: in single-file mode (no `_quarto.yml`), the deck's
     // transitive dependencies aren't found by a dir walk. Resolve the full
-    // closure once — included `.qmd` (text) + referenced images (binary) — by
+    // closure once — included `.qmd` and theme files (text) + referenced
+    // images (binary) — by
     // running the renderer's own include-expansion natively (quarto-preview has
     // the qmd parser + quarto-core). Supersedes the old direct-image-only
     // `resolve_single_file_assets`.
