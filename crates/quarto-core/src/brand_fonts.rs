@@ -5,7 +5,8 @@
  * Publish `source: file` brand fonts beside the theme CSS.
  */
 
-//! Publish `source: file` brand fonts as project-scope artifacts
+//! Publish `source: file` brand fonts, and the fonts that ship with
+//! Quarto's own themes ([`publish_theme_fonts`]), as project-scope artifacts
 //! beside the theme CSS that references them (bd-ve916wr8).
 //!
 //! The SCSS side emits `src: url('fonts/<name>')` for every local font
@@ -37,6 +38,7 @@ use std::path::{Path, PathBuf};
 
 use quarto_brand::{BrandFont, ResolvedBrand, published_font_name};
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
+use quarto_sass::ThemeSpec;
 use quarto_source_map::SourceContext;
 use quarto_system_runtime::{PathKind, SystemRuntime};
 
@@ -148,38 +150,75 @@ pub fn publish_brand_fonts(
                 };
 
                 let source_label = display_relative(&source, project_dir);
-                let artifact_path = font_artifact_path(theme_css_dir, &name);
-                let key = format!("{FONT_ARTIFACT_KEY_PREFIX}{artifact_path}");
-                if let Some(existing) = artifacts.get(&key) {
-                    if existing.content == bytes {
-                        // Same bytes under the same name: nothing new.
-                        continue;
-                    }
-                    let existing_source = existing
-                        .metadata
-                        .get(FONT_SOURCE_METADATA_KEY)
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_string);
-                    return Err(collision_error(
-                        &name,
-                        existing_source.as_deref(),
-                        Some(&source_label),
-                    ));
-                }
-                artifacts.store(
-                    key,
-                    Artifact::from_bytes(bytes, font_content_type(&name))
-                        .with_path(PathBuf::from(artifact_path))
-                        .with_scope(ArtifactScope::Project)
-                        .with_metadata(
-                            FONT_SOURCE_METADATA_KEY,
-                            serde_json::Value::String(source_label),
-                        ),
-                );
+                store_font(artifacts, theme_css_dir, &name, bytes, source_label)?;
             }
         }
     }
     Ok(warnings)
+}
+
+/// Store the fonts that ship with the built-in themes in `themes`, with
+/// their licenses, where [`publish_brand_fonts`] puts a brand's. Themes that
+/// ship no fonts contribute nothing.
+///
+/// Fails with `Q-14-10` if a brand font already took one of the names.
+pub fn publish_theme_fonts(
+    artifacts: &mut ArtifactStore,
+    themes: &[ThemeSpec],
+    theme_css_dir: &str,
+) -> Result<(), ParseError> {
+    for theme in themes.iter().filter_map(ThemeSpec::as_builtin) {
+        for font in theme.font_files() {
+            store_font(
+                artifacts,
+                theme_css_dir,
+                font.name,
+                font.bytes.to_vec(),
+                format!("{} (a font of the built-in themes)", font.name),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Store one font as a project-scope artifact under
+/// `<theme_css_dir>/fonts/`. The same bytes under the same name are stored
+/// once; different bytes under the same name are the `Q-14-10` error.
+fn store_font(
+    artifacts: &mut ArtifactStore,
+    theme_css_dir: &str,
+    name: &str,
+    bytes: Vec<u8>,
+    source_label: String,
+) -> Result<(), ParseError> {
+    let artifact_path = font_artifact_path(theme_css_dir, name);
+    let key = format!("{FONT_ARTIFACT_KEY_PREFIX}{artifact_path}");
+    if let Some(existing) = artifacts.get(&key) {
+        if existing.content == bytes {
+            return Ok(());
+        }
+        let existing_source = existing
+            .metadata
+            .get(FONT_SOURCE_METADATA_KEY)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        return Err(collision_error(
+            name,
+            existing_source.as_deref(),
+            Some(&source_label),
+        ));
+    }
+    artifacts.store(
+        key,
+        Artifact::from_bytes(bytes, font_content_type(name))
+            .with_path(PathBuf::from(artifact_path))
+            .with_scope(ArtifactScope::Project)
+            .with_metadata(
+                FONT_SOURCE_METADATA_KEY,
+                serde_json::Value::String(source_label),
+            ),
+    );
+    Ok(())
 }
 
 /// Turn a cross-document artifact merge conflict into the `Q-14-10`
@@ -251,6 +290,8 @@ fn font_content_type(name: &str) -> &'static str {
         "woff" => "font/woff",
         "ttf" => "font/ttf",
         "otf" => "font/otf",
+        // The license that ships with a built-in theme's fonts
+        "txt" => "text/plain",
         _ => "application/octet-stream",
     }
 }

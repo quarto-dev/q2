@@ -1,0 +1,25 @@
+/*-- scss:defaults --*/
+
+// A warm serif for articles, with an orange accent.
+
+$font-family-base: "Newsreader", Georgia, serif !default;
+
+$body-bg: #ffffff !default;
+$body-color: #282828 !default;
+$ui-muted: #676767 !default;
+$ui-line: #dedad5 !default;
+$ui-accent: #d7804f !default;
+$ui-soft-bg: #f5f3f0 !default;
+$ui-code-bg: #faf9f7 !default;
+$primary: #ac5927 !default;
+
+$callout-color-note: #6f6961 !default;
+$callout-panel-note: #f3f1ed !default;
+$callout-link-color: #a4511d !default;
+
+$code-comment: #706b64 !default;
+$code-keyword: #a85522 !default;
+$code-string: #4b7554 !default;
+$code-function: #447094 !default;
+$code-constant: #905a84 !default;
+$code-type: #816825 !default;

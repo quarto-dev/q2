@@ -900,6 +900,18 @@ impl PipelineStage for CompileThemeCssStage {
             ctx.add_diagnostics(warnings);
         }
 
+        // The fonts that ship with Quarto's own themes go to the same place.
+        // Both variants use the same files, so a pair stores them once.
+        let dark_config = theme_config.dark_variant();
+        for config in std::iter::once(theme_config).chain(dark_config.as_ref()) {
+            crate::brand_fonts::publish_theme_fonts(
+                &mut ctx.artifacts,
+                &config.themes,
+                theme_artifact_dir(ctx.project.is_single_file),
+            )
+            .map_err(PipelineError::Structured)?;
+        }
+
         // Marked theme entries are in pivot (project-root-relative) form
         // (bd-okqrjh8v), so the context's base is the project root.
         let mut theme_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
@@ -917,7 +929,7 @@ impl PipelineStage for CompileThemeCssStage {
         )
         .await?;
 
-        if let Some(dark_cfg) = theme_config.dark_variant() {
+        if let Some(dark_cfg) = dark_config {
             let mut dark_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
             if let Some(rb) = resolved.dark_brand.as_ref() {
                 dark_context = dark_context.with_brand(&rb.brand);

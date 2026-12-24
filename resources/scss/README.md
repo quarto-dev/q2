@@ -9,6 +9,7 @@ This directory contains SCSS resources used for Bootstrap/theme compilation in R
   - `dist/sass-utils/` - Bootstrap SASS utility functions
   - `themes/` - Bootswatch theme files (25 themes)
   - `_bootstrap-*.scss` - Quarto's Bootstrap customization files
+- `quarto-themes/` - Quarto's own themes (`clay`, `moss`, `tide`, `plum`), written here and not copied; see its README
 - `html/templates/` - HTML template SCSS files
   - `title-block.scss` - Title block styling
   - `quarto-listing.scss` - Listing cards / table / category-chip styling (bd-57y4)

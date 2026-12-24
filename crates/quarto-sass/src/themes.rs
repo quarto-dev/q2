@@ -26,10 +26,11 @@ use crate::layer::parse_layer;
 use crate::resources::THEMES_RESOURCES;
 use crate::types::SassLayer;
 
-/// Built-in Bootswatch themes.
+/// Built-in themes.
 ///
 /// These are the 25 themes available in Bootswatch 5.3.1, matching
-/// the themes bundled with TypeScript Quarto.
+/// the themes bundled with TypeScript Quarto, and Quarto's own themes,
+/// each with a dark version ([`crate::quarto_themes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BuiltInTheme {
     Cerulean,
@@ -57,6 +58,15 @@ pub enum BuiltInTheme {
     Vapor,
     Yeti,
     Zephyr,
+    // Quarto's own themes ([`crate::quarto_themes`])
+    Clay,
+    ClayDark,
+    Moss,
+    MossDark,
+    Tide,
+    TideDark,
+    Plum,
+    PlumDark,
 }
 
 impl BuiltInTheme {
@@ -88,10 +98,18 @@ impl BuiltInTheme {
             BuiltInTheme::Vapor => "vapor",
             BuiltInTheme::Yeti => "yeti",
             BuiltInTheme::Zephyr => "zephyr",
+            BuiltInTheme::Clay => "clay",
+            BuiltInTheme::ClayDark => "clay-dark",
+            BuiltInTheme::Moss => "moss",
+            BuiltInTheme::MossDark => "moss-dark",
+            BuiltInTheme::Tide => "tide",
+            BuiltInTheme::TideDark => "tide-dark",
+            BuiltInTheme::Plum => "plum",
+            BuiltInTheme::PlumDark => "plum-dark",
         }
     }
 
-    /// Get the SCSS filename for this theme.
+    /// Get the SCSS filename of a Bootswatch theme.
     pub fn filename(&self) -> String {
         format!("{}.scss", self.name())
     }
@@ -124,6 +142,14 @@ impl BuiltInTheme {
             BuiltInTheme::Vapor,
             BuiltInTheme::Yeti,
             BuiltInTheme::Zephyr,
+            BuiltInTheme::Clay,
+            BuiltInTheme::ClayDark,
+            BuiltInTheme::Moss,
+            BuiltInTheme::MossDark,
+            BuiltInTheme::Tide,
+            BuiltInTheme::TideDark,
+            BuiltInTheme::Plum,
+            BuiltInTheme::PlumDark,
         ]
     }
 
@@ -139,6 +165,10 @@ impl BuiltInTheme {
                 | BuiltInTheme::Solar
                 | BuiltInTheme::Superhero
                 | BuiltInTheme::Vapor
+                | BuiltInTheme::ClayDark
+                | BuiltInTheme::MossDark
+                | BuiltInTheme::TideDark
+                | BuiltInTheme::PlumDark
         )
     }
 }
@@ -173,6 +203,14 @@ impl FromStr for BuiltInTheme {
             "vapor" => Ok(BuiltInTheme::Vapor),
             "yeti" => Ok(BuiltInTheme::Yeti),
             "zephyr" => Ok(BuiltInTheme::Zephyr),
+            "clay" => Ok(BuiltInTheme::Clay),
+            "clay-dark" => Ok(BuiltInTheme::ClayDark),
+            "moss" => Ok(BuiltInTheme::Moss),
+            "moss-dark" => Ok(BuiltInTheme::MossDark),
+            "tide" => Ok(BuiltInTheme::Tide),
+            "tide-dark" => Ok(BuiltInTheme::TideDark),
+            "plum" => Ok(BuiltInTheme::Plum),
+            "plum-dark" => Ok(BuiltInTheme::PlumDark),
             _ => Err(SassError::UnknownTheme {
                 name: s.to_string(),
                 location: None,
@@ -298,6 +336,15 @@ impl ThemeSpec {
         match self {
             ThemeSpec::BuiltIn(theme) => Some(*theme),
             _ => None,
+        }
+    }
+
+    /// This entry as it applies to a dark variant
+    /// ([`BuiltInTheme::for_dark_mode`]).
+    pub fn for_dark_mode(&self) -> ThemeSpec {
+        match self {
+            ThemeSpec::BuiltIn(theme) => ThemeSpec::BuiltIn(theme.for_dark_mode()),
+            other => other.clone(),
         }
     }
 
@@ -700,7 +747,9 @@ pub fn load_quarto_customization_layer() -> Result<SassLayer, SassError> {
 ///
 /// # Customization Injection Rules
 ///
-/// - After **each** built-in theme, inject the Quarto customization layer.
+/// - After **each** Bootswatch theme, inject the Quarto customization layer.
+/// - **Before** each of Quarto's own themes, inject it: they choose their own
+///   heading sizes, which this layer would override.
 /// - If **no** built-in themes, inject customization at the **beginning**.
 ///
 /// This ensures that Quarto's heading sizes and other defaults take precedence
@@ -750,10 +799,13 @@ pub fn process_theme_specs(
             ThemeSpec::BuiltIn(theme) => {
                 // Load the built-in theme
                 let theme_layer = load_theme_layer(*theme)?;
-                layers.push(theme_layer);
-
-                // Inject customization AFTER each built-in theme
-                layers.push(customize_layer.clone());
+                if theme.is_quarto() {
+                    layers.push(customize_layer.clone());
+                    layers.push(theme_layer);
+                } else {
+                    layers.push(theme_layer);
+                    layers.push(customize_layer.clone());
+                }
                 any_builtin = true;
             }
             ThemeSpec::Custom(path) => {
@@ -803,6 +855,9 @@ pub fn process_theme_specs(
 ///
 /// Returns an error if the theme file cannot be read or parsed.
 pub fn load_theme_layer(theme: BuiltInTheme) -> Result<SassLayer, SassError> {
+    if let Some(layer) = crate::quarto_themes::load_quarto_theme(theme)? {
+        return Ok(layer);
+    }
     let filename = theme.filename();
     let content = THEMES_RESOURCES
         .read_str(Path::new(&filename))
@@ -864,7 +919,7 @@ mod tests {
     #[test]
     fn test_builtin_theme_all() {
         let all = BuiltInTheme::all();
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 33);
         assert!(all.contains(&BuiltInTheme::Cerulean));
         assert!(all.contains(&BuiltInTheme::Zephyr));
     }

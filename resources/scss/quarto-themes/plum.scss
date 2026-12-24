@@ -1,0 +1,49 @@
+/*-- scss:defaults --*/
+
+// The ornamented one: soft-cornered headings, and a leaf for a rule.
+
+$font-family-base: "Source Serif 4", Georgia, serif !default;
+$headings-font-family: "Fraunces", Georgia, serif !default;
+$headings-font-weight: 500 !default;
+$ui-headings-tracking: -0.01em !default;
+
+$body-bg: #fefaf8 !default;
+$body-color: #2b2428 !default;
+$ui-muted: #6a6065 !default;
+$ui-line: #e1d8dc !default;
+$ui-accent: #bb6597 !default;
+$ui-soft-bg: #f8eff4 !default;
+$ui-code-bg: #fbf4f6 !default;
+$primary: #9b4c7c !default;
+
+$callout-color-note: #71636a !default;
+$callout-panel-note: #f8eff4 !default;
+$callout-link-color: #9c4d7d !default;
+
+$code-comment: #6f646a !default;
+$code-keyword: #9c4d7d !default;
+$code-string: #477150 !default;
+$code-function: #406b97 !default;
+$code-constant: #9a5737 !default;
+$code-type: #7f6528 !default;
+
+/*-- scss:rules --*/
+
+// A horizontal rule is a small leaf. It is a drawing and not the character
+// U+2766, which is missing from the system fonts of some readers. The outline
+// is the one in EB Garamond (SIL Open Font License).
+$plum-leaf: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='15 -696 508 910'%3E%3Cpath transform='scale(1 -1)' d='M15 561Q15 589 34 610Q53 630 76 645Q76 662 80 679Q84 696 109 696Q141 696 172 680Q204 663 228 638Q251 614 257 589Q265 596 274 598Q284 600 294 600Q308 600 321 586Q334 572 344 550Q354 529 360 506Q366 482 366 464Q366 452 366 440Q365 427 363 415Q385 415 406 424Q427 434 441 449Q455 464 455 478Q455 490 450 496Q444 503 437 509Q429 516 422 525Q415 534 415 552Q415 583 438 604Q460 626 491 626Q505 626 514 617Q523 608 523 594Q523 587 517 583Q511 579 505 576Q499 573 494 570Q490 567 490 562Q490 557 494 554Q499 550 505 546Q511 542 516 538Q521 534 521 526Q521 485 500 451Q480 417 446 398Q412 378 373 378Q369 378 365 378Q361 379 357 379Q350 348 336 325Q321 302 307 286Q303 282 305 277Q307 272 309 276Q317 287 334 298Q351 309 370 309Q396 309 416 296Q437 284 449 263Q461 242 461 216Q461 178 446 150Q430 121 406 98Q381 76 355 56Q320 28 292 0Q263 -29 263 -70Q263 -94 270 -117Q278 -140 294 -155Q309 -170 333 -170Q366 -170 389 -148Q388 -143 388 -138Q387 -134 387 -130Q386 -107 398 -98Q409 -89 427 -89Q448 -89 458 -106Q469 -123 469 -144Q469 -168 450 -184Q432 -199 404 -206Q377 -214 351 -214Q299 -214 256 -190Q212 -165 178 -123Q144 -81 120 -30Q96 21 84 74Q71 128 71 176Q71 217 86 258Q102 299 132 326Q162 354 205 354Q231 354 248 338Q264 323 275 300Q279 293 281 293Q283 293 287 300Q298 319 306 340Q313 360 317 384Q285 392 257 406Q229 421 212 442Q194 463 194 488Q194 501 197 512Q200 522 204 531Q206 539 208 547Q211 555 211 563Q211 589 190 604Q169 618 143 618Q115 618 90 604Q65 589 65 566Q65 559 68 554Q71 548 75 543Q80 538 84 532Q87 526 87 518Q87 509 78 504Q70 500 61 500Q39 500 27 518Q15 537 15 561ZM237 506Q237 481 263 458Q289 436 321 424V442Q321 462 316 486Q312 510 302 527Q293 544 279 544Q263 544 250 534Q237 523 237 506Z'/%3E%3C/svg%3E";
+
+main hr {
+  width: 1.15rem;
+  height: 2rem;
+  margin: 2.25rem auto;
+  border: 0;
+  background-color: $ui-accent;
+  -webkit-mask: url($plum-leaf) center / contain no-repeat;
+  mask: url($plum-leaf) center / contain no-repeat;
+  // Printers and high-contrast modes drop backgrounds otherwise
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  forced-color-adjust: none;
+}

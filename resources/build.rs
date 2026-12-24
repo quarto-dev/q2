@@ -11,6 +11,8 @@ fn main() {
         "pandoc-resources/formats/pdf/pandoc",
         "pandoc-resources/formats/typst/pandoc/quarto",
         "pandoc-resources/pandoc/datadir",
+        "scss/quarto-themes",
+        "theme-fonts",
         "typst-packages",
     ] {
         quarto_build_support::watch_dir(Path::new(dir));

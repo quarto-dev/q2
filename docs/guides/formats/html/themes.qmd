@@ -11,13 +11,16 @@ variants that readers can switch between.
 
 ## Basic themes
 
-Pick any built-in [Bootswatch](https://bootswatch.com) theme by name:
+Pick any built-in theme by name:
 
 ``` yaml
 format:
   html:
-    theme: cosmo
+    theme: clay
 ```
+
+The built-in themes are [Quarto's own](#quarto-themes) and those of
+[Bootswatch](https://bootswatch.com), such as `cosmo` and `darkly`.
 
 Layer custom SCSS on top of a built-in theme by listing entries in
 order — later entries override earlier ones:
@@ -40,6 +43,59 @@ which is also what you get when `theme:` is not set. To opt out of
 Bootstrap entirely, use `theme: none`. Quarto 1's `theme: pandoc`
 is not supported yet: Quarto 2 ignores it with a warning
 ([`Q-14-12`](/errors/theme/Q-14-12.qmd)) and uses plain Bootstrap.
+
+### Quarto's own themes {#quarto-themes}
+
+Quarto has four themes of its own:
+
+| Theme | Text | Good for |
+|---|---|---|
+| `clay` | Newsreader, a warm serif | Articles and blogs |
+| `moss` | Literata, a sturdy serif | Books, reports and course notes |
+| `tide` | IBM Plex Sans | Software documentation and tutorials |
+| `plum` | Source Serif 4, with Fraunces headings | Essays |
+
+They share one layout, so you can switch between them without changing your
+content. Their fonts ship with Quarto and are copied into your output, so
+readers do not download them from a font service.
+
+Each theme has a light and a dark version. A theme name on its own is the light
+version. To give readers both, use the name for each
+[color scheme](#dark-mode):
+
+``` yaml
+format:
+  html:
+    theme:
+      light: clay
+      dark: clay
+```
+
+For a page that is always dark, add `-dark` to the name:
+
+``` yaml
+format:
+  html:
+    theme: clay-dark
+```
+
+These themes also have their own syntax highlighting colors. If you set
+[`syntax-highlighting:`](#syntax-highlighting), your choice is used instead.
+
+To start a paragraph with an enlarged first letter, give it the `drop-cap`
+class:
+
+``` markdown
+::: {.drop-cap}
+The first paragraph of the essay starts here.
+:::
+```
+
+The class works only in these four themes. In `plum`, a horizontal rule
+(`---`) is drawn as a small leaf.
+
+These themes are for HTML pages. Reveal.js presentations have their own
+[themes](/presentations/revealjs/index.qmd).
 
 ### Task lists {#task-lists}
 
@@ -125,7 +181,7 @@ only in the matching scheme:
 :::
 ```
 
-### Syntax highlighting
+### Syntax highlighting {#syntax-highlighting}
 
 The `syntax-highlighting:` option selects the code-highlighting
 palette. (`highlight-style:` is accepted as a deprecated alias, as in

@@ -587,10 +587,13 @@ impl ThemeConfig {
     /// `title_block_layer`, `brand_ref`) carry over; the projection
     /// has no nested dark half of its own.
     ///
+    /// One of Quarto's own themes becomes its dark version here, so
+    /// `dark: clay` means `clay-dark`.
+    ///
     /// Returns `None` when no dark half is configured.
     pub fn dark_variant(&self) -> Option<ThemeConfig> {
         self.dark.as_ref().map(|d| ThemeConfig {
-            themes: d.themes.clone(),
+            themes: d.themes.iter().map(ThemeSpec::for_dark_mode).collect(),
             theme_locations: d.theme_locations.clone(),
             minified: self.minified,
             suppress_bootstrap: d.suppress_bootstrap,

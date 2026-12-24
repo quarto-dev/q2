@@ -90,8 +90,15 @@ pub static SCSS_DASHBOARD_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/
 pub static SCSS_HTML_TEMPLATES_DIR: Dir<'static> =
     include_dir!("$CARGO_MANIFEST_DIR/scss/html/templates");
 
+/// `resources/scss/quarto-themes/`, embedded whole.
+pub static SCSS_QUARTO_THEMES_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/scss/quarto-themes");
+
 /// `resources/scss/revealjs/`, embedded whole.
 pub static SCSS_REVEALJS_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/scss/revealjs");
+
+/// `resources/theme-fonts/`, embedded whole.
+pub static THEME_FONTS_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/theme-fonts");
 
 /// `resources/typst-packages/`, embedded whole.
 pub static TYPST_PACKAGES_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/typst-packages");

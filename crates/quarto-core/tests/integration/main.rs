@@ -267,6 +267,7 @@ pub mod project_resources;
 pub mod project_type_parsing;
 pub mod qmd_writer_footnotes;
 pub mod quarto_doc_members;
+pub mod quarto_themes;
 pub mod record_preview_splice;
 pub mod render_overlay;
 pub mod render_page_in_project;

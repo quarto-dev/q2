@@ -1192,7 +1192,7 @@
   "Q-14-2": {
     "subsystem": "theme",
     "title": "Unknown theme name",
-    "message_template": "The `theme:` value names a theme Quarto does not recognize. Use one of the built-in Bootswatch theme names (e.g. `cosmo`, `darkly`), a path to a `.scss`/`.css` file, or `theme: none` to suppress Bootstrap.",
+    "message_template": "The `theme:` value names a theme Quarto does not recognize. Use one of the built-in theme names (e.g. `clay`, `cosmo`, `darkly`), a path to a `.scss`/`.css` file, or `theme: none` to suppress Bootstrap.",
     "docs_url": "https://quarto.org/docs/errors/theme/Q-14-2",
     "since_version": "99.9.9"
   },

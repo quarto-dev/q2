@@ -1,0 +1,60 @@
+/*-- scss:defaults --*/
+
+// The code palette of Quarto's own themes. It is left out when the page
+// chooses one with `syntax-highlighting:`, so everything that belongs with
+// the palette is here and not in _base.scss.
+
+$code-block-bg: $ui-code-bg !default;
+
+/*-- scss:rules --*/
+
+code.sourceCode [class*="hl-"] {
+  color: $body-color;
+}
+code.sourceCode {
+  [class*="hl-keyword"] {
+    color: $code-keyword;
+    font-weight: 400;
+  }
+  [class*="hl-string"],
+  .hl-character,
+  .hl-markup-raw {
+    color: $code-string;
+  }
+  [class*="hl-number"],
+  [class*="hl-constant"],
+  .hl-boolean,
+  .hl-escape,
+  .hl-string-escape {
+    color: $code-constant;
+  }
+  [class*="hl-comment"] {
+    color: $code-comment;
+  }
+  [class*="hl-function"],
+  [class*="hl-constructor"],
+  [class*="hl-property"],
+  .hl-attribute,
+  .hl-label,
+  .hl-tag,
+  .hl-markup-heading,
+  [class*="hl-markup-link"] {
+    color: $code-function;
+  }
+  [class*="hl-type"],
+  .hl-namespace,
+  .hl-module {
+    color: $code-type;
+  }
+  .hl-error {
+    color: $callout-color-important;
+  }
+}
+
+// Code sits on the page color, because its usual gray is lost on a tint
+div.callout.callout {
+  div.sourceCode,
+  pre {
+    background-color: $body-bg;
+  }
+}

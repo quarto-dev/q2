@@ -18,6 +18,7 @@ pub mod config;
 mod error;
 pub mod highlight_theme;
 mod layer;
+pub mod quarto_themes;
 pub mod resources;
 pub mod themes;
 mod types;
@@ -74,6 +75,7 @@ pub use config::{
 };
 pub use error::SassError;
 pub use layer::{merge_layers, parse_layer, parse_layer_from_parts};
+pub use quarto_themes::ThemeFontFile;
 pub use resources::{
     BOOTSTRAP_RESOURCES, CombinedResources, EmbeddedResources, QUARTO_BOOTSTRAP_RESOURCES,
     RESOURCE_PATH_PREFIX, SASS_UTILS_RESOURCES, TEMPLATES_RESOURCES, THEMES_RESOURCES,
