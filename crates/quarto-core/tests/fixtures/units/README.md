@@ -39,6 +39,9 @@ AST walker (`engine_cell_lang` over pampa's parse) versus the scanner, in
 
 * `cell_unclosed`: pampa (CommonMark) runs an unclosed fence to the end of the
   document, so the AST has a cell; the scanner yields none.
+* `cell_on_list_marker` (added 2026-12-23, GH #1704): the AST has a cell for a
+  braced fence opened on a list marker line; the scanner treats the fence as
+  literal, since knitr's chunk pattern does not open a chunk there.
 
 The Quarto 1 TypeScript scanners, run with Deno over this corpus
 (`breakQuartoMd` from `src/core/lib/break-quarto-md.ts`; the regex of

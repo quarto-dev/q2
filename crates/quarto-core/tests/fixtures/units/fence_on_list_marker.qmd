@@ -1,0 +1,21 @@
+- ```python
+  1 + 1
+  ```
+
+Between `{python} a`.
+
+```{python}
+after_bullet = 1
+```
+
+1.  ```
+    plain
+    ```
+
+> * ```text
+>   quoted
+>   ```
+
+```{python}
+after_nested = 1
+```
