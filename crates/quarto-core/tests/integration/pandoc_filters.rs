@@ -33,14 +33,16 @@ fn test_embedded_filters_closure_is_complete() {
     // T1.1 revert hunk: delete or comment out the include_dir! for filters
     // That would make imports.len() == 0 and this assertion RED.
     //
-    // 172, not the original 170: Task 8 added `import("./quarto2-shim.lua")`
-    // and GH #1649 added `import("./quarto-finalize/docx-bookmarks.lua")` —
-    // deliberate edits, per this test's own vacuity note that the literal
-    // count must move with real changes.
+    // 171, not the original 170: Task 8 added one import line
+    // (`import("./quarto2-shim.lua")`) — a deliberate edit, per this test's
+    // own vacuity note that the literal count must move with real changes.
+    // 173 since the head refresh (QPR plan 00): Quarto 1 added the
+    // `theorems` and `definitionlist` modules to `import_all.lua`. 174 with
+    // GH #1649's `docx-bookmarks.lua`.
     assert_eq!(
         imports.len(),
-        172,
-        "Expected 172 import lines, got {}",
+        174,
+        "Expected 174 import lines, got {}",
         imports.len()
     );
     assert_eq!(
@@ -104,7 +106,7 @@ fn test_readme_records_the_pins() {
     let mut readme_pandoc = None;
 
     for line in content.lines() {
-        if line.contains("quarto-cli tag:") && line.contains(&format!("`{QUARTO_CLI_PIN}`")) {
+        if line.contains("quarto-cli commit:") && line.contains(&format!("`{QUARTO_CLI_PIN}`")) {
             readme_tag = Some(QUARTO_CLI_PIN);
         }
         if line.contains("pandoc version:") && line.contains(&format!("`{PANDOC_PIN}`")) {
@@ -113,7 +115,7 @@ fn test_readme_records_the_pins() {
     }
 
     let readme_tag = readme_tag
-        .unwrap_or_else(|| panic!("README does not record quarto-cli tag {QUARTO_CLI_PIN}"));
+        .unwrap_or_else(|| panic!("README does not record quarto-cli commit {QUARTO_CLI_PIN}"));
     let readme_pandoc = readme_pandoc
         .unwrap_or_else(|| panic!("README does not record pandoc version {PANDOC_PIN}"));
 

@@ -102,6 +102,7 @@ import("./quarto-finalize/meta-cleanup.lua")
 -- import("./quarto-finalize/coalesceraw.lua")
 -- import("./quarto-finalize/descaffold.lua")
 import("./quarto-finalize/finalize-combined-1.lua")
+import("./quarto-finalize/section-ids.lua")
 import("./quarto-finalize/typst.lua")
 
 import("./normalize/flags.lua")
@@ -154,6 +155,7 @@ import("./quarto-pre/figures.lua")
 import("./quarto-pre/font.lua")
 import("./quarto-pre/hidden.lua")
 import("./quarto-pre/include-paths.lua")
+import("./quarto-pre/citation-title.lua")
 import("./quarto-pre/input-traits.lua")
 import("./quarto-pre/line-numbers.lua")
 import("./quarto-pre/meta.lua")
@@ -437,6 +439,10 @@ local quarto_pre_filters = {
     filter = quarto_pre_meta_inject(),
     traverser = 'jog',
   },
+  { name = "pre-citation-title",
+    filter = citation_title(),
+    traverser = 'jog',
+  },
   { name = "pre-write-results",
     filter = write_results(),
     traverser = 'jog',
@@ -556,8 +562,6 @@ local quarto_post_filters = {
     filters = render_latex_fixups(),
     traverser = 'jog',
   },
-  -- QUARTO-PATCH(upstream PR quarto-dev/quarto-cli#15077, c1800b927):
-  -- backported; see render_docx_fixups in quarto-post/docx.lua.
   { name = "post-render-docx-fixups",
     filter = render_docx_fixups(),
     traverser = 'jog',
@@ -632,6 +636,10 @@ local quarto_finalize_filters = {
   },
   { name = "finalize-combined-1",
     filter = finalize_combined_1(),
+    traverser = 'jog',
+  },
+  { name = "finalize-section-ids",
+    filter = section_ids(),
     traverser = 'jog',
   },
   -- { name = "finalize-coalesce-raw",

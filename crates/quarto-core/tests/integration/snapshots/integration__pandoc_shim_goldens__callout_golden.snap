@@ -1,6 +1,6 @@
 ---
 source: crates/quarto-core/tests/integration/pandoc_shim_goldens.rs
-assertion_line: 199
+assertion_line: 208
 expression: "render_and_project(\"callout-numbered.qmd\")"
 ---
 Div Some(("", ["docx-callout"]))
@@ -22,4 +22,4 @@ Div Some(("", ["docx-callout"]))
     Str "setup"
     Space
     Str "instructions."
-  RawBlock[openxml] "      <w:p/>\n      </w:tc>\n      </w:tr>\n    </w:tbl>\n    "
+  RawBlock[openxml] "      </w:tc>\n      </w:tr>\n    </w:tbl>\n    "

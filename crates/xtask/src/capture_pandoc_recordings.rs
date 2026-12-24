@@ -25,7 +25,10 @@ const FIXTURES_ROOT: &str = "crates/quarto-core/tests/fixtures";
 const RECORDINGS_DIR: &str = "crates/quarto-core/tests/fixtures/pandoc-recordings/recordings";
 const CONSTANTS: &str = "resources/pandoc-wasm.json";
 
-pub const FORMATS: &[&str] = &["docx", "pptx", "epub", "typst"];
+/// Every format a recording can be captured in. A fixture lists the subset it
+/// records in [`Fixture::formats`]. `pdf` shares `latex`'s pandoc leg and has
+/// no recording of its own.
+pub const FORMATS: &[&str] = &["docx", "pptx", "epub", "typst", "latex", "beamer"];
 
 /// A fixture: a recording name, the directory (relative to
 /// `crates/quarto-core/tests/fixtures`) its files live under, its `.qmd`, and
@@ -35,7 +38,11 @@ pub struct Fixture {
     pub root: &'static str,
     pub qmd: &'static str,
     pub resources: &'static [&'static str],
+    /// The formats this fixture is captured in (a subset of [`FORMATS`]).
+    pub formats: &'static [&'static str],
 }
+
+const ALL_FORMATS: &[&str] = FORMATS;
 
 pub const FIXTURES: &[Fixture] = &[
     Fixture {
@@ -43,36 +50,42 @@ pub const FIXTURES: &[Fixture] = &[
         root: "pandoc-goldens",
         qmd: "callouts.qmd",
         resources: &[],
+        formats: ALL_FORMATS,
     },
     Fixture {
         name: "crossrefs",
         root: "pandoc-goldens",
         qmd: "crossrefs/all-docx.qmd",
         resources: &["crossrefs/img/thinker.jpg"],
+        formats: ALL_FORMATS,
     },
     Fixture {
         name: "citations",
         root: "pandoc-recordings/sources/citations",
         qmd: "citations.qmd",
         resources: &["refs.bib"],
+        formats: ALL_FORMATS,
     },
     Fixture {
         name: "tables",
         root: "pandoc-recordings/sources/tables",
         qmd: "tables.qmd",
         resources: &[],
+        formats: ALL_FORMATS,
     },
     Fixture {
         name: "shortcodes",
         root: "pandoc-recordings/sources/shortcodes",
         qmd: "shortcodes.qmd",
         resources: &[],
+        formats: ALL_FORMATS,
     },
     Fixture {
         name: "images",
         root: "pandoc-recordings/sources/images",
         qmd: "images.qmd",
         resources: &["img/square.png"],
+        formats: ALL_FORMATS,
     },
 ];
 
@@ -121,11 +134,20 @@ fn stage(fixture: &Fixture, work: &Path) -> Result<PathBuf> {
         }
         std::fs::copy(src_root.join(rel), &dst)
             .with_context(|| format!("staging {rel} for {}", fixture.name))?;
+        // A constant mtime: q2 records it as `listing-item.date-modified`, so
+        // the checkout time would otherwise differ on every capture.
+        std::fs::File::options()
+            .write(true)
+            .open(&dst)?
+            .set_modified(
+                std::time::UNIX_EPOCH
+                    + std::time::Duration::from_secs(SOURCE_DATE_EPOCH.parse::<u64>()?),
+            )?;
     }
     Ok(work.join(fixture.qmd))
 }
 
-pub fn run() -> Result<()> {
+pub fn run(out_dir: Option<PathBuf>, only: Option<String>) -> Result<()> {
     // Runtime guard, not #[cfg]: keeps the helpers (and their portable
     // unit tests) compiled and used on every platform.
     if !cfg!(unix) {
@@ -145,12 +167,23 @@ pub fn run() -> Result<()> {
     }
     let q2 = root.join("target/debug/q2");
     let wrapper = root.join("scripts/pandoc-capture.sh");
-    let recordings = root.join(RECORDINGS_DIR);
+    let recordings = match out_dir {
+        Some(dir) => std::path::absolute(dir)?,
+        None => root.join(RECORDINGS_DIR),
+    };
+    if let Some(name) = &only
+        && !FIXTURES.iter().any(|f| f.name == name)
+    {
+        bail!("--only {name}: no such fixture");
+    }
     let rewrite_pandoc = pandoc.clone();
 
     let scratch = tempfile::tempdir()?;
     for fixture in FIXTURES {
-        for format in FORMATS {
+        if only.as_deref().is_some_and(|o| o != fixture.name) {
+            continue;
+        }
+        for format in fixture.formats {
             let name = recording_name(fixture, format);
             println!("Capturing {name}");
             let work = scratch.path().join("docs").join(&name);
@@ -202,12 +235,25 @@ mod tests {
     fn recording_names_are_unique() {
         let mut names: Vec<_> = FIXTURES
             .iter()
-            .flat_map(|f| FORMATS.iter().map(move |fmt| recording_name(f, fmt)))
+            .flat_map(|f| f.formats.iter().map(move |fmt| recording_name(f, fmt)))
             .collect();
         let n = names.len();
         names.sort();
         names.dedup();
         assert_eq!(names.len(), n);
+    }
+
+    #[test]
+    fn fixture_formats_are_known_formats() {
+        for fixture in FIXTURES {
+            for fmt in fixture.formats {
+                assert!(
+                    FORMATS.contains(fmt),
+                    "{}: unknown format {fmt}",
+                    fixture.name
+                );
+            }
+        }
     }
 
     /// Like the goldens capture, this is a dev command: nothing automated runs it.

@@ -6,13 +6,13 @@
   },
   {
     "path": "capture/shortcodes.typ",
-    "size": 15131,
-    "sha256": "31f21d58c09fffd0d27be72288817875f9710d20a662278a2402573ed61e341b"
+    "size": 15389,
+    "sha256": "e19198045cf2393f37cc623dcbe428b2b3ee84aae1d3966d8bbeb1691537c523"
   },
   {
     "path": "env.json",
-    "size": 18777,
-    "sha256": "7d868fe64006dcd147a774977d2582918273dfae089d406e3ee4adcfbf64b8e2"
+    "size": 9527,
+    "sha256": "ae5e7504d795bc10667a25d9e6257b3b6ede12ae0fe8676f3aed89726848959b"
   },
   {
     "path": "fs/__q2_doc__/shortcodes.qmd",
@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 24430,
-    "sha256": "a838b622c1164b055fd72d89a5e9bda2801531e9782436723c9f3f8a17a0bf95"
+    "size": 24375,
+    "sha256": "a28af3445258eab8059742b2485f45bdce87753c3d2b887d7ddca402412ec502"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -36,8 +36,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 8135,
-    "sha256": "a02be9f80ea852746bea37a1ace9376441832321c033c34f321d91639488f9f0"
+    "size": 8621,
+    "sha256": "106d6224f48655303166762657a66c1d2b50469f8fc2a532bc609c00b239f26c"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
@@ -66,8 +66,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
-    "size": 2493,
-    "sha256": "2f804e5e65aae0b8d761d0d1fcdb38dbfcbad5d387085c61e7b7d36fdfc0f13d"
+    "size": 2500,
+    "sha256": "c02d118d1c0252b28cf7f00dd348ef0e49e79a4c562294ddbacae9866de263d7"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
@@ -77,11 +77,16 @@
   {
     "path": "meta.json",
     "size": 185,
-    "sha256": "e4b4944394fbf44e4b30a546bab049cf83ee1f9d5e7668ecc3dd1a3a8abad3e9"
+    "sha256": "19387d7ac13ce5f1cdcbc51219a94c05706a1a2fba2f8dc695c2cf03ccbf72c1"
   },
   {
     "path": "reference/shortcodes.typ",
-    "size": 15131,
-    "sha256": "31f21d58c09fffd0d27be72288817875f9710d20a662278a2402573ed61e341b"
+    "size": 15389,
+    "sha256": "e19198045cf2393f37cc623dcbe428b2b3ee84aae1d3966d8bbeb1691537c523"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 ]

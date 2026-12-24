@@ -2277,7 +2277,7 @@ fn remove_proof_type_field(doc: &mut quarto_pandoc_types::pandoc::Pandoc) -> boo
 
 /// T6.8: P4 Task 10's channel, exercised by P5's own fixture.
 /// `proof-missing-type.qmd` -- asserts the returned error's payload
-/// contains `proof.lua:81` **and** `attempt to index a nil value`, and
+/// contains `proof.lua:110` **and** `attempt to index a nil value`, and
 /// that the temp JSON named in the message still exists.
 ///
 /// **Fixture note (per the plan's own instruction):** Proof's
@@ -2362,8 +2362,8 @@ fn test_proof_missing_type_surfaces_lua_traceback() {
     let err = result.expect_err("expected the missing-type Proof to fail the render");
     let rendered = err.to_string();
     assert!(
-        rendered.contains("proof.lua:81"),
-        "expected the error to name proof.lua:81, got: {rendered}"
+        rendered.contains("proof.lua:110"),
+        "expected the error to name proof.lua:110, got: {rendered}"
     );
     assert!(
         rendered.contains("attempt to index a nil value"),
@@ -2405,7 +2405,7 @@ const Q1_SLOT_MAPPING: &[(&str, Option<&[&str]>)] = &[
 ];
 
 /// Route-N global arity, read from the `v1.11.3` sources cited in Task 4
-/// (re-verified for `v1.11.6`: `crossref/format.lua` and the cited
+/// (re-verified for `v1.12.4`, 4550edb47a9e666dfdb4cfa4e19ce96706a04899: `crossref/format.lua` and the cited
 /// customnode files are unchanged between the two tags, bd-jsfg1494)
 /// (`crossref/format.lua:51-121`, `crossref/options.lua:16-19`,
 /// `common/pandoc.lua:125-127`).
@@ -2424,7 +2424,7 @@ const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
 /// `test_arity_table_is_pinned` goes RED the moment the real pin is bumped
 /// by a re-vendor, forcing the arity table to be re-verified against the
 /// new sources before this constant is updated to match.
-const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "v1.11.6";
+const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "4550edb47a9e666dfdb4cfa4e19ce96706a04899";
 
 /// L-TIER
 ///

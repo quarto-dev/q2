@@ -27,8 +27,83 @@ use walkdir::WalkDir;
 /// and font cache (fonts alone are ~2.5 MB per recording).
 const UNUSED_TEMP_ENTRIES: &[&str] = &["typst-packages"];
 
-/// Env vars that belong to the capture harness, not to the pandoc run.
-const HARNESS_VARS: &[&str] = &["QUARTO_PANDOC", "PANDOC_CAPTURE_DIR", "PANDOC_CAPTURE_REAL"];
+/// The only env vars a recording keeps: the request env. Everything else in
+/// the capture (`QUARTO_PYTHON`, `LANG`, harness vars, ...) is the capture
+/// machine's ambient environment and would make recaptures differ.
+const RECORDED_ENV: &[&str] = &[
+    "QUARTO_FILTER_DEPENDENCY_FILE",
+    "QUARTO_FILTER_PARAMS",
+    "QUARTO_SHARE_PATH",
+    "SOURCE_DATE_EPOCH",
+];
+
+/// Top-level params keys that hold machine-specific values (the q2 binary's
+/// path, the typst path and the host's font list). Dropped from the recorded
+/// params blob; the request tests scrub the same keys before comparing.
+const SCRUBBED_PARAMS_KEYS: &[&str] = &["quarto-cli-path", "typst-path", "typst-available-fonts"];
+
+/// Removes the machine-specific values from a decoded params blob.
+pub fn scrub_params_json(text: &str) -> Result<String> {
+    let mut v: serde_json::Value = serde_json::from_str(text).context("params blob is not JSON")?;
+    if let Some(obj) = v.as_object_mut() {
+        for key in SCRUBBED_PARAMS_KEYS {
+            obj.remove(*key);
+        }
+        if let Some(paths) = obj
+            .get_mut("quarto-environment")
+            .and_then(|e| e.get_mut("paths"))
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            paths.remove("TinyTexBinDir");
+        }
+    }
+    Ok(serde_json::to_string(&v)?)
+}
+
+/// Placeholder for the builtin-extensions cache directory.
+const EXTENSIONS_ROOT: &str = "/__q2_builtin_extensions__";
+
+/// Replaces the per-user builtin-extensions cache path
+/// (`<cache>/quarto/resources/builtin-extensions-<hash>`), which q2 records in
+/// the source info of shortcode nodes (`lua_path`).
+pub fn scrub_extension_cache(s: &str) -> String {
+    const MARK: &str = "/quarto/resources/builtin-extensions-";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(MARK) {
+        // The path starts after the last quote, whitespace or `=` before the marker.
+        let head = &rest[..i];
+        let start = head
+            .rfind(|c: char| c == '"' || c == '\'' || c == '=' || c.is_whitespace())
+            .map_or(0, |p| p + 1);
+        let after = &rest[i + MARK.len()..];
+        let hash_len = after.chars().take_while(char::is_ascii_hexdigit).count();
+        out.push_str(&rest[..start]);
+        out.push_str(EXTENSIONS_ROOT);
+        rest = &after[hash_len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Strips ANSI escape sequences (CSI) from captured stderr.
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for n in chars.by_ref() {
+                if ('@'..='~').contains(&n) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Meta {
@@ -78,7 +153,11 @@ fn copy_tree(from: &Path, to: &Path, map: &PathMap, leaks: &mut Vec<String>) -> 
                 std::fs::create_dir_all(parent)?;
             }
             let bytes = std::fs::read(entry.path())?;
-            match map.apply_bytes(&bytes) {
+            let scrubbed = map.apply_bytes(&bytes).map(|m| match String::from_utf8(m) {
+                Ok(t) => scrub_extension_cache(&t).into_bytes(),
+                Err(e) => e.into_bytes(),
+            });
+            match scrubbed {
                 Some(mapped) => {
                     if let Some(root) = map.leaks_in(std::str::from_utf8(&mapped).unwrap_or("")) {
                         leaks.push(format!("{} still contains {root}", dest.display()));
@@ -181,7 +260,12 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
             copy_tree(&entry.path(), &target, &map, &mut leaks)?;
         } else {
             let bytes = std::fs::read(entry.path())?;
-            std::fs::write(&target, map.apply_bytes(&bytes).unwrap_or(bytes))?;
+            let out = match map.apply_bytes(&bytes).map(String::from_utf8) {
+                Some(Ok(t)) => scrub_extension_cache(&t).into_bytes(),
+                Some(Err(e)) => e.into_bytes(),
+                None => bytes,
+            };
+            std::fs::write(&target, out)?;
         }
     }
     for (n, _, placeholder) in &inputs {
@@ -194,10 +278,17 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
     let argv_json: Vec<String> = argv.iter().map(|a| map.apply(a)).collect();
     let mut env_json = BTreeMap::new();
     for (k, v) in read_kv(&raw.join("env.txt"))? {
-        if HARNESS_VARS.contains(&k.as_str()) {
+        if !RECORDED_ENV.contains(&k.as_str()) {
             continue;
         }
-        env_json.insert(k.clone(), map.apply_env(&k, &v)?);
+        let mut value = map.apply_env(&k, &v)?;
+        if k == PARAMS_VAR {
+            use base64::Engine;
+            let text =
+                String::from_utf8(base64::engine::general_purpose::STANDARD.decode(&value)?)?;
+            value = base64::engine::general_purpose::STANDARD.encode(scrub_params_json(&text)?);
+        }
+        env_json.insert(k.clone(), value);
     }
     for a in &argv_json {
         if let Some(root) = map.leaks_in(a) {
@@ -229,6 +320,13 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         dest.join("env.json"),
         serde_json::to_string_pretty(&env_json)? + "\n",
     )?;
+
+    // The pandoc stderr of the capture, ANSI codes stripped and paths mapped
+    // to the placeholders (plan 04a compares replays against it).
+    if let Ok(bytes) = std::fs::read(raw.join("stderr.txt")) {
+        let text = strip_ansi(&String::from_utf8_lossy(&bytes));
+        std::fs::write(dest.join("stderr.txt"), map.apply(&text))?;
+    }
 
     // Reference output and meta.
     let mut capture_output = None;
@@ -286,6 +384,37 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         &list_files(&dest, &["manifest.json"])?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_cache_path_is_replaced() {
+        let s = r#"{"lua_path":"/Users/x/Library/Caches/quarto/resources/builtin-extensions-1770d90d702a29d5/quarto/_extensions/a.lua","k":1}"#;
+        assert_eq!(
+            scrub_extension_cache(s),
+            r#"{"lua_path":"/__q2_builtin_extensions__/quarto/_extensions/a.lua","k":1}"#
+        );
+        assert_eq!(scrub_extension_cache("no path"), "no path");
+    }
+
+    #[test]
+    fn ansi_codes_are_stripped() {
+        assert_eq!(strip_ansi("\u{1b}[33m[WARNING]\u{1b}[0m x"), "[WARNING] x");
+    }
+
+    #[test]
+    fn params_scrub_drops_machine_specific_keys() {
+        let text = r#"{"keep":1,"quarto-cli-path":"/a","typst-available-fonts":["x"],
+          "quarto-environment":{"paths":{"TinyTexBinDir":"/b","Other":"c"}}}"#;
+        let v: serde_json::Value = serde_json::from_str(&scrub_params_json(text).unwrap()).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"keep":1,"quarto-environment":{"paths":{"Other":"c"}}})
+        );
+    }
 }
 
 /// The set root's recordings (directories holding `argv.json`).

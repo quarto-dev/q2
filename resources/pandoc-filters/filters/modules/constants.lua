@@ -45,6 +45,7 @@ local kCodeLine = "code-line"
 local kCodeLines = "code-lines"
 local kCellAnnotationClass = "cell-annotation"
 local kCodeLineNumbers = "code-line-numbers"
+local kCodeLineFragmentIndices = "code-line-fragment-indices"
 
 local kContentVisible = "content-visible"
 local kContentHidden = "content-hidden"
@@ -56,6 +57,7 @@ local kWhenMeta = "when-meta"
 local kUnlessMeta = "unless-meta"
 local kMermaidClz = 'mermaid'
 local kPositionedRefs = 'positioned-refs'
+local kCitationTitle = 'citation-title'
 local kTblColWidths = "tbl-colwidths"
 
 local kHeaderIncludes = "header-includes"
@@ -213,6 +215,7 @@ return {
   kCodeLines = kCodeLines,
   kCellAnnotationClass = kCellAnnotationClass,
   kCodeLineNumbers = kCodeLineNumbers,
+  kCodeLineFragmentIndices = kCodeLineFragmentIndices,
   kContentVisible = kContentVisible,
   kContentHidden = kContentHidden,
   kWhenFormat = kWhenFormat,
@@ -223,6 +226,7 @@ return {
   kUnlessProfile = kUnlessProfile,
   kMermaidClz = kMermaidClz,
   kPositionedRefs = kPositionedRefs,
+  kCitationTitle = kCitationTitle,
   kTblColWidths = kTblColWidths,
 
   kHeaderIncludes = kHeaderIncludes,

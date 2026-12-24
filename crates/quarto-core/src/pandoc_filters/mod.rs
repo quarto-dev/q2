@@ -27,7 +27,9 @@ pub mod typst_highlight;
 pub mod typst_params;
 pub mod version;
 
-pub const QUARTO_CLI_PIN: &str = "v1.11.6";
+/// The Quarto 1 commit the vendored filters and templates are taken from
+/// (tag `v1.12.4`; decision 66 of the QPR epic records pins as 40-character shas).
+pub const QUARTO_CLI_PIN: &str = "4550edb47a9e666dfdb4cfa4e19ce96706a04899";
 pub const PANDOC_PIN: &str = "3.13";
 
 pub static FILTERS_DIR: &include_dir::Dir = &quarto_resources::PANDOC_FILTERS_FILTERS_DIR;

@@ -412,7 +412,15 @@ enum Command {
     /// `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/`.
     /// Needs the pinned native pandoc on `PATH`. Unix only; never invoked
     /// from `cargo xtask verify` or CI.
-    CapturePandocRecordings {},
+    CapturePandocRecordings {
+        /// Write the recordings under this directory instead of the committed
+        /// recordings directory (a scratch capture for comparison).
+        #[arg(long)]
+        out_dir: Option<std::path::PathBuf>,
+        /// Capture only the fixture with this name (all of its formats).
+        #[arg(long)]
+        only: Option<String>,
+    },
 
     /// Dev-only capture of native pandoc *reader* runs for document import
     /// (plan P1 T2): runs the pinned pandoc over each checked-in
@@ -807,7 +815,9 @@ fn main() -> Result<()> {
         Command::CaptureExtensionFacts { quarto, fixtures } => {
             capture_extension_facts::run(&capture_extension_facts::Options { quarto, fixtures })
         }
-        Command::CapturePandocRecordings {} => capture_pandoc_recordings::run(),
+        Command::CapturePandocRecordings { out_dir, only } => {
+            capture_pandoc_recordings::run(out_dir, only)
+        }
         Command::CaptureImportRecordings { action } => {
             capture_import_recordings::run(matches!(action, Some(CaptureImportAction::Generate)))
         }

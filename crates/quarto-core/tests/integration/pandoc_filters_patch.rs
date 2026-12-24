@@ -5,8 +5,9 @@
 //! T6.1a/T6.1b/T6.1c per the P3 Task 6 test seam spec
 //! (`.superpowers/sdd/2026-09-18-pandoc-hybrid-P3-implementation/task-6-brief.md`).
 //!
-//! The marker inventory also covers later upstream backports carried the
-//! same way: #15077's `render_docx_fixups` (bd-ykjwiqcc).
+//! #15077's `render_docx_fixups` backport (bd-ykjwiqcc) was carried the same
+//! way until the pin moved to Quarto 1 `v1.12.4`, which contains it verbatim
+//! (QPR plan 00, patch catalog row 13 dropped).
 
 use std::path::{Path, PathBuf};
 
@@ -37,16 +38,13 @@ fn read_filter(rel: &str) -> String {
 /// PR, reddens this test.
 ///
 /// - #14913: P3's crossref-numbering patch.
-/// - #15077: `render_docx_fixups` (bd-ykjwiqcc), which q2's Pandoc cut
-///   relies on to fold a standalone image's `fig-alt` for docx.
 const EXPECTED_MARKER_FILES: &[(&str, &[u32])] = &[
-    ("main.lua", &[14913, 15077]),
+    ("main.lua", &[14913]),
     ("customnodes/floatreftarget.lua", &[14913]),
     ("modules/callouts.lua", &[14913]),
     ("modules/crossref_numbering.lua", &[14913]),
     ("modules/import_all.lua", &[14913]),
     ("crossref/format.lua", &[14913]),
-    ("quarto-post/docx.lua", &[15077]),
 ];
 
 /// T6.1a: the vendored tree's marker inventory.
@@ -127,17 +125,20 @@ fn test_marker_inventory() {
     }
 }
 
-/// bd-ykjwiqcc: the #15077 docx backport is present and registered.
+/// bd-ykjwiqcc: q2 relies on Quarto 1's own `render_docx_fixups` (upstream
+/// #15077, in the tree since `v1.12.4`) to fold a standalone image's
+/// `fig-alt` for docx. It is vendored verbatim now, so the test only checks
+/// that it is present and registered.
 ///
-/// Revert hunk: re-vendor `quarto-post/docx.lua` or `main.lua` from the
-/// v1.11.6 pin (overwriting the backport) -> one of the assertions below
-/// goes RED, and docx loses the description of every standalone image
-/// (see `crates/quarto-core/src/pandoc_filters/image_alt_encode.rs`).
+/// Revert hunk: re-vendor `quarto-post/docx.lua` or `main.lua` from a tree
+/// that predates #15077 -> one of the assertions below goes RED, and docx
+/// loses the description of every standalone image (see
+/// `crates/quarto-core/src/pandoc_filters/image_alt_encode.rs`).
 #[test]
-fn test_docx_fixups_backport_is_registered() {
+fn test_docx_fixups_is_registered() {
     assert!(
         read_filter("quarto-post/docx.lua").contains("function render_docx_fixups()"),
-        "quarto-post/docx.lua lost render_docx_fixups -- did a re-vendor overwrite the backport?"
+        "quarto-post/docx.lua lost render_docx_fixups -- is the vendored tree older than #15077?"
     );
     assert!(
         read_filter("main.lua").contains("filter = render_docx_fixups(),"),

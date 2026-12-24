@@ -56,6 +56,7 @@ function _callout_main()
       div.attr.attributes["appearance"] = nil
       div.attr.attributes["collapse"] = nil
       div.attr.attributes["icon"] = nil
+      div.attr.attributes["title"] = nil
       local callout_type = calloutType(div)
       div.attr.classes = div.attr.classes:filter(function(class) return not _quarto.modules.classpredicates.isCallout(class) end)
       return quarto.Callout({
@@ -79,7 +80,7 @@ function _callout_main()
     constructor = function(tbl)
       quarto_global_state.hasCallouts = true
   
-      local t = tbl.type
+      local t = tbl.type or "none"
       local iconDefault = true
       local appearanceDefault = nil
       if t == "none" then
@@ -99,6 +100,11 @@ function _callout_main()
       end
   
       local appearance = nameForCalloutStyle(appearanceRaw);
+      local requested_appearance = appearance
+      -- a callout rebuilt from a minimal one arrives as simple with no icon
+      if tbl.appearance == "simple" and icon == false and tbl.requested_appearance == "minimal" then
+        requested_appearance = "minimal"
+      end
       if appearance == "minimal" then
         icon = false
         appearance = "simple"
@@ -114,6 +120,7 @@ function _callout_main()
         collapse = tbl.collapse,
         content = content,
         appearance = appearance,
+        requested_appearance = requested_appearance,
         icon = icon,
         type = t,
         attr = tbl.attr or pandoc.Attr(),
@@ -188,10 +195,13 @@ function _callout_main()
     attributes:insert("callout-style-" .. calloutAppearance)
   
     local result = pandoc.Div({ calloutBody }, pandoc.Attr(node.attr.identifier or "", attributes))
-    -- in revealjs or epub, if the leftover attr is non-trivial, 
-    -- then we need to wrap the callout in a div (#5208, #6853)
-    if node.attr.identifier ~= "" or #node.attr.classes > 0 or #node.attr.attributes > 0 then
-      return pandoc.Div({ result }, node.attr)
+    -- in revealjs or epub, if there are leftover classes or attributes,
+    -- then we need to wrap the callout in a div (#5208, #6853).
+    -- The identifier stays on the callout div only, so it isn't duplicated.
+    if #node.attr.classes > 0 or #node.attr.attributes > 0 then
+      local wrapperAttr = node.attr:clone()
+      wrapperAttr.identifier = ""
+      return pandoc.Div({ result }, wrapperAttr)
     else
       return result
     end
@@ -295,16 +305,23 @@ function _callout_main()
     end
 
     if category == nil then
+      -- like the other formats, only the default appearance gets the type's name as a default title
+      local title = pandoc.RawInline("typst", "none")
+      if not quarto.utils.is_empty_node(callout.title) then
+        title = _quarto.format.typst.as_typst_content(callout.title)
+      elseif callout.appearance == _quarto.modules.constants.kCalloutAppearanceDefault then
+        title = _quarto.format.typst.as_typst_content(
+          pandoc.Plain(_quarto.modules.callouts.displayName(callout.type)))
+      end
       local typst_callout_basic = _quarto.format.typst.function_call("callout", {
         { "body", _quarto.format.typst.as_typst_content(callout.content) },
-        { "title", _quarto.format.typst.as_typst_content(
-          (not quarto.utils.is_empty_node(callout.title) and callout.title) or
-          pandoc.Plain(_quarto.modules.callouts.displayName(callout.type))
-        )},
+        { "title", title },
         { "background_color", pandoc.RawInline("typst", background_color) },
         { "icon_color", pandoc.RawInline("typst", icon_color) },
         { "icon", pandoc.RawInline("typst", callout.icon == false and "none" or ("" .. icon .. "()"))},
-        { "body_background_color", pandoc.RawInline("typst", body_background_color)}
+        { "body_background_color", pandoc.RawInline("typst", body_background_color)},
+        { "kind", callout.type or "none" },
+        { "appearance", callout.requested_appearance }
       })
 
       -- Wrap in #note() for margin placement if needed
@@ -329,7 +346,9 @@ function _callout_main()
       { "background_color", pandoc.RawInline("typst", background_color) },
       { "icon_color", pandoc.RawInline("typst", icon_color) },
       { "icon", pandoc.RawInline("typst", callout.icon == false and "none" or ("" .. icon .. "()"))},
-      { "body_background_color", pandoc.RawInline("typst", body_background_color)}
+      { "body_background_color", pandoc.RawInline("typst", body_background_color)},
+      { "kind", callout.type or "none" },
+      { "appearance", callout.requested_appearance }
     })
 
     -- For crossref callouts in margin, wrap the entire figure in #note()

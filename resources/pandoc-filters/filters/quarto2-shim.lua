@@ -441,6 +441,10 @@ local function route_callout(node, wire)
   local scaffold, tbl = quarto.Callout{
     type = wire.data.type,
     appearance = wire.data.appearance,
+    -- QUARTO2-PATCH (QPR plan 00): Q1's constructor reads this back as
+    -- `requested_appearance == "minimal"` (callout.lua:105); the Typst writer
+    -- passes it to `callout()`. Rust normalizes minimal to simple + icon=false.
+    requested_appearance = wire.data.requested_appearance,
     icon = wire.data.icon,
     collapse = q1_collapse_value(wire.data),
     title = wire.slots.title,

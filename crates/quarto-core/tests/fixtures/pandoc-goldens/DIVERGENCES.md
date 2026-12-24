@@ -49,7 +49,7 @@ underlying capability actually lands and a fresh capture confirms parity.
   `crossrefs_all_docx` the single embedded image's relationship id also moves
   (`rId9` → `rId10`). Nothing else differs: with those two surfaces masked, each
   q2 extraction equals its Q1 golden line for line (checked 2026-10-21).
-- **Why:** q2 pins pandoc 3.12.1 (`PANDOC_PIN`, native and wasm together;
+- **Why:** q2 pins pandoc 3.13 (`PANDOC_PIN`, native and wasm together;
   bd-7vum2l3y), while the pinned Q1 capture bundles pandoc 3.10.
 - **Accepted:** 2026-10-21 by review, choosing to move pandoc ahead of Q1.
 - **What is asserted instead:** `test_accepted_divergences_match_native_parity_reference`

@@ -1,0 +1,29 @@
+# epic-lanes configuration for the QPR epic. Dependencies are each plan's front matter, not here.
+
+[epic]
+name = "quarto-pandoc-resources"
+short = "qpr"
+title = "the quarto-pandoc-resources (QPR) epic"
+integration_branch = "feature/quarto-pandoc-resources"
+integration_workspace = "workspace-2"
+branch_prefix = "plan/qpr-"
+script = "scripts/epic-lanes.py"
+
+[[workers]]
+workspace = "workspace-4"
+
+[[workers]]
+workspace = "workspace-6"
+
+[[workers]]
+workspace = "workspace-9"
+
+[chains]
+
+[gates]
+plan = ["cargo fmt --all -- --check", "cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings", "cargo nextest run -p quarto-core -p xtask"]
+block = ["cargo xtask lint"]
+
+[classify]
+ignore = ["docs/"]
+graph = "cargo"

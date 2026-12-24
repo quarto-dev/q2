@@ -1,5 +1,6 @@
 ---
 source: crates/quarto-core/tests/integration/tex_goldens/mod.rs
+assertion_line: 70
 expression: normalize_paths(text)
 ---
 % Options for packages loaded elsewhere
@@ -111,6 +112,8 @@ expression: normalize_paths(text)
 \newcommand{\WarningTok}[1]{\textcolor[rgb]{0.37,0.37,0.37}{\textit{#1}}}
 
 \usepackage{longtable,booktabs,array}
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
 \newcounter{none} % for unnumbered tables
 \usepackage{calc} % for calculating minipage widths
 % Correct order of tables after \paragraph or \subparagraph
@@ -118,9 +121,6 @@ expression: normalize_paths(text)
 \makeatletter
 \patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
 \makeatother
-% Allow footnotes in longtable head/foot
-\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
-\makesavenoteenv{longtable}
 \usepackage{graphicx}
 \makeatletter
 \newsavebox\pandoc@box
