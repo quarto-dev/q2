@@ -31,7 +31,7 @@ fn set_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pandoc-recordings/recordings")
 }
 
-fn pandoc_is_pinned() -> bool {
+pub fn pandoc_is_pinned() -> bool {
     std::process::Command::new("pandoc")
         .arg("--version")
         .output()
@@ -62,6 +62,18 @@ fn write_dir(dir: &include_dir::Dir<'static>, dest: &Path) {
                 std::fs::create_dir_all(to.parent().unwrap()).unwrap();
                 std::fs::write(to, f.contents()).unwrap();
             }
+        }
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    for entry in walkdir::WalkDir::new(from) {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.path().strip_prefix(from).unwrap());
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(dest).unwrap();
+        } else {
+            std::fs::copy(entry.path(), dest).unwrap();
         }
     }
 }
@@ -100,6 +112,43 @@ pub struct Outcome {
     pub format: String,
     /// What differs from the baseline: `bytes`, `stderr`, or a run failure.
     pub failures: Vec<String>,
+}
+
+/// The template files of `recorded` that an extension supplied (a book's
+/// orange-book partials), which the recording also holds under its resource
+/// cache copy. The live vendored templates never replace these.
+fn extension_templates(rec: &Path, recorded: &Path) -> Vec<(std::ffi::OsString, Vec<u8>)> {
+    let mut cached: BTreeMap<std::ffi::OsString, Vec<Vec<u8>>> = BTreeMap::new();
+    for root in std::fs::read_dir(rec.join("fs")).unwrap() {
+        let root = root.unwrap().path();
+        let name = root.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.starts_with("__q2_cache_") {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(&root) {
+            let entry = entry.unwrap();
+            if entry.file_type().is_file() {
+                cached
+                    .entry(entry.file_name().to_os_string())
+                    .or_default()
+                    .push(std::fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    if cached.is_empty() {
+        return Vec::new();
+    }
+    std::fs::read_dir(recorded)
+        .unwrap()
+        .filter_map(|e| {
+            let e = e.unwrap();
+            let bytes = std::fs::read(e.path()).ok()?;
+            cached
+                .get(&e.file_name())
+                .is_some_and(|c| c.contains(&bytes))
+                .then(|| (e.file_name(), bytes))
+        })
+        .collect()
 }
 
 fn strip_ansi(s: &str) -> String {
@@ -144,18 +193,43 @@ pub fn run_identity(
     templates: &Templates,
     args_for: &dyn Fn(&str) -> Vec<String>,
 ) -> Vec<Outcome> {
+    run_identity_over(share, templates, args_for, &|_| true)
+}
+
+/// [`run_identity`] restricted to the recordings `wanted` accepts.
+pub fn run_identity_over(
+    share: &Path,
+    templates: &Templates,
+    args_for: &dyn Fn(&str) -> Vec<String>,
+    wanted: &dyn Fn(&str) -> bool,
+) -> Vec<Outcome> {
     let root = set_root();
     let work_root = quarto_pandoc_recording::rewrite::list_recordings(&root).unwrap();
     let mut outcomes = Vec::new();
-    for rec in work_root {
+    for rec in work_root
+        .into_iter()
+        .filter(|r| wanted(&r.file_name().unwrap().to_string_lossy()))
+    {
         let name = rec.file_name().unwrap().to_string_lossy().into_owned();
         let format = format_of(&name).to_string();
         let mut failures = Vec::new();
+        let overlay = tempfile::tempdir().unwrap();
         let template_dirs = templates
             .0
             .iter()
             .filter(|(n, _)| rec.join("fs/__q2_tmp__").join(n).is_dir())
-            .map(|(n, d)| (n.clone(), d.clone()))
+            .map(|(n, d)| {
+                let kept = extension_templates(&rec, &rec.join("fs/__q2_tmp__").join(n));
+                if kept.is_empty() {
+                    return (n.clone(), d.clone());
+                }
+                let merged = overlay.path().join(n);
+                copy_dir(d, &merged);
+                for (file, bytes) in kept {
+                    std::fs::write(merged.join(file), bytes).unwrap();
+                }
+                (n.clone(), merged)
+            })
             .collect();
         let overrides = Overrides {
             args: args_for(&name),
@@ -252,6 +326,12 @@ pub fn assert_identity(outcomes: &[Outcome]) -> usize {
     outcomes.len()
 }
 
+fn corpus_size() -> usize {
+    quarto_pandoc_recording::corpus::read(&set_root())
+        .unwrap()
+        .len()
+}
+
 fn live_outcomes(scratch: &Path) -> Option<Vec<Outcome>> {
     if !pandoc_is_pinned() {
         eprintln!(
@@ -270,7 +350,7 @@ fn live_tree_reproduces_every_recording() {
     let scratch = tempfile::tempdir().unwrap();
     if let Some(outcomes) = live_outcomes(scratch.path()) {
         let n = assert_identity(&outcomes);
-        assert_eq!(n, 36, "6 fixtures x 6 formats");
+        assert_eq!(n, corpus_size());
         eprintln!("pandoc_replay_identity: replayed {n} of {n} recordings, stderr included");
     }
 }
@@ -283,7 +363,8 @@ fn failed(outcomes: &[Outcome], what: &str) -> Vec<String> {
         .collect()
 }
 
-/// A stderr-only change passes a bytes-only oracle; this one must fail all 36.
+/// A stderr-only change passes a bytes-only oracle; this one must fail all of
+/// them.
 #[test]
 fn a_stderr_only_change_fails_every_recording() {
     if !pandoc_is_pinned() {
@@ -299,7 +380,7 @@ fn a_stderr_only_change_fails_every_recording() {
     let outcomes = run_identity(&share, &templates, &|_| Vec::new());
     assert_eq!(
         failed(&outcomes, "stderr").len(),
-        36,
+        corpus_size(),
         "{:?}",
         outcomes.iter().map(|o| &o.failures).collect::<Vec<_>>()
     );

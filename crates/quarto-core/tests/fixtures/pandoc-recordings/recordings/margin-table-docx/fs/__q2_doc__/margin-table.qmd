@@ -1,0 +1,17 @@
+---
+title: Margin table
+---
+
+Body text before the margin table.
+
+::: {.column-margin}
+
+| m | n |
+|---|---|
+| 1 | 2 |
+
+: A table in the margin {#tbl-margin}
+
+:::
+
+See @tbl-margin.

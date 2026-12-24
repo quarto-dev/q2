@@ -21,7 +21,14 @@ fn recordings() -> Vec<PathBuf> {
 #[test]
 fn every_recording_has_a_complete_manifest() {
     let all = recordings();
-    assert_eq!(all.len(), 36, "6 fixtures x 6 formats");
+    let manifest = quarto_pandoc_recording::corpus::read(&set_root()).unwrap();
+    let mut names: Vec<String> = all
+        .iter()
+        .map(|r| r.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let listed: Vec<String> = manifest.into_iter().map(|r| r.recording).collect();
+    assert_eq!(names, listed, "corpus-manifest.json is stale");
     for rec in all {
         let listed: Vec<ManifestEntry> =
             serde_json::from_slice(&std::fs::read(rec.join("manifest.json")).unwrap()).unwrap();
@@ -220,9 +227,18 @@ fn capture_output_matches_reference_semantically() {
     for rec in recordings() {
         let meta: quarto_pandoc_recording::rewrite::Meta =
             serde_json::from_slice(&std::fs::read(rec.join("meta.json")).unwrap()).unwrap();
-        let (capture, reference) = (meta.capture_output.unwrap(), meta.reference.unwrap());
-        if capture.ends_with(".typ") || capture.ends_with(".tex") {
-            continue; // typst and TeX sources are compared verbatim elsewhere
+        // A synthetic recording has no capture output: its input was edited.
+        let Some(capture) = meta.capture_output else {
+            continue;
+        };
+        let reference = meta.reference.unwrap();
+        // typst, TeX and gfm text is compared verbatim elsewhere; there is
+        // no odt extractor.
+        if [".typ", ".tex", ".md", ".odt"]
+            .iter()
+            .any(|e| capture.ends_with(e))
+        {
+            continue;
         }
         let a = std::fs::read(rec.join(&capture)).unwrap();
         let b = std::fs::read(rec.join(&reference)).unwrap();

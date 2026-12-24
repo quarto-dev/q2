@@ -1,0 +1,709 @@
+[
+  {
+    "class": "q2-reachable",
+    "fixture": "alt-caption",
+    "format": "docx",
+    "recording": "alt-caption-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "alt-caption",
+    "format": "latex",
+    "recording": "alt-caption-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "alt-caption",
+    "format": "typst",
+    "recording": "alt-caption-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "beamer",
+    "recording": "annotations-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "docx",
+    "recording": "annotations-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "epub",
+    "recording": "annotations-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "gfm",
+    "recording": "annotations-gfm",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "latex",
+    "recording": "annotations-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "odt",
+    "recording": "annotations-odt",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "pptx",
+    "recording": "annotations-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "annotations",
+    "format": "typst",
+    "recording": "annotations-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "authors",
+    "format": "beamer",
+    "recording": "authors-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "authors",
+    "format": "latex",
+    "recording": "authors-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "book",
+    "format": "epub",
+    "recording": "book-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "book",
+    "format": "latex",
+    "recording": "book-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "book",
+    "format": "typst",
+    "recording": "book-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callout-table",
+    "format": "docx",
+    "recording": "callout-table-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callout-table",
+    "format": "gfm",
+    "recording": "callout-table-gfm",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callout-table",
+    "format": "odt",
+    "recording": "callout-table-odt",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "beamer",
+    "recording": "callouts-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "docx",
+    "recording": "callouts-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "epub",
+    "recording": "callouts-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "latex",
+    "recording": "callouts-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "pptx",
+    "recording": "callouts-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "callouts",
+    "format": "typst",
+    "recording": "callouts-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "beamer",
+    "recording": "citations-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "docx",
+    "recording": "citations-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "epub",
+    "recording": "citations-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "latex",
+    "recording": "citations-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "pptx",
+    "recording": "citations-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "citations",
+    "format": "typst",
+    "recording": "citations-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "beamer",
+    "recording": "crossrefs-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "docx",
+    "recording": "crossrefs-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "epub",
+    "recording": "crossrefs-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "latex",
+    "recording": "crossrefs-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "pptx",
+    "recording": "crossrefs-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "crossrefs",
+    "format": "typst",
+    "recording": "crossrefs-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "css-epub",
+    "format": "epub",
+    "recording": "css-epub-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "doubled-brace",
+    "format": "docx",
+    "recording": "doubled-brace-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "doubled-brace",
+    "format": "gfm",
+    "recording": "doubled-brace-gfm",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "doubled-brace",
+    "format": "typst",
+    "recording": "doubled-brace-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "draft-epub",
+    "format": "epub",
+    "recording": "draft-epub-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "beamer",
+    "recording": "features-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "docx",
+    "recording": "features-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "epub",
+    "recording": "features-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "gfm",
+    "recording": "features-gfm",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "latex",
+    "recording": "features-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "odt",
+    "recording": "features-odt",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "pptx",
+    "recording": "features-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "features",
+    "format": "typst",
+    "recording": "features-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "beamer",
+    "recording": "floats-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "docx",
+    "recording": "floats-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "epub",
+    "recording": "floats-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "gfm",
+    "recording": "floats-gfm",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "latex",
+    "recording": "floats-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "odt",
+    "recording": "floats-odt",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "pptx",
+    "recording": "floats-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "floats",
+    "format": "typst",
+    "recording": "floats-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "highlight-named",
+    "format": "latex",
+    "recording": "highlight-named-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "highlight-none",
+    "format": "latex",
+    "recording": "highlight-none-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "beamer",
+    "recording": "images-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "docx",
+    "recording": "images-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "epub",
+    "recording": "images-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "latex",
+    "recording": "images-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "pptx",
+    "recording": "images-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "images",
+    "format": "typst",
+    "recording": "images-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "includes",
+    "format": "beamer",
+    "recording": "includes-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "includes",
+    "format": "latex",
+    "recording": "includes-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-cites",
+    "format": "beamer",
+    "recording": "margin-cites-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-cites",
+    "format": "latex",
+    "recording": "margin-cites-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-cites",
+    "format": "typst",
+    "recording": "margin-cites-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-table",
+    "format": "docx",
+    "recording": "margin-table-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-table",
+    "format": "latex",
+    "recording": "margin-table-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "margin-table",
+    "format": "typst",
+    "recording": "margin-table-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "modifier",
+    "format": "beamer",
+    "recording": "modifier-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "numbered-callouts-fr",
+    "format": "latex",
+    "recording": "numbered-callouts-fr-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "numbered-callouts",
+    "format": "latex",
+    "recording": "numbered-callouts-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "q1-code-annotations",
+    "format": "latex",
+    "recording": "q1-code-annotations-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "q1-margin-citations",
+    "format": "beamer",
+    "recording": "q1-margin-citations-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "q1-margin-citations",
+    "format": "latex",
+    "recording": "q1-margin-citations-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "raw-html-typst",
+    "format": "typst",
+    "recording": "raw-html-typst-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "beamer",
+    "recording": "shortcodes-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "docx",
+    "recording": "shortcodes-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "epub",
+    "recording": "shortcodes-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "latex",
+    "recording": "shortcodes-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "pptx",
+    "recording": "shortcodes-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "shortcodes",
+    "format": "typst",
+    "recording": "shortcodes-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "smart",
+    "format": "beamer",
+    "recording": "smart-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "smart",
+    "format": "latex",
+    "recording": "smart-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "synthetic",
+    "fixture": "synthetic-combined-hidden",
+    "format": "docx",
+    "recording": "synthetic-combined-hidden-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "synthetic",
+    "fixture": "synthetic-combined-hidden",
+    "format": "typst",
+    "recording": "synthetic-combined-hidden-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "synthetic",
+    "fixture": "synthetic-contents-shortcode",
+    "format": "docx",
+    "recording": "synthetic-contents-shortcode-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "synthetic",
+    "fixture": "synthetic-contents-shortcode",
+    "format": "typst",
+    "recording": "synthetic-contents-shortcode-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "beamer",
+    "recording": "tables-beamer",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "docx",
+    "recording": "tables-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "epub",
+    "recording": "tables-epub",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "latex",
+    "recording": "tables-latex",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "pptx",
+    "recording": "tables-pptx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "tables",
+    "format": "typst",
+    "recording": "tables-typst",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "toc-docx",
+    "format": "docx",
+    "recording": "toc-docx-docx",
+    "share_tree": "266a70096c3b7ca1"
+  },
+  {
+    "class": "q2-reachable",
+    "fixture": "typst-footer",
+    "format": "typst",
+    "recording": "typst-footer-typst",
+    "share_tree": "266a70096c3b7ca1"
+  }
+]

@@ -1,0 +1,92 @@
+[
+  {
+    "path": "argv.json",
+    "size": 3043,
+    "sha256": "f57a4201b311613dd79fc1d159dde0bc65533b6ec00c96233db7e85ed7fd4bd8"
+  },
+  {
+    "path": "capture/doubled-brace.typ",
+    "size": 15414,
+    "sha256": "15220b821a7346c397ab2ba24d05e2277dafb30d6c236bf5d173d6bdb44a8254"
+  },
+  {
+    "path": "env.json",
+    "size": 9531,
+    "sha256": "6ae7512279224a6e4a40ab8e92c42c15ea58557d17493a82a6e7e8538011a125"
+  },
+  {
+    "path": "fs/__q2_doc__/doubled-brace.qmd",
+    "size": 149,
+    "sha256": "824cb595cfb66d909337b98ac3ee63e0bff1bf8cfdae2169f1128343ae1b1892"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 22481,
+    "sha256": "4b14b72d9d61e4f9954c39952c16a88589d2cab79ca1db9d1031d7eff5d092bc"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
+    "size": 486,
+    "sha256": "daab05aadecc987de40dcf8054e4878b5bb09f784206fa95a431460c285abfab"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
+    "size": 8621,
+    "sha256": "106d6224f48655303166762657a66c1d2b50469f8fc2a532bc609c00b239f26c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
+    "size": 144,
+    "sha256": "1c78f679c04a7e5a79ec6b296b11125533223b358ee551322956f3e0110fffc1"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/numbering.typ",
+    "size": 743,
+    "sha256": "38cf55acb2eb4901748379f039e6a764098eb417fdf81b00c61bc1b98538eb0c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/page.typ",
+    "size": 1173,
+    "sha256": "a154a73177c086a4d3cc5322d46d4e42f742043fae9bc85579e778928ba8e33c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/template.typ",
+    "size": 284,
+    "sha256": "355b171ed4c9a81ee4b37e192ba7a709487e37583640f6a08e7cb5ddc5805ee6"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
+    "size": 2500,
+    "sha256": "c02d118d1c0252b28cf7f00dd348ef0e49e79a4c562294ddbacae9866de263d7"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
+  },
+  {
+    "path": "meta.json",
+    "size": 194,
+    "sha256": "41b29fd2911528dcb0ccbc0185de7f51c5705da48cfe08ed57bf41b6512b831f"
+  },
+  {
+    "path": "reference/doubled-brace.typ",
+    "size": 15414,
+    "sha256": "15220b821a7346c397ab2ba24d05e2277dafb30d6c236bf5d173d6bdb44a8254"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

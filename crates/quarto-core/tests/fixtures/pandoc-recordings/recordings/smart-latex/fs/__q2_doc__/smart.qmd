@@ -1,0 +1,12 @@
+---
+title: Smart punctuation
+format:
+  latex:
+    variant: -smart
+  beamer:
+    variant: -smart
+---
+
+## Slide
+
+"Quoted" text -- with dashes --- and dots...

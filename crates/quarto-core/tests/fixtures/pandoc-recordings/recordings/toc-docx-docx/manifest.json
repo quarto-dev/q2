@@ -1,0 +1,47 @@
+[
+  {
+    "path": "argv.json",
+    "size": 308,
+    "sha256": "e77a05f6ac364c34fa7ee398a10bf2583e07580f555c6d83662b6ec67dfb8904"
+  },
+  {
+    "path": "capture/toc-docx.docx",
+    "size": 10736,
+    "sha256": "7e5e88287811e4905544959230cbc643c3fd7d5274f3fa553775f36a6e167034"
+  },
+  {
+    "path": "env.json",
+    "size": 9907,
+    "sha256": "7f9f0ce8973004fa8f54a9228aaaef777462d763181c0f97f6e41ac22ce2ffc5"
+  },
+  {
+    "path": "fs/__q2_doc__/toc-docx.qmd",
+    "size": 69,
+    "sha256": "58c6da052dd70ff9d9ac306d604348b20071b934f7ffb1e010307961dd0d30c3"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 22084,
+    "sha256": "ea6da6459af549cee37f9c0c11b3e2c85aac036961defd7c2a69378a82f8e26f"
+  },
+  {
+    "path": "meta.json",
+    "size": 182,
+    "sha256": "c786904eb0f981eb5bed0b522b067cd5ea22878db183dd284c4497848ec83744"
+  },
+  {
+    "path": "reference/toc-docx.docx",
+    "size": 10736,
+    "sha256": "7e5e88287811e4905544959230cbc643c3fd7d5274f3fa553775f36a6e167034"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

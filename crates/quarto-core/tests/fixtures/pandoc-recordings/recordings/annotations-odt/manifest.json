@@ -1,0 +1,47 @@
+[
+  {
+    "path": "argv.json",
+    "size": 298,
+    "sha256": "3b31d895892c7c4befd8562785f74481dc91076d0a772076202a2d6832ccf154"
+  },
+  {
+    "path": "capture/annotations.odt",
+    "size": 7645,
+    "sha256": "54af43cd9334e4f15b9bcbf55150536a9df1b78f1ee4493022b597a80ac93e22"
+  },
+  {
+    "path": "env.json",
+    "size": 9547,
+    "sha256": "ea300ad1cbe232dcc934f6cefb71147eb733f3cd416ceb7b74be75958f57398d"
+  },
+  {
+    "path": "fs/__q2_doc__/annotations.qmd",
+    "size": 124,
+    "sha256": "d14aecb89a1d3cdafecb0a6f963e4983a908ee6b39965e1ae46479d63479ddff"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 22211,
+    "sha256": "707b5c25816f0e614abbd880cacb5083ec1907cbaa9a667a27cde996c11033eb"
+  },
+  {
+    "path": "meta.json",
+    "size": 188,
+    "sha256": "3b2e14eefbf0d22c1eb3f384ed623cf661d17ae021e3ecf2a4a4f43d6fe8867a"
+  },
+  {
+    "path": "reference/annotations.odt",
+    "size": 7645,
+    "sha256": "54af43cd9334e4f15b9bcbf55150536a9df1b78f1ee4493022b597a80ac93e22"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

@@ -1,0 +1,5 @@
+# Appendix
+
+![Appendix figure](../img/square.png){#fig-app width=1in}
+
+See @fig-app.

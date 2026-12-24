@@ -1,0 +1,6 @@
+---
+title: Draft document
+draft: true
+---
+
+Some text in a draft.

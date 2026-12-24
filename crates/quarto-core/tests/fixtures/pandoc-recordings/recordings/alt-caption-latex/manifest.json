@@ -1,0 +1,172 @@
+[
+  {
+    "path": "argv.json",
+    "size": 459,
+    "sha256": "1b5e95f9b225c730a736297481dd6319d138587e44a0ad4dc74ff960e44373b5"
+  },
+  {
+    "path": "capture/alt-caption.tex",
+    "size": 5452,
+    "sha256": "cc5276acbcbb168077430e31d3555605d17df9f6139e13744039c55d61326c56"
+  },
+  {
+    "path": "env.json",
+    "size": 9551,
+    "sha256": "9930f308c77bb092325337544e8410bfd84954c96356d939782b2dd6922f2ccd"
+  },
+  {
+    "path": "fs/__q2_doc__/alt-caption.qmd",
+    "size": 157,
+    "sha256": "f765c19115a5b30108eb06b5e66c838b91c7782f0167426de844f75f5995dc47"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-highlight/q2-highlight.theme",
+    "size": 5880,
+    "sha256": "06f9b46820c1dc813390e4655b8d6abc9b579008c44ec4481d37ba66503bca05"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 25009,
+    "sha256": "3c4b0552d78b8baf40fb7b0ee7010d2f337925537601e9543d1ab7446a1cfaf5"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/after-body.tex",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/after-header-includes.latex",
+    "size": 368,
+    "sha256": "2e2d0ed3de2e3b484366fa28f954f3ab2ef6fd875e662d96fb2426734b3aaaa2"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/babel-lang.tex",
+    "size": 679,
+    "sha256": "c0aeea866f1bc000289d0c57c32304f821b207972a8a2126929f29dd6d67c355"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/before-bib.tex",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/before-body.tex",
+    "size": 140,
+    "sha256": "cbb26ec822ed5d9bf2b7f6babb31571a4d61122799a5de0a3e51f6caef8f66e2"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/before-title.tex",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/biblio-config.tex",
+    "size": 635,
+    "sha256": "1a8d307b21b470f91582f155fafebad2216b0275697c63b29e89e8b438ad98be"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/biblio.tex",
+    "size": 338,
+    "sha256": "297cd26677a3f86fcf12402e582cc0fdf10e38a0df0dbfed13cf19e3846990a1"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/citations.tex",
+    "size": 1265,
+    "sha256": "36a6c1393a0b821d2148aa72424f8e4fabaed76f415c3a62430e29cc3e35a78b"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/common.latex",
+    "size": 1489,
+    "sha256": "fba6b7c30afde210396679dab1a2bbcf9d50bee8cfa1c5a2ef2f46c199315426"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/doc-class.tex",
+    "size": 261,
+    "sha256": "d4b393d15194d4f1480a9e1c29a1422f7598be4364ca80a0d50a727a3d45ee63"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/document-metadata.latex",
+    "size": 412,
+    "sha256": "810514b5be55f8c190fa328e91eb61d734f585646b3e77a8ad0bea8dee53df8e"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/font-settings.latex",
+    "size": 3481,
+    "sha256": "e2476b8f73e7f0662c7c0ea2b930c5f57a3437866c5d7542ed286501f7686995"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/fonts.latex",
+    "size": 687,
+    "sha256": "7a2283d94d4223fb169dd326504e9657650d1c2ae3b001d0817e0316b7a912f1"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/graphics.tex",
+    "size": 583,
+    "sha256": "301bbf7753501e6d525033b6a0403165f11ccccefdf52e993a8bbed6f5eb19ba"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/hypersetup.latex",
+    "size": 842,
+    "sha256": "e26a67452c62bdcbc4a43787cbb14c3bc8e219d5b9b4f6690f38a81c9925f594"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/pandoc.tex",
+    "size": 1837,
+    "sha256": "3f248ce8895b12820fc648fd1df6b165b9fc9e402c933d42c7e359850c048b10"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/passoptions.latex",
+    "size": 312,
+    "sha256": "24690571524efa07dda696ae6ac9df000ce762fc1f09a63f84ed0a35d2e87818"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/tables.tex",
+    "size": 594,
+    "sha256": "a5fa026465a00c206939627b00acc6560af92d6b1072bacfcaa200226916dfb0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/template.tex",
+    "size": 1724,
+    "sha256": "f190a369294ce723f86ef739cab78c6a8b282f984b50314d4798d7427ee58396"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/tightlist.tex",
+    "size": 83,
+    "sha256": "870336cbfe83bebe174615ecf013d0aa342f7f52f0c1afadd331ef10d7f245e1"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/title.tex",
+    "size": 397,
+    "sha256": "eef9e3b99dcf7c1bc15a06707060a8e9bf9bda829b865b2c603c6843b638216b"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-tex-template/toc.tex",
+    "size": 285,
+    "sha256": "e5c8b661290b525201a6127ddfb5aa3e7fb54494739c481bccec7672fa402490"
+  },
+  {
+    "path": "meta.json",
+    "size": 188,
+    "sha256": "bbf241a1f9f1037c4503950363bef43c606803c0491d4ba2f08d76a48172d9b9"
+  },
+  {
+    "path": "reference/alt-caption.tex",
+    "size": 5452,
+    "sha256": "cc5276acbcbb168077430e31d3555605d17df9f6139e13744039c55d61326c56"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

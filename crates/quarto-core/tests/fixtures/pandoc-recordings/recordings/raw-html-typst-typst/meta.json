@@ -1,0 +1,13 @@
+{
+  "share_tree": "266a70096c3b7ca1",
+  "status": 0,
+  "output": "/__q2_doc__/raw-html-typst.typ",
+  "reference": "reference/raw-html-typst.typ",
+  "capture_output": "capture/raw-html-typst.typ",
+  "params": [
+    [
+      "quarto-cli-path",
+      "/bin/sh"
+    ]
+  ]
+}

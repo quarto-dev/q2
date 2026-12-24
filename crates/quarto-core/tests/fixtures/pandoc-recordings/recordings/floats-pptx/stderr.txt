@@ -1,0 +1,7 @@
+WARNING (/__q2_share__/filters/./customnodes/panellayout.lua:144) No renderer for PanelLayout
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content
+WARNING (/__q2_share__/filters/./customnodes/panellayout.lua:144) No renderer for PanelLayout
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content

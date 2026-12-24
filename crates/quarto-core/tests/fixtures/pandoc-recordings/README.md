@@ -15,10 +15,22 @@ baked into the reference bytes. Tests that read the recordings run on every plat
 Windows, regenerate them from macOS or Linux (the command exits with an error there).
 
 It builds `q2`, renders every fixture in `crates/xtask/src/capture_pandoc_recordings.rs`
-(`FIXTURES`) to docx, pptx, epub and typst with `QUARTO_PANDOC=scripts/pandoc-capture.sh`
+(`FIXTURES`, then the hand-edited `SYNTHETIC` recordings) to each fixture's formats (docx,
+pptx, epub, typst, latex, beamer, gfm, odt) with `QUARTO_PANDOC=scripts/pandoc-capture.sh`
 and `SOURCE_DATE_EPOCH=1700000000`, then normalizes each capture with
 `crates/quarto-pandoc-recording`. Review the diff: a pandoc, filter or fixture change
 shows up here.
+
+`recordings/corpus-manifest.json` lists every recording with its fixture, format, class
+(`q2-reachable` or `synthetic`) and share tree; its hash is the `corpus_id`
+(`quarto_pandoc_recording::corpus`). Per-format floors are in the xtask's tests. The
+identity driver (`pandoc_replay_identity`) replays the whole set, and
+`pandoc_replay_mutations` checks that removing a filter is noticed
+(`QPR_MUTATION_REPORT=1` prints what each removal reaches).
+
+`cargo xtask capture-pandoc-recordings --smoke <quarto-cli>/tests/docs/smoke-all
+--out-dir <cache>` builds a breadth set from Quarto 1's engine-free documents. It stays
+out of git.
 
 ## Layout (`recordings/`)
 

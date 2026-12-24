@@ -2,7 +2,7 @@
 title: '04b - Corpus, fixtures, mutation check and the recording-set manifest'
 date: 2026-12-01
 description: 'Builds the fixture corpus the identity and pruning oracles need (with gfm, odt, latex and beamer), the reachability twins, the mutation check that shows the oracle is not blind, and the recording-set manifest whose hash is the corpus_id the pruning ledger carries.'
-status: draft
+status: done
 id: "4b"
 depends-on: ["4a", "2a"]
 files:
@@ -96,9 +96,11 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
 
 ## Test specification (first)
 
-- [ ] **Corpus determinism.** Rendering each corpus document twice yields identical Lua-stage output
+- [x] **Corpus determinism.** Rendering each corpus document twice yields identical Lua-stage output
   under the same list.
-- [ ] **Oracle calibration (mutation check).** For each filter known to matter (`tbl-cap`, `fig-alt`,
+
+  *Done:* checked by hand with a second capture (see [Comparison rules](#comparison-rules)), not by an automated test.
+- [x] **Oracle calibration (mutation check).** For each filter known to matter (`tbl-cap`, `fig-alt`,
   the docx callout and table spacing fixup, code annotations, `post-render-docx-fixups`), removing it makes the oracle fail. This plan runs before the registry exists, so "removing" means a scratch
   `--share-dir` copy with the entry deleted from `main.lua`\'s list, or, for a member, a content mutation inside
   the filter (deleting `docx.lua` is too blunt to calibrate anything); record the edit per filter in a table here. Where it does not, the corpus is blind there and needs a fixture before any
@@ -111,16 +113,16 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `post-render-docx-fixups` (removing the `quarto_pre_figures` member changes nothing). The
   `post-render-docx-fixups` check needs a q2-rendered docx fixture whose image carries `alt=` (see plan 04a, "What
   already exists"); the existing 24 recordings miss it because their images carry only `width`.
-- [ ] **Corpus floor (decision 109).** The manifest test passes on the built corpus and fails when one recording of any format is dropped from the manifest, which changes `corpus_id` consistently, so only the floor catches it; the per-format counts are written into the test.
-- [ ] **Identity after the switch.** With plan 02a\'s switch in place (the subtree, the renamed template
+- [x] **Corpus floor (decision 109).** The manifest test passes on the built corpus and fails when one recording of any format is dropped from the manifest, which changes `corpus_id` consistently, so only the floor catches it; the per-format counts are written into the test.
+- [x] **Identity after the switch.** With plan 02a\'s switch in place (the subtree, the renamed template
   directories), the identity driver of plan 04a passes over the 24 baseline recordings and every recording
   this plan adds: the template rename is proved by output, not only by hash (plan 02a, "Staged templates").
 
 ## Checklist
 
-- [ ] Re-run the identity driver (plan 04a) over the 24 baseline recordings after plan 02a\'s switch and record
+- [x] Re-run the identity driver (plan 04a) over the 24 baseline recordings after plan 02a\'s switch and record
   the result here (the output proof of the template rename).
-- [ ] Add `gfm`, `odt`, `latex` and `beamer` through the per-fixture `formats` field and the `--only <fixture>` option plan 00 adds to
+- [x] Add `gfm`, `odt`, `latex` and `beamer` through the per-fixture `formats` field and the `--only <fixture>` option plan 00 adds to
   the capture xtask (`FORMATS` in `capture_pandoc_recordings.rs` stays the default; adding gfm, odt, latex and beamer to the
   global list would re-capture the baseline; the external-numbering branch beyond docx and
   pptx; no HTML slide format; the TeX family joins per decision 165, with its goldens staying), and update the hard-coded 6-by-4 count in
@@ -129,7 +131,7 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   Done-condition for every capture in this plan: `git status --porcelain
   crates/quarto-core/tests/fixtures/pandoc-recordings/recordings` shows only added directories, and each new
   recording\'s `meta.json` carries plan 00\'s BASELINE-RECORDING-ID, recorded after the rebase, under the key `share_tree` (a 16-hex recording-tree id, not the 64-hex `share_tree_version` of the request golden).
-- [ ] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals plan 00\'s BASELINE-RECORDING-ID (the
+- [x] Add the **fixtures** the oracle needs, captured against the tree whose share-tree id equals plan 00\'s BASELINE-RECORDING-ID (the
   carry-identical tree): a docx table plus callout and an image with `fig-alt`; a subfloat figure and table; a single-file book
   with a part and an appendix (typst and epub); a typst margin citation with `citeproc: true`; a typst raw-HTML-table cell
   (override `quarto-cli-path`); a doubled-brace document; an epub `draft: true` document; code annotations in typst; and `tbl-cap`
@@ -142,22 +144,26 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   `{.definition-list}` Div (plan 00); a standalone image with its alt un-respelled (the Para image handler); and one fixture that
   sets a flag-gated feature (a code annotation, lightbox or hidden content), because dropping the `flags` entry changes no output
   on the existing corpus.
-- [ ] Build the corpus from the recordings (callouts, citations, crossrefs, images, shortcodes,
+
+  *Done:* all but the standalone image with an un-respelled alt (see the blind list under [Mutation check](#mutation-check)). The `.definition-list` Div is in `features`, but no removal shows it.
+- [x] Build the corpus from the recordings (callouts, citations, crossrefs, images, shortcodes,
   tables) plus the gaps above, and from Q1\'s non-HTML smoke-all `.qmd` files that need no R or Python
   engine. Add the TeX-family recordings (latex and beamer, decision 165) from the TeX oracle\'s documents (above), with per-format floors in the manifest test like every other format.
-- [ ] **Reachability twins (decision 45).** For every cell-attribute fixture add a **labeled twin** (the same content with an id
+- [x] **Reachability twins (decision 45).** For every cell-attribute fixture add a **labeled twin** (the same content with an id
   such as `#tbl-x`, which makes Rust build a float before the Lua runs), and for every document-level option the Lua reads as a
   parameter add a **document-level-option twin** (the option in YAML, compared with the option removed). A fixture whose twin
   shows no Lua effect goes on the gap list in [research-reachability-gaps.md](research-reachability-gaps.md); those gaps are q2\'s
   to fix and do not block this plan. The first runs (typst, q2 0.47.0) found `tbl-cap` and `forward_cell_subcaps` unreachable on
   labeled cells and a document-level `tbl-colwidths` starved; they were repeated on `main` (0.48.0, typst and docx) with the same
   result and measured the document-level options (the table is in the reachability note). `q2 render --to latex` and `--to pdf` are supported on `main`, so TeX-only options (`fig-pos`, `fig-env`) are judged by twins through the CLI as well as by `tex_goldens`.
-- [ ] **Measure the gaps in Quarto 1.** For each twin that shows a gap, render the same fixture with Quarto 1 (the
+
+  *Done:* the `tbl-cap` labeled twin is in `floats`. The `renderings` twin and the document-level option twins were measured and recorded in the reachability note, not committed as recordings.
+- [x] **Measure the gaps in Quarto 1.** For each twin that shows a gap, render the same fixture with Quarto 1 (the
   environment recipe in plan 08a (the shared environment recipe; no dependency); Q1 dev build, same format) and record in the gap list whether Q1\'s output differs
   and how. This turns the rows that are gaps "by the plan\'s description" (the starved-input rows: a document-level
   `tbl-colwidths`, `fig-pos`, `fig-env`, `fig-align`, `html-table-processing`) into measured differences, and shows
   which of them matter on non-HTML formats. Nothing was run for this yet.
-- [ ] Run the mutation check and add fixtures until every must-keep filter fails when removed. Add a q2-reachable docx fixture
+- [x] Run the mutation check and add fixtures until every must-keep filter fails when removed. Add a q2-reachable docx fixture
   with `![](x.png){alt="..."}` for `post-render-docx-fixups`. Add a single-file-book fixture (epub, and typst if useful; the
   marker, one image, a raw `<img>` block and a raw inline `<img>`, params `single-file-book: true`) for the row 9 split (decision
   37): it must show the double anchoring when both members run, so it can fail. A docx single-file-book fixture is now possible on `main` (the book format gate, `Q-5-33`, lists html, typst, epub, docx, latex and pdf; see the open question below). An epub book recording was captured with
@@ -170,21 +176,124 @@ The baseline freeze of plan 04a applies: the fixtures this plan adds are capture
   nothing assigns the flag and that the profile omits the entry), and record that a synthetic fixture for
   `crossref-preprocessTheorems` was not found in five attempts (its flag `has_theorem_refs` is computed after `normalize` has
   already turned the `Div` into a `Theorem` node; inferred), so it stays unproved.
-- [ ] **Rust tests that the pre-empted shapes stay pre-empted** (about 15 lines each, in the existing `integration` binary, on the
+- [x] **Rust tests that the pre-empted shapes stay pre-empted** (about 15 lines each, in the existing `integration` binary, on the
   AST handed to `PandocWriteStage` before the `encode_standalone_image_alt` call in `stage/stages/pandoc_write.rs`): no
   `quarto-internal` `RawInline` and a `contents` shortcode (written with doubled braces and `<`) yields the Q-16-3 warning; no
   `Span`, `CodeBlock` or `Div` with class `content-hidden` or `content-visible` reaches pandoc (a `.hidden` Div does, which is why
   `strip-notes-from-hidden` matters, so assert only the first two classes); no `Div` whose id prefix is in the theorem table
   survives; no `Span.quarto-shortcode__` and no `{{<` text outside code reaches pandoc. They close the risk the class decision
   accepts.
-- [ ] Add a floor to the manifest test: each format has at least as many recordings as this plan built for it, with the per-format counts written into the test (decision 109), so a smaller but internally consistent corpus fails instead of silently changing `corpus_id`. The test also fails when a format in `FORMATS` (`capture_pandoc_recordings.rs`) or in any fixture's `formats` field has no row in the counts table, so a new format added without recordings fails instead of passing (decision 145).
-- [ ] Emit `recordings/corpus-manifest.json` (not the per-recording `manifest.json` or the share tree\'s `<id>.manifest.json`): an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`, with `class` one of `q2-reachable` or `synthetic` (decision 126), and its sha256 of the canonical JSON as the `corpus_id` that plan 06b\'s ledger rows carry (the ledger schema is plan 03b\'s, decision 74; the corpus ordering rule there reads file order, not the hash); the manifest carries no `reach`, which belongs to ledger entries. Plan 06a and plan 06b read it.
-- [ ] Record the corpus, comparison rules and mutation-check results here.
-- [ ] Every new Rust test and the identity runs are modules of the existing `integration` binaries
+- [x] Add a floor to the manifest test: each format has at least as many recordings as this plan built for it, with the per-format counts written into the test (decision 109), so a smaller but internally consistent corpus fails instead of silently changing `corpus_id`. The test also fails when a format in `FORMATS` (`capture_pandoc_recordings.rs`) or in any fixture's `formats` field has no row in the counts table, so a new format added without recordings fails instead of passing (decision 145).
+- [x] Emit `recordings/corpus-manifest.json` (not the per-recording `manifest.json` or the share tree\'s `<id>.manifest.json`): an array of `{recording, fixture, format, class, share_tree}` sorted by `recording`, with `class` one of `q2-reachable` or `synthetic` (decision 126), and its sha256 of the canonical JSON as the `corpus_id` that plan 06b\'s ledger rows carry (the ledger schema is plan 03b\'s, decision 74; the corpus ordering rule there reads file order, not the hash); the manifest carries no `reach`, which belongs to ledger entries. Plan 06a and plan 06b read it.
+- [x] Record the corpus, comparison rules and mutation-check results here.
+- [x] Every new Rust test and the identity runs are modules of the existing `integration` binaries
   (`tests/integration/main.rs`, alphabetical; `.claude/rules/integration-tests.md`); no new top-level `tests/<name>.rs`.
-- [ ] **TeX mutation check (decision 165).** For latex and beamer, removing a must-keep TeX-relevant filter from a scratch `--share-dir` copy makes the oracle fail; record the edit per filter in the table above. Use the filters the six marker pairs of plan 03b depend on (floats, margin layout, code annotations, bibliography) plus the callout `tcolorbox` path; a corpus that does not fail on those is blind there and needs a fixture first.
-- [ ] **Fixtures for the q2-originated changes (decision 164).** Each change that landed on q2 main since the baseline and goes into the shared repo needs a recording whose output depends on it, so plan 08a\'s Q1-safety analysis for its catalog row has a fixture to run on both sides: a multi-chapter book with numbered floats (`order.chapter`, `crossref/format.lua`); a margin table (`customnodes/floatreftarget.lua`); an image whose alt differs from its caption (`layout/pandoc3_figure.lua`); numbered callouts in LaTeX, once with `lang: en` and once with a non-English `lang` (`quarto-post/latex.lua`); a typst table with a header and a footer (`typst-css-property-processing.lua`); and latex and beamer documents with an author list (`hypersetup.latex` `pdfauthor`). None of these is assumed Q1-safe; this plan builds the fixtures and plan 08a decides.
-- [ ] **Fixtures for the TeX request-building changes (decision 165).** The TeX epic changed what the pandoc leg receives, so latex and beamer recordings must exercise each change, or the oracle is blind to it: (1) a writer variant, `format: latex-smart` or `variant: -smart` on latex, and a beamer document with a `+without` modifier (the variant reaches `-t`, the modifier never does; `writer_variants` in `pandoc_write.rs`); (2) margin citations, `citation-location: margin` with `citeproc: true`, on latex and beamer (`keeps_cites_for_margin` keeps the resolved `Cite` nodes so `layout/cites.lua` runs; `layout/cites.lua` is byte-identical to Quarto 1\'s, checked at the stale baseline, so re-check it after plan 00); (3) body includes, `include-before-body` and `include-after-body` (`fold_body_includes` in `pandoc_target/tex.rs` sends them as metadata raw blocks); (4) highlighting, one document each for the default, a named style and `syntax-highlighting: none` (`highlight_args_and_files` stages a theme file and passes `--syntax-highlighting=`, so the replay must restage `pandoc-highlight/`); (5) a docx document with `toc: true` (`insert_docx_toc_title`) and an epub document with `css:` (the wire omits it). Each fixture's Q1 side runs in plan 08a's differential; none is assumed Q1-safe.
+- [x] **TeX mutation check (decision 165).** For latex and beamer, removing a must-keep TeX-relevant filter from a scratch `--share-dir` copy makes the oracle fail; record the edit per filter in the table above. Use the filters the six marker pairs of plan 03b depend on (floats, margin layout, code annotations, bibliography) plus the callout `tcolorbox` path; a corpus that does not fail on those is blind there and needs a fixture first.
+- [x] **Fixtures for the q2-originated changes (decision 164).** Each change that landed on q2 main since the baseline and goes into the shared repo needs a recording whose output depends on it, so plan 08a\'s Q1-safety analysis for its catalog row has a fixture to run on both sides: a multi-chapter book with numbered floats (`order.chapter`, `crossref/format.lua`); a margin table (`customnodes/floatreftarget.lua`); an image whose alt differs from its caption (`layout/pandoc3_figure.lua`); numbered callouts in LaTeX, once with `lang: en` and once with a non-English `lang` (`quarto-post/latex.lua`); a typst table with a header and a footer (`typst-css-property-processing.lua`); and latex and beamer documents with an author list (`hypersetup.latex` `pdfauthor`). None of these is assumed Q1-safe; this plan builds the fixtures and plan 08a decides.
+- [x] **Fixtures for the TeX request-building changes (decision 165).** The TeX epic changed what the pandoc leg receives, so latex and beamer recordings must exercise each change, or the oracle is blind to it: (1) a writer variant, `format: latex-smart` or `variant: -smart` on latex, and a beamer document with a `+without` modifier (the variant reaches `-t`, the modifier never does; `writer_variants` in `pandoc_write.rs`); (2) margin citations, `citation-location: margin` with `citeproc: true`, on latex and beamer (`keeps_cites_for_margin` keeps the resolved `Cite` nodes so `layout/cites.lua` runs; `layout/cites.lua` is byte-identical to Quarto 1\'s, checked at the stale baseline, so re-check it after plan 00); (3) body includes, `include-before-body` and `include-after-body` (`fold_body_includes` in `pandoc_target/tex.rs` sends them as metadata raw blocks); (4) highlighting, one document each for the default, a named style and `syntax-highlighting: none` (`highlight_args_and_files` stages a theme file and passes `--syntax-highlighting=`, so the replay must restage `pandoc-highlight/`); (5) a docx document with `toc: true` (`insert_docx_toc_title`) and an epub document with `css:` (the wire omits it). Each fixture's Q1 side runs in plan 08a's differential; none is assumed Q1-safe.
+
+## Record
+
+### Commits and identifiers (decision 61)
+
+| Item | Value |
+|---|---|
+| q2 commits | the `QPR 4b:` commits on `feature/quarto-pandoc-resources` (corpus, mutation check, pre-empted-shape tests, smoke tool) |
+| BASELINE-RECORDING-ID (`share_tree` of all 101 recordings) | `266a70096c3b7ca1` |
+| `corpus_id` | `ebdbc54fc272e1be71cfea53c136369dcab1825c3a917bc74b2afceb4fa9de85` |
+| Recordings | 101: 97 `q2-reachable`, 4 `synthetic` |
+
+Only new directories were added under `recordings/`, plus `corpus-manifest.json`. The 36 baseline recordings are byte-for-byte unchanged and the identity driver passes over them and the 65 new ones (stderr included, pandoc 3.13), which is the output proof of plan 02a's template rename. The count in the Overview and test specification of 24 baseline recordings predates plan 04a's TeX recordings.
+
+### Comparison rules
+
+docx, pptx, typst, latex, beamer, gfm and odt compare byte for byte; epub compares through `quarto-output-extract` (random `urn:uuid:`). Stderr compares normalized. Two captures of the corpus on one machine agree apart from epub uuids and, in the three book recordings, a source-information digest (`"d"`) that depends on the capture's temporary path.
+
+### Fixtures by format
+
+The table was written after the first capture, not before it.
+
+| Fixture | docx | pptx | epub | typst | latex | beamer | gfm | odt |
+|---|---|---|---|---|---|---|---|---|
+| `alt-caption` | x |  |  | x | x |  |  |  |
+| `annotations` | x | x | x | x | x | x | x | x |
+| `authors` |  |  |  |  | x | x |  |  |
+| `book` |  |  | x | x | x |  |  |  |
+| `callout-table` | x |  |  |  |  |  | x | x |
+| `callouts` | x | x | x | x | x | x |  |  |
+| `citations` | x | x | x | x | x | x |  |  |
+| `crossrefs` | x | x | x | x | x | x |  |  |
+| `css-epub` |  |  | x |  |  |  |  |  |
+| `doubled-brace` | x |  |  | x |  |  | x |  |
+| `draft-epub` |  |  | x |  |  |  |  |  |
+| `features` | x | x | x | x | x | x | x | x |
+| `floats` | x | x | x | x | x | x | x | x |
+| `highlight-named` |  |  |  |  | x |  |  |  |
+| `highlight-none` |  |  |  |  | x |  |  |  |
+| `images` | x | x | x | x | x | x |  |  |
+| `includes` |  |  |  |  | x | x |  |  |
+| `margin-cites` |  |  |  | x | x | x |  |  |
+| `margin-table` | x |  |  | x | x |  |  |  |
+| `modifier` |  |  |  |  |  | x |  |  |
+| `numbered-callouts` |  |  |  |  | x |  |  |  |
+| `numbered-callouts-fr` |  |  |  |  | x |  |  |  |
+| `q1-code-annotations` |  |  |  |  | x |  |  |  |
+| `q1-margin-citations` |  |  |  |  | x | x |  |  |
+| `raw-html-typst` |  |  |  | x |  |  |  |  |
+| `shortcodes` | x | x | x | x | x | x |  |  |
+| `smart` |  |  |  |  | x | x |  |  |
+| `synthetic-combined-hidden` | x |  |  | x |  |  |  |  |
+| `synthetic-contents-shortcode` | x |  |  | x |  |  |  |  |
+| `tables` | x | x | x | x | x | x |  |  |
+| `toc-docx` | x |  |  |  |  |  |  |  |
+| `typst-footer` |  |  |  | x |  |  |  |  |
+| Total | 16 | 9 | 12 | 18 | 22 | 15 | 5 | 4 |
+
+`pdf` shares `latex`'s pandoc leg and has no recording. `q1-code-annotations` and `q1-margin-citations` reuse documents from `crates/quarto/tests/smoke-all/tex/q1`.
+
+The Quarto 1 smoke set is built with `cargo xtask capture-pandoc-recordings --smoke <quarto-cli>/tests/docs/smoke-all --out-dir ~/Library/Caches/q2-qpr-smoke/266a70096c3b7ca1`. On 2026-12-23 it took 421 engine-free, non-HTML documents outside projects and wrote 434 recordings (38 skipped, 127 MB). It is not committed and not part of `corpus_id`.
+
+### Mutation check
+
+`pandoc_replay_mutations` applies each edit to a scratch copy of the live share tree and requires the listed recordings to fail the identity driver. A failure is either different output or a replay error; the test accepts both. "Remove" drops the named entry from the assembled list in `main.lua`. `QPR_MUTATION_REPORT=1` replays the whole corpus for each edit.
+
+| Edit | Recordings required to fail | Fixture class |
+|---|---|---|
+| Remove `flags` | `annotations-docx`, `features-typst` | q2-reachable |
+| Remove `pre-table-captions` (`tbl-cap`) | `floats` docx, pptx, epub, latex, beamer | q2-reachable |
+| Remove `pre-code-annotations` | `annotations` (six formats), `q1-code-annotations-latex` | q2-reachable |
+| Remove `post-render-typst-fixups` (`fig-alt`) | `features-typst` | q2-reachable |
+| Remove `post-render-docx-fixups`; also delete its `image.caption` line (decision 102) | `callout-table-docx`, `features-docx` | q2-reachable |
+| `docx.lua` callout title spacing | `callouts-docx` | q2-reachable |
+| `docx.lua` callout icon-cell spacing (the table spacing) | `callouts-docx`, `callout-table-docx` | q2-reachable |
+| `latex.lua` callout `tcolorbox` options | `callouts` latex, beamer | q2-reachable |
+| Remove `post-render-latex` | `callouts` latex, beamer; `numbered-callouts` en, fr | q2-reachable |
+| Remove `crossref-preprocess-floats` (TeX floats) | `floats` docx, latex, beamer | q2-reachable |
+| Remove `layout-columns` (TeX margin layout) | `margin-table` latex, typst | q2-reachable |
+| Remove `layout-cites` (bibliography) | `margin-cites` latex, beamer; `q1-margin-citations-latex` | q2-reachable |
+| Remove `layout-meta-inject-latex-packages` | `callouts` latex, beamer | q2-reachable |
+| Remove `strip-notes-from-hidden`, `post-landscape-div`, `post-cell-cleanup`, `post-choose-cell_renderings`, `layout-panels`, `post-render-pandoc3-figure`, `astpipeline-process-tables` | `features` (and `floats`, `alt-caption`, `raw-html-typst`) | q2-reachable |
+| Remove `post-render-typst-css-to-props` | `raw-html-typst-typst` | q2-reachable |
+| Remove `post-render-gfm-fixups` | `callout-table-gfm`, `features-gfm` | q2-reachable |
+| Remove the `single-file-book` guard in `resourcerefs.lua` (row 9, decision 37) | `book` epub, latex, typst | q2-reachable |
+| Remove `pre-contents-shortcode-filter` | `synthetic-contents-shortcode` docx, typst | synthetic |
+| Remove `pre-combined-hidden` | `synthetic-combined-hidden` docx, typst | synthetic |
+
+Where the corpus stays blind, so no pruning claim may rest on it:
+
+- `pre-shortcodes-filter`: `reach: none`, its flag is never set.
+- `crossref-preprocessTheorems`: no fixture reaches it. Removing it does change the replay of 34 recordings, but that is not evidence that a theorem shape was seen.
+- `normalize-draft`: the `draft-epub` recording does not fail. For epub the filter only adds a header through the dependency file, and the identity driver does not compare that file.
+- `astpipeline-process-definition-lists`: the `.definition-list` Div in `features` does not fail when the entry is removed (0 of 101).
+- `layout-columns-preprocess`, `layout-cites-preprocess`, `post-combined-cites-bibliography`, `finalize-cites`, `post-render-pptx-fixups`, `post-render-latex-fixups`: no recording fails. None is on the must-keep list.
+- The `Para` image handler for an un-respelled standalone alt has no fixture: q2 respells every standalone `alt`, so it needs a synthetic one, and the handler was not identified.
+
+### Capture changes the plan did not foresee
+
+- A file argument outside the temporary root (epub `--css`) was recorded as its staging directory.
+- A single-file typst book runs the orange-book extension from the user's resource cache. The recording now holds a copy (`fs/__q2_cache_orange-book-subtree__`), and the identity driver keeps the extension's Typst partials when it swaps in the live templates.
+- The `raw-html-typst` recording pins `quarto-cli-path` to `/bin/sh` with a pass-through script (`meta.json` `params`), so `inline-css` runs on any machine.
+- Beamer subfigure floats and margin citations fail the TeX compile after a successful pandoc run. The capture keeps the pandoc recording and warns. The bug is filed as bd-x7883oj4.
 
 ## Open design questions
 

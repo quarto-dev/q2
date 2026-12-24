@@ -1,0 +1,12 @@
+---
+title: Margin citations
+bibliography: refs.bib
+citeproc: true
+citation-location: margin
+---
+
+## Slide
+
+A claim [@knuth1984] and another [@lamport1994].
+
+# References

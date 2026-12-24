@@ -1,0 +1,22 @@
+---
+title: Callout and table
+---
+
+::: {.callout-warning}
+## Watch out
+
+A warning with a table.
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+:::
+
+| plain | table |
+|-------|-------|
+| 3     | 4     |
+
+![A square](img/square.png){fig-alt="Square alternative text" width=1in}
+
+![](img/square.png){alt="Alt A" width=1in}

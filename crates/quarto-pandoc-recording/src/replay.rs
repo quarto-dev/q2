@@ -151,6 +151,7 @@ pub fn replay_with(
         };
     }
 
+    apply_param_overrides(&mut env, &meta.params)?;
     apply_param_overrides(&mut env, &overrides.params)?;
 
     let work = work.to_path_buf();

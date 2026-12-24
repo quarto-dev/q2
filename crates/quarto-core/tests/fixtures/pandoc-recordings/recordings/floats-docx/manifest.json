@@ -1,0 +1,52 @@
+[
+  {
+    "path": "argv.json",
+    "size": 295,
+    "sha256": "f375bcc804761762773b4568673991026bca2dd9662aefcc0b84cf88396cb4fc"
+  },
+  {
+    "path": "capture/floats.docx",
+    "size": 12035,
+    "sha256": "fb2ab1f701fa95b421d14151b3d0fc0d13282815451a2073f68f12c33c6da05d"
+  },
+  {
+    "path": "env.json",
+    "size": 9903,
+    "sha256": "6c04d2e67726a11256035c11929755278113251da9aa643128c36255fbdcd2a5"
+  },
+  {
+    "path": "fs/__q2_doc__/floats.qmd",
+    "size": 597,
+    "sha256": "f10c84cc3ea71ede8dde895153beddfb0e9e7ba34b2f34bf3f2a42586041dd4d"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 37255,
+    "sha256": "89d128bc30b565c0e0c80ce0a481138dcfa3d1bc45b6d2b5f69446796ec7711b"
+  },
+  {
+    "path": "meta.json",
+    "size": 176,
+    "sha256": "8b7a25a1b33d434f307ba0c80b7de671807be593b55b0d137ddf88cb06f79b5f"
+  },
+  {
+    "path": "reference/floats.docx",
+    "size": 12035,
+    "sha256": "fb2ab1f701fa95b421d14151b3d0fc0d13282815451a2073f68f12c33c6da05d"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

@@ -2,7 +2,7 @@
 title: '01c - Q1 default-list identity job and the params guard'
 date: 2026-12-01
 description: 'Wires the repo''s Q1 default-list identity job against the four captured Q1 params blobs, and adds the dry-run guard that fails when a Lua param() read has no value in the blobs, so a gated entry cannot pass silently on a stale blob.'
-status: draft
+status: done
 id: "1c"
 depends-on: ["1b", "7.1"]
 files:
@@ -59,7 +59,7 @@ plans are independent of each other (decision 117 moved the revert rehearsal, wh
 
 ## Test specification (first)
 
-- [ ] **Q1 default-list identity (decision 46).** The resolved list with no profile equals the list Q1\'s own `main.lua` builds at
+- [x] **Q1 default-list identity (decision 46).** The resolved list with no profile equals the list Q1\'s own `main.lua` builds at
   the commit `PINS.toml` pins, generated on each run, never hand-recorded: the job checks out Q1 at a given ref (a blobless clone
   is 26 MB, 3 s), runs its `main.lua` with the dumper (`scripts/q1-dump-default-list`, written and committed by plan 07.1, which
   needs it to check the blobs) inserted before the call `inject_user_filters_at_entry_points(` (anchored on that call, not on a
@@ -78,7 +78,7 @@ plans are independent of each other (decision 117 moved the revert rehearsal, wh
   failure message ends with the next step: `entry '<name>' is in Q1's list but absent from the seamed loader's dump; if it was
   merged in the old filter = shape, rewrite it with make`. The output side of the claim still needs a Q1 binary; plan 07.2 proves
   it.
-- [ ] **Stale-blob guard (decision 70).** The identity job\'s two sides read the same blob, so a stale blob leaves the lists in
+- [x] **Stale-blob guard (decision 70).** The identity job\'s two sides read the same blob, so a stale blob leaves the lists in
   agreement and a gated entry passes silently; the import report\'s `param()` key diff only says that a key was added in Lua, not
   whether the blob carries a value for it. Q1\'s open PR 14170 adds a TypeScript-supplied param, which is exactly this case. The
   weekly dry-run job and the identity job on `import/*` PRs fail when **the set of `param("...")` keys read by the Lua in the six
@@ -96,10 +96,72 @@ plans are independent of each other (decision 117 moved the revert rehearsal, wh
 
 ## Checklist
 
-- [ ] Read the identity job\'s four blobs from `scripts/ci/q1-params-<format>.b64` (rewrite the prototype\'s single-blob `identity.sh`), with its Q1 side (reusing plan 07.1\'s `scripts/q1-dump-default-list`) and its seamed-loader side, per the test specification above; the job\'s stderr capture and empty-dump message included.
-- [ ] Wire the job for every PR, every `import/*` PR and the weekly dry run (`--q1-ref`: the pin from `PINS.toml`; the import\'s `--to` in the dry run, with `--keep-worktree`).
-- [ ] Expected-red record (this plan owns `identity.sh` and the CI job, decision 67): until plans 05 and 03a land the loader, the seamed-loader side fails with the recorded message (no loader); record that message here as the job\'s done-condition. Plan 03a\'s checklist turns the comparison green and re-records.
-- [ ] Add the stale-blob guard with its allowlist file, and write the mutation tests above. Whoever imports a Q1 commit that adds a `param()` read recaptures the blob with `scripts/capture-q1-params` (the guard\'s failure message says so).
-- [ ] Re-derive the key counts (68 literal, 75 resolved at Q1\'s head) when plan 08a lands the q2 patches that add `param()` reads (row 18, `quarto-post/latex.lua`, reads `language` and a `callout-<type>-title` key); the allowlist and the guard\'s mutation tests use the count at the commit under test, not the head figure. Q1 already reads concatenated keys such as `crossref-<type>-title`, so `scripts/scan-param-keys` must resolve them either way.
-- [ ] Confirm that `scripts/q1-differential` and `scripts/capture-q1-params` (both committed by plan 07.1) are in the repo and are invoked by the guard\'s failure message and by `q1-differential-scheduled.yml` (plan 01b, disabled).
+- [x] Read the identity job\'s four blobs from `scripts/ci/q1-params-<format>.b64` (rewrite the prototype\'s single-blob `identity.sh`), with its Q1 side (reusing plan 07.1\'s `scripts/q1-dump-default-list`) and its seamed-loader side, per the test specification above; the job\'s stderr capture and empty-dump message included.
+- [x] Wire the job for every PR, every `import/*` PR and the weekly dry run (`--q1-ref`: the pin from `PINS.toml`; the import\'s `--to` in the dry run, with `--keep-worktree`).
+- [x] Expected-red record (this plan owns `identity.sh` and the CI job, decision 67): until plans 05 and 03a land the loader, the seamed-loader side fails with the recorded message (no loader); record that message here as the job\'s done-condition. Plan 03a\'s checklist turns the comparison green and re-records.
+- [x] Add the stale-blob guard with its allowlist file, and write the mutation tests above. Whoever imports a Q1 commit that adds a `param()` read recaptures the blob with `scripts/capture-q1-params` (the guard\'s failure message says so).
+- [ ] (plan 08a's, when it lands the q2 patches that add `param()` reads) Re-derive the key counts (68 literal, 75 resolved at Q1\'s head) when plan 08a lands the q2 patches that add `param()` reads (row 18, `quarto-post/latex.lua`, reads `language` and a `callout-<type>-title` key); the allowlist and the guard\'s mutation tests use the count at the commit under test, not the head figure. Q1 already reads concatenated keys such as `crossref-<type>-title`, so `scripts/scan-param-keys` must resolve them either way.
+- [x] Confirm that `scripts/q1-differential` and `scripts/capture-q1-params` (both committed by plan 07.1) are in the repo and are invoked by the guard\'s failure message and by `q1-differential-scheduled.yml` (plan 01b, disabled).
 - [ ] Push this plan\'s commits to the staging repo under permission row 2 of plan 09 (decision 103), run the job and the guard once there, and record the run ids and the repo SHA in this plan and in the evidence directory `claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/` (plan 09; the push itself goes under `## Row 2` in `09-evidence/permissions.md`); note the commit in the epic (decision 61).
+
+## Progress
+
+Everything but the staging push is done on `main` of the shared repo (`~/src/quarto-pandoc-resources`, local tip
+`bb8eb5e7e913669ec5541d20b3714861009771e2`, one commit on top of plan 1b's `6a4d6a9f0`). The push, the staging runs and their
+run ids are the owner's step (permission row 2); see "Deferred to the owner".
+
+- `scripts/check-identity` is the identity job (`scripts/ci/identity.sh` wraps it with the guard). Q1 side: `git archive` of
+  `src/resources` at `--q1-ref` (default: the `PINS.toml` pin), then plan 07.1's `scripts/q1-dump-default-list` with the format's
+  blob. Repo side: pandoc with the repo's `main.lua`, the blob and `QUARTO_HOST_DUMP`. It compares name, order, `traverser`,
+  `flags`, `plural`, `kind` and `display_name`, and prints the message of the specification for an entry missing from the
+  repo's dump, with the loader's stderr when the dump is empty.
+- `ci.yml`: the `identity` job (still expected red) runs `check-identity`; the guard is a step of the green `lua` job, so an
+  expected-red job cannot hide it. `import-dry-run.yml` runs the guard and the identity check on the kept worktree at the
+  import's `--to` commit (guard failure is code 4, "recapture"; an identity failure is code 1 once the loader exists).
+- **Expected red (the done-condition).** With no loader, each format fails with
+  `FAIL identity <format>: no loader: filters/modules/filter_loader.lua does not exist (plans 05 and 03a land it); Q1's list at 4550edb47 has 94 entries`
+  (observed locally for all four formats; Q1's list is 94 entries at the pin, as the prototype found). Plan 03a turns it green.
+- **Key counts** (`scripts/scan-param-keys` at v1.12.4, six trees): 89 keys read, 83 literal and 6 globs
+  (`*-align`, `callout-*-title`, `crossref-*-prefix`, `crossref-*-title`, `environment-*-title`, `icon-*`). The plan's 68 and 75 were
+  head figures from an earlier commit and from `filters/` alone; this tree also has `pandoc/datadir/init.lua`, which reads
+  `project-output-dir`, `quarto_profile` and others. Plan 08a re-derives the count when it lands its `param()` reads.
+- **First guard run, empty allowlist:** 199 failures: 48 keys absent from all four blobs and five absent from some. The
+  allowlist has 51 rows, grouped by reason (an option the one-line document does not set; a project key; an
+  execution-engine or notebook key; a debugging switch; and five format-specific keys). The format-specific rows are
+  checked against the blobs: `page-width` and the five `icon-*` keys are in the docx blob only.
+- **Mutation tests** (`scripts/tests/test_identity_guard.py`, 20 tests, first run red for the missing scripts): a new
+  `param("new-key")` read is red and names the recapture command; allowlisting it is green; removing a key from one blob is red
+  for that format only; a blob key read nowhere is green; an allowlist row without a reason is rejected; a glob key matches a
+  blob key. The comparison is tested with a removed `pre-citation-title`, an extra entry, a changed flag, traverser and plural
+  shape, and a reorder.
+
+## Evidence
+
+All on 2026-12-23 in the shared repo; output inspected.
+
+- `python3 -m unittest discover -s scripts/tests`: 123 tests, OK (about three minutes).
+- `scripts/check-param-keys`: `param keys: ok (89 keys read)`.
+- `bash scripts/ci/identity.sh --repo "$PWD"`: the guard passed; `check-identity` printed the four "no loader" lines above.
+- `scripts/check-trees`: ok. `scripts/check-history`: `seeded history: ok`. `actionlint .github/workflows/*.yml` reported nothing. No workflow has run on GitHub yet.
+
+## Decided
+
+- The key scanner treats a local assigned before the read, and a function parameter (through the arguments of its callers), as
+  indirection to resolve, and reports anything else as `unresolved`, which fails the guard (`includes` and `attr_key` needed this).
+- A glob key counts as present when any blob key matches it. Allowlist rows carry a format list (`*` for all) as well as a reason.
+- The identity job and the guard are separate steps: the guard is not expected red, the identity job is.
+- The identity script is Python (`scripts/check-identity`) with the plan's `scripts/ci/identity.sh` as a thin wrapper, so the
+  comparison is unit-testable.
+
+## Deferred to the owner
+
+Permission row 2 of plan 09: push plan 1c's commit to staging, run the workflows once, and record the run ids, the staging SHA
+and the logs (see `09-evidence/` and `## Row 2` of `permissions.md`). Expected: `lua` (with the new guard step), `scripts`,
+`history`, `windows` and `required` green; `identity`, `contract` and `windows-loader` red as expected; the dry run green or
+code 4.
+
+```bash
+cd ~/src/quarto-pandoc-resources
+git push staging main:main
+gh workflow run import-dry-run.yml -R gordonwoodhull/quarto-pandoc-resources
+```

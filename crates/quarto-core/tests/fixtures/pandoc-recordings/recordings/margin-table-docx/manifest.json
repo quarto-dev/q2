@@ -1,0 +1,47 @@
+[
+  {
+    "path": "argv.json",
+    "size": 301,
+    "sha256": "fbc92a77b53c13fc790cd21f486989282b5d21ba885b28c843807a9bba7c909b"
+  },
+  {
+    "path": "capture/margin-table.docx",
+    "size": 10831,
+    "sha256": "92af77ae36f55d977ca21d7b2864d6a89bde628351e59c970669a37b21dfba2f"
+  },
+  {
+    "path": "env.json",
+    "size": 9911,
+    "sha256": "fd13289591a224b8fa0f5b28b2056af71638965ac39e03bb5d306930a0d734ed"
+  },
+  {
+    "path": "fs/__q2_doc__/margin-table.qmd",
+    "size": 179,
+    "sha256": "626a759660e1bb271453ad684f795171376ca7745b07b0b7547349be904e3540"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 25664,
+    "sha256": "e57f4182bc42c1cdbd88e35a953dc02ee7f0f15169c9d3905b858704f34d35a6"
+  },
+  {
+    "path": "meta.json",
+    "size": 194,
+    "sha256": "87bea9289b242ad451a50584ccec987baff5847bdf1710ccd614b0204314121e"
+  },
+  {
+    "path": "reference/margin-table.docx",
+    "size": 10831,
+    "sha256": "92af77ae36f55d977ca21d7b2864d6a89bde628351e59c970669a37b21dfba2f"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

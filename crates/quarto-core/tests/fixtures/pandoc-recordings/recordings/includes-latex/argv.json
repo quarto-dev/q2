@@ -1,0 +1,22 @@
+[
+  "pandoc",
+  "-f",
+  "json",
+  "-t",
+  "latex",
+  "--data-dir",
+  "/__q2_share__/pandoc/datadir",
+  "-L",
+  "/__q2_share__/filters/main.lua",
+  "--syntax-highlighting=/__q2_tmp__/pandoc-highlight/q2-highlight.theme",
+  "--standalone",
+  "--resource-path",
+  "/__q2_doc__",
+  "--template",
+  "/__q2_tmp__/pandoc-tex-template/template.tex",
+  "-o",
+  "/__q2_doc__/includes.tex",
+  "--default-image-extension",
+  "pdf",
+  "/__q2_tmp__/pandoc-input.json"
+]

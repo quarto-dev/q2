@@ -1,0 +1,8 @@
+---
+title: Several authors
+author:
+  - Alice Smith
+  - Bob Jones
+---
+
+Text.

@@ -1,0 +1,299 @@
+% Options for packages loaded elsewhere
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+  ignorenonframetext,
+  notheorems]{beamer}
+\newif\ifbibliography
+\usepackage{pgfpages}
+\setbeamertemplate{caption}[numbered]
+\setbeamertemplate{caption label separator}{: }
+\setbeamercolor{caption name}{fg=normal text.fg}
+\beamertemplatenavigationsymbolsempty
+% remove section numbering
+\setbeamertemplate{part page}{
+  \centering
+  \begin{beamercolorbox}[sep=16pt,center]{part title}
+    \usebeamerfont{part title}\insertpart\par
+  \end{beamercolorbox}
+}
+\setbeamertemplate{section page}{
+  \centering
+  \begin{beamercolorbox}[sep=12pt,center]{section title}
+    \usebeamerfont{section title}\insertsection\par
+  \end{beamercolorbox}
+}
+\setbeamertemplate{subsection page}{
+  \centering
+  \begin{beamercolorbox}[sep=8pt,center]{subsection title}
+    \usebeamerfont{subsection title}\insertsubsection\par
+  \end{beamercolorbox}
+}
+% Prevent slide breaks in the middle of a paragraph
+\widowpenalties 1 10000
+\raggedbottom
+\AtBeginPart{
+  \frame{\partpage}
+}
+\AtBeginSection{
+  \ifbibliography
+  \else
+    \frame{\sectionpage}
+  \fi
+}
+\AtBeginSubsection{
+  \frame{\subsectionpage}
+}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+
+
+\usepackage{longtable,booktabs,array}
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
+\newcounter{none} % for unnumbered tables
+\usepackage{calc} % for calculating minipage widths
+\usepackage{caption}
+% Make caption package work with longtable
+\makeatletter
+\def\fnum@table{\tablename~\thetable}
+\makeatother
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+
+
+% definitions for citeproc citations
+\NewDocumentCommand\citeproctext{}{}
+\NewDocumentCommand\citeproc{mm}{%
+  \begingroup\def\citeproctext{#2}\cite{#1}\endgroup}
+\makeatletter
+ % allow citations to break across lines
+ \let\@cite@ofmt\@firstofone
+ % avoid brackets around text for \cite:
+ \def\@biblabel#1{}
+ \def\@cite#1#2{{#1\if@tempswa , #2\fi}}
+\makeatother
+\newlength{\cslhangindent}
+\setlength{\cslhangindent}{1.5em}
+\newlength{\csllabelwidth}
+\setlength{\csllabelwidth}{3em}
+\newenvironment{CSLReferences}[2] % #1 hanging-indent, #2 entry-spacing
+ {\begin{list}{}{%
+  \setlength{\itemindent}{0pt}
+  \setlength{\leftmargin}{0pt}
+  \setlength{\parsep}{0pt}
+  % turn on hanging indent if param 1 is 1
+  \ifodd #1
+   \setlength{\leftmargin}{\cslhangindent}
+   \setlength{\itemindent}{-1\cslhangindent}
+  \fi
+  % set entry spacing
+  \setlength{\itemsep}{#2\baselineskip}}}
+ {\end{list}}
+\usepackage{calc}
+\newcommand{\CSLBlock}[1]{\hfill\break\parbox[t]{\linewidth}{\strut\ignorespaces#1\strut}}
+\newcommand{\CSLLeftMargin}[1]{\parbox[t]{\csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLRightInline}[1]{\parbox[t]{\linewidth - \csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
+
+
+
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+
+ 
+
+
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\AtBeginDocument{%
+\ifdefined\contentsname
+  \renewcommand*\contentsname{Table of contents}
+\else
+  \newcommand\contentsname{Table of contents}
+\fi
+\ifdefined\listfigurename
+  \renewcommand*\listfigurename{List of Figures}
+\else
+  \newcommand\listfigurename{List of Figures}
+\fi
+\ifdefined\listtablename
+  \renewcommand*\listtablename{List of Tables}
+\else
+  \newcommand\listtablename{List of Tables}
+\fi
+\ifdefined\figurename
+  \renewcommand*\figurename{Figure}
+\else
+  \newcommand\figurename{Figure}
+\fi
+\ifdefined\tablename
+  \renewcommand*\tablename{Table}
+\else
+  \newcommand\tablename{Table}
+\fi
+}
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{ruled}
+\@ifundefined{c@chapter}{\newfloat{codelisting}{h}{lop}}{\newfloat{codelisting}{h}{lop}[chapter]}
+\floatname{codelisting}{Listing}
+\newcommand*\listoflistings{\listof{codelisting}{List of Listings}}
+\makeatother
+\makeatletter
+\makeatother
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\@ifpackageloaded{subcaption}{}{\usepackage{subcaption}}
+\makeatother
+\makeatletter
+\@ifpackageloaded{sidenotes}{}{\usepackage{sidenotes}}
+\@ifpackageloaded{marginnote}{}{\usepackage{marginnote}}
+\makeatother
+
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+% fallback for those not using the hyperref driver hyperxmp:
+\makeatletter
+\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
+\makeatother
+\hypersetup{
+  pdftitle={Apocryphal Librarians and Impossible Catalogues},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+
+\title{\texorpdfstring{Apocryphal Librarians and Impossible
+Catalogues}{Apocryphal Librarians and Impossible Catalogues}}
+\author{}
+\date{}
+
+\begin{document}
+\frame{\titlepage}
+
+
+\begin{frame}{The Seekers of the Vindication}
+\protect\phantomsection\label{the-seekers-of-the-vindication}
+Among the infinite shelves of the Library, certain books have achieved
+mythical status. FIRST-CITE-MARKER The most sought-after is the
+Vindication
+(Anonymous 1738)\marginpar{\begin{footnotesize}{?quarto-cite:vindication1738}\vspace{2mm}\par\end{footnotesize}}---a
+book said to contain the complete justification of every person who has
+ever lived, written in clear prose.
+
+\begin{block}{The First Librarian's Paradox}
+\protect\phantomsection\label{the-first-librarians-paradox}
+SECOND-CITE-MARKER The First Librarian of the Third Hexagon
+(The First Librarian of the Third Hexagon 1638)\marginpar{\begin{footnotesize}{?quarto-cite:librarians1638first}\vspace{2mm}\par\end{footnotesize}}
+famously observed that if the Library contains all books, it must
+contain both the faithful catalogue of the Library and the demonstration
+that this catalogue is false. Soergel's attempt at an index
+(Soergel 1638)\marginpar{\begin{footnotesize}{?quarto-cite:soergel1638index}\vspace{2mm}\par\end{footnotesize}}
+proved to be merely an index of all indexes, recursively swallowing
+itself.
+\end{block}
+
+\begin{block}{Fictional Precursors}
+\protect\phantomsection\label{fictional-precursors}
+MULTI-CITE-MARKER These paradoxes echo throughout literature
+(Borges 1941; Eco 1980; Calvino 1979)\marginpar{\begin{footnotesize}{?quarto-cite:borges1941library}\vspace{2mm}\par\end{footnotesize}}\marginpar{\begin{footnotesize}{?quarto-cite:eco1980name}\vspace{2mm}\par\end{footnotesize}}\marginpar{\begin{footnotesize}{?quarto-cite:calvino1979winter}\vspace{2mm}\par\end{footnotesize}}.
+The tradition of impossible books extends from Scheherazade's tales
+(Scheherazade 1001)\marginpar{\begin{footnotesize}{?quarto-cite:ts1001nights}\vspace{2mm}\par\end{footnotesize}}
+through Pierre Menard's verbatim yet infinitely richer Quixote
+(Menard 1934)\marginpar{\begin{footnotesize}{?quarto-cite:menard1934quixote}\vspace{2mm}\par\end{footnotesize}}.
+\end{block}
+
+\begin{block}{The Memory of Funes}
+\protect\phantomsection\label{the-memory-of-funes}
+Not all impossible texts require a library. Ireneo Funes
+(Funes 1897)\marginpar{\begin{footnotesize}{?quarto-cite:funes1897memory}\vspace{2mm}\par\end{footnotesize}},
+after an accident that left him with perfect memory, devised a numbering
+system where each integer had a unique name. He could recall every leaf
+on every tree he had ever seen. His attempt to catalogue his memories
+would have required more time than the universe contains.
+
+\protect\phantomsection\label{refs}
+\begin{CSLReferences}{1}{1}
+\bibitem[\citeproctext]{ref-vindication1738}
+Anonymous. 1738. {``Vindication.''} \emph{Some Hexagon}.
+
+\bibitem[\citeproctext]{ref-borges1941library}
+Borges, Jorge Luis. 1941. {``La Biblioteca de Babel.''} In \emph{El Jard{í}N de Senderos Que Se Bifurcan}. Editorial Sur.
+
+\bibitem[\citeproctext]{ref-calvino1979winter}
+Calvino, Italo. 1979. {``Se Una Notte d\textquotesingle inverno Un Viaggiatore.''} \emph{Einaudi}.
+
+\bibitem[\citeproctext]{ref-eco1980name}
+Eco, Umberto. 1980. \emph{Il Nome Della Rosa}. Bompiani.
+
+\bibitem[\citeproctext]{ref-funes1897memory}
+Funes, Ireneo. 1897. {``Sistema Original de Numeraci{ó}N.''} \emph{Unpublished Manuscript, Fray Bentos}.
+
+\bibitem[\citeproctext]{ref-menard1934quixote}
+Menard, Pierre. 1934. {``El Quijote.''} Unpublished manuscript.
+
+\bibitem[\citeproctext]{ref-ts1001nights}
+Scheherazade. 1001. \emph{The Thousand and One Nights: The Tale of the Infinite Manuscript}. Royal Palace of King Shahryar.
+
+\bibitem[\citeproctext]{ref-soergel1638index}
+Soergel, Johann Valentin. 1638. {``{Index Librorum Omnium}.''} \emph{Hexagon Quarterly} MCCXIV: 1--410.
+
+\bibitem[\citeproctext]{ref-librarians1638first}
+The First Librarian of the Third Hexagon. 1638. \emph{On the Total Library}.
+
+\end{CSLReferences}
+\end{block}
+\end{frame}
+
+
+
+
+\end{document}

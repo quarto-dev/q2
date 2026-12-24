@@ -46,6 +46,7 @@ mod capture_extension_facts;
 mod capture_import_recordings;
 mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
+mod capture_smoke;
 mod check_feature_sets;
 mod check_noop_rebuild;
 mod check_skip_ledger;
@@ -421,6 +422,11 @@ enum Command {
         /// Capture only the fixture with this name (all of its formats).
         #[arg(long)]
         only: Option<String>,
+        /// Instead of the fixtures, capture Quarto 1's engine-free non-HTML
+        /// smoke documents under this directory into `--out-dir`, a cache
+        /// outside git.
+        #[arg(long, requires = "out_dir", conflicts_with = "only")]
+        smoke: Option<std::path::PathBuf>,
     },
 
     /// Dev-only capture of native pandoc *reader* runs for document import
@@ -828,9 +834,14 @@ fn main() -> Result<()> {
         Command::CaptureExtensionFacts { quarto, fixtures } => {
             capture_extension_facts::run(&capture_extension_facts::Options { quarto, fixtures })
         }
-        Command::CapturePandocRecordings { out_dir, only } => {
-            capture_pandoc_recordings::run(out_dir, only)
-        }
+        Command::CapturePandocRecordings {
+            out_dir,
+            only,
+            smoke,
+        } => match (smoke, out_dir) {
+            (Some(smoke), Some(out)) => capture_smoke::run(&smoke, &out),
+            (_, out_dir) => capture_pandoc_recordings::run(out_dir, only),
+        },
         Command::CaptureImportRecordings { action } => {
             capture_import_recordings::run(matches!(action, Some(CaptureImportAction::Generate)))
         }

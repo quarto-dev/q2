@@ -1,0 +1,12 @@
+---
+title: Annotations
+code-annotations: below
+---
+
+```python
+x = 1  # <1>
+y = 2  # <2>
+```
+
+1. First value
+2. Second value

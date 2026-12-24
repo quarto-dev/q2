@@ -86,6 +86,38 @@ pub fn scrub_extension_cache(s: &str) -> String {
     out
 }
 
+/// The per-user resource cache directories (`<cache>/quarto/resources/
+/// <name>-<hash>`) that `text` names, as `(path, name)`. The filters run from
+/// these (a book's orange-book extension), unlike builtin-extensions, whose
+/// paths are only source information (see [`scrub_extension_cache`]).
+pub fn resource_cache_roots(text: &str) -> Vec<(String, String)> {
+    const MARK: &str = "/quarto/resources/";
+    let mut found = std::collections::BTreeMap::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find(MARK).map(|i| i + from) {
+        let after = i + MARK.len();
+        from = after;
+        let dir: String = text[after..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        let Some((name, hash)) = dir.rsplit_once('-') else {
+            continue;
+        };
+        if name == "builtin-extensions"
+            || hash.len() != 16
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        let start = text[..i]
+            .rfind(|c: char| c == '"' || c == '\'' || c == '=' || c.is_whitespace())
+            .map_or(0, |p| p + 1);
+        found.insert(text[start..after + dir.len()].to_string(), name.to_string());
+    }
+    found.into_iter().collect()
+}
+
 /// Strips ANSI escape sequences (CSI) from captured stderr.
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -118,6 +150,10 @@ pub struct Meta {
     /// The output of the original capture run, `capture/<file>`, whose
     /// embedded paths are the capture machine's (compare semantically).
     pub capture_output: Option<String>,
+    /// Keys of the decoded `QUARTO_FILTER_PARAMS` every replay sets (values as
+    /// `Overrides::params`); scrubbed capture values a filter needs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<(String, String)>,
 }
 
 /// `(placeholder, original)` roots, longest original first is handled by `PathMap`.
@@ -171,6 +207,103 @@ fn copy_tree(from: &Path, to: &Path, map: &PathMap, leaks: &mut Vec<String>) -> 
     Ok(())
 }
 
+/// Replays the recording at its canonical work dir and stores the output as
+/// `reference/` and the stderr as `stderr.txt`, then rewrites `manifest.json`.
+fn set_reference(dest: &Path, set_root: &Path, name: &str, pandoc: &Path) -> Result<()> {
+    let mut meta: Meta = serde_json::from_slice(&std::fs::read(dest.join("meta.json"))?)?;
+    let work = crate::replay::canonical_work_dir(name);
+    let res = crate::replay::replay(dest, set_root, pandoc, &work)?;
+    if res.status != 0 {
+        bail!(
+            "canonical replay of {name} exited {}: {}",
+            res.status,
+            res.stderr
+        );
+    }
+    let bytes = res.output.context("canonical replay wrote no output")?;
+    let file = meta
+        .output
+        .rsplit('/')
+        .next()
+        .unwrap_or("output")
+        .to_string();
+    std::fs::create_dir_all(dest.join("reference"))?;
+    std::fs::write(dest.join("reference").join(&file), bytes)?;
+    meta.reference = Some(format!("reference/{file}"));
+    write_meta(dest, &meta)?;
+    Ok(())
+}
+
+fn write_meta(dest: &Path, meta: &Meta) -> Result<()> {
+    std::fs::write(
+        dest.join("meta.json"),
+        serde_json::to_string_pretty(meta)? + "\n",
+    )?;
+    Ok(())
+}
+
+fn refresh_manifest(dest: &Path) -> Result<()> {
+    write_manifest(
+        &dest.join("manifest.json"),
+        &list_files(dest, &["manifest.json"])?,
+    )
+}
+
+/// Replays `dest` and records its stderr, normalized as the capture's is.
+fn set_stderr(dest: &Path, set_root: &Path, name: &str, pandoc: &Path) -> Result<()> {
+    let work = crate::replay::canonical_work_dir(name);
+    let res = crate::replay::replay(dest, set_root, pandoc, &work)?;
+    let mut text = strip_ansi(&res.stderr);
+    for root in [TMP_ROOT, SHARE_ROOT, DOC_ROOT, OUT_ROOT] {
+        text = text.replace(
+            &*work.join(root.trim_start_matches('/')).to_string_lossy(),
+            root,
+        );
+    }
+    std::fs::write(dest.join("stderr.txt"), text)?;
+    Ok(())
+}
+
+/// Turns a recording into a synthetic one: `edit` changes the recorded pandoc
+/// input, and the reference and stderr are regenerated from it by `pandoc`
+/// with the recorded (baseline) share tree. The capture's output no longer
+/// describes the input, so it is dropped.
+pub fn edit_input(
+    set_root: &Path,
+    name: &str,
+    pandoc: &Path,
+    edit: impl FnOnce(&mut serde_json::Value) -> Result<()>,
+) -> Result<()> {
+    let dest = set_root.join(name);
+    let input = dest.join("fs/__q2_tmp__/pandoc-input.json");
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&input)?)?;
+    edit(&mut json)?;
+    std::fs::write(&input, serde_json::to_vec(&json)?)?;
+    let mut meta: Meta = serde_json::from_slice(&std::fs::read(dest.join("meta.json"))?)?;
+    meta.capture_output = None;
+    write_meta(&dest, &meta)?;
+    if dest.join("capture").exists() {
+        std::fs::remove_dir_all(dest.join("capture"))?;
+    }
+    set_reference(&dest, set_root, name, pandoc)?;
+    set_stderr(&dest, set_root, name, pandoc)?;
+    refresh_manifest(&dest)
+}
+
+/// The capture scrubs `quarto-cli-path`, which the filters run to inline CSS
+/// into raw HTML tables. Pins `/bin/sh` there with a script, `call`, that
+/// passes the HTML through, so the replay takes that path on any machine.
+pub fn pin_cli_stub(set_root: &Path, name: &str, pandoc: &Path) -> Result<()> {
+    let dest = set_root.join(name);
+    std::fs::write(dest.join("fs/call"), "cat\n")?;
+    let mut meta: Meta = serde_json::from_slice(&std::fs::read(dest.join("meta.json"))?)?;
+    meta.params = vec![("quarto-cli-path".to_string(), "/bin/sh".to_string())];
+    write_meta(&dest, &meta)?;
+    set_reference(&dest, set_root, name, pandoc)?;
+    set_stderr(&dest, set_root, name, pandoc)?;
+    refresh_manifest(&dest)
+}
+
 /// Rewrites one raw run (`<capture>/run-N`) into `set_root/<name>`.
 ///
 /// With `pandoc`, also replays the recording at its canonical work dir and
@@ -210,8 +343,18 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         (format!("{temp_root}/pandoc-share"), SHARE_ROOT.to_string()),
         (temp_root.clone(), TMP_ROOT.to_string()),
     ];
-    for (_, orig, placeholder) in &inputs {
-        pairs.push((orig.clone(), placeholder.clone()));
+    for (n, orig, placeholder) in &inputs {
+        // The wrapper copies a file into `files/N/<name>` and a directory's
+        // contents into `files/N/`; an argument naming a file maps to the file.
+        let file = Path::new(orig)
+            .file_name()
+            .filter(|_| placeholder.as_str() != DOC_ROOT)
+            .filter(|f| raw.join("files").join(n).join(f).is_file());
+        let target = match file {
+            Some(f) => format!("{placeholder}/{}", f.to_string_lossy()),
+            None => placeholder.clone(),
+        };
+        pairs.push((orig.clone(), target));
     }
     // The default output directory is the document directory; keep its doc mapping.
     let out_is_doc = inputs
@@ -219,6 +362,17 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         .any(|(_, orig, ph)| ph == DOC_ROOT && *orig == out_dir);
     if !out_dir.is_empty() && !out_is_doc {
         pairs.push((out_dir.clone(), OUT_ROOT.to_string()));
+    }
+    let mut named = std::fs::read_to_string(raw.join("temp/pandoc-input.json")).unwrap_or_default();
+    if let Some(blob) = read_kv(&raw.join("env.txt"))?.get(PARAMS_VAR) {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(blob)?;
+        named.push('\n');
+        named.push_str(&String::from_utf8_lossy(&bytes));
+    }
+    let caches = resource_cache_roots(&named);
+    for (path, name) in &caches {
+        pairs.push((path.clone(), format!("/__q2_cache_{name}__")));
     }
     let map = PathMap::new(pairs);
 
@@ -272,6 +426,12 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         let to = dest.join("fs").join(placeholder.trim_start_matches('/'));
         std::fs::create_dir_all(&to)?;
         copy_tree(&raw.join("files").join(n), &to, &map, &mut leaks)?;
+    }
+
+    for (path, name) in &caches {
+        let to = dest.join("fs").join(format!("__q2_cache_{name}__"));
+        std::fs::create_dir_all(&to)?;
+        copy_tree(Path::new(path), &to, &map, &mut leaks)?;
     }
 
     // argv and env.
@@ -347,6 +507,7 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
         output: map.apply(&out_path),
         reference: None,
         capture_output,
+        params: Vec::new(),
     };
     let write_meta = |m: &Meta| -> Result<()> {
         std::fs::write(
@@ -389,6 +550,52 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file argument outside the temp root and the document directory (epub
+    /// `--css`) must name the file in the recording, not its staging directory.
+    #[test]
+    fn a_file_argument_keeps_its_file_name() {
+        let scratch = tempfile::tempdir().unwrap();
+        let raw = scratch.path().join("run-1");
+        let write = |rel: &str, text: &str| {
+            let p = raw.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let tmp = "/cap/tmp";
+        write(
+            "argv.nul",
+            "pandoc\0--css\0/doc/style.css\0-o\0/doc/out.epub\0",
+        );
+        write("files.txt", "2\t/doc/style.css\n");
+        write("files/2/style.css", "h2 {}\n");
+        write("env.txt", "");
+        write("temp/pandoc-share/filters/a.lua", "--\n");
+        write(
+            "paths.txt",
+            &format!("temp_root={tmp}\nout_path=/doc/out.epub\nout_dir=/doc\n"),
+        );
+        write("status.txt", "0\n");
+        let set = scratch.path().join("set");
+        rewrite_run(&raw, &set, "x-epub", None).unwrap();
+        let argv: Vec<String> =
+            serde_json::from_slice(&std::fs::read(set.join("x-epub/argv.json")).unwrap()).unwrap();
+        assert_eq!(argv[2], "/__q2_in2__/style.css");
+        assert!(set.join("x-epub/fs/__q2_in2__/style.css").is_file());
+    }
+
+    #[test]
+    fn resource_cache_roots_skip_builtin_extensions() {
+        let text = r#"{"p":"/c/quarto/resources/orange-book-subtree-89c09ba08f5d17cc/orange-book/a.lua",
+            "q":"/c/quarto/resources/builtin-extensions-1770d90d702a29d5/a.lua"}"#;
+        assert_eq!(
+            resource_cache_roots(text),
+            [(
+                "/c/quarto/resources/orange-book-subtree-89c09ba08f5d17cc".to_string(),
+                "orange-book-subtree".to_string()
+            )]
+        );
+    }
 
     #[test]
     fn extension_cache_path_is_replaced() {

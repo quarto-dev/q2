@@ -2,7 +2,7 @@
 title: '05 - Declarative bundles: members as registry entries'
 date: 2026-12-01
 description: 'Turns the combineFilters bundles in Quarto 1''s filter list into declarative lists of named members, so a host profile can drop one member without losing its siblings. A prerequisite of the profile seam in plan 03a.'
-status: draft
+status: done
 id: "5"
 depends-on: ["1b", "2a", "4a", "7.1"]
 files:
@@ -179,6 +179,17 @@ in the tests depends on them.
   `-107` and `-214`; this plan edits the return list near lines 298-345), so the order 05, 03a, 08b is textually safe; the
   services seam from plan 03a must precede row 7 anyway.
 
+**Re-derived on the plan 00 tree (2026-12-23).** The table holds as written; the line numbers moved. The `normalize` steps
+are `authors`, `citation`, `license`, `subtitle-inlines`, `jats-tags` and `shortcodes`. The registry names that plans 06a,
+06b and 08a to 08c use are `<bundle>/<member>` for every member above (for example
+`init-metadata-resource-refs/resource_refs_image` and `normalize/citation`), the entry's own name otherwise, and
+`manuscript filtering unroll` for the second "manuscript filtering" entry. There are 135 of them.
+
+**`combineFilters` semantics.** For each handler key, the functions of the members that have it are chained in member order:
+each receives the previous result, `nil` keeps the current value, and a result of another type ends the chain early. A key
+only one member has is used as it is. The order across keys is `pairs` order. `traverser` and `flags` belong to the entry,
+not to a member. `TestMemberOrder` in `tests/unit-lua/filter-loader.test.lua` is the executable form.
+
 ## Schemas the loader and its tests share
 
 Plan 05 lands the registry and the dump hook first (decision 55), so it owns both schemas; plans 03a, 03b, 06a and 06b, plan 01c\'s
@@ -223,37 +234,37 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 
 ## Test specification (first)
 
-- [ ] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s current bundles on the committed
+- [x] **Identity.** With no member dropped, the rebuilt bundles produce the same output as Q1\'s current bundles on the committed
   recordings that plan 04a replays (the 24 sets plus the latex and beamer sets, decision 165; this plan does not need plan 04b\'s corpus; the identity mode of plan 04a\'s
   replay oracle) and the same list element for element (name, order, `traverser`, `flags`, plural-versus-single shape, against
   Q1\'s default list generated from Q1\'s own `main.lua` at the pin, decision 46; table identity is not assertable, see
   "Decisions", the no-profile bullet). This is the plan\'s central test. The list comparison runs here as a local script step: dump
   Q1\'s list with plan 07.1\'s `scripts/q1-dump-default-list`, dump the repo\'s list with the `QUARTO_HOST_DUMP` hook, and compare the
   two `list` arrays. Plan 01c later wires the same comparison into CI as the identity job.
-- [ ] **Member order and traversal.** A test with two members that handle the same node type shows the same
+- [x] **Member order and traversal.** A test with two members that handle the same node type shows the same
   interleaving before and after: it builds the bundle twice (Q1\'s `combineFilters{...}` literal and the rebuilt
   bundle) and asserts the order of a call log. Without the old build to compare against, no "before" exists.
-- [ ] **Dropping a member (luaunit, decision 55).** The bundle builder given a member list minus one builds the
+- [x] **Dropping a member (luaunit, decision 55).** The bundle builder given a member list minus one builds the
   rest, and consecutive remaining members re-bundle into one traversal; for `init-metadata-resource-refs`, the
   list without `resource_refs_image` keeps `file_metadata()` and `resource_refs_raw`. The replay form on a single-file-book recording needs a profile, so it is in
   plan 03b\'s checklist. The Q1 side: a real Q1 book with a raw `<img>` renders identically with the split in
   place.
-- [ ] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`; each luaunit case asserts
+- [x] **Unknown, duplicate and empty members fail** with `assert(false, ...)`, never `error`; each luaunit case asserts
   `assertErrorMsgContains('quarto-host-profile:', ...)` plus the offending name, because a bare `assertError` passes
   while the registry module does not exist and `require` itself raises. A bundle named by its parent also fails
   ("name its members"), tested directly, because the default assembly flattens members and never exercises it. "Empty" means an
   empty member list, not an empty filter table: several constructors legitimately return `{}` on a format
   mismatch (`reveal()` outside revealjs). A member with no `make` fails the same way, with the bundle and member
   names (today `materialize()` calls `m.make()` unconditionally, so it fails with a nil call and no name).
-- [ ] **`normalize` steps.** A luaunit test asserts the six step names and their order from the inventory table\'s `normalize` row,
+- [x] **`normalize` steps.** A luaunit test asserts the six step names and their order from the inventory table\'s `normalize` row,
   and that the JATS step reads the handler\'s original `meta`; it fails on the current single-function
   `normalize`.
-- [ ] **Locals.** Both chunks that import `astpipeline.lua` and `normalize.lua` are measured: `main.lua` (25 spare
+- [x] **Locals.** Both chunks that import `astpipeline.lua` and `normalize.lua` are measured: `main.lua` (25 spare
   at v1.11.6, at least 25 required after the seam) and the standalone `crossref/crossref.lua` chunk (107 locals in
   use; it imports both files, `crossref.lua:62-67`). A test at 0 added locals passes today, so the test is fail-first
   only as a mutation: a seam that inlines a group-table local into `main.lua` drops the spare count below 25. The
   `luac -p` bundle check passes.
-- [ ] **Standalone consumers.** `normalize_filter()` called with no arguments, as `crossref/crossref.lua:152-155`
+- [x] **Standalone consumers.** `normalize_filter()` called with no arguments, as `crossref/crossref.lua:152-155`
   does, equals today\'s single-function filter on a sample `Meta`; a standalone `quarto_ast_pipeline()` call
   validates the specs on every call (it runs at render time through `common/pandoc.lua:218`).
 
@@ -261,27 +272,27 @@ trace wrapper reads `display_name` and `plural` from `list` to map runtime names
 
 - [x] (See the table above.) Derive the inventory from `main.lua` and `normalize/astpipeline.lua`: which entries are bundles, the
   members of each in order, and which pairs share state.
-- [ ] Re-derive the inventory on the plan 00 tree (Q1\'s head; the table above was derived on the carried tree) and add the
+- [x] Re-derive the inventory on the plan 00 tree (Q1\'s head; the table above was derived on the carried tree) and add the
   `normalize` step names to it; record any change in the table.
-- [ ] Write down `combineFilters` semantics (interleaving per node type, traverser, flags) in this plan, with the
+- [x] Write down `combineFilters` semantics (interleaving per node type, traverser, flags) in this plan, with the
   member-order test above as its executable form.
-- [ ] Write the tests of the test specification and see each fail.
-- [ ] Land the registry skeleton (decision 55), including the schemas above: the registry module, the default groups,
+- [x] Write the tests of the test specification and see each fail.
+- [x] Land the registry skeleton (decision 55), including the schemas above: the registry module, the default groups,
   `materialize`, the no-profile loader with its explicit-path helper (`main.lua` bootstraps the loader with a bare
   `dofile` or `loadfile` of `modules/filter_loader.lua`; the helper inside the loader loads the other modules, and
   `load_file` fails through `fail_()` when a chunk returns nothing; pick `io.open` plus `load` or `loadfile`, not both,
   and note that `PANDOC_SCRIPT_FILE:match("(.*[/\\])")` is nil for a bare file name), the internal default-group call that validates every spec and
   member (decisions 54 and 56), and the `QUARTO_HOST_DUMP` hook; a luaunit test of the dump hook first (it fails on "dump file absent"); the CI identity job and `identity.sh` are plan 01c\'s (decision 67). Plan 03a adds the profile on top.
-- [ ] Implement declarative bundles behind the registry, with the identity test first. The "Dropping a member" test is a luaunit test of the bundle builder here; its replay form, with a throwaway
+- [x] Implement declarative bundles behind the registry, with the identity test first. The "Dropping a member" test is a luaunit test of the bundle builder here; its replay form, with a throwaway
   profile, runs in plan 03b (decision 55), since this plan\'s loader has no profile discovery.
-- [ ] Verify the shim and `file_metadata()` interactions with the spike\'s measurements: re-run the replay oracle
+- [x] Verify the shim and `file_metadata()` interactions with the spike\'s measurements: re-run the replay oracle
   on the committed recordings that plan 04a replays and that cover the shim and books (the 24 sets), and record the result here.
-- [ ] **Rebase the carry onto the landed seam and own its conflicts (decision 128).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (this plan replaces no carry row, so none is dropped; it re-expresses rows 3, 5, 6 and 9; plan 01a, decision 128). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
-- [ ] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
-- [ ] Re-check that the q2 changes that landed on main (patch rows 15 to 20 of plan 08a) touch none of the files this plan rewrites: `main.lua`, `astpipeline.lua`, `normalize.lua` and `resourcerefs.lua` are unchanged since the baseline; the changed files are `crossref/format.lua`, `customnodes/floatreftarget.lua`, `layout/pandoc3_figure.lua`, `quarto-post/latex.lua` and `quarto-post/typst-css-property-processing.lua`. Confirm, per file, that no changed hunk adds or removes a bundle member or a handler key (the member table is the interface this plan builds on); the identity replay on the TeX sets is the check.
-- [ ] Gates for this plan in q2-side checks: `cargo fmt --all -- --check` with clippy and nextest, and golden regeneration runs with `TINYTEX_DIR=/nonexistent`.
-- [ ] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
-- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential (`scripts/q1-differential`: a real
+- [x] **Rebase the carry onto the landed seam and own its conflicts (decision 128).** After this plan lands on the repo's `main`, rebase `q2-carry` onto `main` with the rows this plan replaces dropped (this plan replaces no carry row, so none is dropped; it re-expresses rows 3, 5, 6 and 9; plan 01a, decision 128). This plan owns the resolution when the rebase conflicts: the carry rows that edit the `main.lua` default list (this plan replaces that list with the registry) and the carry row whose guard sits in the `resourcerefs.lua` Image handler (this plan splits that handler into the member `resource_refs_image`) are the expected conflicts. Resolve each by re-expressing the carried patch against the new registry or member, not by keeping the old hunk, run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA and each conflict with its resolution here. Plan 03a and later plans start from that carry tip.
+- [x] Record the member names that plans 06a, 06b and 08a to 08c depend on, in the inventory table.
+- [x] Re-check that the q2 changes that landed on main (patch rows 15 to 20 of plan 08a) touch none of the files this plan rewrites: `main.lua`, `astpipeline.lua`, `normalize.lua` and `resourcerefs.lua` are unchanged since the baseline; the changed files are `crossref/format.lua`, `customnodes/floatreftarget.lua`, `layout/pandoc3_figure.lua`, `quarto-post/latex.lua` and `quarto-post/typst-css-property-processing.lua`. Confirm, per file, that no changed hunk adds or removes a bundle member or a handler key (the member table is the interface this plan builds on); the identity replay on the TeX sets is the check.
+- [x] Gates for this plan in q2-side checks: `cargo fmt --all -- --check` with clippy and nextest, and golden regeneration runs with `TINYTEX_DIR=/nonexistent`.
+- [x] Split `normalize` into named steps (ruling above), the `normalize` steps test first.
+- [x] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential (`scripts/q1-differential`: a real
   Q1 dev tree, before and after, typst, docx, latex, beamer, html, epub, pptx and gfm plus a book), widened to revealjs, JATS and one
   extension, and record the result in this plan; every difference is on the allow-list. About a minute per tree. It is the only
   check that can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s
@@ -358,3 +369,81 @@ of 47 real Quarto 1 outputs identical; the choices it had to make, each inside t
 
 None. The row 9 mechanism is decision 37: split `resourceRefs()` into an image member and a raw member.
 
+
+## Record (2026-12-23)
+
+All in the shared repo `~/src/quarto-pandoc-resources`, nothing pushed.
+
+| Name | Value |
+|---|---|
+| Repo `main` tip | `d3466b1659a95134f90e4531d64e8588b46122b9` |
+| Carry tip (`q2-carry`, 19 rows on that tip) | `fc9bb6653cb243114853fc9acb6ac2ce645a38f2` (was `d5b71776772e`) |
+| Commits of this plan | `b40a61f6` (registry, bundles, steps), `95526ff5` (extension fixture), `7adacaaa` (identity job), `d3466b16` (book fixture) |
+
+### Carry conflicts and resolutions (decision 128)
+
+| Row | Conflict | Resolution |
+|---|---|---|
+| 3 (crossref gate and fail-fast) | rewrote the list `main.lua` no longer holds | the fail-fast stays in `main.lua`; the gate now inserts the `crossref` segment into the assembly |
+| 5 (no Lua shortcode pass) | the `pre-shortcodes-filter` entry moved | the `flags` change and its comment moved to `modules/default_groups.lua`; the `crossref.lua` hunk applied unchanged |
+| 6 (shim hook) | the splice point moved | `{ entries = quarto_pandoc_shim_filters }` between `init` and `normalize` in the assembly |
+| uncataloged (docx internal metadata) | the `post-finalize` entry is now a marker | the `Meta` handler is in that marker's `make` |
+
+Rows 1, 7 and 9 applied without a conflict; row 9's guard landed inside `resource_refs_image`.
+
+Rows 15, 16, 18, 19 and 20 touch `crossref/format.lua`, `customnodes/floatreftarget.lua`, `quarto-post/latex.lua`,
+`quarto-post/typst-css-property-processing.lua` and the two `hypersetup.latex` partials: none of the four files this plan
+rewrote.
+
+### Results
+
+- **luaunit:** 27 tests in `filter-loader.test.lua`, seen failing first (no `filter_loader.lua`), all passing. The other
+  `tests/unit-lua` files and the 125 script tests pass; `check-trees`, `check-bundle-chunks` and `check-lua-syntax` pass.
+- **List identity:** `scripts/ci/identity.sh` is green: 94 entries, markers included, for typst, html, docx and latex
+  against Quarto 1's own `main.lua` at `4550edb47`.
+- **Replay oracle:** the carry's `filters/`, `pandoc/` and `formats/` were copied over q2's subtree without committing, and
+  `cargo nextest run -p quarto-core` ran: `pandoc_replay_identity` passed with its 36 recordings (stderr included) and three
+  mutation checks. 9833 passed, 6 failed, 36 skipped; see "Open for plan 03b".
+- **Q1 differential (decision 40):** `scripts/q1-differential --q1-root ~/src/quarto-cli-qpr-scratch`, Deno 2.9.8,
+  pandoc 3.13: 41 of 41 identical, no allow-listed difference. The fixtures already covered revealjs and JATS; the added
+  extension fixture injects a filter at seven entry points and its output shows all seven, in order. The added book fixture
+  is identical in html, epub, docx and latex, and its epub shows the markdown and raw image targets re-anchored. Its typst
+  render fails the same way with Quarto 1's own trees, so typst is not listed for it. That run compared the book alone, on
+  the same filter trees as the 41.
+- **Standalone consumer:** `crossref/crossref.lua` run with pandoc on a document with a figure, a theorem, a table and
+  citation and license metadata gives byte-identical JSON before and after.
+- **Locals** (`luac -l -l -p` on the chunk as quarto-cli's `buildFilter` writes it): `main.lua` 179 to 177,
+  `crossref/crossref.lua` 110 to 114, `quarto-init/quarto-init.lua` 13 to 13.
+
+### Details and choices the plan left open
+
+- **`main.lua` keeps the running order.** It passes `quarto_filter_loader.build` an assembly of segment names, entry-point
+  markers and, in the carry, the shim's built entries. The specs are in `modules/default_groups.lua`, the registry in
+  `modules/filter_registry.lua` and the loader in `modules/filter_loader.lua`. Plan 03a moves the markers and the order
+  into the loader when it adds `assembly(ctx)`.
+- **`add_entry`, `add_segment` and the profile facade are not built;** plan 03a adds them. `add_default`, sealing,
+  `materialize(spec, chosen, origin)` and `materialize_specs` are.
+- **A name from another segment is an error** in `resolve`, beyond the errors the test specification lists.
+- **`resourceRefs()` stays** as the two members combined, for `quarto-init/quarto-init.lua`.
+- **The locals floor of 25 spare is not met, and could not be:** plan 07.1 measured 21 spare at the pin before the seam.
+  This plan leaves 23.
+- **Two defects in the plan 01c identity job, fixed here** (`scripts/check-identity`, tests first): it compared the dump's
+  `name` (the registry key) instead of the emitted name, and it did not point the params blob's `/scrubbed/q1` paths at the
+  extracted Quarto 1 tree. Neither could show before a loader existed.
+
+### Replay on the plan 04b corpus
+
+Plan 04b landed before this plan did and grew the corpus to 101 recordings. With the carry tip `fc9bb665` copied over the
+subtree again, `cargo nextest run -p quarto-core -E 'test(/pandoc/)'` replayed them: the identity oracle passed with its
+three mutation checks, and `pandoc_replay_mutations` passed, the `single-file-book-guard` mutation included (run on its own,
+because the first attempt could not execute a test binary that had been deleted from `target/`). The only other failures
+are the six of "Open for plan 03b". After the rebase onto 4b, the gate (`cargo fmt --check`, clippy and nextest for
+`quarto-core` and `xtask`) passed on the unmodified tree: 10240 passed, 36 skipped.
+
+### Open for plan 03b
+
+The first q2 pull of the carry fails six `quarto-core` tests until they are updated. Five assert literal text of the old
+`main.lua`: `pandoc_filters::test_shim_group_shape_and_patch_markers` and `test_shim_splice_position`,
+`pandoc_filters_patch::test_docx_fixups_is_registered` and `test_main_lua_assignment_gate_converted`, and
+`pandoc_shim::test_route_n_requires_post_init_position`, whose text replacement now matches nothing. The sixth,
+`pandoc_request_prepare::golden_file_is_structurally_current`, is the expected golden regeneration.

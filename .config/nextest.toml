@@ -89,7 +89,7 @@ filter = "package(quarto) & binary(integration) & test(/^preview_static_e2e::/)"
 test-group = "quarto-preview-fs-watcher"
 
 [[profile.default.overrides]]
-filter = "(package(quarto-core) & binary(integration) & test(/^pandoc_replay_identity::/)) | (package(quarto-pandoc-recording) & binary(integration))"
+filter = "(package(quarto-core) & binary(integration) & test(/^pandoc_replay_(identity|mutations)::/)) | (package(quarto-pandoc-recording) & binary(integration))"
 test-group = "pandoc-replay-canonical-dir"
 
 [[profile.default.overrides]]

@@ -1,0 +1,52 @@
+[
+  {
+    "path": "argv.json",
+    "size": 300,
+    "sha256": "70debddbf716ee51d2863ab653e918c7ed381495df71686a96befcfb9be0e5c8"
+  },
+  {
+    "path": "capture/alt-caption.docx",
+    "size": 10993,
+    "sha256": "1fe62d00a31ffee3f545c6914287d6e06a9acef1700418a010bbe1f2f867ff16"
+  },
+  {
+    "path": "env.json",
+    "size": 9911,
+    "sha256": "d7e156cd30e0b37630e48bfbc7444205378493da022b0d417cf2d936347791f2"
+  },
+  {
+    "path": "fs/__q2_doc__/alt-caption.qmd",
+    "size": 157,
+    "sha256": "f765c19115a5b30108eb06b5e66c838b91c7782f0167426de844f75f5995dc47"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 23042,
+    "sha256": "3b242e38e80a022839c1e39fa59568601224f686cd0387755ff1667311494333"
+  },
+  {
+    "path": "meta.json",
+    "size": 191,
+    "sha256": "cd17ca3001160ba8f13431d7865dcad1a4d958c742b8bc0f25e3d685e0638cc3"
+  },
+  {
+    "path": "reference/alt-caption.docx",
+    "size": 10993,
+    "sha256": "1fe62d00a31ffee3f545c6914287d6e06a9acef1700418a010bbe1f2f867ff16"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

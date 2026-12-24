@@ -54,6 +54,21 @@ afterwards, so every row below is a candidate for a re-run that includes latex a
 | `strip-notes-from-hidden` | probably 3 | Inferred. |
 | `code_filename` | 3 on latex, html and markdown only | Read from `customnodes/decoratedcodeblock.lua`; typst and docx do not use the filename. |
 
+## Document-level option twins, measured in both (2026-12-23)
+
+Each option was set in the YAML of one document (captioned table and figure, code block, `layout-ncol=2` pair, raw HTML table) and compared with the document without it, in q2 (`2.0.55`, this branch) and in Quarto 1 (`fff52fa75`), for typst, docx and latex. The compared text is the `.typ`, the `.tex`, or `word/document.xml`. "Effect" means the option changes that output.
+
+| Option | typst (q2, Q1) | docx (q2, Q1) | latex (q2, Q1) | Gap |
+|---|---|---|---|---|
+| `tbl-colwidths` | none, effect | none, effect | none, effect | yes |
+| `html-table-processing: none` | none, effect | none, effect | none, effect | yes |
+| `fig-align: right` | none, none | none, effect | none, effect | docx, latex |
+| `fig-pos`, `fig-env` | none, none | none, none | effect, effect | no |
+| `fig-cap-location`, `tbl-cap-location`, `cap-location`, `number-sections` | effect, effect | effect, effect | effect, effect | no |
+| `code-fold`, `code-summary`, `lightbox`, `layout-valign`, `fig-responsive` | none, none | none, none | none, none | no |
+
+This measures whether an option does something, not whether q2 and Q1 then agree. A labeled cell with `renderings='["light","dark"]'` keeps both images in q2 and in Q1 for typst, docx and latex, so it is not a q2 gap.
+
 ## What `main` already did
 
 - `fig-alt` normalization is Rust (`image-alt-normalize`); the Lua only consumes it late.

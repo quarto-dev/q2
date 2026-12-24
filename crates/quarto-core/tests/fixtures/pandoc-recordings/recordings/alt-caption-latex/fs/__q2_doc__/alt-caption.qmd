@@ -1,0 +1,7 @@
+---
+title: Alt and caption
+---
+
+![Caption C](img/square.png){alt="Alt C" width=1in}
+
+![Caption G](img/square.png){alt="Alt G" fig-alt="Fig alt G" width=1in}

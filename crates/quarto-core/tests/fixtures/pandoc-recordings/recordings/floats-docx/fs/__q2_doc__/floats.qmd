@@ -1,0 +1,51 @@
+---
+title: Floats
+---
+
+::: {#fig-both layout-ncol=2}
+
+![Left part](img/square.png){#fig-l width=1in}
+
+![Right part](img/square.png){#fig-r width=1in}
+
+Both parts
+:::
+
+::: {#tbl-both layout-ncol=2}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: One {#tbl-one}
+
+| c | d |
+|---|---|
+| 3 | 4 |
+
+: Two {#tbl-two}
+
+Both tables
+:::
+
+See @fig-both, @fig-l, @tbl-both and @tbl-two.
+
+::: {.cell tbl-cap="Unlabeled cell caption"}
+::: {.cell-output-display}
+
+| x | y |
+|---|---|
+| 5 | 6 |
+
+:::
+:::
+
+::: {#tbl-labeled .cell tbl-cap="Labeled twin caption"}
+::: {.cell-output-display}
+
+| x | y |
+|---|---|
+| 7 | 8 |
+
+:::
+:::

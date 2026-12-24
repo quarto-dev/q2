@@ -1,0 +1,267 @@
+[
+  {
+    "path": "argv.json",
+    "size": 3107,
+    "sha256": "7b2d18a47ae334e90f0998f908e43cba85afecbcfc59f8534027fded650027ab"
+  },
+  {
+    "path": "capture/Fixture-book.typ",
+    "size": 18465,
+    "sha256": "7bced963bbbef9e708a11484915bdc8ca26d56acb9f715dd9017c5ca2f7b7b98"
+  },
+  {
+    "path": "env.json",
+    "size": 9927,
+    "sha256": "bf5927b2de7e1cbb0cdb30f3ac351be5205caa4db93a5ccdaae37a279087e119"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/_extension.yml",
+    "size": 291,
+    "sha256": "1a6840b38bf26dd6d7f43fe1af8516982b27c8dfe47a782d70379a2b1df9264a"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/numbering.typ",
+    "size": 1332,
+    "sha256": "a554ce7f7437e75c64ee28093a547ab858765927f7aec5f4598ccfac0861c9ec"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/orange-book.lua",
+    "size": 2268,
+    "sha256": "f7ff266eaf6af6a12fc0d5d5d336e0ff267a0539822c327d03d823b8edd050f4"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/page.typ",
+    "size": 652,
+    "sha256": "cf9075c6e9a29147ec59e525e545f9ce303186489c5ce9edc61d43bd29863952"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst-show.typ",
+    "size": 2083,
+    "sha256": "444e26119191aaebc340f1975d313ae276e0e99786fc5ca918abedefdbb07c4d"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/marginalia/0.3.1/README.md",
+    "size": 6608,
+    "sha256": "6f93eb8f2467c551d7bad0e45a7ce1b5bfe0f2c9498cfeea24464a1a2e492124"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/marginalia/0.3.1/UNLICENSE",
+    "size": 1211,
+    "sha256": "6b0382b16279f26ff69014300541967a356a666eb0b91b422f6862f6b7dad17e"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/marginalia/0.3.1/lib.typ",
+    "size": 44514,
+    "sha256": "d3580cf0e5400e54b80807a43336d44e73cff68a7456538d68729aba2d4f5582"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/marginalia/0.3.1/typst.toml",
+    "size": 527,
+    "sha256": "30934cc76664971f5c4fe7461f59ac38454b91a44f2547fd272b9d4dd9cda52f"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/LICENSE",
+    "size": 878,
+    "sha256": "dfe79207335c6df3c4b77acad796b204e713d9c3f16c2247f2d5ce4ca66d57b0"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/README.md",
+    "size": 2699,
+    "sha256": "96d523d3f0f11f2b7fb6b2c3035cf517f7ed25e24636235d499c887595c64876"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/lib.typ",
+    "size": 18859,
+    "sha256": "c63b059a343d18fd1028465c2892c7695262bd7de200a25d04163599e93322f2"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/my-index.typ",
+    "size": 2758,
+    "sha256": "f3e95b46e71d20d667c751f3ed350abf948d63673d5f2284d4f664c68d0d771d"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/my-outline.typ",
+    "size": 5288,
+    "sha256": "4b080190d156c258d86ea893ff84144a209f53150785886ec06eaff82ec4208c"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/background.svg",
+    "size": 10299,
+    "sha256": "9c3ca04f861bdc867e01ac3f2c1bb4edf4cd8530f37390b3169890adb3f4dc90"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/creodocs_logo.svg",
+    "size": 29889,
+    "sha256": "7f1abeac54c965ee8257d0b50d44736aef13cff41eabebc304b8ef53b77945ca"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/main.typ",
+    "size": 11283,
+    "sha256": "509b7f6f1b8c0783233f24f16b77230b087d48a13e3c48cab1052dab730920f0"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/orange1.jpg",
+    "size": 283287,
+    "sha256": "bddef028c55569b6821783b242ea3945d79cb1a4616c81c0e53e3bd9b45053fe"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/orange2.jpg",
+    "size": 158800,
+    "sha256": "ea73db5c6d56aac58b8ceb7aba8fb886a3defa873720ca2d04cac82751617c25"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/orange3.jpg",
+    "size": 163089,
+    "sha256": "de2decc8a13ce8c9f6d88a0a9c2606c4f9859bb1a7dd7ab08fae94c1eb30df32"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/placeholder.jpg",
+    "size": 20279,
+    "sha256": "cf3955a260dabe339e4fca322d839d20208745814a650c67fa9d81cf904876ec"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/template/sample.bib",
+    "size": 423,
+    "sha256": "77d89d50919b5e2e979b4c301468818efd4849eabbba44f1a7d1cc2cb4f2ae0f"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/theorems.typ",
+    "size": 7100,
+    "sha256": "b36f79ed4e0dea2a4874d5b8a9606c518d0cd165067153d6efd5dba18d452643"
+  },
+  {
+    "path": "fs/__q2_cache_orange-book-subtree__/orange-book/typst/packages/preview/orange-book/0.7.1/typst.toml",
+    "size": 425,
+    "sha256": "960b40343607803d8445b4219c75c46f3e70e96a3dc4d7823b2752e27ac1ea1c"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/4cc2bb86d31cc972b1686d20fa9ca8209ce6c51735fa7bfa1a163a4a93ca4e08",
+    "size": 930,
+    "sha256": "5dbde81614ed01809b7440ab489cfc08960bf86501025f00a1e4fbd50ffe792e"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/52536604c112e91d918e0c3c93ac63ff1584420cd662e0cb0b6a1e9b208fca36",
+    "size": 968,
+    "sha256": "8b6fc17475938cff535d2d3d8008e0b7934c31e6496ec8aa403161056a855d30"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/a4250ef58d5f5360d3237606e62dcf5ad6ede9699e22f755aadce2cb5caa58c2",
+    "size": 736,
+    "sha256": "a4e2b260b0b7e2aa41800d42359a31fa1c8d8be0563a2255818c0600cc8e8534"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/c6086369b694ca4b253427dfbdd0e4698b365bb774698efbd2b644b25e6fe7b3",
+    "size": 690,
+    "sha256": "73faaa91630300f5b18334ba3b3c86b79c76f3783b69027f53e48157c8aa2ffc"
+  },
+  {
+    "path": "fs/__q2_doc__/_quarto.yml",
+    "size": 238,
+    "sha256": "4414eb7ae17adb8061375450a4f4d906eb1b9a6b028da6843ce25c88c9c71e9c"
+  },
+  {
+    "path": "fs/__q2_doc__/chapters/app.qmd",
+    "size": 85,
+    "sha256": "5b746f5f7c2fcd0bdac7cce6b57595f445432b1e43fc73055165dc00ada926e9"
+  },
+  {
+    "path": "fs/__q2_doc__/chapters/deep/inner.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_doc__/chapters/deep/two.qmd",
+    "size": 189,
+    "sha256": "c90c6108d64efc0e8247d47669cb986e8054971caf047bbafc3186b70bd37a1d"
+  },
+  {
+    "path": "fs/__q2_doc__/chapters/one.qmd",
+    "size": 180,
+    "sha256": "b66bb39823bcbf159aa23d51688892c0538262afddc5c4c56f8634db193728fc"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_doc__/index.qmd",
+    "size": 24,
+    "sha256": "b6e20b0969d20d7039e3606b6c4fb43f1735e154d758f89cee3c1d98ba1b1d0d"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 50461,
+    "sha256": "b918c792ea538545cbf783ec9a4c0a074c5c6b1a14c577ba17ff551e47bb69d0"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
+    "size": 486,
+    "sha256": "daab05aadecc987de40dcf8054e4878b5bb09f784206fa95a431460c285abfab"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
+    "size": 8621,
+    "sha256": "106d6224f48655303166762657a66c1d2b50469f8fc2a532bc609c00b239f26c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
+    "size": 2082,
+    "sha256": "f398f8b04b266caca8a60ce10a73b2af95cd1b82ed1513b461e7899b0b940239"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/notes.typ",
+    "size": 144,
+    "sha256": "1c78f679c04a7e5a79ec6b296b11125533223b358ee551322956f3e0110fffc1"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/numbering.typ",
+    "size": 1332,
+    "sha256": "a554ce7f7437e75c64ee28093a547ab858765927f7aec5f4598ccfac0861c9ec"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/page.typ",
+    "size": 652,
+    "sha256": "cf9075c6e9a29147ec59e525e545f9ce303186489c5ce9edc61d43bd29863952"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/template.typ",
+    "size": 284,
+    "sha256": "355b171ed4c9a81ee4b37e192ba7a709487e37583640f6a08e7cb5ddc5805ee6"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/typst-show.typ",
+    "size": 2083,
+    "sha256": "444e26119191aaebc340f1975d313ae276e0e99786fc5ca918abedefdbb07c4d"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-template/typst-template.typ",
+    "size": 3918,
+    "sha256": "6aaab91e15a7c9d47ce8f3dfb5ffe564dfd2f9e40a9abd23369c5cde214e214f"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-typst-toc-defaults.yaml",
+    "size": 11,
+    "sha256": "d1c0abeb987a16e6bcc272469b2eedb829c81ad2f50caa9cc068d95220cc2153"
+  },
+  {
+    "path": "meta.json",
+    "size": 191,
+    "sha256": "8949354e9b8aa2b384e42428db05368666001f616faab6315cf859919a068178"
+  },
+  {
+    "path": "reference/Fixture-book.typ",
+    "size": 18465,
+    "sha256": "7bced963bbbef9e708a11484915bdc8ca26d56acb9f715dd9017c5ca2f7b7b98"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]
