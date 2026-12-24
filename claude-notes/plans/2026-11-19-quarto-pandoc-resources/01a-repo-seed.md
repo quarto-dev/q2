@@ -423,16 +423,5 @@ refs, release cadence, hybrid import ownership, and the private staging rehearsa
 
 ## Deferred to the owner
 
-Permission row 1 of plan [09](09-gates-and-first-push.md). Plan [01b](01b-repo-machinery.md) needs the staging repo, so run this
-before a worker starts 01b.
+Done: permission row 1 is recorded in `09-evidence/permissions.md`.
 
-```bash
-gh repo create gordonwoodhull/quarto-pandoc-resources --private
-cd ~/src/quarto-pandoc-resources
-git remote add staging https://github.com/gordonwoodhull/quarto-pandoc-resources.git
-git push staging main:main refs/tags/q1/base
-git ls-remote staging refs/heads/main refs/tags/q1/base
-```
-
-The last command must print MAIN-TIP for `main` and SEED-TIP for `q1/base`. Record the output under `## Row 1` in
-`09-evidence/permissions.md`.

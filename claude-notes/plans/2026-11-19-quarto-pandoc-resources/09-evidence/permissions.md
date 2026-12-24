@@ -55,6 +55,45 @@ git ls-remote staging refs/heads/main
 - SHA observed on staging: `af41b1ede51918a81d154db8968d1fc2b8c8fa50`.
 - Plan 1b's pushes are above and under "Row 2b"; plan 1c appends its own here.
 
+### Plans 05, 1c and 7.3
+
+The owner approved on 2026-12-23, and the worker of plan 7.3 ran it:
+
+```bash
+cd ~/src/quarto-pandoc-resources
+git push staging main:main
+#    6a4d6a9f..a7065a99  main -> main
+git ls-remote staging refs/heads/main
+# a7065a991e656cee7567ca8551c5faff4548ffdb  refs/heads/main
+```
+
+The push started run `51277427553` (`publish-splits`), which succeeded: `lua`, `scripts`, `windows`, `identity`, `history`,
+`required` and `publish` green; `contract` and `windows-loader` red, as plan 1c expects until the seam work.
+
+### Plan 3a
+
+The owner approved each of the three actions on 2026-12-23, and the worker of plan 3a ran them:
+
+```bash
+cd ~/src/quarto-pandoc-resources
+git push staging main:main
+#    a7065a99..45b6aa73  main -> main
+gh workflow run import-dry-run.yml -R gordonwoodhull/quarto-pandoc-resources
+git push staging main:main
+#    45b6aa73..1489dd51  main -> main
+git ls-remote staging refs/heads/main
+# 1489dd51d370251e012cf5aa29c93f1461ce702e  refs/heads/main
+```
+
+- Run `51363932479` (`publish-splits`, `45b6aa73`) failed: `windows-loader` crashed, because the loader tests called
+  `os.tmpname()`, which overflows its buffer inside pandoc on Windows. `1489dd51` changes the two test files.
+- Run `51364378826` (`import-dry-run`, `45b6aa73`) succeeded.
+- Run `51364863436` (`publish-splits`, `1489dd51`) succeeded in every job, `identity`, `contract` and
+  `windows-loader` included, and published.
+
+The runs and logs: [gate2-runs-3a-1489dd51.json](gate2-runs-3a-1489dd51.json) and
+[gate2-logs-3a-1489dd51.txt](gate2-logs-3a-1489dd51.txt).
+
 ## Row 2b
 
 The owner approved on 2026-12-22: apply the settings of `RELEASING.md` to staging, push the tag `v0.0.0-rehearsal`, then delete

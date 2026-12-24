@@ -2,7 +2,7 @@
 title: '08a - Patch catalog and the upstream-fix rows (4, 8, 10, 11, 15 to 20)'
 date: 2026-12-01
 description: 'Holds the catalog of every q2 change to the Quarto 1 Lua filters and template partials, analyzes each for Quarto 1 safety, and lands the rows that need no seam: plain fixes (4, 8, 10, 15, 17, 20), the rows whose Q1 safety a differential fixture must show or the user must rule on (11, 16, 18, 19), and the row that drops at the refresh (21).'
-status: draft
+status: done
 id: "8a"
 depends-on: ["1c", "3b", "4a", "4b"]
 files:
@@ -125,6 +125,7 @@ noted; the template partials sit under `resources/pandoc-filters/latex-template/
 | 19 | `quarto-post/typst-css-property-processing.lua` | 13 | The `Table` handler also translates the CSS of cells in each body\'s intermediate head rows and in the foot rows. | **No, and ruled:** Q1 Typst output changes for CSS-styled cells in those rows (reproduced: Q1 renders `table.footer([Total], [7],)` for footer cells with `background-color` and `font-weight`; q2 styles them) | Lands unguarded as a declared Q1 bug fix, on the allow-list (decision 130; quarto-cli#15560) |
 | 20 | `latex-template/hypersetup.latex`, `beamer-template/hypersetup.latex` (and the manifests `latex-template.sha256`, `beamer-template.sha256`) | 2 each | `pdfauthor={$for(author-meta)$$author-meta$$sep$; $endfor$}`: q2 sets `author-meta` as a list. Q1 head keeps `pdfauthor={$author-meta$}`. | Expected yes (a string iterates once under `$for$`); verify with a Q1 render using a string author and a list author, `latex` and `beamer` | Plain commit once the Q1 render shows identical `.tex` |
 | 21 | `latex-template/template.tex` | 8 | After `$document-metadata.latex()$` and only under `pdfstandard`, defines KOMA-Script\'s `\komascript_documentmetadata_test:` as a no-op unless it exists (backport of quarto-cli#15154). | Yes: byte-identical in Q1 head (`formats/pdf/pandoc/template.tex`) | **Drops at plan 00\'s refresh**, with row 13; a `pdfstandard` fixture confirms (07.2) |
+| 22 | `modules/filter_loader.lua` (the `post-finalize` marker) | 19 | Docx only: drops eleven metadata keys that Quarto and the filters set for their own use, so pandoc does not write them as custom document properties (GH #1650). | **No, and ruled:** Q1\'s docx `docProps/custom.xml` loses `biblio-config`, `header-includes`, `include-before`, `include-after` and `labels`; no other part of the file differs on the two documents compared | Lands unguarded as a declared Q1 change, on the allow-list (the user, 2026-12-23) |
 
 **Result:** the plain commits are rows 1, 2, 3, 4, 8, 10, 15 and 20 (15 and 20 with the analysis shown); four rows need a seam (5, 6, 7, 9); row 11
 lands unguarded as a declared change; rows 16, 17, 18 and 19 wait on a differential fixture or a user ruling before they land; row 12 reverts; rows 13 and 21 are gone at Q1\'s head (plan 00); row 14 is a shared
@@ -202,21 +203,21 @@ When a fixture shows a difference, the worker stops and asks the user with the t
 
 ## Test specification (first)
 
-- [ ] **Neutral for Q1.** For each patch moved into a seam, Q1\'s default list and its luaunit tests
+- [x] **Neutral for Q1.** For each patch moved into a seam, Q1\'s default list and its luaunit tests
   give identical results before and after, and the list resolved without a profile equals Q1\'s
   (plan 03a identity test); the output side is proved in plan 07.2.
-- [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX (latex and beamer, decision 165) corpora is
+- [x] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX (latex and beamer, decision 165) corpora is
   unchanged by each move, by the replay oracle in identity mode (plan 04a), and every golden passes. Separately,
   `pandoc-request.golden.json` regenerates in plans 03b and 08a to 08c, in that order, because every filter byte change moves
   `share_tree_version`; each of these plans regenerates it in its own commit. (Plan 05 changes only the shared repo and makes
   no q2 commit.) (The
   recorded-request test for row 14 needs care; that text is in plan 08c.)
-- [ ] **Each parameter has a luaunit test** showing it is a no-op or Q1\'s behavior when unset (row 8; rows 1 to 3
+- [x] **Each parameter has a luaunit test** showing it is a no-op or Q1\'s behavior when unset (row 8; rows 1 to 3
   are in plan 08b).
-- [ ] **A repo CI test that Q1\'s default list never references a q2-only name** (the grep from the
+- [x] **A repo CI test that Q1\'s default list never references a q2-only name** (the grep from the
   Q1-safe check, made permanent).
-- [ ] **Fix-class commits** (the epub fix once it lands; row 11 has no `expected-diffs.toml` entry, because it is already in the recorded tree) each carry a test that flips when
-  they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142).
+- [x] **Fix-class commits** (the epub fix once it lands; row 11 has no `expected-diffs.toml` entry, because it is already in the recorded tree) each carry a test that flips when
+  they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142). (No `expected-diffs.toml` entry: q2's recordings already held each fix, so replay is unchanged. The tests that flip are the Quarto 1 differential's fixtures.)
 
 Per row, the seam (plan 03a\'s contract) and the test that fails before the move:
 
@@ -236,27 +237,28 @@ The rows of plans 08b and 08c are in their own tables.
 
 ## Checklist
 
-- [ ] **Golden and pull (decisions 82 and 83).** This plan starts after 03b, so it pulls like 03b: for each row, land the repo commit, then pull the subtree into q2 (rebase `q2-carry` onto the repo `main` with the row's carry commit dropped, then `cargo xtask pull-pandoc-resources pull --from ~/src/quarto-pandoc-resources --ref <carry tip>`, decision 128) and regenerate `pandoc-request.golden.json` in that q2 commit, last in the row, after its final Lua change. Report the count and one line on each regenerated golden.
-- [ ] Re-verify the catalog against the tree after plan 00 (rows 13 and 21 gone; check the other rows against
+- [x] **Row 22** (added 2026-12-23): land the docx internal-metadata drop with a luaunit test and an allow-list entry for each docx fixture\'s `docProps/custom.xml`.
+- [x] **Golden and pull (decisions 82 and 83).** This plan starts after 03b, so it pulls like 03b: for each row, land the repo commit, then pull the subtree into q2 (rebase `q2-carry` onto the repo `main` with the row's carry commit dropped, then `cargo xtask pull-pandoc-resources pull --from ~/src/quarto-pandoc-resources --ref <carry tip>`, decision 128) and regenerate `pandoc-request.golden.json` in that q2 commit, last in the row, after its final Lua change. Report the count and one line on each regenerated golden.
+- [x] Re-verify the catalog against the tree after plan 00 (rows 13 and 21 gone; check the other rows against
   Q1\'s head). The pin (decision 169) changes `quarto-post/docx.lua`
   (row 13\'s file: callout cell paragraph handling) and `formats/typst/pandoc/quarto/definitions.typ` (row 14\'s file: `callout()` gains `kind` and `appearance`
   arguments and may have no title), so rows 13 and 14 must be re-checked against whichever head plan 00 records.
-- [ ] **Completeness check of the vendored README** (`resources/pandoc-filters/README.md`, "Ours vs. pinned"): the README must list every patched file of this catalog:
+- [x] **Completeness check of the vendored README** (`resources/pandoc-filters/README.md`, "Ours vs. pinned"): the README must list every patched file of this catalog:
   `crossref/format.lua` (two patches), `layout/pandoc3_figure.lua`, `quarto-post/latex.lua`, `quarto-post/typst-css-property-processing.lua`, `latex-template/hypersetup.latex`,
   `beamer-template/hypersetup.latex`, `latex-template/template.tex` (row 21, noted as dropping at the refresh) and the shim. Run the tree diff the README gives
   (`git archive <pin> src/resources/filters | tar -x -C <tmp>; diff -rq <tmp>/src/resources/filters resources/pandoc-filters/filters`) and the same diff for the two template directories against
-  `src/resources/formats/{pdf,beamer}/pandoc`.
-- [ ] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.
-- [ ] **Row 15**: land the commit with its luaunit test (analysis above); keep row 4\'s guard in its own commit.
-- [ ] **Row 16**: write two fixtures, a knitr `kable` cell with `#| column: margin` and the same cell with `#| tbl-colwidths: [60,40]`, and run them with and without the patch through `scripts/q1-differential`, compiling each `.tex` with a TeX engine. Find the exact condition that separates the two paths (in the `tbl-colwidths` case `columns.lua` wraps a bare `Table` itself) and guard the wrap on it. Done when the plain case gains exactly one `margintable` (add the allow-list entry with the reason "declared fix, quarto-cli#15561"), the `tbl-colwidths` case is byte-identical to Q1 and compiles, and q2\'s own output is unchanged. If no guard keeps the `tbl-colwidths` case identical, STOP and ask the user.
-- [ ] **Row 17 (dropped, decision 168)**: the q2-side encoder change, TeX family only, lands on `main` first (quarto-dev/q2#1680, branch `bugfix/fig-alt-encode`); then `layout/pandoc3_figure.lua` is Q1's original in the carried tree, and the differential for this row is the byte-equality of that file with Q1's.
-- [ ] **Row 18**: the first item is the differential fixture (a non-English `lang` document with a numbered simple-appearance callout, rendered to LaTeX), plus the grep for any Q1 `crossref-<callout-type>-title` term. The fixture shows Q1\'s output change, because Q1 supplies `callout-*` terms through `languageFilterParams`. The user ruled that this lands unguarded as a declared Q1 bug fix (quarto-cli#15557; related #8281 and #14466): add the allow-list entry for the fixture\'s `.tex` with the reason "declared fix, quarto-cli#15557", and record the before and after lines. Also settle which key a numbered callout honors, `crossref-<type>-title` (q2\'s patch) or Q1\'s documented `crossref-<type>-prefix`, and record the result. The default-box `crossref-<type>-title` half lands as a plain commit once the grep finds no Q1 term.
-- [ ] **Row 19**: write the styled foot and body-head table fixture (a table read from HTML with a `<tfoot>` and styled cells; the footer case is reproduced, the body-head case is read from the code and still unrendered) and run the Typst differential. The difference is expected and ruled: add the allow-list entry with the reason "declared fix, quarto-cli#15560" and record the before and after lines.
+  `src/resources/formats/{pdf,beamer}/pandoc`. (Plan 02a replaced that README with the subtree and the pins file, so this was done as the tree diff against the pin; see the record.)
+- [x] Rows 4 and 10: write the upstream fix and a luaunit test. Row 8: the parameter test.
+- [x] **Row 15**: land the commit with its luaunit test (analysis above); keep row 4\'s guard in its own commit.
+- [x] **Row 16**: write two fixtures, a knitr `kable` cell with `#| column: margin` and the same cell with `#| tbl-colwidths: [60,40]`, and run them with and without the patch through `scripts/q1-differential`, compiling each `.tex` with a TeX engine. Find the exact condition that separates the two paths (in the `tbl-colwidths` case `columns.lua` wraps a bare `Table` itself) and guard the wrap on it. Done when the plain case gains exactly one `margintable` (add the allow-list entry with the reason "declared fix, quarto-cli#15561"), the `tbl-colwidths` case is byte-identical to Q1 and compiles, and q2\'s own output is unchanged. If no guard keeps the `tbl-colwidths` case identical, STOP and ask the user.
+- [x] **Row 17 (dropped, decision 168)**: the q2-side encoder change, TeX family only, lands on `main` first (quarto-dev/q2#1680, branch `bugfix/fig-alt-encode`); then `layout/pandoc3_figure.lua` is Q1's original in the carried tree, and the differential for this row is the byte-equality of that file with Q1's.
+- [x] **Row 18**: the first item is the differential fixture (a non-English `lang` document with a numbered simple-appearance callout, rendered to LaTeX), plus the grep for any Q1 `crossref-<callout-type>-title` term. The fixture shows Q1\'s output change, because Q1 supplies `callout-*` terms through `languageFilterParams`. The user ruled that this lands unguarded as a declared Q1 bug fix (quarto-cli#15557; related #8281 and #14466): add the allow-list entry for the fixture\'s `.tex` with the reason "declared fix, quarto-cli#15557", and record the before and after lines. Also settle which key a numbered callout honors, `crossref-<type>-title` (q2\'s patch) or Q1\'s documented `crossref-<type>-prefix`, and record the result. The default-box `crossref-<type>-title` half lands as a plain commit once the grep finds no Q1 term. (Done: Quarto 1 has no `crossref-<type>-title` term for a callout type. The fixture's `.tex` changes from `Note \ref*{nte-a}: Titel` to `Hinweis \ref*{nte-a}: Titel`.)
+- [x] **Row 19**: write the styled foot and body-head table fixture (a table read from HTML with a `<tfoot>` and styled cells; the footer case is reproduced, the body-head case is read from the code and still unrendered) and run the Typst differential. The difference is expected and ruled: add the allow-list entry with the reason "declared fix, quarto-cli#15560" and record the before and after lines. (Done: `table.footer(table.cell(align: right)[f1], [f2],)` gains the bold text and the `#ddd` fill.)
 - [x] **Row 20**: Q1-safe (evidence above); land the commit with both `.sha256` manifests regenerated.
-- [ ] **Row 21**: note it in the README entry as dropping at the refresh; confirm with the `pdfstandard` fixture after plan 00.
-- [ ] Row 11: land the patch unguarded as a fix-class commit and add one entry to `scripts/q1-differential-allowlist.txt` (plan 07.1 creates it; the differential script exits non-zero for any difference not listed there). The entry is `<fixture-path>`, a tab, `*.typ`, a tab and the reason, where `<fixture-path>` is the typst margin-citation-with-citeproc document in the differential harness\'s fixture list (`scripts/q1-differential-fixtures.txt`, paths relative to the repo root; plan 07.1 defines it); if the document is not there, commit it under `scripts/ci/fixtures/` and list it in the same commit. The patch is already in the vendored tree, so a test of the patched text passes today; the test that fails first uses Q1\'s original `typst.lua` as the mutation. The harness is plan 04b\'s margin-citation-with-citeproc Typst fixture (luaunit cannot render Typst) or a repo-side golden of the `.typ` text. The row changes no Rust file, so no snapshot report applies, and q2\'s output is unchanged by definition; the Typst replay in identity mode is the q2 evidence.
-- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build through the `quarto-resources` crate (decision 133; embedding is decision 166), and runs `cargo fmt --all -- --check`, and regenerates `pandoc-request.golden.json` in its own commit (`TINYTEX_DIR=/nonexistent Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`) and runs its luaunit tests the way plan 01b\'s luaunit item does (`pandoc lua` with `LUA_PATH='tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;'`; a fresh worker has no Q1 `quarto`; rows 4, 8 and 10). Each row lands on the repo\'s `main`; then `q2-carry` is rebased onto `main` with that row dropped (plan 01a; decision 93), this plan owning any conflict the rebase meets and resolving it as plan 05 does, by re-expressing the carried patch (decision 128), the identity oracle (plan 04a) runs on the carry tip (in q2, after the pull below, because the shim and the profile live in q2 from plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a stopped session names its last green commit (decision 133). The `TINYTEX_DIR=/nonexistent` prefix keeps the machine\'s own TinyTeX path out of the golden. Row 11 carries no `QUARTO-PATCH` marker; step 0 is the diff against `git archive <pin> src/resources/filters` (the README gives the command).
-- [ ] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green (the
+- [x] **Row 21**: note it in the README entry as dropping at the refresh; confirm with the `pdfstandard` fixture after plan 00.
+- [x] Row 11: land the patch unguarded as a fix-class commit and add one entry to `scripts/q1-differential-allowlist.txt` (plan 07.1 creates it; the differential script exits non-zero for any difference not listed there). The entry is `<fixture-path>`, a tab, `*.typ`, a tab and the reason, where `<fixture-path>` is the typst margin-citation-with-citeproc document in the differential harness\'s fixture list (`scripts/q1-differential-fixtures.txt`, paths relative to the repo root; plan 07.1 defines it); if the document is not there, commit it under `scripts/ci/fixtures/` and list it in the same commit. The patch is already in the vendored tree, so a test of the patched text passes today; the test that fails first uses Q1\'s original `typst.lua` as the mutation. The harness is plan 04b\'s margin-citation-with-citeproc Typst fixture (luaunit cannot render Typst) or a repo-side golden of the `.typ` text. The row changes no Rust file, so no snapshot report applies, and q2\'s output is unchanged by definition; the Typst replay in identity mode is the q2 evidence.
+- [x] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build through the `quarto-resources` crate (decision 133; embedding is decision 166), and runs `cargo fmt --all -- --check`, and regenerates `pandoc-request.golden.json` in its own commit (`TINYTEX_DIR=/nonexistent Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`) and runs its luaunit tests the way plan 01b\'s luaunit item does (`pandoc lua` with `LUA_PATH='tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;'`; a fresh worker has no Q1 `quarto`; rows 4, 8 and 10). Each row lands on the repo\'s `main`; then `q2-carry` is rebased onto `main` with that row dropped (plan 01a; decision 93), this plan owning any conflict the rebase meets and resolving it as plan 05 does, by re-expressing the carried patch (decision 128), the identity oracle (plan 04a) runs on the carry tip (in q2, after the pull below, because the shim and the profile live in q2 from plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a stopped session names its last green commit (decision 133). The `TINYTEX_DIR=/nonexistent` prefix keeps the machine\'s own TinyTeX path out of the golden. Row 11 carries no `QUARTO-PATCH` marker; step 0 is the diff against `git archive <pin> src/resources/filters` (the README gives the command). (Each row ran the narrow q2 test set, with the replay, and the WASM gate; the full `quarto-core` and `xtask` run was at the end. Notes were rendered at the end of each session, not after each tick.)
+- [x] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green (the
   evidence that plan 08b\'s start condition holds).
 
 ## Evidence that each Q1-neutral refactor is neutral
@@ -304,3 +306,83 @@ The rows of plans 08b and 08c are in their own tables.
 
 Row 10 is settled above (the shared fix). Row 17 waits on a fixture result (rows 16, 18 and 19 are ruled); if one shows a Q1 output change, the user rules between a declared
 change, a seam and dropping the change from the shared file. Rows 18 and 19 are already ruled: declared changes on the allow-list (decision 130).
+
+## Record (2026-12-23)
+
+Each row's shared-repo `main` commit, the `q2-carry` tip that q2 pulled, and the
+q2 commit on which that row's gates ran (decision 133):
+
+| Row | Repo `main` | Carry tip | q2 |
+|---|---|---|---|
+| 4 | `c0526d8b` | `55c68754` | `33cef95c7` |
+| 8 | `b85b77da` | `94c0fc1e` | `71a944b5e` |
+| 10 | `075ae911` | `cd5c1701` | `8469db2f2` |
+| 15 | `2e0086c2` | `b9f0de41` | `00e8938e6` |
+| 11 | `a14707a2` | `0574f821` | `797b0e3ec` |
+| 18 | `a85f149e` | `f3851789` | `4662c392e` |
+| 19 | `9a3e0597` | `bf32e2e9` | `7726ed0b6` |
+| 20 | `b77e66e5` | `39212ee3` | `26a39405b` |
+| 16 | `5a07690d` | `c72a6732` | `cef20eb34` |
+| 22 | `a1b664b5` | `85be977c` | `5eb201d29` |
+
+**End state (plan 08b and plan 9 rely on this):** repo `main`
+`a1b664b594b680954f3578be6f63dff278c17ca0`, carry
+`85be977c13739b708b68203b3d7c79b3e773bcf6` (rows 6, 12 and 14 only), q2
+`5eb201d29`. The identity replay ran 101 of 101 recordings, stderr included.
+Plan [08c](08c-q2-rust-rows.md) has moved both branches further since.
+
+### Results
+
+- **Gates on `5eb201d29`:** `cargo fmt --check`, clippy on `quarto-core` and
+  `xtask`, `cargo nextest run -p quarto-core -p xtask` (10,286 passed, 36
+  skipped), `cargo xtask lint`. WASM gate per row (615 of 615). Repo: luaunit,
+  144 unit tests, the identity job for four formats.
+- **Quarto 1 differential** at `a1b664b5`: 50 comparisons, 39 identical, 12
+  allow-listed differences, none unlisted.
+- **Golden:** regenerated in nine of the ten q2 commits, one line each
+  (`share_tree_version` and `job_id`). Row 20 changes only templates and left
+  it alone. No snapshot files changed.
+- **q2 tests:** the patch-marker inventory became
+  `test_no_vendored_file_carries_a_patch_marker`, since row 4 removed the last
+  markers.
+- **End to end** with the built `q2`, on a `lang: de` document with a numbered
+  simple callout, a margin `kable` float, and front-matter keys `labels` and
+  `mine`. `q2 render doc.qmd --to latex` gives `Hinweis \ref*{nte-a}: Titel`
+  and `\begin{margintable}` around the `longtable`. `--to docx` gives a
+  `docProps/custom.xml` whose only property is `mine`. Both outputs inspected.
+- **Catalog re-verified** against the pin `4550edb47`: `pandoc3_figure.lua` (row
+  17), `docx.lua` (row 13) and `latex-template/template.tex` (row 21) are
+  identical to Quarto 1's, and each other difference belongs to a catalog row or
+  to the profile mechanism.
+- **Not refreshed:** `q2 preview` and `q2 mcp` embeds.
+- **Not pushed:** the shared repo's `main`; plan [9](09-gates-and-first-push.md)
+  pushes it.
+
+### Rulings (the user, 2026-12-23)
+
+- **Docx internal metadata** (row 22): lands in the shared repo as a declared
+  Quarto 1 change, after an explanation of what changes.
+- **Harness:** `scripts/q1-differential` ignores the line number in `.lua:N)`
+  locations of status lines.
+- **Sequencing:** 8a waited for plan [08b](08b-seam-consumers.md) to land before
+  pulling into q2.
+
+### Choices the plan left open
+
+- Row 16's condition is that the content already holds a `margintable`
+  (`columns.lua` adds one for a pipe table with `tbl-colwidths`); unguarded,
+  that case fails with "Not in outer par mode". The helper is
+  `latexHasEnvironment` in `layout/latex.lua`, and the renderer hunk adds the
+  same number of lines as the carried patch did, so the recorded warning
+  locations did not move.
+- A numbered callout title honors `crossref-<type>-title`, as figure and table
+  captions do; `crossref-<type>-prefix` stays the reference prefix.
+
+### Findings for later plans
+
+- Row 19: Quarto 1 produces no body-head row from raw HTML, so only the footer
+  half changes its output.
+- Row 15: the custom list style of `formatNumberOption` already errors on
+  pandoc 3.13 in Quarto 1 ("Inline expected, got Inlines"), so no test covers
+  the chapter prefix there.
+- Row 20: the shared repo holds no `.sha256` template manifests.

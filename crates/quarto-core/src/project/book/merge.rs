@@ -7,8 +7,8 @@
  * chapters' post-Normalization `Pandoc` bodies into one document,
  * stamping `quarto-book-item-*` attributes on every heading and emitting
  * the paired `<!-- quarto-file-metadata: base64(json) -->` comment
- * markers that both the tracked `book-numbering.lua` patch and the
- * *unpatched* `orange-book` extension's own filter read via
+ * markers that both `book-numbering.lua` and the *unpatched*
+ * `orange-book` extension's own filter read via
  * `quarto.doc.file_metadata()`.
  *
  * See `claude-notes/plans/2026-09-21-book-projects-P2-single-file-merge.md`
@@ -156,10 +156,9 @@ fn item_attributes(item: &BookRenderItem) -> Vec<(String, String)> {
             file.to_string_lossy().replace('\\', "/"),
         ));
     }
-    // Q1 types an appendix chapter "chapter" and never sets `file.appendix`
-    // (book-numbering.lua:111 reads a field Q1 never writes) — this
-    // attribute is the fix: it's the only place appendix-chapter-ness is
-    // recoverable once the divider's positional marker is gone.
+    // Q1 types an appendix chapter "chapter", so this attribute is how Rust
+    // (crossref numbering and `stamp_epub_appendix`) recovers
+    // appendix-chapter-ness from a heading.
     if item.kind == BookRenderItemKind::Appendix && item.file.is_some() {
         attrs.push(("quarto-book-item-appendix".to_string(), "true".to_string()));
     }
@@ -178,6 +177,34 @@ fn stamp_headers(blocks: &mut [Block], attrs: &[(String, String)]) {
             }
             Block::Div(d) => stamp_headers(&mut d.content, attrs),
             Block::BlockQuote(bq) => stamp_headers(&mut bq.content, attrs),
+            _ => {}
+        }
+    }
+}
+
+/// Marks each appendix chapter's level-1 heading `epub:type="appendix"`. The
+/// caller runs it on EPUB books only.
+///
+/// Quarto 1's `book-numbering.lua` means to do this but reads `file.appendix`,
+/// a field it never sets (quarto-cli#15408), so the shared filter cannot. Drop
+/// this once that fix reaches quarto-pandoc-resources: the merged document
+/// already carries the divider's `appendix` marker that the fix reads.
+pub fn stamp_epub_appendix(doc: &mut Pandoc) {
+    stamp_appendix_blocks(&mut doc.blocks);
+}
+
+fn stamp_appendix_blocks(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Header(h)
+                if h.level == 1 && h.attr.2.contains_key("quarto-book-item-appendix") =>
+            {
+                h.attr
+                    .2
+                    .insert("epub:type".to_string(), "appendix".to_string());
+            }
+            Block::Div(d) => stamp_appendix_blocks(&mut d.content),
+            Block::BlockQuote(bq) => stamp_appendix_blocks(&mut bq.content),
             _ => {}
         }
     }
@@ -446,6 +473,72 @@ mod tests {
             number,
             heading_title: None,
         }
+    }
+
+    fn header(level: usize, attrs: &[(&str, &str)]) -> Block {
+        let mut attr = quarto_pandoc_types::empty_attr();
+        for (k, v) in attrs {
+            attr.2.insert((*k).to_string(), (*v).to_string());
+        }
+        Block::Header(Box::new(Header {
+            level,
+            attr,
+            content: Vec::new(),
+            source_info: si(),
+            attr_source: AttrSourceInfo::empty(),
+        }))
+    }
+
+    fn epub_types(blocks: &[Block]) -> Vec<Option<&str>> {
+        blocks
+            .iter()
+            .map(|b| match b {
+                Block::Header(h) => h.attr.2.get("epub:type").map(String::as_str),
+                Block::Div(d) => d.content.iter().find_map(|b| match b {
+                    Block::Header(h) => h.attr.2.get("epub:type").map(String::as_str),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const APPENDIX_CHAPTER: [(&str, &str); 2] = [
+        ("quarto-book-item-type", "chapter"),
+        ("quarto-book-item-appendix", "true"),
+    ];
+
+    #[test]
+    fn stamp_epub_appendix_marks_only_appendix_chapter_h1s() {
+        let mut doc = Pandoc {
+            meta: empty_meta(),
+            blocks: vec![
+                header(1, &[("quarto-book-item-type", "chapter")]),
+                header(1, &[("quarto-book-item-type", "appendix")]),
+                header(1, &APPENDIX_CHAPTER),
+                header(2, &APPENDIX_CHAPTER),
+            ],
+        };
+        stamp_epub_appendix(&mut doc);
+        assert_eq!(
+            epub_types(&doc.blocks),
+            vec![None, None, Some("appendix"), None]
+        );
+    }
+
+    #[test]
+    fn stamp_epub_appendix_reaches_a_nested_heading() {
+        let mut doc = Pandoc {
+            meta: empty_meta(),
+            blocks: vec![Block::Div(Box::new(Div {
+                attr: quarto_pandoc_types::empty_attr(),
+                content: vec![header(1, &APPENDIX_CHAPTER)],
+                source_info: si(),
+                attr_source: AttrSourceInfo::empty(),
+            }))],
+        };
+        stamp_epub_appendix(&mut doc);
+        assert_eq!(epub_types(&doc.blocks), vec![Some("appendix")]);
     }
 
     fn decode_marker(text: &str) -> serde_json::Value {
@@ -860,7 +953,7 @@ mod tests {
         );
 
         // Appendix chapters: typed "chapter" (Q1 parity) + the
-        // book-numbering.lua-patch attribute quarto-book-item-appendix,
+        // Rust-only attribute quarto-book-item-appendix,
         // numbered 1/2 in their own fresh sequence, depth 1.
         for (header, expected_number) in [(headers[2], "1"), (headers[3], "2")] {
             let Block::Header(h) = header else {

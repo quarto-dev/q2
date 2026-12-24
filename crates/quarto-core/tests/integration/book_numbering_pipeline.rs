@@ -10,7 +10,7 @@
 
 //! Drives a 3-chapter book (bare `--to typst`, resolving to the vendored
 //! `orange-book` default per book-projects P2 item 82) through the real,
-//! **unmodified** (except the tracked `book-numbering.lua` patch, item 79)
+//! **unmodified**
 //! vendored Lua chain, compiles to a real PDF, and extracts its literal
 //! text with `pdf-extract` (a pure-Rust PDF text extractor — no external
 //! binary; CI provisions `typst` but not `pdftotext`, `typst query`

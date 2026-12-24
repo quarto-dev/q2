@@ -133,47 +133,30 @@ fn find_line_index(content: &str, needle: &str) -> Option<usize> {
         .or_else(|| content.lines().position(|line| line.contains(needle)))
 }
 
-/// T8.1: the shim's `tappend` splice sits strictly between
-/// `quarto_init_filters` and `quarto_normalize_filters` in the compiled-in
-/// `main.lua`, and all three anchors are found exactly once.
+/// T8.1: the shim segment sits between `init` and `normalize` in the schema's
+/// running order, and the loader registers the shim there when there is no
+/// profile.
 ///
-/// Revert hunk: moving the splice line to after
-/// `tappend(quarto_filter_list, quarto_normalize_filters)` makes
-/// `init_idx < shim_idx && shim_idx < normalize_idx` RED. Presence alone
-/// does not discriminate this — see the plan's Task 8 vacuity-check note.
+/// Revert hunk: moving `"shim"` in `running_order` makes this RED.
 #[test]
 fn test_shim_splice_position() {
     use quarto_core::pandoc_filters::FILTERS_DIR;
 
-    let main_lua = FILTERS_DIR
-        .get_file("main.lua")
-        .expect("main.lua not found in FILTERS_DIR");
-    let content = std::str::from_utf8(main_lua.contents()).expect("main.lua is not valid UTF-8");
-
-    let init_line = "tappend(quarto_filter_list, quarto_init_filters)";
-    let shim_line = "tappend(quarto_filter_list, quarto_pandoc_shim_filters)";
-    let normalize_line = "tappend(quarto_filter_list, quarto_normalize_filters)";
-
-    let init_count = content.lines().filter(|l| l.trim() == init_line).count();
-    let shim_count = content.lines().filter(|l| l.trim() == shim_line).count();
-    let normalize_count = content
-        .lines()
-        .filter(|l| l.trim() == normalize_line)
-        .count();
-    assert_eq!(init_count, 1, "expected exactly one {init_line:?}");
-    assert_eq!(shim_count, 1, "expected exactly one {shim_line:?}");
-    assert_eq!(
-        normalize_count, 1,
-        "expected exactly one {normalize_line:?}"
-    );
-
-    let init_idx = find_line_index(content, init_line).unwrap();
-    let shim_idx = find_line_index(content, shim_line).unwrap();
-    let normalize_idx = find_line_index(content, normalize_line).unwrap();
-
+    let read = |name: &str| {
+        let file = FILTERS_DIR
+            .get_file(name)
+            .unwrap_or_else(|| panic!("{name} not found in FILTERS_DIR"));
+        std::str::from_utf8(file.contents()).expect("valid UTF-8")
+    };
+    let contract = read("modules/profile_contract.lua");
+    let running = &contract[contract.find("running_order = {").expect("running_order")..];
     assert!(
-        init_idx < shim_idx && shim_idx < normalize_idx,
-        "expected init ({init_idx}) < shim ({shim_idx}) < normalize ({normalize_idx})"
+        running.contains("\"init\",\n    \"shim\",\n    \"normalize\","),
+        "expected init, shim, normalize adjacent in running_order"
+    );
+    assert!(
+        read("modules/filter_loader.lua")
+            .contains("add_segment(\"shim\", quarto_pandoc_shim_filters)")
     );
 }
 
@@ -214,15 +197,13 @@ fn test_shim_import_order() {
     );
 }
 
-/// T8.3 (positive half) + T8.5: the embedded placeholder shim defines
-/// `quarto_pandoc_shim_filters` with at least one entry carrying `name` and
-/// `filter`, contains no `traverse = 'topdown'`, and both patched regions
-/// in `main.lua` carry the `QUARTO2-PATCH` marker naming both group
-/// boundaries.
+/// T8.3 (positive half) + T8.5: the shim defines `quarto_pandoc_shim_filters`
+/// with at least one entry carrying `name` and `filter`, contains no
+/// `traverse = 'topdown'`, and both places the resources repo patches for it
+/// carry the `QUARTO2-PATCH` marker.
 ///
-/// Revert hunks: adding `traverse = 'topdown'` to the shim group makes the
-/// negative assertion RED; removing the marker comment from either patched
-/// region in `main.lua` makes the marker-naming assertions RED.
+/// Revert hunks: adding `traverse = 'topdown'` to the shim group, or deleting
+/// either marker comment, makes this RED.
 #[test]
 fn test_shim_group_shape_and_patch_markers() {
     use quarto_core::pandoc_filters::{FILTER_HOST_DIR, FILTERS_DIR};
@@ -241,54 +222,15 @@ fn test_shim_group_shape_and_patch_markers() {
         "shim group must stay bottom-up (no traverse = 'topdown')"
     );
 
-    let main_lua = FILTERS_DIR
-        .get_file("main.lua")
-        .expect("main.lua not found in FILTERS_DIR");
-    let content = std::str::from_utf8(main_lua.contents()).expect("main.lua is not valid UTF-8");
-
-    // The shortcodes flag-gate (bd-2uva9urq), the docx metadata cleanup
-    // (GH #1650) and the docx bookmark names (GH #1649) are unrelated
-    // QUARTO2-PATCHes that have nothing to do with the shim group boundaries;
-    // this test only covers the shim's two markers.
-    let is_shim_marker = |l: &str| {
-        l.contains("QUARTO2-PATCH")
-            && !["bd-2uva9urq", "GH #1650", "GH #1649"]
-                .iter()
-                .any(|other| l.contains(other))
-    };
-    let marker_count = content.lines().filter(|l| is_shim_marker(l)).count();
-    assert_eq!(
-        marker_count, 2,
-        "expected exactly two QUARTO2-PATCH markers (import region + tappend region), got {marker_count}"
-    );
-    // Each marker's surrounding comment block must name both group
-    // boundaries, not a line number -- group *contents* have been
-    // refactored twice in two years while the top-level group *order* has
-    // been stable since 2023.
-    let lines: Vec<&str> = content.lines().collect();
-    let marker_line_indices: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| is_shim_marker(l))
-        .map(|(idx, _)| idx)
-        .collect();
-    assert_eq!(marker_line_indices.len(), 2);
-
-    for &marker_idx in &marker_line_indices {
-        // Collect this comment line and every subsequent comment line
-        // (stopping at the first non-comment line, e.g. the actual
-        // `import(...)`/`tappend(...)` statement the marker documents).
-        let comment_block: String = lines[marker_idx..]
-            .iter()
-            .take_while(|l| l.trim_start().starts_with("--"))
-            .copied()
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(
-            comment_block.contains("quarto_init_filters")
-                && comment_block.contains("quarto_normalize_filters"),
-            "QUARTO2-PATCH comment block at line {marker_idx} does not name both group \
-             boundaries:\n{comment_block}"
-        );
+    for name in ["main.lua", "modules/filter_loader.lua"] {
+        let file = FILTERS_DIR
+            .get_file(name)
+            .unwrap_or_else(|| panic!("{name} not found in FILTERS_DIR"));
+        let content = std::str::from_utf8(file.contents()).expect("valid UTF-8");
+        let markers = content
+            .lines()
+            .filter(|l| l.contains("QUARTO2-PATCH (q2 pandoc-hybrid, P4)"))
+            .count();
+        assert_eq!(markers, 1, "expected one shim marker in {name}");
     }
 }

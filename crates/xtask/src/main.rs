@@ -53,6 +53,7 @@ mod check_skip_ledger;
 mod create_worktree;
 mod dev_setup;
 mod docs_offline_check;
+mod gen_excluded;
 mod gen_math_spec;
 mod lint;
 mod node_version;
@@ -125,6 +126,14 @@ enum Command {
     /// Regenerate crates/quarto-math/spec/commands.json from mitex's spec
     /// dump plus spec/overrides.json (or verify it is current with --check).
     GenMathSpec {
+        /// Only compare; exit non-zero when the committed file is stale.
+        #[arg(long)]
+        check: bool,
+    },
+
+    /// Regenerate the host profile's `excluded` table from the pruning ledger
+    /// (or verify it is current with --check). See dev-docs/filter-host.md.
+    GenExcluded {
         /// Only compare; exit non-zero when the committed file is stale.
         #[arg(long)]
         check: bool,
@@ -744,6 +753,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Command::DevSetup {} => dev_setup::run(),
+        Command::GenExcluded { check } => gen_excluded::run(check),
         Command::GenMathSpec { check } => gen_math_spec::run(check),
         Command::Lint { verbose, quiet } => {
             let config = lint::LintConfig { verbose, quiet };

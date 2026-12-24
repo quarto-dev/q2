@@ -680,6 +680,17 @@ fn typst_request_matches_the_recorded_native_run() {
         "typst",
         || build_pandoc_request_stages(Vec::new().into()),
         |name, req, rec| {
+            // The template prints q2's editorial-mark partial only when the
+            // request sets this, so every Typst request does.
+            let input = req
+                .files
+                .iter()
+                .find(|f| f.path.ends_with("/pandoc-input.json"))
+                .unwrap_or_else(|| panic!("{name}: pandoc-input.json is a request file"));
+            let input: Value = serde_json::from_slice(&input.bytes).unwrap();
+            let flag = &input["meta"]["editorial-marks"];
+            assert_eq!(flag["t"], "MetaBool", "{name}: editorial-marks");
+            assert_eq!(flag["c"], true, "{name}: editorial-marks");
             let tmp = rec.join("fs/__q2_tmp__");
             let mut checked = 0;
             for entry in walk(&tmp.join("pandoc-typst-template")) {
@@ -694,7 +705,15 @@ fn typst_request_matches_the_recorded_native_run() {
                     .iter()
                     .find(|f| f.path == want_path)
                     .unwrap_or_else(|| panic!("{name}: no request file {want_path}"));
-                assert_eq!(file.bytes, std::fs::read(&entry).unwrap(), "{name}: {rel}");
+                let mut recorded = std::fs::read_to_string(&entry).unwrap();
+                if rel == "pandoc-typst-template/definitions.typ" {
+                    recorded = guard_editorial_marks(&recorded);
+                }
+                assert_eq!(
+                    String::from_utf8_lossy(&file.bytes),
+                    recorded,
+                    "{name}: {rel}"
+                );
                 checked += 1;
             }
             assert!(checked >= 8, "{name}: template files checked: {checked}");
@@ -707,6 +726,23 @@ fn typst_request_matches_the_recorded_native_run() {
             assert_eq!(staged, checked, "{name}: template files in the request");
         },
     );
+}
+
+/// The recordings predate the guard: they call the editorial-mark partial on a
+/// line of its own, and the shared template now glues a guard to its last
+/// directive. Recapturing them would replace the baseline, so swap that tail.
+fn guard_editorial_marks(recorded: &str) -> String {
+    let before = concat!(
+        "$endif$\n",
+        "\n",
+        "$-- QUARTO2-PATCH (GH #1102): q2's editorial-mark functions, in a partial of their own.\n",
+        "$editorial-marks.typ()$\n",
+    );
+    let after = "$endif$$if(editorial-marks)$\n\n$editorial-marks.typ()$$endif$\n";
+    let head = recorded
+        .strip_suffix(before)
+        .expect("the recorded definitions.typ ends with the unguarded call");
+    format!("{head}{after}")
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {

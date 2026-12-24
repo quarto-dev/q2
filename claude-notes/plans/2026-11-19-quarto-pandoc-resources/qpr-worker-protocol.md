@@ -29,10 +29,11 @@ epic claim <id> [--resume]
 epic rebase      # never `git rebase`: it moves subtree files to the repository root
 epic gate      # the gate commands for your plan
 epic land [--abort]
+epic land-note  # a note/ branch that changes only this directory: evidence after a plan has landed
 epic check     # validates plans, dependencies and chains
 ```
 
-**Always:** no pushes (the owner pushes); no subagents; no handoff or status files on disk; no `git stash` (the stash stack is shared by every worktree); commits go on your plan branch only; do not touch another worker's worktree or branch; the only write to the integration worktree is a successful `land`.
+**Always:** no push or other outward action without the owner's yes (see the project rules); no subagents; no handoff or status files on disk; no `git stash` (the stash stack is shared by every worktree); commits go on your plan branch only; do not touch another worker's worktree or branch; the only writes to the integration worktree are `land-note` and a successful `land`.
 
 ## The session: one plan, then stop
 
@@ -69,7 +70,10 @@ One session is one plan. At the **first compaction alert** at any point, stop wo
 ## Project rules (q2 and the QPR epic)
 
 - **Settled decisions.** Do not reopen decisions 164 to 169 of the epic document. Cite decisions by their number in plans and commits. The Quarto 1 pin is the tag `v1.12.4` (decision 169).
-- **Pushes and repositories belong to the owner.** Never push q2, the staging repo or the public repo `quarto-dev/quarto-pandoc-resources`, and never change a repository setting or tag. Each outward action is a numbered permission row in plan [09](09-gates-and-first-push.md); put it under `## Deferred to the owner` in your handoff with the exact command, and record the evidence in `09-evidence/permissions.md` only after the owner has run it.
+- **Outward actions: ask, then do.** Never push q2, the staging repo or the public repo `quarto-dev/quarto-pandoc-resources`, and never change a repository setting or tag, without the owner's yes to that action. Each one is a numbered permission row in plan [09](09-gates-and-first-push.md) and needs its own yes. Do not hand the owner a command to run: ask with `AskUserQuestion` (show the exact command, the SHA and what it carries), run it on a yes, and record the command and output in `09-evidence/permissions.md`. Never proceed on a timeout.
+  - **When to ask.** If the plan cannot finish without the action, ask when you reach it. Otherwise list it as a `- [ ]` item under `## Deferred to the owner` in the plan file, land the plan first (so that waiting for the owner blocks no other lane), and ask then. After the action, check the item off and record the evidence on a `note/qpr-<id>` branch from the integration tip, commit, and run `epic land-note`.
+  - **What stays with the owner.** Interactive logins (such as `gh auth refresh`), merging the q2 PR, conversations with Quarto 1's maintainers and calendar entries. List these as `- [ ]` items in the same section.
+  - **Nothing gets lost.** `qpr-status.md` collects every unchecked item of every `## Deferred to the owner` section under "Owner actions pending". An action you cannot do yourself and that is not the owner's either belongs in a successor plan's checklist.
 - **Notes are qmd, in American spelling.** Check the notes you add or edit with one batched call, never per file: `cd claude-notes && q2 render --strict <file>...` (the `q2` on `PATH`, not `cargo run`). Do not render the whole directory.
 - **Tracking.** Do not open braid strands or `TaskCreate` items for plan work. A strand is only for something outside every plan.
 - **Tests.** Use `cargo nextest run`, never `cargo test`, and do not pipe it. Write each test first and see it fail for the stated reason. Windows is not in CI: cross-check platform-specific Rust with `cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
@@ -120,7 +124,7 @@ Deferred:  see ASK | none
 Watch:     <surprises, hot files, anything the next agent must know>
 ```
 
-Anything in a `## Deferred to the owner` section at the end of the plan file goes in `ASK` too, since those steps are the owner's actions; the plan still counts as done. Put a `Watch` item in `ASK` as well when it is a warning the owner must see, such as a hot-file or ordering problem for the next agent.
+Every unchecked item still in `## Deferred to the owner` goes in `ASK` too; the plan still counts as done. After the handoff, ask for the ones you can run yourself (project rules). Put a `Watch` item in `ASK` as well when it is a warning the owner must see, such as a hot-file or ordering problem for the next agent.
 
 ## Running unattended
 

@@ -1474,7 +1474,9 @@ fn test_unresolved_ref_degrades_like_q1() {
 /// `run_with_patched_shim` (T2.5) -- this variant patches the *splice
 /// position* in `main.lua` rather than the shim's own route bodies, which
 /// only T4.6 needs.
-fn run_with_patched_main(
+/// Runs a `pandoc` render with one file under `filters/` patched.
+fn run_with_patched_file(
+    file: &str,
     ast_json: &str,
     to_format: &str,
     params_blob_json: &str,
@@ -1485,10 +1487,11 @@ fn run_with_patched_main(
     extract_share_tree(share_dir.path()).expect("failed to extract Q1 filter tree");
     let share = share_dir.path();
 
-    let main_path = share.join("filters").join("main.lua");
-    let original =
-        std::fs::read_to_string(&main_path).expect("failed to read extracted main.lua source");
-    std::fs::write(&main_path, patch(&original)).expect("failed to write patched main.lua source");
+    let target = share.join("filters").join(file);
+    let original = std::fs::read_to_string(&target).expect("failed to read the extracted source");
+    let patched = patch(&original);
+    assert_ne!(patched, original, "the patch of {file} did not apply");
+    std::fs::write(&target, patched).expect("failed to write the patched source");
 
     let ast_file_path = share.join("input.json");
     std::fs::write(&ast_file_path, ast_json).expect("failed to write AST input");
@@ -1542,18 +1545,18 @@ fn run_with_patched_main(
 ///
 /// Revert hunk: this test *is* the revert of the splice position (moving
 /// `quarto_pandoc_shim_filters` before `quarto_init_filters` in
-/// `main.lua`), applied via `run_with_patched_main` rather than committed
+/// `main.lua`), applied via `run_with_patched_file` rather than committed
 /// to the shipped file, since it must never ship.
 #[test]
 fn test_route_n_requires_post_init_position() {
     assert_pandoc_available();
 
+    // the schema's segment order, because a profile cannot place the shim
+    // anywhere but between `init` and `normalize`
     let patch = |src: &str| {
-        let without_init =
-            src.replacen("tappend(quarto_filter_list, quarto_init_filters)\n", "", 1);
-        without_init.replacen(
-            "tappend(quarto_filter_list, quarto_pandoc_shim_filters)\n",
-            "tappend(quarto_filter_list, quarto_pandoc_shim_filters)\ntappend(quarto_filter_list, quarto_init_filters)\n",
+        src.replacen(
+            "    \"init\",\n    \"shim\",\n",
+            "    \"shim\",\n    \"init\",\n",
             1,
         )
     };
@@ -1562,7 +1565,14 @@ fn test_route_n_requires_post_init_position() {
     let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
     let out_path = out_dir.path().join("out.docx");
 
-    let outcome = run_with_patched_main(&ast_json, "docx", &params_json, &out_path, patch);
+    let outcome = run_with_patched_file(
+        "modules/profile_contract.lua",
+        &ast_json,
+        "docx",
+        &params_json,
+        &out_path,
+        patch,
+    );
 
     assert!(
         !outcome.status.success(),
@@ -2412,6 +2422,8 @@ const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
     ("refDelim", 0),
     ("crossrefOption", 2),
     ("nbspString", 0),
+    ("renderEquation", 4),
+    ("indexAddEntry", 5),
 ];
 
 /// The `QUARTO_CLI_PIN` `ROUTE_N_GLOBAL_ARITY` was last verified against --
@@ -2606,12 +2618,11 @@ fn test_route_n_globals_have_expected_arity() {
 /// is exactly the regression this row exists to catch.
 #[test]
 fn test_arity_table_is_pinned() {
-    assert_eq!(ROUTE_N_GLOBAL_ARITY.len(), 7);
+    assert_eq!(ROUTE_N_GLOBAL_ARITY.len(), 9);
     assert_eq!(
         ROUTE_N_ARITY_RECORDED_AGAINST_PIN, QUARTO_CLI_PIN,
-        "the recorded Route-N arity table (ROUTE_N_GLOBAL_ARITY) was last verified \
-         against a different QUARTO_CLI_PIN -- re-verify it against the new pin's \
-         crossref/format.lua sources before updating this constant"
+        "QUARTO_CLI_PIN changed: update ROUTE_N_ARITY_RECORDED_AGAINST_PIN and re-check the nine \
+         arity rows; see dev-docs/pandoc-resources-pull.md"
     );
 }
 

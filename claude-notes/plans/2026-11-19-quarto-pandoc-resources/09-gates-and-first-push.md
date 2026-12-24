@@ -181,7 +181,7 @@ pulled. Plan [10](10-final-assembly.md) starts after the tag exists: its step 2 
 
 ## Gate 2 inputs from other plans
 
-- Plan [04a](04a-replay-mode.md)\'s Linux recapture result (decision 68: zero diff for the 18 strict files plus normalized epub) is recorded before Gate 2.
+- Plan [04a](04a-replay-mode.md)\'s Linux recapture result, run by plan [03a](03a-seam-shared-repo.md) and recorded in `09-evidence/linux-recapture.md` (decision 68: zero diff for the 18 strict files plus normalized epub) is recorded before Gate 2.
 - Plans [01b](01b-repo-machinery.md) and [01c](01c-identity-job.md) both record their run ids in the evidence file.
 - The WASM gate of plan [03b](03b-seam-q2-side.md) is a push gate (Gate 5\'s WASM leg).
 

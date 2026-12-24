@@ -283,7 +283,7 @@ local function route_proof(node, wire)
   -- filter group never runs, so register Q2's order there (bd-igafiaxw).
   -- When Q1 does number, it overwrites the entry with its own.
   if wire.data.order ~= nil and attr.identifier ~= "" and
-      not _quarto.modules.crossref_numbering.assign_crossref_numbers() then
+      _quarto.host.mode("crossref_numbering") ~= "internal" then
     local tbl = {}
     assign_order(tbl, wire.data.order)
     indexAddEntry(attr.identifier, nil, tbl.order, wire.slots.title)
@@ -801,7 +801,8 @@ quarto_pandoc_shim_filters = {
         -- vendored share tree at all.
         local arity_names = {
           "refPrefix", "refNumberOption", "subrefNumber", "refHyperlink",
-          "refDelim", "crossrefOption", "nbspString",
+          "refDelim", "crossrefOption", "nbspString", "renderEquation",
+          "indexAddEntry",
         }
         local arity = {}
         for _, name in ipairs(arity_names) do

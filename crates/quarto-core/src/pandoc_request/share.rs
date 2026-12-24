@@ -50,6 +50,30 @@ pub fn share_tree_entries() -> &'static [ShareEntry] {
     })
 }
 
+/// The entry without which q2's Lua would silently run Quarto 1's list.
+pub const HOST_PROFILE_ENTRY: &str = "filters/modules/quarto-host-profile.lua";
+
+/// Fails when `entries` lacks q2's host profile. An absent profile is not an
+/// error to the filters, which then run without the shim's handling and
+/// change the output, so q2 checks for itself.
+pub fn assert_host_profile_present(
+    entries: &[ShareEntry],
+) -> Result<(), Box<quarto_error_reporting::DiagnosticMessage>> {
+    if entries.iter().any(|e| e.rel_path == HOST_PROFILE_ENTRY) {
+        return Ok(());
+    }
+    Err(Box::new(
+        quarto_error_reporting::DiagnosticMessageBuilder::error("Internal error")
+            .with_code("Q-0-1")
+            .problem(format!(
+                "embedded filter tree lacks {HOST_PROFILE_ENTRY}; rebuild the embeds (cargo \
+                 xtask build-all) or re-pull the subtree (cargo xtask pull-pandoc-resources \
+                 pull --from <clone> --ref <tag-or-sha>)"
+            ))
+            .build(),
+    ))
+}
+
 /// Total bytes of the share tree (counted against the mount size limit).
 pub fn share_tree_total_bytes() -> u64 {
     share_tree_entries()
@@ -78,10 +102,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn filter_host_paths_collide_with_no_repo_path() {
+        let mut host = Vec::new();
+        collect(FILTER_HOST_DIR, "filters", &mut host);
+        let mut repo = Vec::new();
+        collect(FILTERS_DIR, "filters", &mut repo);
+        collect(DATADIR_DIR, "pandoc/datadir", &mut repo);
+        collect(FORMATS_DOCX_DIR, "formats/docx", &mut repo);
+        let repo: HashSet<String> = repo.iter().map(|e| e.rel_path.to_lowercase()).collect();
+        for entry in &host {
+            assert!(
+                !repo.contains(&entry.rel_path.to_lowercase()),
+                "{} is in both filter-host and the resources repo",
+                entry.rel_path
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_outside_filters_and_no_ledger_is_in_the_tree() {
+        for entry in share_tree_entries() {
+            assert!(!entry.rel_path.ends_with(".jsonl"), "{}", entry.rel_path);
+        }
+        let mut host = Vec::new();
+        collect(FILTER_HOST_DIR, "filters", &mut host);
+        assert!(host.iter().all(|e| e.rel_path.starts_with("filters/")));
+        assert!(host.iter().any(|e| e.rel_path == HOST_PROFILE_ENTRY));
+    }
+
+    #[test]
     fn entries_are_sorted_unique_and_cover_the_three_trees() {
         let entries = share_tree_entries();
         assert!(entries.windows(2).all(|w| w[0].rel_path < w[1].rel_path));
-        for prefix in ["filters/main.lua", "pandoc/datadir/", "formats/docx/"] {
+        for prefix in [
+            "filters/main.lua",
+            "pandoc/datadir/",
+            "formats/docx/",
+            HOST_PROFILE_ENTRY,
+        ] {
             assert!(
                 entries.iter().any(|e| e.rel_path.starts_with(prefix)),
                 "no entry under {prefix}"

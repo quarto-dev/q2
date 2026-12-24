@@ -2,7 +2,7 @@
 title: '03a - Registry and profile seam, shared repo side'
 date: 2026-12-01
 description: 'Publishes every filter entry in a registry and adds one generic seam, a host profile found at a fixed path next to main.lua, through which a host composes the filter list, selects modes and supplies services; the shared-repo half, with the contract. Q1 runs unchanged without a profile.'
-status: draft
+status: done
 id: "3a"
 depends-on: ["5", "1c"]
 files:
@@ -18,6 +18,7 @@ files:
   - tests/unit-lua/
   # in q2
   - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/permissions.md
+  - claude-notes/plans/2026-11-19-quarto-pandoc-resources/09-evidence/linux-recapture.md
 ---
 
 **Epic:** [`../2026-11-19-quarto-pandoc-resources.md`](../2026-11-19-quarto-pandoc-resources.md)
@@ -408,7 +409,7 @@ small. The mapping from ledger rows to `status`, `gate`, `owner`, `revisit`, `fo
 
 The q2-side tests (identity, classification, shadowing, WASM gate, silent fallback, Q-20-3, marker mapping, excluded entries and the marker-count updates) are in [plan 03b](03b-seam-q2-side.md); the repo-side tests are here.
 
-- [ ] **Identity (repo CI).** With no profile, the resolved list equals Q1\'s default list, generated from Q1\'s own `main.lua` at
+- [x] **Identity (repo CI).** With no profile, the resolved list equals Q1\'s default list, generated from Q1\'s own `main.lua` at
   the pinned commit on each run (decision 46; plan 01c has the job), element for element: name (a duplicate display name such as
   the second "manuscript filtering" is kept through a separate display name), order, `traverser`, `flags` and plural-versus-single
   shape. Table identity cannot be asserted, because plan 05 builds the default list through the registry and every entry is built
@@ -417,7 +418,7 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   `finalize-section-ids` and the `astpipeline-process-definition-lists` spec at Q1\'s head, and Q1 then loses them with no error
   (92 entries against 94; verified by dumping the list from Q1\'s own `main.lua` and from the seamed loader with a real Q1 params
   blob); this is why the expected list is generated. New entries use the `make = function() ... end` shape.
-- [ ] **Spec shape (repo CI, decisions 54 and 56).** The loader\'s internal default-group call rejects a spec, or a
+- [x] **Spec shape (repo CI, decisions 54 and 56).** The loader\'s internal default-group call rejects a spec, or a
   member, with `filter` or `filters` (including `quarto_ast_pipeline_specs()`, also through the standalone
   materializer), failing through `fail_()` with a message naming the entry; `materialize()` keeps the fallback only
   for profile-made entries. Tests: a default-group spec with `filter =` fails the loader with the entry\'s name; a
@@ -427,20 +428,20 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   fails on spike item 7\'s import result (the v1.11.6 seam plus the real import to the base, where
   `astpipeline-process-definition-lists` landed as `filter = _quarto.modules.definitionlist.definition_list_filter()`),
   then passes once that entry is rewritten with `make`.
-- [ ] **Unknown, duplicate and empty names fail** with a clear message through `assert(false, ...)`.
-- [ ] **Contract.** The schema keys match `CONTRACT.md` both ways; shared code reads modes and
+- [x] **Unknown, duplicate and empty names fail** with a clear message through `assert(false, ...)`.
+- [x] **Contract.** The schema keys match `CONTRACT.md` both ways; shared code reads modes and
   services only through one accessor (a static scan finds only literal names in the schema); the
   direction-2 guard passes in both CIs; q2\'s profile keys are a subset of the schema and `api_version` is equal (the q2 halves of this test run in plan 03b); an unknown profile key and an unknown `excluded` field each fail with the message above (one luaunit case each); the param table matches a fresh run of the scan (decision 134), not a literal grep.
-- [ ] **Controls.** These pass against Q1\'s current `main.lua` and are meaningful only after the seam: no-profile
+- [x] **Controls.** These pass against Q1\'s current `main.lua` and are meaningful only after the seam: no-profile
   default list, entry-point markers in position, the ordering rows and packaging. State each as "green before, must
   stay green"; they are not fail-first. The shadowing test (plan 03b) has as its fail-first form its mutation (a `require`-based
   loader), because nothing loads a profile before the loader exists.
-- [ ] **Loader.** No profile runs the default list; a profile with an unknown mode, a bad value, a
+- [x] **Loader.** No profile runs the default list; a profile with an unknown mode, a bad value, a
   duplicate registration or a wrong `api_version` fails; a profile that exists but raises (through
   `assert(false, ...)`, never `error`, which does not raise under Q1\'s override) or cannot be read
   propagates the error; the log line names the profile; a profile that omits or reorders a `required`
   entry fails the loader assertion.
-- [ ] **Ordering.** The shim precedes `normalize`; `flags` precedes the gated entries; the crossref initialization precedes its
+- [x] **Ordering.** The shim precedes `normalize`; `flags` precedes the gated entries; the crossref initialization precedes its
   users; the TeX marker-pair check is q2-side (plan 03b). The table also carries the writer-reader pairs that a profile can break
   without crashing (verified by grep and mutation): `parse_extended_nodes` (member of `normalize-combined-1`) with
   `post-render_extended_nodes` (dropping the first changed 15 of 80 outputs with exit 0), and the `flags.*` writers with their
@@ -450,39 +451,144 @@ The q2-side tests (identity, classification, shadowing, WASM gate, silent fallba
   `pre-shortcodes-filter`, which never runs in q2, so its reader is unreachable). `crossref/custom.lua:21`
   (`has_custom_crossrefs`) has no reader anywhere, so it gets no row. Generate the table from the `flags.<name> =` writers mapped
   to registry names and skip flags without readers. The check is a machine-read provides-and-needs row per pair, not prose.
-- [ ] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
-- [ ] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
+- [x] **Entry-point markers** stay present and in position in Q1\'s list; q2\'s empty entry points are handled as today. `CONTRACT.md` states that user filters (`filters:`, `_extensions`) are injected by file path at the marker names and never enter the registry, and that the marker names (`pre-quarto`) and the registry segments (`pre`, `post`, `shim`) are separate namespaces; one luaunit case injects a user filter named like a registry entry and asserts that nothing collides.
+- [x] **Construction order (decision 106).** A luaunit test reads the seven table definitions in Q1\'s own `main.lua` at the pin, derives the
   construction order, and fails when it differs from the schema\'s `construction_order`; a mutation that swaps two definitions makes it fail.
-- [ ] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 107; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07.2 repeats the count in Q1.
-- [ ] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
+- [x] **Marker pair.** Q1\'s `buildFilter` deletes everything from the first `-- [import]` to the last `-- [/import]`. A repo test derives the set of files `buildFilter` inlines (it does not list them) and fails unless each carries exactly one pair (decision 107; at Q1 `origin/main` that is `main.lua`, `quarto-init/quarto-init.lua`, `crossref/crossref.lua` and `normalize/normalize.lua`, and `qmd-reader.lua` carries none), and unless no seam text, comment or string contains either marker (decision 107). Plan 07.2 repeats the count in Q1.
+- [x] **Packaging.** The inlined bundle, built with Q1\'s own `buildFilter`, still compiles under the
   200-local limit (the `luac -p` bundle check) and the seam\'s locals are recorded before and after.
 ## Checklist
 
-- [ ] Read the epic\'s "Spike results" before the first test: they settle shim-through-the-helper output identity, mode timing,
+- [x] Read the epic\'s "Spike results" before the first test: they settle shim-through-the-helper output identity, mode timing,
   `main.lua` loading an adjacent file under wasm, and the seam\'s locals with Q1\'s real `buildFilter` (25 spare without the
   seam, 33 with it in the real `prepare-dist` chunk). Nothing there needs rerunning. The shim\'s Rust tests against the loaded
   shim and the lazy shortcode filter are not covered by a spike; this plan writes them.
-- [ ] Write the repo-side tests above against the current `main.lua` so they fail first (the controls excepted), including
+- [x] Write the repo-side tests above against the current `main.lua` so they fail first (the controls excepted), including
   the spec-shape rejection (decision 54). Plan 01c owns the repo-CI identity job (decision 67); plan 05 lands only the luaunit test of the dump hook (it fails first on "dump file absent"). This plan extends the dump with the profile case, and its fail-first form is "the dump lacks `modes`, `required` and `excluded`". (The loader-failure tests that reach a q2 user and the silent-fallback request check are in
   plan 03b.)
-- [ ] On plan 05\'s registry skeleton (decision 55), implement profile discovery, the `register` facade and the
+- [x] On plan 05\'s registry skeleton (decision 55), implement profile discovery, the `register` facade and the
   sealing (decision 56), `assembly`, modes and services, with Q1\'s list as the default,
   including the `required` set and its loader assertion, the listing-based presence test, the `formats` and `when`
   fields of the excluded schema (decision 29; representation in plan 03b), and the dump hook\'s additions (plan 05 lands the hook and owns the schema, "Schemas": this plan adds `modes`, `required`, `excluded` and the `origin = "profile"` rows), the schema the Rust classification test of plan 03b reads.
-- [ ] Fill in the `CONTRACT.md` stub that plan 01a created, and write the schema and the lock file, and the direction-2 guards for both CIs.
-- [ ] **`scripts/gen-host-lock`** (decision 145): one command that rescans the `param()` keys (plan 01c's `scripts/scan-param-keys`, the scan of decision 134, which resolves `k*` constant reads), regenerates the param table inside `filters/modules/profile_contract.lua` from the scan, and then writes `{api_version, schema_sha256}` to the lock file, where `schema_sha256` is the SHA-256 of the bytes of `profile_contract.lua` after CRLF normalization (`.gitattributes` enforces LF, but the hash does not rely on it). A hand edit of the table without a rerun fails the same lock check. A schema edit without a lock edit fails CI with `host schema changed without a lock edit; run scripts/gen-host-lock and commit the lock file`. Test first: edit the schema, then separately a table row by hand, in a scratch copy and assert the failure text for each, then run the script and assert green.
-- [ ] **Contributing section in `CONTRACT.md` (decisions 113 and 145).** Three recipes. Each is split into the shared repo's half (its CI) and q2's half (q2's CI), and each ends in a named command and the test that fails if the step is skipped. Write them so that the text stands without the epic: no plan file and no decision number, only the rule and the command.
+- [x] Fill in the `CONTRACT.md` stub that plan 01a created, and write the schema and the lock file, and the direction-2 guards for both CIs.
+- [x] **`scripts/gen-host-lock`** (decision 145): one command that rescans the `param()` keys (plan 01c's `scripts/scan-param-keys`, the scan of decision 134, which resolves `k*` constant reads), regenerates the param table inside `filters/modules/profile_contract.lua` from the scan, and then writes `{api_version, schema_sha256}` to the lock file, where `schema_sha256` is the SHA-256 of the bytes of `profile_contract.lua` after CRLF normalization (`.gitattributes` enforces LF, but the hash does not rely on it). A hand edit of the table without a rerun fails the same lock check. A schema edit without a lock edit fails CI with `host schema changed without a lock edit; run scripts/gen-host-lock and commit the lock file`. Test first: edit the schema, then separately a table row by hand, in a scratch copy and assert the failure text for each, then run the script and assert green.
+- [x] **Contributing section in `CONTRACT.md` (decisions 113 and 145).** Three recipes. Each is split into the shared repo's half (its CI) and q2's half (q2's CI), and each ends in a named command and the test that fails if the step is skipped. Write them so that the text stands without the epic: no plan file and no decision number, only the rule and the command.
   - **Add a filter entry.** Repo: add the registry entry, run `scripts/gen-host-lock`, and decide whether it joins `required` (the spec-shape test and the lock check fail otherwise). q2: append a row to `crates/quarto-core/filter-host/ledger.jsonl` (a new entry's row starts as `review-queue` with `reach` null, the unmeasured value; only the leave-one-out driver measures it) and run `cargo xtask gen-excluded`; the classification test fails when a default-list entry is neither classified nor excluded.
   - **Add a `param()` key.** Run `scripts/gen-host-lock` (it rescans the param table), recapture each blob with `scripts/capture-q1-params <format> --q1-root <q1 checkout>`, and in q2 supply the key in `params.rs` or list it in `unsupplied_params`; the stale-blob guard fails and names the key, and q2's pull-check fails with the key's name.
   - **Add a format.** Add the format to `FORMATS` in `capture_pandoc_recordings.rs` (or to a fixture's `formats` field), capture at least one recording set with `cargo xtask capture-pandoc-recordings --only <fixture>` and add the format's row to the per-format counts of the recording-manifest test (the floor test fails for a format with no row), and, for Typst, add the partial to the repo's partial list that CI compares with Q1's. A step that has no command yet says so and names the file to edit by hand.
-- [ ] Turn plan 01c\'s identity comparison green with the loader and the extended dump, and re-record the expected message there.
-- [ ] Turn plan 01b\'s `windows-latest` no-profile loader luaunit test and its silent-stderr test green.
-- [ ] Land in the shared repo and record the repo tip SHA here (decision 61): the repo\'s CI (identity, loader, spec-shape,
-  ordering, contract and direction-2 tests, packaging) is green on it. Then rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a), own any conflict that rebase meets (resolve each by re-expressing the carried patch against the new code, not by keeping the old hunk, and record each conflict with its resolution here; decision 128), run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA here: plan 03b pulls the subtree into q2 from the carry tip, not from `main`, because `main` alone lacks the q2 patches the carry still holds (decision 128). Push to the staging repo under permission row 2 of plan 09 and record the run id here: that run is the one that records plan 01c\'s identity comparison and plan 01b\'s Windows job green (decision 136).
-- [ ] Record the local-variable count before and after (25 spare and 33 spare, measured; re-measure at the real head).
-- [ ] Recount the `param(` figures after plan 00 (130 lines in 65 files on the carried tree now) and update the counts quoted above and in the schema.
-- [ ] Add the shim's newer Q1-internal reads to the direction-2 analysis (see "The contract"), (the `assign_crossref_numbers()` accessor question is ruled: option b, decision 167).
-- [ ] Gates for every repo-side change here: the repo's luaunit and CI jobs; in q2, `cargo fmt --all -- --check` with the clippy and nextest gates, and any golden regeneration runs with `TINYTEX_DIR=/nonexistent`.
+- [x] Turn plan 01c\'s identity comparison green with the loader and the extended dump, and re-record the expected message there.
+- [x] Turn plan 01b\'s `windows-latest` no-profile loader luaunit test and its silent-stderr test green. Green on staging in run `51364863436`.
+- [x] Land in the shared repo and record the repo tip SHA here (decision 61): the repo\'s CI (identity, loader, spec-shape,
+  ordering, contract and direction-2 tests, packaging) is green on it. Then rebase `q2-carry` onto `main` with the rows this plan replaces dropped (plan 01a), own any conflict that rebase meets (resolve each by re-expressing the carried patch against the new code, not by keeping the old hunk, and record each conflict with its resolution here; decision 128), run the replay oracle (plan 04a) on the carry tip, and record the carry tip SHA here: plan 03b pulls the subtree into q2 from the carry tip, not from `main`, because `main` alone lacks the q2 patches the carry still holds (decision 128). Push to the staging repo under permission row 2 of plan 09 and record the run id here: that run is the one that records plan 01c\'s identity comparison and plan 01b\'s Windows job green (decision 136). Pushed; the run is `51364863436`.
+- [x] Record the local-variable count before and after (25 spare and 33 spare, measured; re-measure at the real head).
+- [x] Recount the `param(` figures after plan 00 (127 lines in 63 files on the repo\'s `main` now, 89 distinct keys) and update the counts quoted above and in the schema.
+- [x] Add the shim's newer Q1-internal reads to the direction-2 analysis (see "The contract"), (the `assign_crossref_numbers()` accessor question is ruled: option b, decision 167).
+- [x] Gates for every repo-side change here: the repo's luaunit and CI jobs; in q2, `cargo fmt --all -- --check` with the clippy and nextest gates, and any golden regeneration runs with `TINYTEX_DIR=/nonexistent`.
+
+### Carried over from finished plans
+
+These two items were left open by plans [01c](01c-identity-job.md) and [04a](04a-replay-mode.md). Do them first: a nonzero
+recapture diff reopens plan 00.
+
+- [x] **Linux recapture (decision 68, from plan 04a).** Run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on Linux with
+  pandoc 3.13, and require zero diff against the committed recordings for the strict files and
+  `quarto-output-extract compare` equality for the six epubs. Try a local Linux container first (Docker through Colima), which
+  needs no push; if that does not work, ask the owner to approve pushing a q2 branch with a `workflow_dispatch` job. Record the
+  command, platform and result in `09-evidence/linux-recapture.md`, which plan 09 reads as Gate 2 evidence. A nonzero diff makes
+  the Linux capture the baseline, and the owner decides (decision 131).
+- [x] **Import dry run (from plan 01c).** Run `51364378826` on staging succeeded.
+
+## Record (2026-12-23)
+
+Landed on the shared repo\'s `main`. The seam is `45b6aa73`; `1489dd51` fixes the two loader test files for Windows.
+The replay, gate and Linux results below were run with the carry at `128182c7`, which differs from the carry tip in those
+two test files only.
+
+| Name | Value |
+|---|---|
+| Repo `main` tip (decision 61), on staging | `1489dd51d370251e012cf5aa29c93f1461ce702e` |
+| Carry tip (`q2-carry`, 19 rows on that tip) | `66f625d2b2d110a37bc572f7f114027d258d3ecb` (was `fc9bb6653cb2`) |
+
+### Results
+
+- **luaunit:** 39 tests in `host-profile.test.lua` (failing first: no `host.lua`), 26 in `filter-loader.test.lua`, and
+  the other files pass. 141 script tests pass, 16 of them new in `test_host_contract.py`. Those 16 were written
+  before the scripts but were not run before the scripts existed.
+- **Identity:** `scripts/ci/identity.sh` is green: 94 entries, markers included, for typst, html, docx and latex
+  against Quarto 1\'s `main.lua` at `4550edb47`. No CI job is expected red any more.
+- **Q1 differential:** `scripts/q1-differential --q1-root ~/src/quarto-cli-qpr-scratch`: 45 of 45 identical, no
+  allow-listed difference.
+- **Replay oracle:** the carry\'s `filters/`, `pandoc/` and `formats/` were copied over q2\'s subtree without
+  committing. `cargo nextest run -p quarto-core`: `pandoc_replay_identity::live_tree_reproduces_every_recording`, its
+  three mutation checks and `pandoc_replay_mutations` passed; 9834 passed, 8 failed, 36 skipped (see "Open for plan
+  03b"). The subtree was restored.
+- **Linux recapture:** no difference in what the oracle compares; see [the evidence](09-evidence/linux-recapture.md).
+- **Locals** (`luac -l -p` on the chunk as quarto-cli\'s `buildFilter` writes it): `main.lua` 177 before this plan
+  and 175 after (25 spare), `crossref/crossref.lua` 114 and 114. `scripts/check-bundle-chunks` passes.
+- **End to end** (pandoc 3.13, `filters/main.lua` with the docx params blob and `filters/qmd-reader.lua`, output
+  inspected): a profile that names the default list gives the same dumped list (94), the same native output and the
+  same stderr as no profile. A shim entry that rewrites a `Str` runs between `init-knitr-syntax-fixup` and
+  `normalize-draft` and changes the output. `crossref_numbering = "external"` removes every crossref entry and the
+  "Figure" caption number. `api_version = 2` fails with
+  `quarto-host-profile: api_version 2 does not match this repo's 1; this indicates a Quarto build inconsistency; please report`.
+
+### Carry conflicts and resolutions (decision 128)
+
+No row was dropped.
+
+| Row | Conflict | Resolution |
+|---|---|---|
+| 3 (crossref gate and fail-fast) | the assembly left `main.lua` | the fail-fast stays in `main.lua`; `host.default_modes()` returns `external` when `crossref-numbering` is `external`, which leaves the crossref segment out |
+| 6 (shim hook) | the splice point left `main.lua` | without a profile, the loader registers `quarto_pandoc_shim_filters` in the `shim` segment |
+| 7 (`inline-css`) | the `juice` function moved to `modules/host.lua` | the carry replaces the service\'s default; `astpipeline.lua` is as on `main` |
+| uncataloged (docx internal metadata) | the `post-finalize` marker moved to the loader | the `Meta` handler is in the loader\'s `marker_filters` |
+
+`scripts/check-host-contract` fails on the carry tip with "param table is stale", because the carry rows add `param()`
+reads. The carry is never pushed, so its lock file is left as on `main`.
+
+### Choices the plan left open
+
+- The `juice` call moved now from `astpipeline.lua` to the `inline_css` default in `modules/host.lua`, so the default
+  is the code that runs.
+- The loader logs the profile with `quarto.log.info`, which prints only under `--verbose`, so a profile adds nothing
+  to the stderr the recordings compare.
+- The loader checks `required` only for a profile\'s assembly. A luaunit test checks the array against the default
+  list.
+- The construction-order test is part of `scripts/check-host-contract`, not luaunit, because it reads Quarto 1\'s
+  `main.lua` from a clone.
+- The schema holds `running_order`, which the loader follows; `quarto_filter_loader.build()` takes no assembly.
+- The contract\'s named internals record the file that defines each, so that a rename is found.
+- The Contributing recipes name `cargo xtask gen-excluded`, `ledger.jsonl` and `unsupplied_params`, which plan 03b
+  creates.
+- **Shim reads of Q1 internals:** `indexAddEntry` and `renderEquation` (with `alt`) are guarded functions;
+  `crossref.categories.by_ref_type`, `using_theorems` and `maxHeading` are guarded names; `order.chapter` stays with
+  patch row 15\'s own test; the mode read goes through the accessor (decision 167).
+
+### Open for plan 03b
+
+- The first pull of the carry fails eight `quarto-core` tests until they are updated. Six are the ones plan
+  [05](05-bundle-splitting.md) listed. The other two are
+  `pandoc_filters_patch::test_enable_crossref_param_reads_are_exhaustively_allow_listed` and `test_marker_inventory`:
+  `modules/host.lua` now holds one `param("enable-crossref"` read and, in the carry, a `QUARTO-PATCH` marker.
+- With a profile, the carry\'s splice does not run, so q2\'s profile must register the shim. Row 6 can then be
+  dropped.
+- The shim still calls `assign_crossref_numbers()`; it switches to `_quarto.host.mode("crossref_numbering")`
+  (decision 167). `scripts/check-host-contract` scans only the repo\'s trees, so q2 scans `filter-host` itself.
+- q2\'s profile computes `modes.crossref_numbering` from `param("crossref-numbering")` and `enable-crossref`, as
+  `host.default_modes()` does in the carry.
+- A plan that adds a `param()` read or changes the schema on the repo\'s `main` runs `scripts/gen-host-lock` (plans
+  08a to 08c).
+- Row 7\'s seam item in plan [08b](08b-seam-consumers.md) is partly done: the service and its default exist, so it
+  only puts q2\'s implementation in the profile and drops the carry\'s hunk in `modules/host.lua`.
+
+## Deferred to the owner
+
+Nothing is left for the owner. Both actions ran with the owner\'s approval after the plan landed
+([permissions](09-evidence/permissions.md), row 2).
+
+- [x] Push the shared repo\'s `main` to the staging repo. The first run (`51363932479`) failed in `windows-loader`;
+  run `51364863436` on `1489dd51` is green in every job (decision 136).
+- [x] Run `import-dry-run.yml` on staging `main`: run `51364378826` succeeded.
 
 ## Open design questions
 

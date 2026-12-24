@@ -45,7 +45,6 @@ resources/pandoc-resources/filters/quarto-post/latex.lua
 resources/pandoc-resources/filters/quarto-post/typst-brand-yaml.lua
 resources/pandoc-resources/filters/quarto-post/typst-css-property-processing.lua
 resources/pandoc-resources/filters/quarto-post/typst.lua
-resources/pandoc-resources/filters/quarto-pre/book-numbering.lua
 resources/pandoc-resources/formats/pdf/pandoc/hypersetup.latex
 resources/pandoc-resources/formats/typst/pandoc/quarto/definitions.typ
 "

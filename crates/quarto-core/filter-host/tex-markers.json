@@ -1,0 +1,52 @@
+{
+  "guids": {
+    "token": "quarto-define-uuid:",
+    "lua_entries": [
+      "post-render_extended_nodes"
+    ]
+  },
+  "sidecaption": {
+    "token": "206BE349",
+    "lua_entries": [
+      "layout-columns"
+    ]
+  },
+  "table-column-margin": {
+    "token": "AB1927C9",
+    "lua_entries": [
+      "post-render-latex"
+    ]
+  },
+  "code-list-annotation": {
+    "token": "5CB6E08D",
+    "lua_entries": [
+      "pre-code-annotations"
+    ]
+  },
+  "biblatex-refs-div": {
+    "token": "124C8010",
+    "lua_entries": [
+      "post-combined-cites-bibliography/bibliography"
+    ]
+  },
+  "natbib-refs-div": {
+    "token": "124C8010",
+    "lua_entries": [
+      "post-combined-cites-bibliography/bibliography"
+    ]
+  },
+  "biblatex-cite": {
+    "token": "{?quarto-cite:",
+    "lua_entries": [
+      "layout-cites-preprocess",
+      "layout-cites"
+    ]
+  },
+  "natbib-cite": {
+    "token": "{?quarto-cite:",
+    "lua_entries": [
+      "layout-cites-preprocess",
+      "layout-cites"
+    ]
+  }
+}

@@ -155,13 +155,6 @@ All on 2026-12-23 in the shared repo; output inspected.
 
 ## Deferred to the owner
 
-Permission row 2 of plan 09: push plan 1c's commit to staging, run the workflows once, and record the run ids, the staging SHA
-and the logs (see `09-evidence/` and `## Row 2` of `permissions.md`). Expected: `lua` (with the new guard step), `scripts`,
-`history`, `windows` and `required` green; `identity`, `contract` and `windows-loader` red as expected; the dry run green or
-code 4.
+Nothing is left for the owner. The push of plan 1c's commit to staging is recorded under `## Row 2` of
+`09-evidence/permissions.md`; the `import-dry-run` dispatch moved to the checklist of plan [03a](03a-seam-shared-repo.md).
 
-```bash
-cd ~/src/quarto-pandoc-resources
-git push staging main:main
-gh workflow run import-dry-run.yml -R gordonwoodhull/quarto-pandoc-resources
-```

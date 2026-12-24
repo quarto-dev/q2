@@ -8,22 +8,22 @@
 <title>plans</title>
 <polygon fill="white" stroke="none" points="-4,4 -4,-558.42 1138,-558.42 1138,4 -4,4"/>
 <text text-anchor="start" x="14" y="-532.12" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="14.00">quarto&#45;pandoc&#45;resources: plan DAG</text>
-<polygon fill="#c8e6c9" stroke="none" points="12,-500.42 12,-523.42 97.2,-523.42 97.2,-500.42 12,-500.42"/>
-<polygon fill="none" stroke="black" points="12,-500.42 12,-523.42 97.2,-523.42 97.2,-500.42 12,-500.42"/>
-<text text-anchor="start" x="25.72" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">done (11)</text>
-<polygon fill="#ffe082" stroke="none" points="101.2,-500.42 101.2,-523.42 216.4,-523.42 216.4,-500.42 101.2,-500.42"/>
-<polygon fill="none" stroke="black" points="101.2,-500.42 101.2,-523.42 216.4,-523.42 216.4,-500.42 101.2,-500.42"/>
-<text text-anchor="start" x="114.92" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (0)</text>
-<polygon fill="#ffccbc" stroke="none" points="220.4,-500.42 220.4,-523.42 325.1,-523.42 325.1,-500.42 220.4,-500.42"/>
-<polygon fill="none" stroke="black" points="220.4,-500.42 220.4,-523.42 325.1,-523.42 325.1,-500.42 220.4,-500.42"/>
-<text text-anchor="start" x="234.12" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
-<polygon fill="#bbdefb" stroke="none" points="329.1,-500.42 329.1,-523.42 410.55,-523.42 410.55,-500.42 329.1,-500.42"/>
-<polygon fill="none" stroke="black" points="329.1,-500.42 329.1,-523.42 410.55,-523.42 410.55,-500.42 329.1,-500.42"/>
-<text text-anchor="start" x="342.82" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">ready (1)</text>
-<polygon fill="#eeeeee" stroke="none" points="414.55,-500.42 414.55,-523.42 508.75,-523.42 508.75,-500.42 414.55,-500.42"/>
-<polygon fill="none" stroke="black" points="414.55,-500.42 414.55,-523.42 508.75,-523.42 508.75,-500.42 414.55,-500.42"/>
-<text text-anchor="start" x="428.27" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (9)</text>
-<text text-anchor="start" x="14" y="-481.12" font-family="Helvetica,sans-Serif" font-size="14.00">11 of 21 plans done; 1 ready, 0 in progress, 3 worker(s); as of the landing of plan 5</text>
+<polygon fill="#c8e6c9" stroke="none" points="12,-500.42 12,-523.42 98.55,-523.42 98.55,-500.42 12,-500.42"/>
+<polygon fill="none" stroke="black" points="12,-500.42 12,-523.42 98.55,-523.42 98.55,-500.42 12,-500.42"/>
+<text text-anchor="start" x="26.4" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">done (16)</text>
+<polygon fill="#ffe082" stroke="none" points="102.55,-500.42 102.55,-523.42 219.1,-523.42 219.1,-500.42 102.55,-500.42"/>
+<polygon fill="none" stroke="black" points="102.55,-500.42 102.55,-523.42 219.1,-523.42 219.1,-500.42 102.55,-500.42"/>
+<text text-anchor="start" x="116.95" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">in&#45;progress (0)</text>
+<polygon fill="#ffccbc" stroke="none" points="223.1,-500.42 223.1,-523.42 329.15,-523.42 329.15,-500.42 223.1,-500.42"/>
+<polygon fill="none" stroke="black" points="223.1,-500.42 223.1,-523.42 329.15,-523.42 329.15,-500.42 223.1,-500.42"/>
+<text text-anchor="start" x="237.5" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">orphaned (0)</text>
+<polygon fill="#bbdefb" stroke="none" points="333.15,-500.42 333.15,-523.42 415.95,-523.42 415.95,-500.42 333.15,-500.42"/>
+<polygon fill="none" stroke="black" points="333.15,-500.42 333.15,-523.42 415.95,-523.42 415.95,-500.42 333.15,-500.42"/>
+<text text-anchor="start" x="347.55" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">ready (1)</text>
+<polygon fill="#eeeeee" stroke="none" points="419.95,-500.42 419.95,-523.42 515.5,-523.42 515.5,-500.42 419.95,-500.42"/>
+<polygon fill="none" stroke="black" points="419.95,-500.42 419.95,-523.42 515.5,-523.42 515.5,-500.42 419.95,-500.42"/>
+<text text-anchor="start" x="434.35" y="-506.12" font-family="Helvetica,sans-Serif" font-size="14.00">blocked (4)</text>
+<text text-anchor="start" x="14" y="-481.12" font-family="Helvetica,sans-Serif" font-size="14.00">16 of 21 plans done; 1 ready, 0 in progress, 3 worker(s); as of the landing of plan 8c</text>
 <!-- 0 -->
 <g id="node1" class="node">
 <title>0</title>
@@ -171,7 +171,7 @@
 <!-- 3a -->
 <g id="node7" class="node">
 <title>3a</title>
-<path fill="#bbdefb" stroke="#555555" d="M402,-316C402,-316 372,-316 372,-316 366,-316 360,-310 360,-304 360,-304 360,-292 360,-292 360,-286 366,-280 372,-280 372,-280 402,-280 402,-280 408,-280 414,-286 414,-292 414,-292 414,-304 414,-304 414,-310 408,-316 402,-316"/>
+<path fill="#c8e6c9" stroke="#555555" d="M402,-316C402,-316 372,-316 372,-316 366,-316 360,-310 360,-304 360,-304 360,-292 360,-292 360,-286 366,-280 372,-280 372,-280 402,-280 402,-280 408,-280 414,-286 414,-292 414,-292 414,-304 414,-304 414,-310 408,-316 402,-316"/>
 <text text-anchor="middle" x="387" y="-293.55" font-family="Helvetica,sans-Serif" font-size="11.00">3a</text>
 </g>
 <!-- 1c&#45;&gt;3a -->
@@ -183,7 +183,7 @@
 <!-- 7.2 -->
 <g id="node15" class="node">
 <title>7.2</title>
-<path fill="#eeeeee" stroke="#555555" d="M762,-240C762,-240 732,-240 732,-240 726,-240 720,-234 720,-228 720,-228 720,-216 720,-216 720,-210 726,-204 732,-204 732,-204 762,-204 762,-204 768,-204 774,-210 774,-216 774,-216 774,-228 774,-228 774,-234 768,-240 762,-240"/>
+<path fill="#bbdefb" stroke="#555555" d="M762,-240C762,-240 732,-240 732,-240 726,-240 720,-234 720,-228 720,-228 720,-216 720,-216 720,-210 726,-204 732,-204 732,-204 762,-204 762,-204 768,-204 774,-210 774,-216 774,-216 774,-228 774,-228 774,-234 768,-240 762,-240"/>
 <text text-anchor="middle" x="747" y="-217.55" font-family="Helvetica,sans-Serif" font-size="11.00">7.2</text>
 </g>
 <!-- 1c&#45;&gt;7.2 -->
@@ -195,7 +195,7 @@
 <!-- 8a -->
 <g id="node17" class="node">
 <title>8a</title>
-<path fill="#eeeeee" stroke="#555555" d="M582,-145C582,-145 552,-145 552,-145 546,-145 540,-139 540,-133 540,-133 540,-121 540,-121 540,-115 546,-109 552,-109 552,-109 582,-109 582,-109 588,-109 594,-115 594,-121 594,-121 594,-133 594,-133 594,-139 588,-145 582,-145"/>
+<path fill="#c8e6c9" stroke="#555555" d="M582,-145C582,-145 552,-145 552,-145 546,-145 540,-139 540,-133 540,-133 540,-121 540,-121 540,-115 546,-109 552,-109 552,-109 582,-109 582,-109 588,-109 594,-115 594,-121 594,-121 594,-133 594,-133 594,-139 588,-145 582,-145"/>
 <text text-anchor="middle" x="567" y="-122.55" font-family="Helvetica,sans-Serif" font-size="11.00">8a</text>
 </g>
 <!-- 1c&#45;&gt;8a -->
@@ -213,7 +213,7 @@
 <!-- 3b -->
 <g id="node8" class="node">
 <title>3b</title>
-<path fill="#eeeeee" stroke="#555555" d="M492,-233C492,-233 462,-233 462,-233 456,-233 450,-227 450,-221 450,-221 450,-209 450,-209 450,-203 456,-197 462,-197 462,-197 492,-197 492,-197 498,-197 504,-203 504,-209 504,-209 504,-221 504,-221 504,-227 498,-233 492,-233"/>
+<path fill="#c8e6c9" stroke="#555555" d="M492,-233C492,-233 462,-233 462,-233 456,-233 450,-227 450,-221 450,-221 450,-209 450,-209 450,-203 456,-197 462,-197 462,-197 492,-197 492,-197 498,-197 504,-203 504,-209 504,-209 504,-221 504,-221 504,-227 498,-233 492,-233"/>
 <text text-anchor="middle" x="477" y="-210.55" font-family="Helvetica,sans-Serif" font-size="11.00">3b</text>
 </g>
 <!-- 2a&#45;&gt;3b -->
@@ -291,7 +291,7 @@
 <!-- 8b -->
 <g id="node18" class="node">
 <title>8b</title>
-<path fill="#eeeeee" stroke="#555555" d="M582,-209C582,-209 552,-209 552,-209 546,-209 540,-203 540,-197 540,-197 540,-185 540,-185 540,-179 546,-173 552,-173 552,-173 582,-173 582,-173 588,-173 594,-179 594,-185 594,-185 594,-197 594,-197 594,-203 588,-209 582,-209"/>
+<path fill="#c8e6c9" stroke="#555555" d="M582,-209C582,-209 552,-209 552,-209 546,-209 540,-203 540,-197 540,-197 540,-185 540,-185 540,-179 546,-173 552,-173 552,-173 582,-173 582,-173 588,-173 594,-179 594,-185 594,-185 594,-197 594,-197 594,-203 588,-209 582,-209"/>
 <text text-anchor="middle" x="567" y="-186.55" font-family="Helvetica,sans-Serif" font-size="11.00">8b</text>
 </g>
 <!-- 3b&#45;&gt;8b -->
@@ -303,7 +303,7 @@
 <!-- 8c -->
 <g id="node19" class="node">
 <title>8c</title>
-<path fill="#eeeeee" stroke="#555555" d="M672,-240C672,-240 642,-240 642,-240 636,-240 630,-234 630,-228 630,-228 630,-216 630,-216 630,-210 636,-204 642,-204 642,-204 672,-204 672,-204 678,-204 684,-210 684,-216 684,-216 684,-228 684,-228 684,-234 678,-240 672,-240"/>
+<path fill="#c8e6c9" stroke="#555555" d="M672,-240C672,-240 642,-240 642,-240 636,-240 630,-234 630,-228 630,-228 630,-216 630,-216 630,-210 636,-204 642,-204 642,-204 672,-204 672,-204 678,-204 684,-210 684,-216 684,-216 684,-228 684,-228 684,-234 678,-240 672,-240"/>
 <text text-anchor="middle" x="657" y="-217.55" font-family="Helvetica,sans-Serif" font-size="11.00">8c</text>
 </g>
 <!-- 3b&#45;&gt;8c -->

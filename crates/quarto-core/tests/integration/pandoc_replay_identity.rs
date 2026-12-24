@@ -185,9 +185,56 @@ fn format_of(name: &str) -> &str {
     name.rsplit('-').next().unwrap()
 }
 
-/// Replays every recording against `share` and `templates`.
-/// `args_for(name)` adds pandoc arguments for one recording (plan 8c's
-/// `--metadata editorial-marks=true` for Typst goes through here).
+/// What q2 now sends that the recordings predate. Recapturing them would
+/// replace the baseline, so the replay adds it: `editorial-marks` on every
+/// Typst request (the template's guard), and `epub:type="appendix"` on an EPUB
+/// book's appendix chapters (`stamp_epub_appendix`, which the filter no longer
+/// sets).
+fn q2_args(format: &str) -> Vec<String> {
+    match format {
+        "typst" => vec!["--metadata".to_string(), "editorial-marks=true".to_string()],
+        _ => Vec::new(),
+    }
+}
+
+fn stamp_recorded_appendix(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.get("t").and_then(|t| t.as_str()) == Some("Header")
+                && map["c"][0] == 1
+                && let Some(kv) = map.get_mut("c").and_then(|c| c[1][2].as_array_mut())
+                && kv.iter().any(|p| p[0] == "quarto-book-item-appendix")
+            {
+                kv.push(serde_json::json!(["epub:type", "appendix"]));
+            }
+            map.values_mut().for_each(stamp_recorded_appendix);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(stamp_recorded_appendix),
+        _ => {}
+    }
+}
+
+/// A copy of `rec` under `overlay` whose input carries what q2 now stamps.
+fn with_q2_input(rec: &Path, overlay: &Path, format: &str) -> PathBuf {
+    let input = rec.join("fs/__q2_tmp__/pandoc-input.json");
+    if format != "epub" || !input.is_file() {
+        return rec.to_path_buf();
+    }
+    let dest = overlay.join("recording");
+    copy_dir(rec, &dest);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&input).unwrap()).unwrap();
+    stamp_recorded_appendix(&mut json);
+    std::fs::write(
+        dest.join("fs/__q2_tmp__/pandoc-input.json"),
+        serde_json::to_vec(&json).unwrap(),
+    )
+    .unwrap();
+    dest
+}
+
+/// Replays every recording against `share` and `templates`, as q2 sends them
+/// today. `args_for(name)` adds pandoc arguments for one recording.
 pub fn run_identity(
     share: &Path,
     templates: &Templates,
@@ -202,6 +249,18 @@ pub fn run_identity_over(
     templates: &Templates,
     args_for: &dyn Fn(&str) -> Vec<String>,
     wanted: &dyn Fn(&str) -> bool,
+) -> Vec<Outcome> {
+    replay_recordings(share, templates, args_for, wanted, true)
+}
+
+/// `q2_inputs` is false only for the controls that show what the replay loses
+/// without [`q2_args`] and [`with_q2_input`].
+fn replay_recordings(
+    share: &Path,
+    templates: &Templates,
+    args_for: &dyn Fn(&str) -> Vec<String>,
+    wanted: &dyn Fn(&str) -> bool,
+    q2_inputs: bool,
 ) -> Vec<Outcome> {
     let root = set_root();
     let work_root = quarto_pandoc_recording::rewrite::list_recordings(&root).unwrap();
@@ -231,14 +290,21 @@ pub fn run_identity_over(
                 (n.clone(), merged)
             })
             .collect();
+        let mut args = args_for(&name);
+        let replayed = if q2_inputs {
+            args.extend(q2_args(&format));
+            with_q2_input(&rec, overlay.path(), &format)
+        } else {
+            rec.clone()
+        };
         let overrides = Overrides {
-            args: args_for(&name),
+            args,
             share_dir: Some(share.to_path_buf()),
             template_dirs,
             ..Overrides::default()
         };
         let work = canonical_work_dir(&name);
-        match replay_with(&rec, &root, Path::new("pandoc"), &work, &overrides) {
+        match replay_with(&replayed, &root, Path::new("pandoc"), &work, &overrides) {
             Err(e) => failures.push(format!("replay failed: {e:#}")),
             Ok(res) => {
                 if res.status != 0 {
@@ -361,6 +427,28 @@ fn failed(outcomes: &[Outcome], what: &str) -> Vec<String> {
         .filter(|o| o.failures.iter().any(|f| f == what))
         .map(|o| o.name.clone())
         .collect()
+}
+
+/// The controls for [`q2_args`] and [`with_q2_input`]: without them the Typst
+/// recordings lose the editorial-mark functions and the EPUB book its appendix
+/// mark.
+#[test]
+fn without_q2_inputs_typst_and_the_epub_book_differ() {
+    if !pandoc_is_pinned() {
+        eprintln!("SKIPPED: pandoc {PANDOC_PIN} is not on PATH");
+        return;
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let (share, templates) = stage_live(scratch.path());
+    let outcomes = replay_recordings(
+        &share,
+        &templates,
+        &|_| Vec::new(),
+        &|name| name.ends_with("-typst") || name == "book-epub",
+        false,
+    );
+    let bytes = failed(&outcomes, "bytes");
+    assert_eq!(bytes.len(), outcomes.len(), "{bytes:?}");
 }
 
 /// A stderr-only change passes a bytes-only oracle; this one must fail all of

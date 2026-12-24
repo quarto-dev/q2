@@ -71,6 +71,7 @@ pub fn toc_defaults_yaml(meta: &ConfigValue) -> Option<String> {
 pub(super) fn prepare_ast(ctx: &StageContext, doc: &mut DocumentAst) -> AstPrep {
     insert_typst_section_numbering(&mut doc.ast.meta);
     root_relative_bibliography_paths(&mut doc.ast.meta);
+    enable_editorial_marks(&mut doc.ast.meta);
     // GH #1665: the template prints `header-includes`, `include-before` and `include-after`.
     fold_header_includes(
         &mut doc.ast.meta,
@@ -88,6 +89,19 @@ pub(super) fn prepare_ast(ctx: &StageContext, doc: &mut DocumentAst) -> AstPrep 
         shift_heading_level_by: shift_heading_level_by_for(&doc.ast.blocks, &doc.ast.meta),
         ..AstPrep::default()
     }
+}
+
+/// The shared `definitions.typ` calls the editorial-mark partial only when this
+/// variable is set. Only q2 emits editorial-mark calls, and it sets it on every
+/// Typst render.
+fn enable_editorial_marks(meta: &mut ConfigValue) {
+    meta.insert_path(
+        &["editorial-marks"],
+        ConfigValue::new_bool(
+            true,
+            quarto_source_map::SourceInfo::generated(quarto_source_map::By::programmatic_config()),
+        ),
+    );
 }
 
 /// GH #1627: `format_paths` marks `bibliography`/`csl` files as
@@ -110,8 +124,12 @@ pub(super) fn prepare_ast(ctx: &StageContext, doc: &mut DocumentAst) -> AstPrep 
 /// Pandoc's working directory, where a leading `/` is filesystem-absolute;
 /// `bibliography-formats.lua` makes the same exception. The paths stay
 /// project-relative then.
+fn citeproc_runs(meta: &ConfigValue) -> bool {
+    meta.get("citeproc").and_then(|v| v.as_bool()) == Some(true)
+}
+
 fn root_relative_bibliography_paths(meta: &mut ConfigValue) {
-    if meta.get("citeproc").and_then(|v| v.as_bool()) == Some(true) {
+    if citeproc_runs(meta) {
         return;
     }
     for key in ["bibliography", "csl"] {
@@ -304,21 +322,29 @@ pub(super) fn forwarded_args_extras(
 /// whose compile reads them, carries them, along with the `bibliography` and
 /// `csl` files Typst reads itself (`#bibliography(...)`).
 pub(super) fn resource_needs(cx: &PrepareCx<'_>, doc: &DocumentAst) -> ResourceNeeds {
-    if cx.opts.post != crate::pandoc_request::RequestPost::CompileTypst {
-        return ResourceNeeds::default();
-    }
-    let mut files: Vec<PathBuf> = cx.inputs.typst().asset_files.clone();
+    let compiles = cx.opts.post == crate::pandoc_request::RequestPost::CompileTypst;
     // A leading `/` is project-root-relative for typst, as for the other
     // config paths.
     let path_ctx = cx.path_ctx(doc);
-    for key in ["bibliography", "csl"] {
-        files.extend(meta_path_files(&doc.ast.meta, key, &path_ctx));
+    let mut files: Vec<PathBuf> = if compiles {
+        cx.inputs.typst().asset_files.clone()
+    } else {
+        Vec::new()
+    };
+    // The compile reads the bibliography and style; under `citeproc: true`
+    // pandoc's citeproc and the margin-citation filter read them while they
+    // write the `.typ` too.
+    if compiles || citeproc_runs(&doc.ast.meta) {
+        for key in ["bibliography", "csl"] {
+            files.extend(meta_path_files(&doc.ast.meta, key, &path_ctx));
+        }
     }
     // The selected extension's `format-resources` (plan 6.2): the compile reads them beside
     // the `.typ`, so they travel in the request like `bibliography` and `csl`.
     files.extend(selected_extension_resources(cx));
     ResourceNeeds {
-        images: true,
+        // images are read by the compile alone
+        images: compiles,
         files,
     }
 }

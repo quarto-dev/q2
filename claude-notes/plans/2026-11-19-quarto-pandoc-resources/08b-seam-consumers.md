@@ -2,7 +2,7 @@
 title: '08b - Seam-consumer rows (1 to 3, 5, 6, 7, 9)'
 date: 2026-12-01
 description: 'Turns the q2 patches that need a seam into extension points: the crossref_numbering mode, composition through the host profile''s assembly, and the inline_css service, with the shared repo leaving each point open and q2 filling it in.'
-status: draft
+status: done
 id: "8b"
 depends-on: ["3b"]
 files:
@@ -103,14 +103,20 @@ profile may read Q1\'s `single-file-book` freely because Q1 never runs q2\'s pro
 
 ## Test specification (first)
 
-- [ ] **Neutral for Q1.** (Shared with plan 08a.) For each patch moved into a seam, Q1\'s default list and its luaunit
+- [x] **Neutral for Q1.** (Shared with plan 08a.) For each patch moved into a seam, Q1\'s default list and its luaunit
   tests give identical results before and after, and the list resolved without a profile equals Q1\'s (plan 03a identity
   test); the output side is proved in plan 07.2.
-- [ ] **Parity for q2.** (Shared with plan 08a.) q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
+  Done: the identity job and the Quarto 1 differential (49 of 49 identical) on the repo tip; no Quarto 1 default list changed.
+
+- [x] **Parity for q2.** (Shared with plan 08a.) q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is
   unchanged by each move, by the replay oracle in identity mode (plan 04a), and every golden passes;
   `pandoc-request.golden.json` regenerates in each commit, because every filter byte change moves `share_tree_version`.
-- [ ] **Each mode has a luaunit test** showing it is a no-op or Q1\'s behavior when unset (rows 1 to 3).
-- [ ] **Each service has a default and a test** that the default runs without a profile (row 7).
+  Done: the replay oracle over all 101 recordings and the goldens pass after each row; the request golden was regenerated in each row.
+
+- [x] **Each mode has a luaunit test** showing it is a no-op or Q1\'s behavior when unset (rows 1 to 3).
+  Done: `tests/unit-lua/crossref-numbering.test.lua`.
+
+- [x] **Each service has a default and a test** that the default runs without a profile (row 7).
 
 Per row, the seam (plan 03a\'s contract) and the test that fails before the move:
 
@@ -124,20 +130,35 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
 
 (The no-op-when-unset test passes today, because the patches are already in the tree, so the test that really fails
 first for rows 1 to 3 is the `mode = off` assertion in the checklist below.)
+  Already in the repo from plan 03a (`host-profile.test.lua`, the `juice` default); q2's half is `inline_css_goes_through_the_q2_binary`.
 
 ## Checklist
 
-- [ ] **Golden, report and rebuild (decisions 83 and 91).** Regenerate `pandoc-request.golden.json` last in each row, after the final Lua change, and report the count and one line on each regenerated golden. After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed.
-- [ ] Row 5: write the lazy `process_shortcodes` refactor in `customnodes/shortcodes.lua` (the file-local `_shortcodes_filter` at lines 203-206, set at line 380) with a Q1 test, then revert both patches (the second is the `crossref/crossref.lua:169-172` chunk; grep first that q2 never reaches it); a third caller, `quarto-pre/llms-conditional-content.lua:55`, also calls `process_shortcodes` (so a profile that omits `pre-shortcodes-filter` breaks `llms-txt: true` documents too): add a test case for it, or record why q2 never reaches it. The row cannot start before plan 03a\'s loader lands: the test uses its loader harness. The test that
+- [x] **Golden, report and rebuild (decisions 83 and 91).** Regenerate `pandoc-request.golden.json` last in each row, after the final Lua change, and report the count and one line on each regenerated golden. After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed.
+  Done: see [Record](#record).
+
+- [x] Row 5: write the lazy `process_shortcodes` refactor in `customnodes/shortcodes.lua` (the file-local `_shortcodes_filter` at lines 203-206, set at line 380) with a Q1 test, then revert both patches (the second is the `crossref/crossref.lua:169-172` chunk; grep first that q2 never reaches it); a third caller, `quarto-pre/llms-conditional-content.lua:55`, also calls `process_shortcodes` (so a profile that omits `pre-shortcodes-filter` breaks `llms-txt: true` documents too): add a test case for it, or record why q2 never reaches it. The row cannot start before plan 03a\'s loader lands: the test uses its loader harness. The test that
   fails first: a loader test whose profile list omits `pre-shortcodes-filter` and runs a `foldcode.lua` path that
   calls `process_shortcodes` (today `_shortcodes_filter` is nil there, `shortcodes.lua:204, 380`).
-- [ ] Rows 1 to 3 (plan 03a already defines `modes.crossref_numbering` and the `_quarto.host.mode(name)` accessor; this item changes only the callers): `modules/crossref_numbering.lua` reads `_quarto.host.mode("crossref_numbering")` instead of `param("enable-crossref")` in `crossref_present()` and `assign_crossref_numbers()`; first land on `main` the module and its callers, which exist only in the carry (at the pin the four `floatreftarget.lua` sites, `callouts.lua` and `layout/ipynb.lua` read `param("enable-crossref", true)`; the carry rewrites the callers to `crossref_present()`; compare `git diff <pin> q2-carry -- filters`, decision 128), then the four `floatreftarget.lua` sites and `callouts.lua` need no further change. The rebase of `floatreftarget.lua` meets catalog row 16's margintable hunk (plan 08a, decision 164), and `crossref/format.lua`, which row 15's chapter component (`order.chapter`) also patches, is touched by this crossref work too: resolve both by re-expressing, and keep rows 15 and 16 as their own commits. The shim (q2-owned, moving to `filter-host` in plan 03b) also calls `crossref_numbering.assign_crossref_numbers()` in `route_proof`, to decide whether to register index entries itself; add it to the callers list and add an analysis item with a truth-table case: under `mode = external`, `route_proof` must still register index entries (decide nothing about the accessor here; record what the case shows); the `main.lua` crossref gate and the two fail-fast hunks revert (by hunk, not by line number; after plan 05's conflict resolution they sit in the registry, not in the `main.lua` default list), and a profile assertion replaces the guard. The test that fails first sets `enable-crossref` true with the mode `off` and asserts `crossref_present()` is false (a no-op-when-unset test passes today, because the patches are already in the tree); then the truth table of mode (off, external, internal) by `enable-crossref` (set, unset), and plan 03a\'s profile-assertion test.
-- [ ] Row 6: plan 03b moves the shim (its checklist, "Write q2\'s profile and move the shim"); here only confirm that
+  Done: repo `2c484389`, q2 "QPR 8b row 5". The ledger row differs from the text above: see [Record](#record).
+
+- [x] Rows 1 to 3 (plan 03a already defines `modes.crossref_numbering` and the `_quarto.host.mode(name)` accessor; this item changes only the callers): `modules/crossref_numbering.lua` reads `_quarto.host.mode("crossref_numbering")` instead of `param("enable-crossref")` in `crossref_present()` and `assign_crossref_numbers()`; first land on `main` the module and its callers, which exist only in the carry (at the pin the four `floatreftarget.lua` sites, `callouts.lua` and `layout/ipynb.lua` read `param("enable-crossref", true)`; the carry rewrites the callers to `crossref_present()`; compare `git diff <pin> q2-carry -- filters`, decision 128), then the four `floatreftarget.lua` sites and `callouts.lua` need no further change. The rebase of `floatreftarget.lua` meets catalog row 16's margintable hunk (plan 08a, decision 164), and `crossref/format.lua`, which row 15's chapter component (`order.chapter`) also patches, is touched by this crossref work too: resolve both by re-expressing, and keep rows 15 and 16 as their own commits. The shim (q2-owned, moving to `filter-host` in plan 03b) also calls `crossref_numbering.assign_crossref_numbers()` in `route_proof`, to decide whether to register index entries itself; add it to the callers list and add an analysis item with a truth-table case: under `mode = external`, `route_proof` must still register index entries (decide nothing about the accessor here; record what the case shows); the `main.lua` crossref gate and the two fail-fast hunks revert (by hunk, not by line number; after plan 05's conflict resolution they sit in the registry, not in the `main.lua` default list), and a profile assertion replaces the guard. The test that fails first sets `enable-crossref` true with the mode `off` and asserts `crossref_present()` is false (a no-op-when-unset test passes today, because the patches are already in the tree); then the truth table of mode (off, external, internal) by `enable-crossref` (set, unset), and plan 03a\'s profile-assertion test.
+  Done: repo `0fa09036` and `ee706193`, q2 "QPR 8b rows 1 to 3". `route_proof` under `external` is covered by `test_injected_remark_order_survives_under_external_mode`.
+
+- [x] Row 6: plan 03b moves the shim (its checklist, "Write q2\'s profile and move the shim"); here only confirm that
   plan 03b\'s shim-placement and q2 identity tests pass.
-- [ ] Row 9, after plans 05 and 03b, in two commits: (i) drop the carry\'s row 9 commit (the `if param("single-file-book", false) then return el end` guard in the Image handler of `filters/quarto-init/resourcerefs.lua`, which plan 05 turns into the member `resource_refs_image`; the guard is carry-only, since the pin's Image handler has none, so `main` has nothing to revert) in the rebase, pull the carry tip and regenerate the golden in the same commit (the pull moves `share_tree_version`); plan 04b\'s single-file-book fixture then shows double anchoring (red on a q2 branch that has pulled it; with the guard present it cannot fail); (ii) a q2 commit that adds the conditional `resource_refs_image` omission to q2\'s profile in `filter-host` and regenerates the golden again, last (green).
-- [ ] Rows 5 and 9: append two ledger rows (`crates/quarto-core/filter-host/ledger.jsonl`; schema in plan 03b), as pre-loop exceptions to plan 06b\'s evidence-gated loop. Both carry `verdict = "removed"`, `side = "lua"` (so each derives `inert`), plan 04b\'s current `corpus_id` and plan 00\'s BASELINE-RECORDING-ID as `baseline_share_tree_id`, an `owner`, a `revisit` and a `reason`. Row 5: `entry = "pre-shortcodes-filter"`, `gate` the flag its `flags` field names in Q1\'s `main.lua`, `reach = "none"`, and `evidence` the path of the loader test of the row 5 item above (the entry never runs on any fixture, so no census line backs it; this is the pre-loop exception). Row 9: `entry = "init-metadata-resource-refs/resource_refs_image"`, `gate = { param = "single-file-book" }` and `when = { param = "single-file-book" }` (decision 29), `reach = "q2"`, and `evidence` plan 04b\'s single-file-book fixture and the replay test of the row 9 item above. Then regenerate `excluded` and run the drift and classification tests (the `inert` and `dropped` rule is in plan 03b, decision 74).
-- [ ] Row 7: write the service with the `juice` default, then q2\'s implementation, which reads `quarto.config.cli_path()` (as `astpipeline.lua` does today; `init.lua` fills it from the same `quarto-cli-path` blob key, so one accessor, not two); Rust keeps emitting the key. The default-runs-without-profile test can only assert a stubbed `pandoc.pipe` / `io` call path (the shared repo\'s CI has no `quarto` binary to run `juice.ts`); the real evidence is the 07.1 and 07.2 differentials with raw-HTML Typst documents.
-- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua regenerates `pandoc-request.golden.json` in its own
+  Done: `pandoc_host_profile` and `pandoc_shim` pass.
+
+- [x] Row 9, after plans 05 and 03b, in two commits: (i) drop the carry\'s row 9 commit (the `if param("single-file-book", false) then return el end` guard in the Image handler of `filters/quarto-init/resourcerefs.lua`, which plan 05 turns into the member `resource_refs_image`; the guard is carry-only, since the pin's Image handler has none, so `main` has nothing to revert) in the rebase, pull the carry tip and regenerate the golden in the same commit (the pull moves `share_tree_version`); plan 04b\'s single-file-book fixture then shows double anchoring (red on a q2 branch that has pulled it; with the guard present it cannot fail); (ii) a q2 commit that adds the conditional `resource_refs_image` omission to q2\'s profile in `filter-host` and regenerates the golden again, last (green).
+  Done: q2 "QPR 8b row 9 (i)" (red: `book-epub`, `book-latex`, `book-typst`) and "(ii)" (green), carry `48a5ac34`.
+
+- [x] Rows 5 and 9: append two ledger rows (`crates/quarto-core/filter-host/ledger.jsonl`; schema in plan 03b), as pre-loop exceptions to plan 06b\'s evidence-gated loop. Both carry `verdict = "removed"`, `side = "lua"` (so each derives `inert`), plan 04b\'s current `corpus_id` and plan 00\'s BASELINE-RECORDING-ID as `baseline_share_tree_id`, an `owner`, a `revisit` and a `reason`. Row 5: `entry = "pre-shortcodes-filter"`, `gate` the flag its `flags` field names in Q1\'s `main.lua`, `reach = "none"`, and `evidence` the path of the loader test of the row 5 item above (the entry never runs on any fixture, so no census line backs it; this is the pre-loop exception). Row 9: `entry = "init-metadata-resource-refs/resource_refs_image"`, `gate = { param = "single-file-book" }` and `when = { param = "single-file-book" }` (decision 29), `reach = "q2"`, and `evidence` plan 04b\'s single-file-book fixture and the replay test of the row 9 item above. Then regenerate `excluded` and run the drift and classification tests (the `inert` and `dropped` rule is in plan 03b, decision 74).
+  Done, with the deviations in [Record](#record).
+
+- [x] Row 7: write the service with the `juice` default, then q2\'s implementation, which reads `quarto.config.cli_path()` (as `astpipeline.lua` does today; `init.lua` fills it from the same `quarto-cli-path` blob key, so one accessor, not two); Rust keeps emitting the key. The default-runs-without-profile test can only assert a stubbed `pandoc.pipe` / `io` call path (the shared repo\'s CI has no `quarto` binary to run `juice.ts`); the real evidence is the 07.1 and 07.2 differentials with raw-HTML Typst documents.
+  Done: repo `main` needed no change (plan 03a's loader already calls the service); q2 "QPR 8b row 7", carry `3aac7daa`.
+
+- [x] **Per-row gate for the rows of this plan.** Every row that edits Lua regenerates `pandoc-request.golden.json` in its own
   commit (`TINYTEX_DIR=/nonexistent Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core golden_file`) (each Lua byte change moves `share_tree_version`)
   and runs its luaunit tests the way plan 01b\'s luaunit item does (`pandoc lua` with
   `LUA_PATH='tests/unit-lua/?.lua;filters/modules/?.lua;filters/?.lua;;'`; a fresh worker has no Q1 `quarto`). Each row lands on
@@ -152,8 +173,55 @@ first for rows 1 to 3 is the `mode = off` assertion in the checklist below.)
   quarto-core` for the drift and classification tests, and the WASM gate (`cd hub-client && npm run build:wasm && npm run
   test:wasm`), because `filter-host` is embedded in the WASM leg. Rows 5 and 1 to 3 change embedded Lua too, so each of them runs
   the WASM gate as well (decision 133).
-- [ ] **Session split.** Do rows 5 and 1 to 3 and the ledger and profile edits in one session, and rows 7 and 9 in a second (each of those two runs the full `cargo nextest run -p quarto-core`, about 7 minutes, and the WASM gate); stop only on a ticked row (decision 133).
-- [ ] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green.
+  Done: see [Record](#record).
+
+- [x] **Session split.** Do rows 5 and 1 to 3 and the ledger and profile edits in one session, and rows 7 and 9 in a second (each of those two runs the full `cargo nextest run -p quarto-core`, about 7 minutes, and the WASM gate); stop only on a ticked row (decision 133).
+  Done in one session instead: lane C was waiting on this plan, and context allowed it.
+
+- [x] Record this plan\'s end state: the repo tip SHA and the q2 SHA on which the identity oracle ran green.
+  Done: see [Record](#record).
+
+## Record
+
+| Name | Value |
+|---|---|
+| Repo `main` tip (the end state) | `ee70619376485bed2884bb3584c3f834d3e8f963` |
+| Carry tip pulled into q2 | `48a5ac343e44c0918b32fb27726f36793997b1aa` (13 carry commits) |
+| q2 commit the identity oracle ran green on | "QPR 8b row 9 (ii)" (named by subject, which survives a rebase) |
+
+### Results
+
+- **Failing first:** the lazy-shortcode tests failed on a nil filter; the mode test failed against the carry's module
+  (`off` with `enable-crossref` unset reported presence); the `inline_css` test failed with no `services`; row 9 (i)
+  failed the identity oracle for `book-epub`, `book-latex` and `book-typst`.
+- **Gates:** `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`, `cargo fmt --all -- --check`,
+  `cargo nextest run -p quarto-core -p xtask`, `cargo xtask lint`, and the WASM gate after rows 5, 1 to 3, 7 and 9
+  (615 of 615 each).
+- **Quarto 1:** `scripts/q1-differential` 49 of 49 identical after rows 5 and 1 to 3, with a new shortcode and
+  code-folding fixture; `scripts/check-identity`, `scripts/check-host-contract` and `scripts/run-luaunit` pass.
+- **Golden:** `pandoc-request.golden.json` regenerated in each row; only `share_tree_version` and `job_id` changed.
+  No snapshot files changed.
+- **End to end:** `q2 render d.qmd --to docx`, `--to typst` and `--to gfm` on a document with a crossref figure, a
+  callout, an escaped shortcode and a styled raw HTML table, and `q2 render --to typst` on a book with an image in a
+  chapter subdirectory, all with `TINYTEX_DIR=/nonexistent`. Inspected: "See Figure 1.", `{{< meta title >}}` stays
+  literal, the Typst table cell carries `weight: "bold"` and `fill: rgb("#ff0000")` from the CSS, and the book's
+  `.typ` has `image("ch/img.png")` once.
+- **Not refreshed:** the `q2 preview`, `q2 mcp` and docs embeds. Only `q2` and the WASM were rebuilt.
+
+### Choices and deviations
+
+- **Row 5's ledger row is `side = rust`, so it derives `dropped`, not `inert`.** `has_shortcodes` is true for an
+  escaped shortcode in code, so no render test can assert that the flag stays false. The entry is left out because
+  Rust resolves shortcodes, which `shortcode_pandoc_escapes` pins.
+- **Row 9's gate check.** A `gate` on the same parameter as the row's `when` is allowed to be supplied, since the
+  exclusion applies only then. The replay mutation for the old carry guard now removes the excluded row.
+- **Without a profile nothing is `external`.** The carry's default for it is gone; the identity test expects the
+  crossref segment to differ for the external formats.
+- **Comments in `floatreftarget.lua`** keep the line numbers that the recordings' `stderr.txt` holds. A later row
+  that changes line counts above a warning needs the same care, or a normalizer.
+- **The Quarto 1 differential can't hold an `ipynb` fixture:** each render writes random cell ids. The one tried
+  differed only in an id and was not committed.
+- `CONTRACT.md` now names q2's `dev-docs/filter-host.md`, which plan 03b left open.
 
 ## Evidence that each Q1-neutral refactor is neutral
 

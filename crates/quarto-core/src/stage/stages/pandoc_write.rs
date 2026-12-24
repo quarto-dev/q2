@@ -54,7 +54,8 @@ use crate::pandoc_request::args::is_absolute_request_path;
 use crate::pandoc_request::args::to_native_windows_arg;
 use crate::pandoc_request::{
     PandocArg, PandocRequest, PrepareOptions, REQUEST_SCHEMA_VERSION, RequestFile,
-    ResourceCollector, constants, normalize_request_path, share_tree_version, validate_mounts,
+    ResourceCollector, assert_host_profile_present, constants, normalize_request_path,
+    share_tree_entries, share_tree_version, validate_mounts,
 };
 use crate::pandoc_target::{self, PandocTarget, PrepareCx, TargetInputs};
 #[cfg(not(target_arch = "wasm32"))]
@@ -1465,6 +1466,8 @@ impl PandocWriteStage {
             env.insert("SOURCE_DATE_EPOCH".to_string(), epoch.to_string());
         }
 
+        assert_host_profile_present(share_tree_entries())
+            .map_err(|d| PipelineError::stage_error_with_diagnostics(name, vec![*d]))?;
         let mut request = PandocRequest {
             schema_version: REQUEST_SCHEMA_VERSION,
             kind: Default::default(),
@@ -1615,6 +1618,9 @@ impl PandocWriteStage {
         });
         let mut cmd = Command::new(pandoc_bin);
         cmd.args(request.argv.iter().skip(1).map(|a| native(a)))
+            // a test hook of the filters' loader: an exported variable must
+            // not make a render write a file
+            .env_remove("QUARTO_HOST_DUMP")
             .envs(env);
         if let Some(dir) = cwd {
             cmd.current_dir(dir);

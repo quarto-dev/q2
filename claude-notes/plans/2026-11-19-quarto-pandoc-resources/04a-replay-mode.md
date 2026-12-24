@@ -297,4 +297,6 @@ recording-set id, not traces.
 
 ## Deferred to the owner
 
-- **Linux recapture (decision 68).** Run `cargo xtask capture-pandoc-recordings --out-dir <dir>` on a Linux machine with pandoc 3.13 (or approve a `workflow_dispatch` on a q2 branch) and require zero diff against the committed recordings for the strict files, `quarto-output-extract compare` equality for the six epubs. A nonzero diff makes the Linux capture the baseline and reopens plan 00 (decision 131). A worker cannot run this; record the result here before Gate 2.
+Nothing is left for the owner. The Linux recapture (decision 68) moved to the checklist of plan [03a](03a-seam-shared-repo.md),
+which records it in `09-evidence/linux-recapture.md`.
+

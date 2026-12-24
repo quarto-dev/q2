@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeCache, fakeStorage } from '../test-utils/fakeCache';
 import { nodePandocWorker } from '../test-utils/nodeWorker';
-import { CONSTANTS, WASM_PATH, loadRecording, pandocWasmAvailable } from '../test-utils/pandocRecordings';
+import { CONSTANTS, WASM_PATH, liveShareTree, loadRecording, pandocWasmAvailable } from '../test-utils/pandocRecordings';
 import { EXNREF_PROBE, PandocLoader } from './pandocLoader';
 import { PandocRunner } from './pandocRunner';
 import { smokeJob } from './smokeJob';
@@ -89,6 +89,42 @@ describe.skipIf(!haveWasm)('loader and runner against the real pandoc.wasm', () 
     const { loader } = newLoader(() => new Uint8Array(gzipSync(tampered, { level: 1 })));
     await expect(loader.load(SHA)).rejects.toMatchObject({ code: 'checksum-mismatch' });
   }, 60_000);
+
+  describe("the filter loader and q2's host profile", () => {
+    const PROFILE = 'filters/modules/quarto-host-profile.lua';
+    const withProfile = (source: string | null) => {
+      const tree = liveShareTree();
+      const files = tree.files.filter((f) => f.path !== PROFILE);
+      if (source !== null) files.push({ path: PROFILE, bytes: new TextEncoder().encode(source) });
+      return { ...tree, files };
+    };
+    const render = async (shareTree: ReturnType<typeof liveShareTree>) => {
+      const { loader } = newLoader(() => gz);
+      const runner = new PandocRunner({ loader, createWorker: nodePandocWorker });
+      const rec = loadRecording('callouts-docx');
+      return runner.run({ ...rec.request, share_tree_version: shareTree.share_tree_version }, shareTree);
+    };
+
+    it("renders with no profile as it does with q2's, through the default list", async () => {
+      const live = await render(liveShareTree());
+      const absent = await render(withProfile(null));
+      if (!live.ok) throw new Error(`${live.kind}: ${live.stderr}`);
+      if (!absent.ok) throw new Error(`${absent.kind}: ${absent.stderr}`);
+      expect(Buffer.from(absent.output).equals(Buffer.from(live.output))).toBe(true);
+    }, 240_000);
+
+    it.each([
+      ['a syntax error', 'return {', 'cannot load quarto-host-profile.lua'],
+      ['another api_version', 'return { api_version = 99 }', 'please report'],
+    ])('fails loudly on %s', async (_name, source, message) => {
+      const out = await render(withProfile(source));
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.stderr).toContain('quarto-host-profile: ');
+        expect(out.stderr).toContain(message);
+      }
+    }, 120_000);
+  });
 
   describe('runner through a real worker thread', () => {
     it('renders, and about 20 consecutive renders keep memory flat within a bound', async () => {

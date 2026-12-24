@@ -2,7 +2,7 @@
 title: '08c - q2 Rust rows (12 and 14) and the end of the patch work'
 date: 2026-12-01
 description: 'Lands the two patch rows that touch q2 Rust: the book-numbering revert with an epub appendix stamp as a post-merge pass, and the Typst editorial-marks partial with a host-set variable. Ends the patch work with the Q1 differential and the inputs to Gate 5.'
-status: draft
+status: done
 id: "8c"
 depends-on: ["3b", "8b"]
 files:
@@ -134,9 +134,9 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
 
 ## Test specification (first)
 
-- [ ] **Neutral for Q1.** (Shared with plan 08a.) Q1\'s default list and its luaunit tests give identical results before
+- [x] **Neutral for Q1.** (Shared with plan 08a.) Q1\'s default list and its luaunit tests give identical results before
   and after; the output side is proved in plan 07.2.
-- [ ] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is unchanged by each move, by the
+- [x] **Parity for q2.** q2\'s output for the docx, pptx, epub, typst, gfm, odt and TeX corpora is unchanged by each move, by the
   replay oracle in identity mode (plan 04a), and every golden passes. The recorded-request tests need care (verified by reading;
   the test names and lines are to be re-checked): row 14 rewrites a line of `definitions.typ`, and the typst recorded-request test
   (`typst_request_matches_the_recorded_native_run`, `pandoc_request_prepare.rs:647`, line number verified; re-check it before
@@ -145,8 +145,8 @@ drops the patch and nothing is left to do here (catalog row 13 in plan 08a).
   the recording would break the baseline freeze (decision 16). Setting the variable also changes the recorded request\'s input AST
   meta or params, so the input and golden side moves as well as the template bytes. `pandoc-request.golden.json` regenerates in
   each commit that changes a filter byte, because every filter byte change moves `share_tree_version`.
-- [ ] **Baseline ids.** Main re-recorded the pandoc recordings after the baseline was written: the 24 recordings now all reference one share tree, and `share/` holds two trees. Take `BASELINE-SHARE-VERSION` and `BASELINE-RECORDING-ID` (plan 00) after the rebase onto `main`, and run row 14's replay checks against those recordings, not against the ids this plan was written with.
-- [ ] **Fix-class commits** (the epub fix once it lands) carry a test that flips when they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142).
+- [x] **Baseline ids.** Main re-recorded the pandoc recordings after the baseline was written: the 24 recordings now all reference one share tree, and `share/` holds two trees. Take `BASELINE-SHARE-VERSION` and `BASELINE-RECORDING-ID` (plan 00) after the rebase onto `main`, and run row 14's replay checks against those recordings, not against the ids this plan was written with.
+- [x] **Fix-class commits** (the epub fix once it lands) carry a test that flips when they land, and an entry in plan 04a's `expected-diffs.toml` (decision 142).
 
 Per row, the seam (plan 03a\'s contract) and the test that fails before the move:
 
@@ -157,10 +157,10 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
 
 ## Checklist
 
-- [ ] **Row 14 starts with the byte check (decision 90).** Before regenerating anything, render a fixture with pandoc 3.13 and the glued `$endif$$if(editorial-marks)$` form and compare q2\'s Typst bytes with the recorded request. If they differ, put a newline inside the `$if$` body (pre-approved; Q1 stays identical because the body is emitted only when the variable is set) and say so here. The recorded-request test also asserts that the request meta carries `editorial-marks=true` and fails when the hook is removed (negative control).
-- [ ] **Row 12 target check.** Before promising "when the target is epub", check that the target or format is available at the `merge_book_chapters` call in `render_book_core` (`single_file_render.rs`; a book-render path that also serves docx). If it is not, decision 73\'s promise that callers keep their signature needs a format argument at that call site, and that is the user\'s decision: stop and ask.
-- [ ] After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed (decision 91).
-- [ ] Row 12 (decision 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned commit (the README\'s phrase "additive, not a
+- [x] **Row 14 starts with the byte check (decision 90).** Before regenerating anything, render a fixture with pandoc 3.13 and the glued `$endif$$if(editorial-marks)$` form and compare q2\'s Typst bytes with the recorded request. If they differ, put a newline inside the `$if$` body (pre-approved; Q1 stays identical because the body is emitted only when the variable is set) and say so here. The recorded-request test also asserts that the request meta carries `editorial-marks=true` and fails when the hook is removed (negative control).
+- [x] **Row 12 target check.** Before promising "when the target is epub", check that the target or format is available at the `merge_book_chapters` call in `render_book_core` (`single_file_render.rs`; a book-render path that also serves docx). If it is not, decision 73\'s promise that callers keep their signature needs a format argument at that call site, and that is the user\'s decision: stop and ask.
+- [x] After landing, run the pull-day rebuild chain of plan 02a or note that `q2 preview` and `q2 mcp` were not refreshed (decision 91).
+- [x] Row 12 (decision 73): revert `filters/quarto-pre/book-numbering.lua` to the pinned commit (the README\'s phrase "additive, not a
   replacement" in `resources/pandoc-filters/README.md`, book-numbering entry, is corrected at the next refresh; plan 08a\'s
   catalog says "revert"). Add `fn stamp_epub_appendix(&mut Pandoc)` in `crates/quarto-core/src/project/book/` and call it from
   the `merge_book_chapters` call in `render_book_core` when the target is epub; `merge_book_chapters` and its callers (the tests in `links.rs`, `images.rs`, `merge.rs` and `crossref_index.rs`) keep their signature. Delete `crates/quarto-core/tests/integration/book_numbering_lua.rs` (its header says it
@@ -172,10 +172,10 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   and epub). Report the golden and snapshot count (the `pandoc_request_books` golden JSON
   `crates/quarto-core/tests/integration/pandoc_request_books/pandoc-input.golden.json`, which carries the stamped attributes, and
   `book_refactor_guard`). Drop the stamp when the fix for quarto-cli#15408 reaches the repo.
-- [ ] Row 14: add the shared partial and the conditional include, list `editorial-marks.typ` in `scripts/ci/q1-declared-partials.txt` in the same commit (plan 01b\'s Typst-partial check fails otherwise, because Q1\'s list at the pin lacks it), the q2 metadata hook (in `typst::prepare_ast` in `crates/quarto-core/src/pandoc_target/typst.rs`, setting `editorial-marks: true`; the recorded Typst request in `pandoc_request_prepare.rs` moves as well as the template bytes, so regenerate its golden), and the byte-diff
+- [x] Row 14: add the shared partial and the conditional include, list `editorial-marks.typ` in `scripts/ci/q1-declared-partials.txt` in the same commit (plan 01b\'s Typst-partial check fails otherwise, because Q1\'s list at the pin lacks it), the q2 metadata hook (in `typst::prepare_ast` in `crates/quarto-core/src/pandoc_target/typst.rs`, setting `editorial-marks: true`; the recorded Typst request in `pandoc_request_prepare.rs` moves as well as the template bytes, so regenerate its golden), and the byte-diff
   check of Q1 Typst output with the one-line `format-typst.ts` partial-list addition applied (plus a negative
   control: without it the Q1 Typst render must fail, so the check cannot pass vacuously).
-- [ ] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run
+- [x] **Per-row gate for the rows of this plan.** Every row that edits Lua runs the WASM gate (`cd hub-client && npm run
   build:wasm && npm run test:wasm`) after its q2 pull, because the Lua is embedded in the WASM build (decision 133), and
   regenerates `pandoc-request.golden.json` in its own commit (`TINYTEX_DIR=/nonexistent Q2_REGENERATE_GOLDEN=1 cargo nextest run -p quarto-core
   golden_file`) (each Lua byte change moves `share_tree_version`). Rows that touch Rust (12 and 14) run `cargo clippy -p
@@ -198,15 +198,63 @@ Per row, the seam (plan 03a\'s contract) and the test that fails before the move
   plan 03b on), q2 pulls with `--from <clone> --ref <carry tip>` (decision 128), and the golden is regenerated last. Render the
   edited notes with `q2 render --strict` after each tick, and write the row\'s repo `main` SHA and q2 SHA beside its tick, so a
   stopped session names its last green commit (decision 133).
-- [ ] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential with `--q1-patch
+- [x] **Q1 differential (decision 40).** When this plan is done, re-run the 07.1 differential with `--q1-patch
   format-typst-partials`, because the after tree fails every Typst render without it (`scripts/q1-differential`: a real Q1 dev
   tree, before and after, typst, docx, latex, html, epub, pptx and gfm plus a book), widened to revealjs, JATS, beamer and one extension (latex and beamer join the oracle, decision 165, in addition to `tex_goldens` and the Q1 smoke tier),
   and record the result in this plan; every difference is on the allow-list. Each q2-originated catalog row (15 to 21, plan 08a, decision 164) has its own Q1-safety evidence in that plan; this run is where the combined effect shows. A difference that comes from one of those rows is not added to the allow-list by the worker: stop and ask the user (widening the allow-list is a new ruling, decisions 130 and 142). About a minute per tree. It is the only check that
   can see construction-order and key-order dependence, which the replay corpus cannot. The "after" tree is the repo\'s `main` tip at
   the end of this plan (never the `q2-carry` tip, which holds q2 patches that Q1 does not take); record its SHA here.
-- [ ] Reconcile PR 14913: record that Q1 gets the seams through plan 07.2; any upstream PR is the user\'s
+- [x] Reconcile PR 14913: record that Q1 gets the seams through plan 07.2; any upstream PR is the user\'s
   to open from the finished design.
-- [ ] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).
+- [x] Record this plan\'s end state for Gate 5 by appending to `09-evidence/gate5.md`: `git rev-parse HEAD` (q2), the repo tip SHA and `git rev-parse HEAD:resources/pandoc-resources` (the verify run itself is plan 09\'s Gate 5 item).
+
+## Record
+
+| Name | Value |
+|---|---|
+| q2 commit with the identity oracle green (Gate 5 input) | `d9514c9e9` ("QPR 8c: collapse the appendix stamp's nested if (clippy)") |
+| `HEAD:resources/pandoc-resources` | `e51b4ab65ef6f8dcb449051c01ee7770b04a6bb9` |
+| Repo `main` tip (row 14; row 12 is carry-only) | `5f414e9c00c81d60885de06829fe76470ee33cf1` |
+| Carry tip pulled into q2 (row 6 only) | `9d0c0cb548ec46cab9d0be32402893fb3b3f7214` |
+
+### Results
+
+- **Failing first:** the two `stamp_epub_appendix_*` tests failed against an empty stub; the Typst request test failed on a
+  missing `editorial-marks`; `without_q2_inputs_typst_and_the_epub_book_differ` reported 0 of 19 differences before the pull.
+- **Row 14 blank line (decision 90):** the glued form with no newline in the body dropped one blank line from every q2 Typst
+  output. The body now starts with two newlines, because pandoc swallows the one after `$if()$`. A host that leaves
+  the variable unset still gets none.
+- **Gates:** `cargo fmt --all -- --check`, `cargo clippy -p quarto-core -p xtask --all-targets -- -D warnings`,
+  `cargo nextest run -p quarto-core -p xtask` (10286 passed, 36 skipped; the same count as plan 8a's end state, with 3 tests
+  added here and 3 removed with `book_numbering_lua.rs`), `cargo xtask lint`, and the WASM gate (615 of 615).
+  `scripts/verify-vendored-pandoc-filters-at-pin` still reports files that plans 03a and 05 changed or added
+  (`normalize.lua`, the loader and registry modules) and that it does not list.
+  In the shared repo: `check-host-contract`, `check-identity`, `check-trees`, `check-loader-silent`, `check-param-keys`,
+  `run-luaunit` and the 144 script tests passed on `main` with the first row 14 commit.
+- **Windows:** the cross-check can't run from macOS, because `wasmtime`, `tree-sitter` and `aws-lc-sys` build C for the
+  target. This plan adds no platform-specific code.
+- **Quarto 1:** `scripts/q1-differential --q1-patch format-typst-partials` on `main` `5f414e9c`, pin `4550edb47`,
+  pandoc 3.13: 50 comparisons, 39 identical, 12 allow-listed differences (all from plan 8a's rows), 0 unlisted. Negative control: without the patch, the Typst render fails with exit 97,
+  "Could not find data file 'templates/editorial-marks.typ'".
+- **Golden:** `pandoc-request.golden.json` regenerated (`share_tree_version` and `job_id` only). The book input golden
+  `pandoc_request_books/pandoc-input.golden.json` gained `meta.editorial-marks`. No snapshot files changed.
+- **End to end** (`target/debug/q2`, output inspected):
+  - `q2 render . --to epub` on a book with one appendix: `<section id="extra-material" class="level1" epub:type="appendix" …>`,
+    exactly one mark.
+  - `q2 render d.qmd --to typst` on `A [++ added ++] word.`: the `.typ` holds `#let quarto-insert(…)` and
+    `A #quarto-insert()[added ++]; word.`, and the PDF compiles.
+- **Not refreshed:** the `q2 preview`, `q2 mcp` and docs embeds. Only `q2` and the WASM were rebuilt.
+- **PR 14913:** Quarto 1 gets the seams through plan 07.2. Any upstream pull request is the owner's to open from the
+  finished design.
+
+### Choices and deviations
+
+- **The replay adds what q2 now sends** instead of using `expected-diffs.toml`, which is for fix-class commits:
+  `--metadata editorial-marks=true` on Typst recordings, and `epub:type` on the recorded EPUB book input.
+- **`book_numbering_lua.rs` is deleted:** it tested only the reverted attribute reads.
+- **No epub fix landed**, so there is no fix-class commit and the Rust stamp stays until quarto-cli#15408 reaches the repo.
+- **`resources/pandoc-filters/README.md`** still calls the book-numbering patch additive; it is corrected at the next
+  refresh, as this plan says.
 
 ## Evidence for rows 12 and 14
 

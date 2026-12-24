@@ -466,5 +466,8 @@ Choices the plan left open, or where the work departs from it:
 
 ## Deferred to the owner
 
-No permission row of this plan is left. Two calendar entries are yours: the quarterly `import-from-q1 --dry-run` (decision 39)
-and the review date of decision 11.
+No permission row of this plan is left. Two calendar entries are yours:
+
+- [ ] Calendar: run `scripts/import-from-q1 --dry-run` quarterly (decision 39)
+- [ ] Calendar: the review date of decision 11
+

@@ -198,14 +198,14 @@ const MUTATIONS: &[Mutation] = &[
         },
         fails: &["callouts-docx", "callout-table-docx"],
     },
-    // Decision 37 (row 9): without the guard a single-file book anchors a
+    // Without the profile's `when` exclusion a single-file book anchors a
     // chapter's image twice.
     Mutation {
-        name: "single-file-book-guard",
+        name: "single-file-book-exclusion",
         edit: Edit::Replace {
-            file: "filters/quarto-init/resourcerefs.lua",
-            from: r#"param("single-file-book", false)"#,
-            to: "false",
+            file: "filters/modules/quarto-host-excluded.lua",
+            from: r#"["init-metadata-resource-refs/resource_refs_image"]"#,
+            to: r#"["unused"]"#,
         },
         fails: &["book-epub", "book-latex", "book-typst"],
     },

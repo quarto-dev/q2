@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-23
+
+- [`0acb19bd4`](https://github.com/quarto-dev/q2/commits/0acb19bd4): Downloading a `.typ` of a document with margin citations and `citeproc: true` no longer fails to find the bibliography
+
 ### 2026-12-22
 
 - [`336ac7a25`](https://github.com/quarto-dev/q2/commits/336ac7a25): Documents that use a journal or other format extension's Typst template now show a live PDF preview and download as a PDF with the extension's own styling.
