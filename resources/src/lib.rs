@@ -41,29 +41,29 @@ pub static FORMATS_DOCX_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/fo
 /// `resources/language/`, embedded whole.
 pub static LANGUAGE_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/language");
 
-/// `resources/pandoc-filters/beamer-template/`, embedded whole.
-pub static PANDOC_FILTERS_BEAMER_TEMPLATE_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/beamer-template");
-
-/// `resources/pandoc-filters/filters/`, embedded whole.
-pub static PANDOC_FILTERS_FILTERS_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/filters");
-
-/// `resources/pandoc-filters/latex-template/`, embedded whole.
-pub static PANDOC_FILTERS_LATEX_TEMPLATE_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/latex-template");
-
-/// `resources/pandoc-filters/pandoc/datadir/`, embedded whole.
-pub static PANDOC_FILTERS_PANDOC_DATADIR_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/pandoc/datadir");
-
-/// `resources/pandoc-filters/typst-template/`, embedded whole.
-pub static PANDOC_FILTERS_TYPST_TEMPLATE_DIR: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/pandoc-filters/typst-template");
-
 /// `resources/pandoc/highlight-styles/`, embedded whole.
 pub static PANDOC_HIGHLIGHT_STYLES_DIR: Dir<'static> =
     include_dir!("$CARGO_MANIFEST_DIR/pandoc/highlight-styles");
+
+/// `resources/pandoc-resources/filters/`, embedded whole.
+pub static PANDOC_RESOURCES_FILTERS_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-resources/filters");
+
+/// `resources/pandoc-resources/formats/beamer/pandoc/`, embedded whole.
+pub static PANDOC_RESOURCES_FORMATS_BEAMER_PANDOC_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-resources/formats/beamer/pandoc");
+
+/// `resources/pandoc-resources/formats/pdf/pandoc/`, embedded whole.
+pub static PANDOC_RESOURCES_FORMATS_PDF_PANDOC_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-resources/formats/pdf/pandoc");
+
+/// `resources/pandoc-resources/formats/typst/pandoc/quarto/`, embedded whole.
+pub static PANDOC_RESOURCES_FORMATS_TYPST_PANDOC_QUARTO_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-resources/formats/typst/pandoc/quarto");
+
+/// `resources/pandoc-resources/pandoc/datadir/`, embedded whole.
+pub static PANDOC_RESOURCES_PANDOC_DATADIR_DIR: Dir<'static> =
+    include_dir!("$CARGO_MANIFEST_DIR/pandoc-resources/pandoc/datadir");
 
 /// `resources/scss/bootstrap/`, embedded whole.
 pub static SCSS_BOOTSTRAP_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/scss/bootstrap");

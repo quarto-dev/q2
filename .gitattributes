@@ -15,7 +15,10 @@ ts-packages/annotated-qmd/test/fixtures/* text eol=lf
 # compared byte-for-byte or hashed, so a CRLF checkout would break them.
 resources/pandoc-wasm.json text eol=lf
 resources/typst-wasm.json text eol=lf
-resources/pandoc-filters/** text eol=lf
+resources/pandoc-resources/** text eol=lf
+crates/quarto-core/filter-host/** text eol=lf
+dev-docs/pandoc-resources-pins.toml text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-templates/** text eol=lf
 crates/quarto-core/schemas/pandoc-request.* text eol=lf
 
 # pandoc-wasm recordings: argv/env/params/input JSON, share tree and outputs are

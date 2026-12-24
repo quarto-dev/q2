@@ -32,8 +32,33 @@ pub mod version;
 pub const QUARTO_CLI_PIN: &str = "4550edb47a9e666dfdb4cfa4e19ce96706a04899";
 pub const PANDOC_PIN: &str = "3.13";
 
-pub static FILTERS_DIR: &include_dir::Dir = &quarto_resources::PANDOC_FILTERS_FILTERS_DIR;
-pub static DATADIR_DIR: &include_dir::Dir = &quarto_resources::PANDOC_FILTERS_PANDOC_DATADIR_DIR;
+pub static FILTERS_DIR: &include_dir::Dir = &quarto_resources::PANDOC_RESOURCES_FILTERS_DIR;
+pub static DATADIR_DIR: &include_dir::Dir = &quarto_resources::PANDOC_RESOURCES_PANDOC_DATADIR_DIR;
+
+/// q2's own additions to the share tree (the wire-format shim and its test
+/// probe), extracted under the same `filters/` root as [`FILTERS_DIR`]. Each
+/// file is listed in `dev-docs/pandoc-resources-pins.toml`.
+static FILTER_HOST: include_dir::Dir =
+    include_dir::include_dir!("$CARGO_MANIFEST_DIR/filter-host/filters");
+pub static FILTER_HOST_DIR: &include_dir::Dir = &FILTER_HOST;
+
+/// Pandoc's own templates, which Quarto 1 keeps beside its partials as the
+/// baseline for a pandoc bump. q2 never stages them: `latex.common` would
+/// shadow Pandoc's partial.
+pub const TEMPLATE_REFERENCE_COPIES: &[&str] =
+    &["beamer.template", "latex.common", "latex.template"];
+
+/// The files of a flat template tree that q2 stages: all but the reference
+/// copies.
+pub fn template_files(
+    dir: &include_dir::Dir<'static>,
+) -> impl Iterator<Item = &'static include_dir::File<'static>> {
+    dir.files().filter(|f| {
+        !f.path()
+            .to_str()
+            .is_some_and(|name| TEMPLATE_REFERENCE_COPIES.contains(&name))
+    })
+}
 
 /// Static per-format `--include-in-header` resources (currently just the
 /// epub follow-on's two CSS files), vendored from Q1's
@@ -44,33 +69,26 @@ pub static FORMATS_DIR: &include_dir::Dir = &quarto_resources::FORMATS_DIR;
 /// `src/resources/filters/` vendoring closure, so extracted into the share
 /// tree separately by [`bundle::extract_share_tree`].
 pub static FORMATS_DOCX_DIR: &include_dir::Dir = &quarto_resources::FORMATS_DOCX_DIR;
-/// The 8 vendored typst doctemplate partials (pandoc-hybrid-typst Phase 1
-/// template vendoring), flat — Pandoc's `$partial.typ()$` inclusion syntax
-/// resolves relative to the main template's own directory, so all 8 must
-/// stay siblings. See `typst_brand`/`typst_params` for the filter-param
-/// side of typst support; this is the template-text side.
+/// The typst doctemplate partials, flat: Pandoc's `$partial.typ()$` resolves
+/// relative to the main template's own directory, so they stay siblings. See
+/// `typst_brand`/`typst_params` for the filter-param side of typst support.
 pub static TYPST_TEMPLATE_DIR: &include_dir::Dir =
-    &quarto_resources::PANDOC_FILTERS_TYPST_TEMPLATE_DIR;
+    &quarto_resources::PANDOC_RESOURCES_FORMATS_TYPST_PANDOC_QUARTO_DIR;
 
-/// The 23 vendored Quarto 1 latex template files (`template.tex`, 15
-/// Quarto-division `.tex` partials, 7 Pandoc-division `.latex` partials),
-/// flat, from `src/resources/formats/pdf/pandoc/` at [`QUARTO_CLI_PIN`]. They
-/// override Pandoc's built-in partials by name; Pandoc resolves
-/// `$partial()$` relative to the template's own directory, so they stay
-/// siblings. Checked against `resources/pandoc-filters/latex-template.sha256`
-/// by the `latex_template_manifest` test. Not yet wired into a render
-/// (plan 3.4 stages them).
+/// The latex `template.tex` and its Quarto-division `.tex` and Pandoc-division
+/// `.latex` partials, flat, beside Pandoc's reference copies (skipped by
+/// [`template_files`]). They override Pandoc's built-in partials by name;
+/// Pandoc resolves `$partial()$` relative to the template's own directory, so
+/// they stay siblings. Checked against
+/// `tests/fixtures/pandoc-templates/latex-template.sha256` by the
+/// `latex_template_manifest` test.
 pub static LATEX_TEMPLATE_DIR: &include_dir::Dir =
-    &quarto_resources::PANDOC_FILTERS_LATEX_TEMPLATE_DIR;
+    &quarto_resources::PANDOC_RESOURCES_FORMATS_PDF_PANDOC_DIR;
 
-/// The 22 vendored Quarto 1 beamer template files (`template.tex` plus the
-/// same partials as the pdf tree, minus `document-metadata`), flat, from
-/// `src/resources/formats/beamer/pandoc/` at [`QUARTO_CLI_PIN`]. Same
-/// mechanism as [`LATEX_TEMPLATE_DIR`]. Checked against
-/// `resources/pandoc-filters/beamer-template.sha256` by the
-/// `beamer_template_manifest` test. Not yet wired into a render (plan 7.2).
+/// The beamer counterpart of [`LATEX_TEMPLATE_DIR`], without
+/// `document-metadata`, checked by the `beamer_template_manifest` test.
 pub static BEAMER_TEMPLATE_DIR: &include_dir::Dir =
-    &quarto_resources::PANDOC_FILTERS_BEAMER_TEMPLATE_DIR;
+    &quarto_resources::PANDOC_RESOURCES_FORMATS_BEAMER_PANDOC_DIR;
 
 /// The vendored typst packages (fontawesome/marginalia/octique/orange-book/
 /// showybox/theorion) + embedded Font Awesome fonts (pandoc-hybrid-typst

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Prove that resources/pandoc-filters is exactly Quarto 1 at the pinned commit
-# plus q2's catalogued patches, and nothing else (QPR plan 00).
+# Prove that the subtree at resources/pandoc-resources holds exactly Quarto 1 at
+# the pinned commit plus q2's carried patches, and nothing else, for the five
+# trees q2 embeds.
 #
 # Usage: scripts/verify-vendored-pandoc-filters-at-pin [<q1-checkout>] [<sha>]
 #   q1-checkout defaults to the main repo's external-sources/quarto-cli;
 #   sha defaults to QUARTO_CLI_PIN in pandoc_filters/mod.rs.
 #
-# It `git archive`s the six upstream paths at the pin, diffs each against the
-# vendored tree, skips the four reference copies q2 never held, and expects
-# the patched files and the q2-only files listed below. Any other difference
-# fails.
+# It `git archive`s the five upstream paths at the pin, diffs each against the
+# subtree, and expects the patched files and the added files listed below. Any
+# other difference fails. q2's own shim and probe are in
+# crates/quarto-core/filter-host and are not compared.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -25,57 +26,40 @@ paths=(src/resources/filters src/resources/pandoc/datadir
   src/resources/formats/beamer/pandoc)
 git -C "$q1" archive "$sha" "${paths[@]}" | tar -x -C "$scratch"
 
-# upstream-dir  vendored-dir
-map=(
-  "src/resources/filters resources/pandoc-filters/filters"
-  "src/resources/pandoc/datadir resources/pandoc-filters/pandoc/datadir"
-  "src/resources/formats/typst/pandoc/quarto resources/pandoc-filters/typst-template"
-  "src/resources/formats/pdf/pandoc resources/pandoc-filters/latex-template"
-  "src/resources/formats/beamer/pandoc resources/pandoc-filters/beamer-template"
-)
-
+# The subtree mirrors Quarto 1's layout under src/resources/.
 # Patched files (patch catalog rows 1-12 and 14-20), relative to the repo root.
 expected_changed="
-resources/pandoc-filters/beamer-template/hypersetup.latex
-resources/pandoc-filters/filters/crossref/crossref.lua
-resources/pandoc-filters/filters/crossref/format.lua
-resources/pandoc-filters/filters/customnodes/floatreftarget.lua
-resources/pandoc-filters/filters/layout/ipynb.lua
-resources/pandoc-filters/filters/main.lua
-resources/pandoc-filters/filters/modules/callouts.lua
-resources/pandoc-filters/filters/modules/import_all.lua
-resources/pandoc-filters/filters/modules/mediabag.lua
-resources/pandoc-filters/filters/normalize/astpipeline.lua
-resources/pandoc-filters/filters/quarto-finalize/mediabag.lua
-resources/pandoc-filters/filters/quarto-init/resourcerefs.lua
-resources/pandoc-filters/filters/quarto-post/latex.lua
-resources/pandoc-filters/filters/quarto-post/typst-brand-yaml.lua
-resources/pandoc-filters/filters/quarto-post/typst-css-property-processing.lua
-resources/pandoc-filters/filters/quarto-post/typst.lua
-resources/pandoc-filters/filters/quarto-pre/book-numbering.lua
-resources/pandoc-filters/latex-template/hypersetup.latex
-resources/pandoc-filters/typst-template/definitions.typ
+resources/pandoc-resources/formats/beamer/pandoc/hypersetup.latex
+resources/pandoc-resources/filters/crossref/crossref.lua
+resources/pandoc-resources/filters/crossref/format.lua
+resources/pandoc-resources/filters/customnodes/floatreftarget.lua
+resources/pandoc-resources/filters/layout/ipynb.lua
+resources/pandoc-resources/filters/main.lua
+resources/pandoc-resources/filters/modules/callouts.lua
+resources/pandoc-resources/filters/modules/import_all.lua
+resources/pandoc-resources/filters/modules/mediabag.lua
+resources/pandoc-resources/filters/normalize/astpipeline.lua
+resources/pandoc-resources/filters/quarto-finalize/mediabag.lua
+resources/pandoc-resources/filters/quarto-init/resourcerefs.lua
+resources/pandoc-resources/filters/quarto-post/latex.lua
+resources/pandoc-resources/filters/quarto-post/typst-brand-yaml.lua
+resources/pandoc-resources/filters/quarto-post/typst-css-property-processing.lua
+resources/pandoc-resources/filters/quarto-post/typst.lua
+resources/pandoc-resources/filters/quarto-pre/book-numbering.lua
+resources/pandoc-resources/formats/pdf/pandoc/hypersetup.latex
+resources/pandoc-resources/formats/typst/pandoc/quarto/definitions.typ
 "
-# q2-only additions.
+# Files the carried patches add.
 expected_added="
-resources/pandoc-filters/filters/modules/crossref_numbering.lua
-resources/pandoc-filters/filters/quarto2-shim-probe.lua
-resources/pandoc-filters/filters/quarto2-shim.lua
-resources/pandoc-filters/typst-template/editorial-marks.typ
-"
-# Upstream reference copies q2's template directories never held.
-skipped="
-resources/pandoc-filters/latex-template/latex.common
-resources/pandoc-filters/latex-template/latex.template
-resources/pandoc-filters/beamer-template/beamer.template
-resources/pandoc-filters/beamer-template/latex.common
+resources/pandoc-resources/filters/modules/crossref_numbering.lua
+resources/pandoc-resources/formats/typst/pandoc/quarto/editorial-marks.typ
 "
 
 actual_changed=""
 actual_added=""
 actual_missing=""
-for entry in "${map[@]}"; do
-  up="${entry% *}"; ours="${entry#* }"
+for up in "${paths[@]}"; do
+  ours="resources/pandoc-resources/${up#src/resources/}"
   while IFS= read -r f; do
     rel="${f#"$scratch/$up/"}"
     if [ -f "$root/$ours/$rel" ]; then
@@ -101,9 +85,9 @@ cmp_set() { # label expected actual
 }
 cmp_set "patched files" "$expected_changed" "$actual_changed"
 cmp_set "q2-only files" "$expected_added" "$actual_added"
-cmp_set "upstream files not vendored" "$skipped" "$actual_missing"
+cmp_set "upstream files missing from the subtree" "" "$actual_missing"
 
 if [ "$status" -eq 0 ]; then
-  echo "ok: resources/pandoc-filters = $sha + patch rows 1-12 and 14-20 ($(norm "$expected_changed" | wc -l | tr -d ' ') patched, $(norm "$expected_added" | wc -l | tr -d ' ') q2-only, 4 reference copies skipped)"
+  echo "ok: resources/pandoc-resources = $sha + patch rows 1-12 and 14-20 ($(norm "$expected_changed" | wc -l | tr -d ' ') patched, $(norm "$expected_added" | wc -l | tr -d ' ') added)"
 fi
 exit $status

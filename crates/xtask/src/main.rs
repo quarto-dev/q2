@@ -58,6 +58,7 @@ mod node_version;
 mod pandoc_check;
 mod pandoc_resources_lag;
 mod pull_extension_subtree;
+mod pull_pandoc_resources;
 mod render_corpus_diff;
 mod seed_target;
 mod setup_tex_install;
@@ -588,6 +589,18 @@ enum Command {
         table: Option<std::path::PathBuf>,
     },
 
+    /// Sync the quarto-pandoc-resources subtree at resources/pandoc-resources.
+    ///
+    /// A sibling of pull-extension-subtree with its own source policies. See
+    /// dev-docs/pandoc-resources-pull.md.
+    PullPandocResources {
+        /// Print what would happen and change nothing.
+        #[arg(long, global = true)]
+        dry_run: bool,
+        #[command(subcommand)]
+        mode: pull_pandoc_resources::Mode,
+    },
+
     /// Stage the rendered docs site for `q2 docs llms` / `q2 docs serve`.
     ///
     /// Renders `docs/` and copies the whole site (HTML, assets, and the
@@ -858,6 +871,7 @@ fn main() -> Result<()> {
         Command::PullExtensionSubtree { name, table } => {
             pull_extension_subtree::run(pull_extension_subtree::Args { name, table })
         }
+        Command::PullPandocResources { dry_run, mode } => pull_pandoc_resources::run(mode, dry_run),
         Command::BuildQ2PreviewSpa {} => build_q2_preview_spa::run(),
         Command::BuildHubClientEmbed {} => build_hub_client_embed::run(),
         Command::BuildHubMcpBundle {} => build_hub_mcp_bundle::run(),

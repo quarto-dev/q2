@@ -26,6 +26,7 @@ epic() { python3 -I /Users/gordon/src/q2/.worktrees/workspace-2/scripts/epic-lan
 epic next      # RESUME <id> | CLAIM <id> | STEAL <id> | NONE <why>
 epic status    # every plan: done, in-progress, orphaned, ready, blocked
 epic claim <id> [--resume]
+epic rebase      # never `git rebase`: it moves subtree files to the repository root
 epic gate      # the gate commands for your plan
 epic land [--abort]
 epic check     # validates plans, dependencies and chains
@@ -84,13 +85,13 @@ Landing replaces a plan's commits on the integration branch as a straight line: 
 
 Landing is optimistic, like `git push`: you gate first, then `land` checks in one call, in seconds, whether anything came in. The land lock is held only inside that call, never across your gate, so nobody waits for anybody's gate and there is no lock to go stale.
 
-1. **Gate on a current base.** Before your final gate run `git rebase feature/quarto-pandoc-resources` (a conflict is step 3). Run the plan's gate, and the group-boundary gate if it applies, on that tree, with no lock held.
+1. **Gate on a current base.** Before your final gate run `epic rebase` (a conflict is step 3). Never run `git rebase` on a plan branch: after a subtree pull it moves the pulled files to the repository root, often without a conflict. `epic rebase` and `land` merge each pull again under its prefix. Exit 6 from `epic rebase` means that both this plan and the incoming commits pulled the subtree: follow the message before you gate. Run the plan's gate, and the group-boundary gate if it applies, on that tree, with no lock held.
 2. **`land`** does everything else in one call, and redraws the generated views (`qpr-dag.svg`, `qpr-status.md`) into your last commit:
    - nothing came in since your base: it fast-forwards the integration worktree, parks your worktree on `parking/<workspace>` at the new tip and deletes your branch. Your gate already ran on exactly this tree. Exit 0, `LANDED`.
    - commits came in that cannot affect your gate (the project's `[classify]` rules in `epic.toml` decide; a path the rules do not recognize counts as affecting): it rebases, fast-forwards and prints `LANDED`. Exit 0.
    - commits came in that touch what your gate covers: it rebases your branch, releases the lock, lists the commits and the affected groups, and exits **6** (`RETRY`). Rerun the gate for the affected groups and their dependents, plus the group-boundary gate if the incoming commits changed anything it covers. Then run `land` again. The second call lands at once if nothing else came in, and otherwise classifies again. Three exits of 6 in a row for the same plan is a blocker.
    - a `[[rebase_notices]]` rule applies (files that embed your commit hashes): exit 6 with the rule's message. Fix, commit, run `land` again. No gate rerun.
-3. A rebase conflict exits 5, with the lock released. Resolve it by reading both plans and keeping both intents; `git rebase --continue`; **rerun the gate**; run `land` again. A conflict you cannot resolve from the two plans is a blocker (`land --abort`).
+3. A rebase conflict exits 5, with the lock released. Resolve it by reading both plans and keeping both intents (commit first if the conflict is in a subtree merge); `git rebase --continue`; **rerun the gate**; run `land` again. A conflict you cannot resolve from the two plans is a blocker (`land --abort`).
 4. If `land` exits 3 the lock stayed held for two minutes (the helper waits that long itself, and reclaims a lease older than five minutes or held by a dead process): run `land` once more; a second exit 3 is a blocker. If anything is red, fix it and rerun; a red gate you did not cause is attributed from the plans' dependency order (which plan touched which component), not by bisecting blindly; three attempts at the same failure is a blocker.
 
 Never edit `qpr-dag.svg` or `qpr-status.md` by hand: `land` regenerates them. Because `land` amends your last commit to carry them, never record that commit's hash anywhere.

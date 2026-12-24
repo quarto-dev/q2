@@ -23,7 +23,7 @@ fn filters_root() -> PathBuf {
         .expect("crate dir has a parent")
         .parent()
         .expect("crates/ has a parent")
-        .join("resources/pandoc-filters/filters")
+        .join("resources/pandoc-resources/filters")
 }
 
 fn read_filter(rel: &str) -> String {

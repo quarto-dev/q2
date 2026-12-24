@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 
 use quarto_core::pandoc_filters::bundle::extract_share_tree;
 use quarto_core::pandoc_filters::{
-    BEAMER_TEMPLATE_DIR, FORMATS_DIR, LATEX_TEMPLATE_DIR, PANDOC_PIN, TYPST_TEMPLATE_DIR,
+    BEAMER_TEMPLATE_DIR, FORMATS_DIR, LATEX_TEMPLATE_DIR, PANDOC_PIN, TEMPLATE_REFERENCE_COPIES,
+    TYPST_TEMPLATE_DIR,
 };
 use quarto_pandoc_recording::replay::{Overrides, canonical_work_dir, replay_with};
 
@@ -52,6 +53,10 @@ fn write_dir(dir: &include_dir::Dir<'static>, dest: &Path) {
     for entry in dir.entries() {
         match entry {
             include_dir::DirEntry::Dir(d) => write_dir(d, dest),
+            include_dir::DirEntry::File(f)
+                if TEMPLATE_REFERENCE_COPIES
+                    .iter()
+                    .any(|r| f.path() == Path::new(r)) => {}
             include_dir::DirEntry::File(f) => {
                 let to = dest.join(f.path());
                 std::fs::create_dir_all(to.parent().unwrap()).unwrap();

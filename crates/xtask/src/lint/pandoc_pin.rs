@@ -5,18 +5,17 @@
 //! that number is *recorded* independently in four places: the two CI
 //! workflows' `PANDOC_VERSION` env var (which installs an exact release),
 //! `crates/xtask/src/dev_setup.rs`'s advisory `PANDOC_HYBRID_MIN_VERSION`
-//! constant, and the vendored-filters README's `## Source` section. Nothing
+//! constant, and the `[pandoc]` table of `dev-docs/pandoc-resources-pins.toml`. Nothing
 //! reconciled these before this rule — a routine `PANDOC_VERSION` bump in CI
 //! could silently drift from the floor the Pandoc-hybrid `L`-tier tests
-//! actually require, or vice versa. See
-//! `claude-notes/plans/2026-09-18-pandoc-hybrid-P4-implementation.md` Task 7.
+//! actually require, or vice versa.
 //!
 //! `PANDOC_PIN` is the authority; every other location must equal it
 //! exactly (not merely "at least").
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::Violation;
 
@@ -24,7 +23,7 @@ const RULE_NAME: &str = "pandoc-pin-agreement";
 
 const MOD_RS_REL: &str = "crates/quarto-core/src/pandoc_filters/mod.rs";
 const DEV_SETUP_REL: &str = "crates/xtask/src/dev_setup.rs";
-const README_REL: &str = "resources/pandoc-filters/README.md";
+const PINS_REL: &str = "dev-docs/pandoc-resources-pins.toml";
 const WORKFLOW_RELS: &[&str] = &[
     ".github/workflows/test-suite.yml",
     ".github/workflows/ts-test-suite.yml",
@@ -36,8 +35,10 @@ const WORKFLOW_RELS: &[&str] = &[
 /// it at a synthetic tree instead of the real one.
 pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
     let mod_rs_path = workspace_root.join(MOD_RS_REL);
-    let mod_rs = std::fs::read_to_string(&mod_rs_path)
-        .with_context(|| format!("reading {}", mod_rs_path.display()))?;
+    let mod_rs = match read(&mod_rs_path) {
+        Ok(text) => text,
+        Err(violation) => return Ok(vec![violation]),
+    };
     let Some((pin, pin_line)) = find_quoted_const(&mod_rs, "PANDOC_PIN") else {
         return Ok(vec![Violation {
             file: mod_rs_path,
@@ -53,8 +54,13 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
 
     for workflow_rel in WORKFLOW_RELS {
         let path = workspace_root.join(workflow_rel);
-        let content = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
+        let content = match read(&path) {
+            Ok(text) => text,
+            Err(violation) => {
+                violations.push(violation);
+                continue;
+            }
+        };
         match find_quoted_const(&content, "PANDOC_VERSION") {
             None => violations.push(Violation {
                 file: path,
@@ -82,67 +88,82 @@ pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
     }
 
     let dev_setup_path = workspace_root.join(DEV_SETUP_REL);
-    let dev_setup = std::fs::read_to_string(&dev_setup_path)
-        .with_context(|| format!("reading {}", dev_setup_path.display()))?;
-    match find_tuple_const(&dev_setup, "PANDOC_HYBRID_MIN_VERSION") {
-        None => violations.push(Violation {
-            file: dev_setup_path,
-            line: 1,
-            column: 1,
-            rule: RULE_NAME,
-            message: format!(
-                "could not find a `PANDOC_HYBRID_MIN_VERSION: (u32, u32) = (...)` constant in \
+    match read(&dev_setup_path) {
+        Err(violation) => violations.push(violation),
+        Ok(dev_setup) => match find_tuple_const(&dev_setup, "PANDOC_HYBRID_MIN_VERSION") {
+            None => violations.push(Violation {
+                file: dev_setup_path,
+                line: 1,
+                column: 1,
+                rule: RULE_NAME,
+                message: format!(
+                    "could not find a `PANDOC_HYBRID_MIN_VERSION: (u32, u32) = (...)` constant in \
                  {DEV_SETUP_REL}"
-            ),
-            suggestion: None,
-        }),
-        // The tuple is a (major, minor) floor; the pin may carry a patch
-        // level (`3.12.1`), which the floor deliberately does not record.
-        Some((major, minor, _)) if pin_major_minor(&pin) == format!("{major}.{minor}") => {}
-        Some((major, minor, line)) => violations.push(Violation {
-            file: dev_setup_path,
-            line,
-            column: 1,
-            rule: RULE_NAME,
-            message: format!(
-                "{DEV_SETUP_REL}'s PANDOC_HYBRID_MIN_VERSION is ({major}, {minor}), but \
+                ),
+                suggestion: None,
+            }),
+            // The tuple is a (major, minor) floor; the pin may carry a patch
+            // level (`3.12.1`), which the floor deliberately does not record.
+            Some((major, minor, _)) if pin_major_minor(&pin) == format!("{major}.{minor}") => {}
+            Some((major, minor, line)) => violations.push(Violation {
+                file: dev_setup_path,
+                line,
+                column: 1,
+                rule: RULE_NAME,
+                message: format!(
+                    "{DEV_SETUP_REL}'s PANDOC_HYBRID_MIN_VERSION is ({major}, {minor}), but \
                  PANDOC_PIN at {MOD_RS_REL}:{pin_line} is {pin:?}"
-            ),
-            suggestion: Some(format!(
-                "Set PANDOC_HYBRID_MIN_VERSION: (u32, u32) = ({}, {})",
-                pin.split('.').next().unwrap_or(""),
-                pin.split('.').nth(1).unwrap_or("")
-            )),
-        }),
+                ),
+                suggestion: Some(format!(
+                    "Set PANDOC_HYBRID_MIN_VERSION: (u32, u32) = ({}, {})",
+                    pin.split('.').next().unwrap_or(""),
+                    pin.split('.').nth(1).unwrap_or("")
+                )),
+            }),
+        },
     }
 
-    let readme_path = workspace_root.join(README_REL);
-    let readme = std::fs::read_to_string(&readme_path)
-        .with_context(|| format!("reading {}", readme_path.display()))?;
-    match find_readme_pandoc_version(&readme) {
-        None => violations.push(Violation {
-            file: readme_path,
-            line: 1,
-            column: 1,
-            rule: RULE_NAME,
-            message: format!("could not find a `- pandoc version: \\`...\\`` line in {README_REL}"),
-            suggestion: None,
-        }),
-        Some((version, _)) if version == pin => {}
-        Some((version, line)) => violations.push(Violation {
-            file: readme_path,
-            line,
-            column: 1,
-            rule: RULE_NAME,
-            message: format!(
-                "{README_REL}'s recorded pandoc version is {version:?}, but PANDOC_PIN at \
-                 {MOD_RS_REL}:{pin_line} is {pin:?}"
-            ),
-            suggestion: Some(format!("Set `- pandoc version: \\`{pin}\\``")),
-        }),
+    let pins_path = workspace_root.join(PINS_REL);
+    match read(&pins_path) {
+        Err(violation) => violations.push(violation),
+        Ok(pins) => match find_pins_pandoc_version(&pins) {
+            None => violations.push(Violation {
+                file: pins_path,
+                line: 1,
+                column: 1,
+                rule: RULE_NAME,
+                message: format!("could not find `version` under [pandoc] in {PINS_REL}"),
+                suggestion: None,
+            }),
+            Some((version, _)) if version == pin => {}
+            Some((version, line)) => violations.push(Violation {
+                file: pins_path,
+                line,
+                column: 1,
+                rule: RULE_NAME,
+                message: format!(
+                    "{PINS_REL}'s pandoc version is {version:?}, but PANDOC_PIN at \
+                     {MOD_RS_REL}:{pin_line} is {pin:?}"
+                ),
+                suggestion: Some(format!("Set [pandoc] version = \"{pin}\"")),
+            }),
+        },
     }
 
     Ok(violations)
+}
+
+/// A file's text, or a violation naming the file when it cannot be read, so
+/// that one missing file does not hide the other lints.
+fn read(path: &Path) -> std::result::Result<String, Violation> {
+    std::fs::read_to_string(path).map_err(|e| Violation {
+        file: path.to_path_buf(),
+        line: 1,
+        column: 1,
+        rule: RULE_NAME,
+        message: format!("cannot read {}: {e}", path.display()),
+        suggestion: None,
+    })
 }
 
 /// Finds the first line naming `name` immediately followed (on that same
@@ -187,17 +208,17 @@ fn find_tuple_const(source: &str, name: &str) -> Option<(u32, u32, usize)> {
     None
 }
 
-/// Finds `- pandoc version: \`X.Y\`` in the vendored-filters README and
-/// returns the recorded version plus its 1-based line number.
-fn find_readme_pandoc_version(source: &str) -> Option<(String, usize)> {
-    let needle = "pandoc version: `";
+/// Finds `version = "X.Y"` in the `[pandoc]` table of the pins file, with its
+/// 1-based line number.
+fn find_pins_pandoc_version(source: &str) -> Option<(String, usize)> {
+    let mut in_pandoc = false;
     for (idx, line) in source.lines().enumerate() {
-        let Some(pos) = line.find(needle) else {
-            continue;
-        };
-        let rest = &line[pos + needle.len()..];
-        let end = rest.find('`')?;
-        return Some((rest[..end].to_string(), idx + 1));
+        if line.starts_with('[') {
+            in_pandoc = line.trim_end() == "[pandoc]";
+        } else if in_pandoc && line.starts_with("version") {
+            let value = line.split('"').nth(1)?;
+            return Some((value.to_string(), idx + 1));
+        }
     }
     None
 }
@@ -217,7 +238,7 @@ mod tests {
         pin: &str,
         workflow_version: &str,
         dev_setup_floor: &str,
-        readme_version: &str,
+        pins_version: &str,
     ) {
         fs::create_dir_all(dir.join("crates/quarto-core/src/pandoc_filters")).unwrap();
         fs::write(
@@ -243,10 +264,10 @@ mod tests {
         )
         .unwrap();
 
-        fs::create_dir_all(dir.join("resources/pandoc-filters")).unwrap();
+        fs::create_dir_all(dir.join("dev-docs")).unwrap();
         fs::write(
-            dir.join(README_REL),
-            format!("- pandoc version: `{readme_version}`\n"),
+            dir.join(PINS_REL),
+            format!("[subtree]\ncommit = \"x\"\n\n[pandoc]\nversion = \"{pins_version}\"\n"),
         )
         .unwrap();
     }
@@ -281,9 +302,9 @@ mod tests {
     }
 
     /// Any one of the four values changed independently is flagged —
-    /// exercises the dev-setup and README arms specifically.
+    /// exercises the dev-setup and pins-file arms specifically.
     #[test]
-    fn test_stale_dev_setup_floor_and_readme_are_each_flagged() {
+    fn test_stale_dev_setup_floor_and_pins_are_each_flagged() {
         let dir = tempfile::tempdir().unwrap();
         write_tree(dir.path(), "3.10", "3.10", "3.6", "3.9");
 
@@ -297,8 +318,9 @@ mod tests {
         assert!(
             violations
                 .iter()
-                .any(|v| v.file.ends_with("README.md") && v.message.contains("\"3.9\"")),
-            "expected a violation naming the stale README version: {violations:?}"
+                .any(|v| v.file.ends_with("pandoc-resources-pins.toml")
+                    && v.message.contains("\"3.9\"")),
+            "expected a violation naming the stale pins version: {violations:?}"
         );
     }
 
@@ -341,5 +363,23 @@ mod tests {
             violations.is_empty(),
             "unexpected violations: {violations:?}"
         );
+    }
+
+    /// A missing file is a violation that names it, not an error that stops
+    /// the other lints.
+    #[test]
+    fn test_missing_files_are_violations() {
+        let dir = tempfile::tempdir().unwrap();
+        write_tree(dir.path(), "3.10", "3.10", "3.10", "3.10");
+        fs::remove_file(dir.path().join(PINS_REL)).unwrap();
+        fs::remove_file(dir.path().join(DEV_SETUP_REL)).unwrap();
+
+        let violations = check(dir.path()).unwrap();
+        for name in ["pandoc-resources-pins.toml", "dev_setup.rs"] {
+            assert!(
+                violations.iter().any(|v| v.file.ends_with(name)),
+                "{name}: {violations:?}"
+            );
+        }
     }
 }

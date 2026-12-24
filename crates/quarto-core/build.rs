@@ -6,6 +6,9 @@
 //! checkout (bd-brei3r4s). `src/engine/ts_process.rs` and
 //! `src/extension/build.rs` embed the `OUT_DIR` copies instead.
 //!
+//! Also watches `filter-host/filters`, which `quarto-core` embeds itself, so
+//! that a new file there re-embeds it.
+//!
 //! Files under `resources/` do not belong here: they are embedded by the
 //! `quarto-resources` crate, whose package root is `resources/`.
 
@@ -13,6 +16,8 @@ use std::path::PathBuf;
 
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    quarto_build_support::watch_dir(std::path::Path::new("filter-host/filters"));
+
     let ts_packages = manifest_dir.join("..").join("..").join("ts-packages");
 
     quarto_build_support::embed_file(

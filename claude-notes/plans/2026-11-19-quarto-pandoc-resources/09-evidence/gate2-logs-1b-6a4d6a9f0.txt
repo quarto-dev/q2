@@ -1,0 +1,495 @@
+publish	Set up job	﻿2026-12-23T04:11:51.7758758Z Current runner version: '2.338.2'
+publish	Set up job	2026-12-23T04:11:51.7787193Z ##[group]Runner Image Provisioner
+publish	Set up job	2026-12-23T04:11:51.7788221Z Hosted Compute Agent
+publish	Set up job	2026-12-23T04:11:51.7788814Z Version: 20261111.635
+publish	Set up job	2026-12-23T04:11:51.7789451Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+publish	Set up job	2026-12-23T04:11:51.7790436Z Build Date: 2026-11-11T01:49:01Z
+publish	Set up job	2026-12-23T04:11:51.7791160Z Worker ID: {cb4cb63c-0b9d-45cd-8fac-c32e0e12d089}
+publish	Set up job	2026-12-23T04:11:51.7791887Z Region: us-west-2
+publish	Set up job	2026-12-23T04:11:51.7792449Z Cloud: AWS
+publish	Set up job	2026-12-23T04:11:51.7792987Z ##[endgroup]
+publish	Set up job	2026-12-23T04:11:51.7794767Z ##[group]Operating System
+publish	Set up job	2026-12-23T04:11:51.7795411Z Ubuntu
+publish	Set up job	2026-12-23T04:11:51.7795962Z 24.04.5
+publish	Set up job	2026-12-23T04:11:51.7796476Z LTS
+publish	Set up job	2026-12-23T04:11:51.7796978Z ##[endgroup]
+publish	Set up job	2026-12-23T04:11:51.7797558Z ##[group]Runner Image
+publish	Set up job	2026-12-23T04:11:51.7798193Z Image: ubuntu-24.04
+publish	Set up job	2026-12-23T04:11:51.7798777Z Version: 20261129.29.1
+publish	Set up job	2026-12-23T04:11:51.7799852Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+publish	Set up job	2026-12-23T04:11:51.7802353Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+publish	Set up job	2026-12-23T04:11:51.7803289Z ##[endgroup]
+publish	Set up job	2026-12-23T04:11:51.7804489Z ##[group]GITHUB_TOKEN Permissions
+publish	Set up job	2026-12-23T04:11:51.7806858Z Contents: write
+publish	Set up job	2026-12-23T04:11:51.7807511Z Metadata: read
+publish	Set up job	2026-12-23T04:11:51.7808047Z ##[endgroup]
+publish	Set up job	2026-12-23T04:11:51.7810780Z Secret source: Actions
+publish	Set up job	2026-12-23T04:11:51.7811861Z Cache mode: write
+publish	Set up job	2026-12-23T04:11:51.7812527Z Prepare workflow directory
+publish	Set up job	2026-12-23T04:11:51.8324997Z Prepare all required actions
+publish	Set up job	2026-12-23T04:11:51.8407001Z Getting action download info
+publish	Set up job	2026-12-23T04:11:52.2993560Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+publish	Set up job	2026-12-23T04:11:53.4313045Z Download action repository 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0' (SHA:6d4fd22b20465ccc0f7354476588e8df7c9ca0e0)
+publish	Set up job	2026-12-23T04:11:53.7321203Z Complete job name: publish
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-23T04:11:53.7978633Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7979632Z with:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7980059Z   fetch-depth: 0
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7980831Z   persist-credentials: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7981430Z   repository: gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7985238Z   token: ***
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7985693Z   ssh-strict: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7986124Z   ssh-user: git
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7986528Z   clean: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7986965Z   sparse-checkout-cone-mode: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7987451Z   fetch-tags: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7987879Z   show-progress: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7988356Z   lfs: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7988767Z   submodules: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7989257Z   set-safe-directory: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7989738Z   allow-unsafe-pr-checkout: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:53.7990735Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:56.8541174Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:56.8542980Z ##[group]Getting Git version info
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:56.8543697Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:56.8567995Z [command]/usr/bin/git version
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.0843239Z git version 2.56.1
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.0862425Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.0875350Z Temporarily overriding HOME='/home/runner/work/_temp/ca8e66cc-7b5c-4da2-baaa-3b26545ceb40' before making global git config changes
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.0884211Z Adding repository directory to the temporary git global config as a safe directory
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.0885548Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.1238135Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.1242178Z ##[group]Determining repository object format
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.1243455Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.1244375Z ##[group]Initializing the repository
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.1248556Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2417555Z hint: Using 'master' as the name for the initial branch. This default branch name
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2418854Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2420400Z hint: to use in all of your new repositories, which will suppress this warning,
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2421194Z hint: call:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2421712Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2422448Z hint: 	git config --global init.defaultBranch <name>
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2423111Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2423845Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2425246Z hint: 'development'. The just-created branch can be renamed via this command:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2425955Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2426425Z hint: 	git branch -m <name>
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2426905Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2427550Z hint: Disable this message with "git config set advice.defaultBranchName false"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2442019Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2482689Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2546627Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2563137Z ##[group]Disabling automatic garbage collection
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2573059Z [command]/usr/bin/git config --local gc.auto 0
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2575054Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2575776Z ##[group]Setting up auth
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2576311Z Removing SSH command configuration
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2576959Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.2621098Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.5937526Z Removing HTTP extra header
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.5963739Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6018470Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6168577Z Removing includeIf entries pointing to credentials config files
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6169444Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6195674Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6341896Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6377447Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6402138Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6427259Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6455142Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6481244Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6481825Z ##[group]Fetching the repository
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:57.6486698Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7862615Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7863712Z  * [new branch]        main                 -> origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7875081Z  * [new branch]        split/filters        -> origin/split/filters
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7877052Z  * [new branch]        split/formats/beamer/pandoc -> origin/split/formats/beamer/pandoc
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7898476Z  * [new branch]        split/formats/pdf/pandoc -> origin/split/formats/pdf/pandoc
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7900991Z  * [new branch]        split/formats/typst/pandoc/quarto -> origin/split/formats/typst/pandoc/quarto
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7902128Z  * [new branch]        split/pandoc/datadir -> origin/split/pandoc/datadir
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7902720Z  * [new branch]        split/tests/unit-lua -> origin/split/tests/unit-lua
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7903423Z  * [new tag]           q1/base              -> q1/base
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7907246Z [command]/usr/bin/git branch --list --remote origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7927756Z   origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7950392Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7967434Z 6a4d6a9f02dcadefeb0cb096a371ac6af852234c
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7969127Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7969730Z ##[group]Determining the checkout info
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7970694Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.7971267Z [command]/usr/bin/git sparse-checkout disable
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8082553Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8084759Z ##[group]Checking out the ref
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8088525Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8282745Z Switched to a new branch 'main'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8293317Z branch 'main' set up to track 'origin/main'.
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8296660Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8329856Z [command]/usr/bin/git log -1 --format=%H
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8350480Z 6a4d6a9f02dcadefeb0cb096a371ac6af852234c
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8357621Z ##[group]Removing auth
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8358106Z Removing SSH command configuration
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8371264Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8402402Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8547444Z Removing HTTP extra header
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8549985Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8573505Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8751078Z Removing includeIf entries pointing to credentials config files
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8761620Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8772067Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8773132Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8774006Z includeif.gitdir:/github/workspace/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8774572Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8776226Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8796236Z /home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8804669Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-452a73a3\-494b\-4aad\-85db\-12d3a14df546\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8833331Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8856035Z /home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8862621Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-452a73a3\-494b\-4aad\-85db\-12d3a14df546\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8896106Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8915327Z /github/runner_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8928464Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-452a73a3\-494b\-4aad\-85db\-12d3a14df546\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8946879Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8963991Z /github/runner_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8969585Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-452a73a3\-494b\-4aad\-85db\-12d3a14df546\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.8993687Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.9133312Z Removing credentials config '/home/runner/work/_temp/git-credentials-452a73a3-494b-4aad-85db-12d3a14df546.config'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:11:58.9139489Z ##[endgroup]
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	﻿2026-12-23T04:11:58.9356069Z ##[group]Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9356456Z with:
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9356703Z   python-version: 3.13
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9356986Z   check-latest: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9358952Z   token: ***
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9359259Z   mirror: https://raw.githubusercontent.com/actions/python-versions/main
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9359606Z   update-environment: true
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9359882Z   allow-prereleases: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9360387Z   freethreaded: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:58.9360679Z ##[endgroup]
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:59.0327311Z ##[group]Installed versions
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:59.2132566Z Successfully set up CPython (3.13.18)
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T04:11:59.2133451Z ##[endgroup]
+publish	Run pip install git-filter-repo==2.47.0	﻿2026-12-23T04:11:59.2293489Z ##[group]Run pip install git-filter-repo==2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.2294234Z [36;1mpip install git-filter-repo==2.47.0[0m
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7588411Z shell: /usr/bin/bash -e {0}
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7588767Z env:
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7589126Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7589624Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7590024Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7590623Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7591023Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7591375Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:11:59.7591708Z ##[endgroup]
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:04.7049692Z Collecting git-filter-repo==2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:04.7625237Z   Downloading git_filter_repo-2.47.0-py3-none-any.whl.metadata (31 kB)
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:04.7835115Z Downloading git_filter_repo-2.47.0-py3-none-any.whl (76 kB)
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:05.1072000Z Installing collected packages: git-filter-repo
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:05.1842233Z Successfully installed git-filter-repo-2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:05.1844205Z 
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:05.1844596Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T04:12:05.1845633Z [notice] To update, run: pip install --upgrade pip
+publish	Split and push	﻿2026-12-23T04:12:05.2445016Z ##[group]Run release=()
+publish	Split and push	2026-12-23T04:12:05.2445365Z [36;1mrelease=()[0m
+publish	Split and push	2026-12-23T04:12:05.2445788Z [36;1mif [ "$GITHUB_REF_TYPE" = tag ]; then release=(--release "$GITHUB_REF_NAME"); fi[0m
+publish	Split and push	2026-12-23T04:12:05.2446293Z [36;1mpython3 -I scripts/publish-splits "${release[@]}" --out "$RUNNER_TEMP/splits" \[0m
+publish	Split and push	2026-12-23T04:12:05.2446798Z [36;1m  --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"[0m
+publish	Split and push	2026-12-23T04:12:05.2476732Z shell: /usr/bin/bash -e {0}
+publish	Split and push	2026-12-23T04:12:05.2477201Z env:
+publish	Split and push	2026-12-23T04:12:05.2477529Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T04:12:05.2478062Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	Split and push	2026-12-23T04:12:05.2478594Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T04:12:05.2479039Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T04:12:05.2479486Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T04:12:05.2479931Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	Split and push	2026-12-23T04:12:05.2483133Z   GITHUB_TOKEN: ***
+publish	Split and push	2026-12-23T04:12:05.2483401Z ##[endgroup]
+publish	Split and push	2026-12-23T04:12:10.1102210Z refs/heads/split/filters a042fe62dd74692ab4ba3697403c03f5f69b356d
+publish	Split and push	2026-12-23T04:12:10.1103465Z refs/heads/split/pandoc/datadir 6b917466f235764621680034f633753f71334f5a
+publish	Split and push	2026-12-23T04:12:10.1104422Z refs/heads/split/formats/typst/pandoc/quarto ee4d9d17dcd5832b09de411e7c653bc4249f24b7
+publish	Split and push	2026-12-23T04:12:10.1105149Z refs/heads/split/formats/pdf/pandoc 8d05238737a204ec6b206a6e3c4f4e2cc8b4a47d
+publish	Split and push	2026-12-23T04:12:10.1105888Z refs/heads/split/formats/beamer/pandoc e0589eb1d466fe7b4685c090dd0b1576cfb63243
+publish	Split and push	2026-12-23T04:12:10.1106623Z refs/heads/split/tests/unit-lua d40e7f949154fa145ce8ad8026ad3f86b0aaa859
+publish	Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	﻿2026-12-23T04:12:10.1267335Z Post job cleanup.
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-23T04:12:10.2394294Z Post job cleanup.
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3287174Z [command]/usr/bin/git version
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3351421Z git version 2.56.1
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3416190Z Temporarily overriding HOME='/home/runner/work/_temp/49f94c27-de07-4083-acc7-e10a4d865244' before making global git config changes
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3433953Z Adding repository directory to the temporary git global config as a safe directory
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3451555Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3461422Z Removing SSH command configuration
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3462267Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3518011Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3854560Z Removing HTTP extra header
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3861559Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.3901276Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.4286269Z Removing includeIf entries pointing to credentials config files
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.4305098Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T04:12:10.4313702Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Complete job	﻿2026-12-23T04:12:10.4609628Z Cleaning up orphan processes
+publish	Set up job	﻿2026-12-23T05:07:06.9118549Z Current runner version: '2.338.2'
+publish	Set up job	2026-12-23T05:07:06.9162659Z ##[group]Runner Image Provisioner
+publish	Set up job	2026-12-23T05:07:06.9163550Z Hosted Compute Agent
+publish	Set up job	2026-12-23T05:07:06.9164163Z Version: 20261111.635
+publish	Set up job	2026-12-23T05:07:06.9164810Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+publish	Set up job	2026-12-23T05:07:06.9165545Z Build Date: 2026-11-11T01:49:01Z
+publish	Set up job	2026-12-23T05:07:06.9166196Z Worker ID: {83cd3377-5b41-4b45-8d10-d3d972461386}
+publish	Set up job	2026-12-23T05:07:06.9166932Z Region: us-east-1
+publish	Set up job	2026-12-23T05:07:06.9167432Z Cloud: AWS
+publish	Set up job	2026-12-23T05:07:06.9167906Z ##[endgroup]
+publish	Set up job	2026-12-23T05:07:06.9169531Z ##[group]Operating System
+publish	Set up job	2026-12-23T05:07:06.9185582Z Ubuntu
+publish	Set up job	2026-12-23T05:07:06.9186383Z 24.04.5
+publish	Set up job	2026-12-23T05:07:06.9186868Z LTS
+publish	Set up job	2026-12-23T05:07:06.9187370Z ##[endgroup]
+publish	Set up job	2026-12-23T05:07:06.9187936Z ##[group]Runner Image
+publish	Set up job	2026-12-23T05:07:06.9188517Z Image: ubuntu-24.04
+publish	Set up job	2026-12-23T05:07:06.9189537Z Version: 20261129.29.1
+publish	Set up job	2026-12-23T05:07:06.9211179Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+publish	Set up job	2026-12-23T05:07:06.9213048Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+publish	Set up job	2026-12-23T05:07:06.9214092Z ##[endgroup]
+publish	Set up job	2026-12-23T05:07:06.9215149Z ##[group]GITHUB_TOKEN Permissions
+publish	Set up job	2026-12-23T05:07:06.9217313Z Contents: write
+publish	Set up job	2026-12-23T05:07:06.9217871Z Metadata: read
+publish	Set up job	2026-12-23T05:07:06.9218421Z ##[endgroup]
+publish	Set up job	2026-12-23T05:07:06.9220848Z Secret source: Actions
+publish	Set up job	2026-12-23T05:07:06.9221860Z Cache mode: write
+publish	Set up job	2026-12-23T05:07:06.9222670Z Prepare workflow directory
+publish	Set up job	2026-12-23T05:07:06.9835059Z Prepare all required actions
+publish	Set up job	2026-12-23T05:07:06.9905649Z Getting action download info
+publish	Set up job	2026-12-23T05:07:07.2795491Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+publish	Set up job	2026-12-23T05:07:08.1622827Z Download action repository 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0' (SHA:6d4fd22b20465ccc0f7354476588e8df7c9ca0e0)
+publish	Set up job	2026-12-23T05:07:08.3394143Z Complete job name: publish
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-23T05:07:08.4141073Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4142668Z with:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4143369Z   fetch-depth: 0
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4144168Z   persist-credentials: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4145202Z   repository: gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4153244Z   token: ***
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4154322Z   ssh-strict: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4155440Z   ssh-user: git
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4156465Z   clean: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4157532Z   sparse-checkout-cone-mode: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4158820Z   fetch-tags: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4159888Z   show-progress: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4161089Z   lfs: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4161973Z   submodules: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4162968Z   set-safe-directory: true
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4164013Z   allow-unsafe-pr-checkout: false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:08.4165684Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.1163415Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.1165391Z ##[group]Getting Git version info
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.1166134Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.1166923Z [command]/usr/bin/git version
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2471528Z git version 2.56.1
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2535290Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2547700Z Temporarily overriding HOME='/home/runner/work/_temp/2bfffe55-6df2-4252-a21d-c5b7be938daf' before making global git config changes
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2549088Z Adding repository directory to the temporary git global config as a safe directory
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2550574Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2572691Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2573753Z ##[group]Determining repository object format
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2574378Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2574792Z ##[group]Initializing the repository
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.2577142Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3015222Z hint: Using 'master' as the name for the initial branch. This default branch name
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3016090Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3016746Z hint: to use in all of your new repositories, which will suppress this warning,
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3017191Z hint: call:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3017456Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3017892Z hint: 	git config --global init.defaultBranch <name>
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3018219Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3018541Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3018997Z hint: 'development'. The just-created branch can be renamed via this command:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3019376Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3019663Z hint: 	git branch -m <name>
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3020246Z hint:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3025954Z hint: Disable this message with "git config set advice.defaultBranchName false"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3027083Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3029802Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3082719Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3083558Z ##[group]Disabling automatic garbage collection
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3085001Z [command]/usr/bin/git config --local gc.auto 0
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3109957Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3111234Z ##[group]Setting up auth
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3111845Z Removing SSH command configuration
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3113764Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.3139349Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5459996Z Removing HTTP extra header
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5469107Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5503180Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5685906Z Removing includeIf entries pointing to credentials config files
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5686478Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5739769Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5882402Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5908847Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5930968Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5953321Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.5977538Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.6050370Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.6061354Z ##[group]Fetching the repository
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:10.6062719Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3413277Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3414155Z  * [new branch]        main                 -> origin/main
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3414603Z  * [new branch]        split/filters        -> origin/split/filters
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3415238Z  * [new branch]        split/formats/beamer/pandoc -> origin/split/formats/beamer/pandoc
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3415701Z  * [new branch]        split/formats/pdf/pandoc -> origin/split/formats/pdf/pandoc
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3416181Z  * [new branch]        split/formats/typst/pandoc/quarto -> origin/split/formats/typst/pandoc/quarto
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3416674Z  * [new branch]        split/pandoc/datadir -> origin/split/pandoc/datadir
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3417040Z  * [new branch]        split/tests/unit-lua -> origin/split/tests/unit-lua
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3417457Z  * [new tag]           q1/base              -> q1/base
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3417794Z  * [new tag]           v0.0.0-rehearsal     -> v0.0.0-rehearsal
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3418733Z [command]/usr/bin/git tag --list v0.0.0-rehearsal
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3460544Z v0.0.0-rehearsal
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3462690Z [command]/usr/bin/git rev-parse refs/tags/v0.0.0-rehearsal^{commit}
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3480976Z 6a4d6a9f02dcadefeb0cb096a371ac6af852234c
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3482848Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3483487Z ##[group]Determining the checkout info
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3484144Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3487161Z [command]/usr/bin/git sparse-checkout disable
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3537471Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3559160Z ##[group]Checking out the ref
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3562209Z [command]/usr/bin/git checkout --progress --force refs/tags/v0.0.0-rehearsal
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3747175Z Note: switching to 'refs/tags/v0.0.0-rehearsal'.
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3747498Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3747937Z You are in 'detached HEAD' state. You can look around, make experimental
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3748423Z changes and commit them, and you can discard any commits you make in this
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3749033Z state without impacting any branches by switching back to a branch.
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3749373Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3749576Z If you want to create a new branch to retain commits you create, you may
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3749986Z do so (now or later) by using -c with the switch command. Example:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3750484Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3750679Z   git switch -c <new-branch-name>
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3750834Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3751010Z Or undo this operation with:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3751163Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3751353Z   git switch -
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3758711Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3759230Z Turn off this advice by setting config variable advice.detachedHead to false
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3759732Z 
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3760359Z HEAD is now at 6a4d6a9f Ask git which checked-out files are text in the autocrlf test
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3761993Z ##[endgroup]
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3789492Z [command]/usr/bin/git log -1 --format=%H
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3808652Z 6a4d6a9f02dcadefeb0cb096a371ac6af852234c
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3814896Z ##[group]Removing auth
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3815411Z Removing SSH command configuration
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3817838Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3839058Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3976161Z Removing HTTP extra header
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3978544Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.3999535Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4154282Z Removing includeIf entries pointing to credentials config files
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4155187Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4190213Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4191483Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4192359Z includeif.gitdir:/github/workspace/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4192872Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4195181Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4212390Z /home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4220434Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-0b57f5ea\-c14c\-44c6\-832b\-ba6e7326e3e1\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4243950Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4266669Z /home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4274924Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-0b57f5ea\-c14c\-44c6\-832b\-ba6e7326e3e1\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4306025Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4325776Z /github/runner_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4329989Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-0b57f5ea\-c14c\-44c6\-832b\-ba6e7326e3e1\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4352071Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4367651Z /github/runner_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4373252Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-0b57f5ea\-c14c\-44c6\-832b\-ba6e7326e3e1\.config
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4395776Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4526547Z Removing credentials config '/home/runner/work/_temp/git-credentials-0b57f5ea-c14c-44c6-832b-ba6e7326e3e1.config'
+publish	Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:11.4532964Z ##[endgroup]
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	﻿2026-12-23T05:07:11.4728313Z ##[group]Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4728668Z with:
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4728987Z   python-version: 3.13
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4729243Z   check-latest: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4731533Z   token: ***
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4731856Z   mirror: https://raw.githubusercontent.com/actions/python-versions/main
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4732206Z   update-environment: true
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4732465Z   allow-prereleases: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4732710Z   freethreaded: false
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.4732981Z ##[endgroup]
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.5632126Z ##[group]Installed versions
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.5716792Z Successfully set up CPython (3.13.18)
+publish	Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	2026-12-23T05:07:11.5717569Z ##[endgroup]
+publish	Run pip install git-filter-repo==2.47.0	﻿2026-12-23T05:07:11.5850750Z ##[group]Run pip install git-filter-repo==2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.5851376Z [36;1mpip install git-filter-repo==2.47.0[0m
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9162690Z shell: /usr/bin/bash -e {0}
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9163072Z env:
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9163515Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9163908Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9164282Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9164616Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9164971Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9165307Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:11.9165588Z ##[endgroup]
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.5789691Z Collecting git-filter-repo==2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.6164813Z   Downloading git_filter_repo-2.47.0-py3-none-any.whl.metadata (31 kB)
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.6256881Z Downloading git_filter_repo-2.47.0-py3-none-any.whl (76 kB)
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.8505420Z Installing collected packages: git-filter-repo
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.8810609Z Successfully installed git-filter-repo-2.47.0
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.8816927Z 
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.8817444Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+publish	Run pip install git-filter-repo==2.47.0	2026-12-23T05:07:14.8818187Z [notice] To update, run: pip install --upgrade pip
+publish	A release tag must be on main	﻿2026-12-23T05:07:14.9318210Z ##[group]Run git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+publish	A release tag must be on main	2026-12-23T05:07:14.9318676Z [36;1mgit merge-base --is-ancestor "$GITHUB_SHA" origin/main[0m
+publish	A release tag must be on main	2026-12-23T05:07:14.9347018Z shell: /usr/bin/bash -e {0}
+publish	A release tag must be on main	2026-12-23T05:07:14.9347374Z env:
+publish	A release tag must be on main	2026-12-23T05:07:14.9347634Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	A release tag must be on main	2026-12-23T05:07:14.9348002Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	A release tag must be on main	2026-12-23T05:07:14.9348415Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	A release tag must be on main	2026-12-23T05:07:14.9348737Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	A release tag must be on main	2026-12-23T05:07:14.9349167Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	A release tag must be on main	2026-12-23T05:07:14.9349491Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	A release tag must be on main	2026-12-23T05:07:14.9349800Z ##[endgroup]
+publish	Split and push	﻿2026-12-23T05:07:14.9436966Z ##[group]Run release=()
+publish	Split and push	2026-12-23T05:07:14.9437252Z [36;1mrelease=()[0m
+publish	Split and push	2026-12-23T05:07:14.9437584Z [36;1mif [ "$GITHUB_REF_TYPE" = tag ]; then release=(--release "$GITHUB_REF_NAME"); fi[0m
+publish	Split and push	2026-12-23T05:07:14.9438031Z [36;1mpython3 -I scripts/publish-splits "${release[@]}" --out "$RUNNER_TEMP/splits" \[0m
+publish	Split and push	2026-12-23T05:07:14.9438542Z [36;1m  --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"[0m
+publish	Split and push	2026-12-23T05:07:14.9459807Z shell: /usr/bin/bash -e {0}
+publish	Split and push	2026-12-23T05:07:14.9460259Z env:
+publish	Split and push	2026-12-23T05:07:14.9460542Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T05:07:14.9460952Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	Split and push	2026-12-23T05:07:14.9461306Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T05:07:14.9461650Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T05:07:14.9461984Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	Split and push	2026-12-23T05:07:14.9462322Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	Split and push	2026-12-23T05:07:14.9464669Z   GITHUB_TOKEN: ***
+publish	Split and push	2026-12-23T05:07:14.9464880Z ##[endgroup]
+publish	Split and push	2026-12-23T05:07:20.4818538Z refs/tags/split/v0.0.0-rehearsal/filters a042fe62dd74692ab4ba3697403c03f5f69b356d
+publish	Split and push	2026-12-23T05:07:20.4819931Z refs/tags/split/v0.0.0-rehearsal/pandoc/datadir 6b917466f235764621680034f633753f71334f5a
+publish	Split and push	2026-12-23T05:07:20.4821316Z refs/tags/split/v0.0.0-rehearsal/formats/typst/pandoc/quarto ee4d9d17dcd5832b09de411e7c653bc4249f24b7
+publish	Split and push	2026-12-23T05:07:20.4822711Z refs/tags/split/v0.0.0-rehearsal/formats/pdf/pandoc 8d05238737a204ec6b206a6e3c4f4e2cc8b4a47d
+publish	Split and push	2026-12-23T05:07:20.4823671Z refs/tags/split/v0.0.0-rehearsal/formats/beamer/pandoc e0589eb1d466fe7b4685c090dd0b1576cfb63243
+publish	Split and push	2026-12-23T05:07:20.4824414Z refs/tags/split/v0.0.0-rehearsal/tests/unit-lua d40e7f949154fa145ce8ad8026ad3f86b0aaa859
+publish	GitHub Release	﻿2026-12-23T05:07:20.4922637Z ##[group]Run python3 -I scripts/make-manifest --release "$GITHUB_REF_NAME" \
+publish	GitHub Release	2026-12-23T05:07:20.4923254Z [36;1mpython3 -I scripts/make-manifest --release "$GITHUB_REF_NAME" \[0m
+publish	GitHub Release	2026-12-23T05:07:20.4923659Z [36;1m  --splits "$RUNNER_TEMP/splits" > "$RUNNER_TEMP/manifest.json"[0m
+publish	GitHub Release	2026-12-23T05:07:20.4924043Z [36;1mgh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||[0m
+publish	GitHub Release	2026-12-23T05:07:20.4924454Z [36;1m  gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \[0m
+publish	GitHub Release	2026-12-23T05:07:20.4924930Z [36;1m    --notes "Commit $GITHUB_SHA. The record of this release is manifest.json."[0m
+publish	GitHub Release	2026-12-23T05:07:20.4925312Z [36;1mgh release upload "$GITHUB_REF_NAME" --clobber \[0m
+publish	GitHub Release	2026-12-23T05:07:20.4925654Z [36;1m  "$RUNNER_TEMP/manifest.json" scripts/ci/commit-map[0m
+publish	GitHub Release	2026-12-23T05:07:20.4954456Z shell: /usr/bin/bash -e {0}
+publish	GitHub Release	2026-12-23T05:07:20.4954740Z env:
+publish	GitHub Release	2026-12-23T05:07:20.4955017Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	GitHub Release	2026-12-23T05:07:20.4955406Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	GitHub Release	2026-12-23T05:07:20.4955893Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	GitHub Release	2026-12-23T05:07:20.4956261Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	GitHub Release	2026-12-23T05:07:20.4956578Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	GitHub Release	2026-12-23T05:07:20.4956931Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	GitHub Release	2026-12-23T05:07:20.4959094Z   GH_TOKEN: ***
+publish	GitHub Release	2026-12-23T05:07:20.4959315Z ##[endgroup]
+publish	GitHub Release	2026-12-23T05:07:22.3728087Z https://github.com/gordonwoodhull/quarto-pandoc-resources/releases/tag/v0.0.0-rehearsal
+publish	Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0	﻿2026-12-23T05:07:23.6593041Z Post job cleanup.
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	﻿2026-12-23T05:07:23.7667564Z Post job cleanup.
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8490818Z [command]/usr/bin/git version
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8540916Z git version 2.56.1
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8642415Z Temporarily overriding HOME='/home/runner/work/_temp/a0078ab2-0ced-46ce-b625-867af2cfa5a7' before making global git config changes
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8661742Z Adding repository directory to the temporary git global config as a safe directory
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8662805Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8664138Z Removing SSH command configuration
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8664679Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8666113Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8907509Z Removing HTTP extra header
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8918389Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.8992074Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.9239888Z Removing includeIf entries pointing to credentials config files
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.9260881Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	2026-12-23T05:07:23.9340707Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	Complete job	﻿2026-12-23T05:07:23.9616766Z Cleaning up orphan processes

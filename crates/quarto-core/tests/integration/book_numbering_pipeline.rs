@@ -180,7 +180,7 @@ fn typst_book_resets_figure_numbering_at_each_chapter() {
 /// book-projects P2 item 74 — negative control. `book-numbering.lua`'s
 /// `typst_book_counter_reset_rule` is gated on **both** `_quarto.format.
 /// isTypstOutput()` *and* `param("single-file-book", false)`
-/// (`resources/pandoc-filters/filters/quarto-pre/book-numbering.lua`); the
+/// (`resources/pandoc-resources/filters/quarto-pre/book-numbering.lua`); the
 /// book-merge path (item 49, above) always sets both `top-level-division:
 /// chapter` and `single-file-book: true` together, so item 49 alone cannot
 /// tell you which lever actually causes the reset.

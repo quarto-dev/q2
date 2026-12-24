@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use quarto_core::crossref::RefTypeRegistry;
 use quarto_core::format::Format;
 use quarto_core::language::{LanguageTerms, resolve_language};
-use quarto_core::pandoc_filters::FILTERS_DIR;
+use quarto_core::pandoc_filters::FILTER_HOST_DIR;
 use quarto_core::pandoc_filters::QUARTO_CLI_PIN;
 use quarto_core::pandoc_filters::bundle::extract_share_tree;
 use quarto_core::pandoc_filters::diagnostics::classify_pandoc_stderr;
@@ -388,32 +388,27 @@ fn test_capture_harness_observes_post_filter_ast() {
     );
 }
 
-/// T1.6: `pandoc_filters::FILTERS_DIR` (P4's `include_dir!`) has the probe
-/// file compiled in, and the README's `## Ours vs. pinned` list names it --
-/// same shape as `pandoc_filters::test_real_tree_is_clean` (T1.5), applied
-/// to the new probe file.
-///
-/// Revert hunk: deleting the probe's `## Ours vs. pinned` README entry
-/// (while leaving the file itself in place) makes the README assertion RED.
+/// T1.6: the probe is compiled into the share tree from q2's filter-host
+/// directory, and the `[filter-host]` table of the pins file names it.
 #[test]
 fn test_probe_file_is_embedded_and_documented() {
     assert!(
-        FILTERS_DIR.get_file("quarto2-shim-probe.lua").is_some(),
-        "quarto2-shim-probe.lua not found in FILTERS_DIR"
+        FILTER_HOST_DIR.get_file("quarto2-shim-probe.lua").is_some(),
+        "quarto2-shim-probe.lua not found in FILTER_HOST_DIR"
     );
 
-    let readme_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let pins_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap()
-        .join("resources/pandoc-filters/README.md");
-    let readme = std::fs::read_to_string(&readme_path)
-        .unwrap_or_else(|_| panic!("could not read README at {readme_path:?}"));
+        .join("dev-docs/pandoc-resources-pins.toml");
+    let pins = std::fs::read_to_string(&pins_path)
+        .unwrap_or_else(|_| panic!("could not read {pins_path:?}"));
 
     assert!(
-        readme.contains("- `resources/pandoc-filters/filters/quarto2-shim-probe.lua`"),
-        "README's ## Ours vs. pinned list does not name quarto2-shim-probe.lua"
+        pins.contains("\"filters/quarto2-shim-probe.lua\""),
+        "the [filter-host] table does not name quarto2-shim-probe.lua"
     );
 }
 

@@ -37,7 +37,7 @@ pub trait FilterParamsContributor {
 /// The 5 docx callout-icon params (P7 Task 4). `docxCalloutImage` in the
 /// vendored `callouts.lua` reads `param("icon-" .. type, nil)` for each
 /// callout type and returns `nil` (icon-less, but a successful render) when
-/// unset — see `resources/pandoc-filters/filters/modules/callouts.lua`.
+/// unset — see `resources/pandoc-resources/filters/modules/callouts.lua`.
 /// `share_dir` is the directory that has a `formats/docx/<name>.png` child:
 /// either the per-render extracted share tree
 /// (`PandocWriteStage`'s real wiring) or the checked-in `resources/`
@@ -262,7 +262,7 @@ fn insert_active_filters(blob: &mut Map<String, Value>, format: &Format) {
 }
 
 /// `quarto-filters: { entryPoints: [] }` — structurally required
-/// (`main.lua:735` `inject_user_filters_at_entry_points`,
+/// (`main.lua:810` `inject_user_filters_at_entry_points`,
 /// `ast/emulatedfilter.lua:45` indexes `.entryPoints` with no default) even
 /// though Q2 runs user filters itself and never populates entry points; see
 /// Findings for Gordon, item 2.
@@ -335,7 +335,7 @@ fn insert_language_filter_params(blob: &mut Map<String, Value>, language: &Langu
 /// completeness (Q1's own `quartoFilterParams` always includes them) but
 /// inert under external crossref mode, since the only Lua that reads them
 /// beyond the safe `param(key, default)` calls already scattered through
-/// the tree (`quarto_crossref_filters`, gated at `main.lua:718`) never runs.
+/// the tree (`quarto_crossref_filters`, gated at `main.lua:775`) never runs.
 /// See the design doc's number-sections decision (2026-09-18) and the
 /// plan's Missing-test pass item 4.
 fn insert_numbering_params(blob: &mut Map<String, Value>) {
@@ -349,7 +349,7 @@ fn insert_numbering_params(blob: &mut Map<String, Value>) {
 /// P5's wire-format shim already assigns every Route-R node's `.order` from
 /// Q2's own `CrossrefIndexTransform` before this render starts. Without this
 /// key, Q1's own `quarto_crossref_filters` auto-indexer group
-/// (`main.lua:718`'s `assignCrossrefNumbers` predicate, gated by P3's
+/// (`main.lua:775`'s `assignCrossrefNumbers` predicate, gated by P3's
 /// upstream patch) stays active and unconditionally *overwrites* that
 /// pre-assigned order — `crossref_theorems()`/`crossref_figures()`/
 /// `crossref_callouts()` all call `add_crossref`, which always calls
@@ -366,7 +366,7 @@ fn insert_numbering_params(blob: &mut Map<String, Value>) {
 /// unreachable and untested (P3's companion already logged that trade-off
 /// for the value pair this key introduces).
 ///
-/// **Docx/Pptx/Odt/Gfm only — not every `Pandoc(_)` profile.** `main.lua:737-752`'s
+/// **Docx/Pptx/Odt/Gfm only — not every `Pandoc(_)` profile.** `main.lua:757-771`'s
 /// own fail-fast guard rejects `crossref-numbering: external` combined with
 /// a LaTeX/Typst target ("only docx, odt, and pptx are supported"), and for
 /// good reason: external mode skips the *entire* `quarto_crossref_filters`
@@ -810,7 +810,7 @@ mod tests {
     }
 
     /// P6 T1.1: `crossref-numbering: "external"` is present for a docx
-    /// profile, suppressing Q1's own crossref auto-indexer (`main.lua:718`'s
+    /// profile, suppressing Q1's own crossref auto-indexer (`main.lua:775`'s
     /// `assignCrossrefNumbers` predicate, P3) so it never clobbers the
     /// wire-format shim's pre-assigned `.order` (bd-fzqykm0n).
     ///
@@ -861,7 +861,7 @@ mod tests {
     /// auto-indexer group) is backwards for typst, which *needs* that group
     /// to run: `crossref/refs.lua`'s `#ref(<label>, supplement: ...)`
     /// emission (Q1's actual typst crossref mechanism, confirmed against
-    /// `filters/main.lua:737-752`'s own fail-fast guard, which rejects
+    /// `filters/main.lua:757-771`'s own fail-fast guard, which rejects
     /// `crossref-numbering: external` combined with a Typst/LaTeX target
     /// outright — "only docx, odt, and pptx are supported"). Before this
     /// fix, `insert_crossref_numbering_mode` set the key for *any*
@@ -1395,7 +1395,7 @@ mod tests {
     /// The other markdown flavors hit the placeholder float renderer (no
     /// pre-assigned `.order` to protect), so the key stays unset — same
     /// polarity guard as `test_tier_a_placeholder_renderers_omit_crossref_numbering`.
-    /// (The vendored `main.lua:737-752` fail-fast guard only rejects
+    /// (The vendored `main.lua:757-771` fail-fast guard only rejects
     /// LaTeX/Typst targets, so omitting the key here is a semantics choice,
     /// not a guard accommodation.)
     ///

@@ -3,7 +3,7 @@ use std::path::Path;
 /// T1.1: All import() lines in embedded filters/main.lua resolve
 #[test]
 fn test_embedded_filters_closure_is_complete() {
-    use quarto_core::pandoc_filters::FILTERS_DIR;
+    use quarto_core::pandoc_filters::{FILTER_HOST_DIR, FILTERS_DIR};
 
     let main_lua = FILTERS_DIR
         .get_file("main.lua")
@@ -23,8 +23,10 @@ fn test_embedded_filters_closure_is_complete() {
         {
             imports.push(path_str.to_string());
 
-            // Check if this path exists in the embedded directory
-            if FILTERS_DIR.get_file(path_str).is_none() {
+            // The host directory's files join the filters in the share tree
+            if FILTERS_DIR.get_file(path_str).is_none()
+                && FILTER_HOST_DIR.get_file(path_str).is_none()
+            {
                 unresolved.push(path_str.to_string());
             }
         }
@@ -81,48 +83,43 @@ fn test_embedded_datadir_requires_resolve() {
         );
     }
 
-    // T1.2 revert hunk: delete resources/pandoc-filters/pandoc/datadir/_format.lua
+    // T1.2 revert hunk: delete resources/pandoc-resources/pandoc/datadir/_format.lua
     // That would make the _format.lua assertion RED
     assert!(DATADIR_DIR.get_file("_format.lua").is_some());
 }
 
-/// T1.3: README records the pins correctly in ## Source section
+/// T1.3: the pins q2 compiles in agree with the pins the resources repo and
+/// q2's pins file record.
 #[test]
-fn test_readme_records_the_pins() {
+fn test_pins_agree_with_the_recorded_pins() {
     use quarto_core::pandoc_filters::{PANDOC_PIN, QUARTO_CLI_PIN};
 
-    let readme_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
-        .unwrap()
-        .join("resources/pandoc-filters/README.md");
-
-    let content = std::fs::read_to_string(&readme_path)
-        .unwrap_or_else(|_| panic!("Could not read README at {:?}", readme_path));
-
-    // Parse the ## Source section to extract the recorded pins
-    let mut readme_tag = None;
-    let mut readme_pandoc = None;
-
-    for line in content.lines() {
-        if line.contains("quarto-cli commit:") && line.contains(&format!("`{QUARTO_CLI_PIN}`")) {
-            readme_tag = Some(QUARTO_CLI_PIN);
-        }
-        if line.contains("pandoc version:") && line.contains(&format!("`{PANDOC_PIN}`")) {
-            readme_pandoc = Some(PANDOC_PIN);
-        }
-    }
-
-    let readme_tag = readme_tag
-        .unwrap_or_else(|| panic!("README does not record quarto-cli commit {QUARTO_CLI_PIN}"));
-    let readme_pandoc = readme_pandoc
-        .unwrap_or_else(|| panic!("README does not record pandoc version {PANDOC_PIN}"));
-
-    // T1.3 revert hunk: change QUARTO_CLI_PIN to something else or remove tag line from README
-    // That would make this assertion RED
-    assert_eq!(readme_tag, QUARTO_CLI_PIN);
-    assert_eq!(readme_pandoc, PANDOC_PIN);
+        .unwrap();
+    let read = |rel: &str| -> toml::Table {
+        std::fs::read_to_string(repo.join(rel))
+            .unwrap_or_else(|e| panic!("could not read {rel}: {e}"))
+            .parse()
+            .unwrap_or_else(|e| panic!("could not parse {rel}: {e}"))
+    };
+    let pins = read("resources/pandoc-resources/PINS.toml");
+    assert_eq!(
+        pins["quarto-cli"]["commit"].as_str(),
+        Some(QUARTO_CLI_PIN),
+        "QUARTO_CLI_PIN must equal PINS.toml's quarto-cli.commit"
+    );
+    let targets = pins["pandoc"]["targets"]
+        .as_array()
+        .expect("pandoc.targets");
+    assert!(
+        targets.iter().any(|v| v.as_str() == Some(PANDOC_PIN)),
+        "PANDOC_PIN {PANDOC_PIN} is not in PINS.toml's pandoc.targets"
+    );
+    let q2 = read("dev-docs/pandoc-resources-pins.toml");
+    assert_eq!(q2["pandoc"]["version"].as_str(), Some(PANDOC_PIN));
 }
 
 /// Returns the line index (0-based) of the first line in `content` whose
@@ -228,11 +225,11 @@ fn test_shim_import_order() {
 /// region in `main.lua` makes the marker-naming assertions RED.
 #[test]
 fn test_shim_group_shape_and_patch_markers() {
-    use quarto_core::pandoc_filters::FILTERS_DIR;
+    use quarto_core::pandoc_filters::{FILTER_HOST_DIR, FILTERS_DIR};
 
-    let shim_file = FILTERS_DIR
+    let shim_file = FILTER_HOST_DIR
         .get_file("quarto2-shim.lua")
-        .expect("quarto2-shim.lua not found in FILTERS_DIR");
+        .expect("quarto2-shim.lua not found in FILTER_HOST_DIR");
     let shim_src =
         std::str::from_utf8(shim_file.contents()).expect("quarto2-shim.lua is not valid UTF-8");
 

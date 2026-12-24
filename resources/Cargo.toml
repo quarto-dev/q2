@@ -9,5 +9,8 @@ description = "The files of resources/ that are compiled into Quarto binaries. I
 [dependencies]
 include_dir.workspace = true
 
+[build-dependencies]
+quarto-build-support.workspace = true
+
 [lints]
 workspace = true

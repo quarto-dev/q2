@@ -145,10 +145,10 @@ particular:
 - **Major bumps** (mermaid 11 → 12, MathJax 3 → 4, algoliasearch 4 → 5) are
   code changes. Say so in the strand.
 - **Coupled assets move together** (Bootstrap SCSS + JS; reveal.js dist + its
-  npm pins + SCSS template; the pandoc-filters' `@preview` imports +
+  npm pins + SCSS template; the pandoc-resources' `@preview` imports +
   `typst-packages`; the pandoc pin everywhere `pandoc-pin` checks; the seven
-  Pandoc-division `.latex` partials in `pandoc-filters/latex-template/` (and the
-  six in `pandoc-filters/beamer-template/`), which
+  Pandoc-division `.latex` partials in `pandoc-resources/formats/pdf/pandoc/` (and the
+  six in `pandoc-resources/formats/beamer/pandoc/`), which
   follow Pandoc's own template and so move with the pandoc pin, not only with
   quarto-cli). Name the coupling in the strand.
 - **Quarto 1 parity**: assets copied from quarto-cli generally should not

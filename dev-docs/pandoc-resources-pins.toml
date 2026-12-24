@@ -1,0 +1,18 @@
+# Which commit of quarto-pandoc-resources the subtree at
+# resources/pandoc-resources holds, and its hash, plus the q2-owned facts about
+# the share tree. `cargo xtask pull-pandoc-resources` writes [subtree]; the rest
+# is edited by hand. Checked by `cargo xtask lint` and the quarto-core tests.
+
+[subtree]
+commit = "d5b71776772eb8b79f027269cd024632015ca7b7"
+sha256 = "91ed2d3cc77fccaeb49355615efb8be510b52957f6808fad8c8e72a3c2e9491f"
+
+[pandoc]
+# Must equal PANDOC_PIN in crates/quarto-core/src/pandoc_filters/mod.rs.
+version = "3.13"
+
+# Every file of crates/quarto-core/filter-host, which q2 adds to the share tree
+# at the same path under filters/. The lint fails on an unlisted file.
+[filter-host]
+"filters/quarto2-shim.lua" = "Decodes q2's wire-format CustomNode scaffold into Quarto 1 nodes, so Quarto 1's render handlers run; main.lua imports it."
+"filters/quarto2-shim-probe.lua" = "Test-only observer filter that captures the post-filter AST; never part of the production chain."

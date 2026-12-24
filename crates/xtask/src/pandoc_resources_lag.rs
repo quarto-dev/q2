@@ -1,5 +1,5 @@
 //! `cargo xtask pandoc-resources-lag`: the staleness alarm for the Quarto 1
-//! resources q2 vendors (quarto-pandoc-resources plan 02b, decision 92).
+//! resources q2 vendors.
 //!
 //! `check` counts the commits on Quarto 1's `main` that touch the six vendored
 //! paths since the commit q2 records, and reports a warning when the count is
@@ -27,7 +27,7 @@ pub const Q1_PATHS: [&str; 6] = [
 ];
 
 /// The alarm warns when the lag is above this many commits. The age of the
-/// recorded commit is deliberately not a trigger (decision 39).
+/// recorded commit is deliberately not a trigger.
 pub const THRESHOLD: u64 = 10;
 
 /// Label of the one issue a warning opens.
@@ -39,9 +39,10 @@ const Q1_URL: &str = "https://github.com/quarto-dev/quarto-cli";
 pub enum Action {
     /// Measure the lag. Succeeds whether or not it warns.
     Check {
-        /// The Quarto 1 commit q2 records.
+        /// The Quarto 1 commit to count from. Defaults to the one the
+        /// `quarto-pandoc-resources` subtree records in its `PINS.toml`.
         #[arg(long)]
-        recorded: String,
+        recorded: Option<String>,
         /// Repository to clone (blobless, no checkout).
         #[arg(long, default_value = Q1_URL)]
         q1_url: String,
@@ -87,6 +88,10 @@ pub fn run(action: Action) -> Result<()> {
             q1_url,
             report,
         } => {
+            let recorded = match recorded {
+                Some(commit) => commit,
+                None => recorded_commit(&crate::pull_extension_subtree::subtree_root()?)?,
+            };
             let result = check(&q1_url, &recorded)?;
             println!("{}", summary(&result));
             if let Some(path) = report {
@@ -101,6 +106,23 @@ pub fn run(action: Action) -> Result<()> {
             file_issue(&mut RealGh, &serde_json::from_str(&text)?)
         }
     }
+}
+
+/// The Quarto 1 commit the subtree's `PINS.toml` records.
+pub fn recorded_commit(root: &Path) -> Result<String> {
+    let path = root
+        .join(crate::pull_pandoc_resources::PREFIX)
+        .join("PINS.toml");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let pins: toml::Table = text
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))?;
+    pins.get("quarto-cli")
+        .and_then(|q| q.get("commit"))
+        .and_then(|c| c.as_str())
+        .map(str::to_string)
+        .context("PINS.toml has no quarto-cli.commit")
 }
 
 /// Clone `q1_url` without blobs and measure how far `recorded` is behind it.
@@ -403,5 +425,18 @@ mod tests {
         let mut gh = FakeGh::default();
         file_issue(&mut gh, &report(10)).unwrap();
         assert!(gh.labels.is_empty() && gh.issues.is_empty());
+    }
+
+    #[test]
+    fn the_recorded_commit_comes_from_the_subtree_pins() {
+        let dir = TempDir::new().unwrap();
+        let pins = dir.path().join(crate::pull_pandoc_resources::PREFIX);
+        std::fs::create_dir_all(&pins).unwrap();
+        std::fs::write(
+            pins.join("PINS.toml"),
+            "schema = 1\n[quarto-cli]\ncommit = \"abc\"\n",
+        )
+        .unwrap();
+        assert_eq!(recorded_commit(dir.path()).unwrap(), "abc");
     }
 }

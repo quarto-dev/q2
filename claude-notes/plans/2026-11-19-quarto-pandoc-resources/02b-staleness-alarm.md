@@ -2,7 +2,7 @@
 title: '02b - Staleness alarm and the scheduled pull check'
 date: 2026-12-01
 description: 'Lands on q2''s main, before the first public push, the scheduled workflow whose alarm part warns when q2''s pinned Quarto 1 commit is too far behind Quarto 1''s main or the repo''s own import workflow has gone quiet (Gate 6), and specifies the pull-and-test part that follows once the repo is public.'
-status: draft
+status: done
 id: "2b"
 depends-on: ["0"]
 files:
@@ -88,17 +88,17 @@ green in the repo and red in q2.
 
 ## Test specification (first)
 
-- [ ] **The lag arithmetic.** A unit-level check (a script test with a fixture clone) that the alarm counts the
+- [x] **The lag arithmetic.** A unit-level check (a script test with a fixture clone) that the alarm counts the
   six-path Q1 commits between the recorded commit and Q1\'s `main` with the exact path list below, and exits
   with a warning above 10 commits, and stays silent at exactly 10 commits however old the frozen base\'s commit date is (a case with a base date older than 6 weeks and zero lag stays silent).
-- [ ] **A warning, not a failure.** With the threshold exceeded the run succeeds and opens or updates exactly
+- [x] **A warning, not a failure.** With the threshold exceeded the run succeeds and opens or updates exactly
   one labeled q2 issue (`issues: write`; the job creates the label first if it is missing, because `gh issue create --label` fails otherwise); a second run updates that issue instead of opening another.
-- [ ] **The `import-dry-run` check skips cleanly before the repo is public** and does not fail the run.
+- [x] **The `import-dry-run` check skips cleanly before the repo is public** and does not fail the run.
 
 ## Checklist
 
-- [ ] **The alarm\'s logic is an xtask subcommand (decision 92).** `cargo xtask pandoc-resources-lag` holds the lag arithmetic, the warning-not-failure rule and the dry-run skip; its unit tests use a fixture clone and run under `cargo nextest run -p xtask`; the workflow only calls it. Gates: `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo nextest run -p xtask`, `cargo xtask lint`, and the Windows cross-check. Landing the PR is permission row 0 of plan 09.
-- [ ] Land the staleness alarm on q2\'s `main` early, in its own PR, before the first public push (Gates item 6, decision 39): until the subtree lands it compares Q1\'s `main` with the frozen base commit recorded in the workflow (`4550edb47`, plan
+- [x] **The alarm\'s logic is an xtask subcommand (decision 92).** `cargo xtask pandoc-resources-lag` holds the lag arithmetic, the warning-not-failure rule and the dry-run skip; its unit tests use a fixture clone and run under `cargo nextest run -p xtask`; the workflow only calls it. Gates: `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo nextest run -p xtask`, `cargo xtask lint`, and the Windows cross-check. Landing the PR is permission row 0 of plan 09.
+- [x] Land the staleness alarm on q2\'s `main` early, in its own PR, before the first public push (Gates item 6, decision 39): until the subtree lands it compares Q1\'s `main` with the frozen base commit recorded in the workflow (`4550edb47`, plan
   00), not `QUARTO_CLI_PIN`, which is still `v1.11.6` on `main`; then it reads `PINS.toml` (plan 02a switches the source line when
   the subtree lands; this alarm is on `main` first). It skips the `import-dry-run` check until the repo is public; record one
   successful run (`gh run list --workflow=<name> --branch main`) in this plan. The lag is measured on a blobless clone, not with
@@ -113,9 +113,9 @@ green in the repo and red in q2.
   branch off `main` that cherry-picks the 02b commit; when it merges, the development branch drops its own copy (a rebase skips an
   identical patch; otherwise drop it by hand), and the "After the first push" items wait until the final q2 PR has merged
   (decision 136). Add the rest of the workflow (above) once the repo is public.
-- [ ] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
+- [x] Record the evidence for Gate 6 as plan 09 specifies: one successful run in
   `gh run list --workflow=pandoc-resources-pull-check.yml --branch main`, with the workflow file `.github/workflows/pandoc-resources-pull-check.yml` fixed here, the run id and the `main` SHA it ran on.
-- [ ] 02b lands on `main` before plan 02a starts (decision 104), so this plan owns the first edit of `pandoc_pin.rs`, `AGENTS.md` and the xtask registration; plan 02a rebases onto it. Register the new workflow in `pandoc_pin.rs` (`WORKFLOW_RELS`, `pandoc_pin.rs:28-31`) only if it carries a `PANDOC_VERSION: "..."` line, because the lint fails any listed workflow without one (the alarm-only part installs no pandoc, so register it with the "After the first push" part) and, if the
+- [x] 02b lands on `main` before plan 02a starts (decision 104), so this plan owns the first edit of `pandoc_pin.rs`, `AGENTS.md` and the xtask registration; plan 02a rebases onto it. Register the new workflow in `pandoc_pin.rs` (`WORKFLOW_RELS`, `pandoc_pin.rs:28-31`) only if it carries a `PANDOC_VERSION: "..."` line, because the lint fails any listed workflow without one (the alarm-only part installs no pandoc, so register it with the "After the first push" part) and, if the
   workflow runs the TeX goldens, in `tex_pin.rs` (the `WORKFLOW_REL` and `E2E_WORKFLOW_REL` constants), and state in AGENTS.md that the workflow is non-gating
   and outside the "keep `verify` and CI in sync" rule.
 
@@ -131,3 +131,34 @@ These items need the public repo, so they wait for plan 09\'s first push; they e
   (`gh api repos/<owner>/quarto-pandoc-resources/actions/workflows/import-dry-run.yml/runs?per_page=1`).
 - [ ] Measure the cold narrow build from job durations (the 10 to 25 minute figure is inferred) before citing a
   figure anywhere.
+
+## Implementation record
+
+Choices this plan left open:
+
+- The subcommand has two actions, `check` and `file`, one per workflow job, so that only the filing job holds `issues: write`. The filing job builds the xtask before the step that receives the token.
+- `check` clones blobless itself, and counts to `origin/HEAD` (Quarto 1\'s `main`). A recorded commit that the clone does not have fails the run.
+- The label is `pandoc-resources-lag`. A later warning rewrites the open issue\'s body. Nothing closes the issue automatically.
+- The recorded commit is `Q1_RECORDED_COMMIT` in the workflow file. Plan 02a switches it to `PINS.toml`.
+- The schedule is `0 10 * * *`.
+- The `import-dry-run` check only reports `skipped`; the check itself is under "After the first push".
+- The new workflow carries no `PANDOC_VERSION` and installs no TeX, so it is not registered in `pandoc_pin.rs` or `tex_pin.rs`.
+
+End-to-end evidence, from the real binary against quarto-cli\'s `main` at `37ceb0860` (output inspected):
+
+```text
+$ cargo xtask pandoc-resources-lag check --recorded 4550edb47a9e666dfdb4cfa4e19ce96706a04899 --report report.json
+ok: 0 commit(s) on quarto-cli main touch the vendored paths since 4550edb4... (threshold: more than 10).
+$ cargo xtask pandoc-resources-lag check --recorded 8680bd68d9083c8f2a575d68168d0e739a004061 --report report.json  # v1.11.6
+WARNING: 20 commit(s) on quarto-cli main touch the vendored paths since 8680bd68... (threshold: more than 10).
+```
+
+Both runs exit 0. `xtask pandoc-resources-lag file` on the second report, with a stub `gh` on `PATH`, ran `label create --force`, `issue list`, then `issue create`. `actionlint` accepts the workflow. The first run on GitHub is under "Recorded values".
+
+Gates: `fmt`, `clippy -p quarto-core -p xtask`, `nextest -p quarto-core -p xtask` (10200 passed, 36 skipped), `cargo xtask lint` and the Windows cross-check of `xtask` pass. The code commit applied to `origin/main` at `71504271a` passes `clippy -p xtask`, `fmt` and `nextest -p xtask` (370 passed).
+
+## Recorded values
+
+- Alarm PR: [quarto-dev/q2#1689](https://github.com/quarto-dev/q2/pull/1689), merged as `main` `3ebe61a4d7d74875d56d26cc72d6b2c1dfaf9fa8`.
+- Successful run: id `51228310209`, on that SHA. The full record is in [Gate 6](09-evidence/gate6.md).
+- The workflow file on the development branch is byte-identical to the one on `main`.

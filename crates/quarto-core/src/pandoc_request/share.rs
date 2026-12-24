@@ -1,12 +1,13 @@
 //! The share tree as data: the entries native `extract_share_tree` writes
 //! and the version that identifies them.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use include_dir::{Dir, DirEntry};
 use sha2::{Digest, Sha256};
 
-use crate::pandoc_filters::{DATADIR_DIR, FILTERS_DIR, FORMATS_DOCX_DIR};
+use crate::pandoc_filters::{DATADIR_DIR, FILTER_HOST_DIR, FILTERS_DIR, FORMATS_DOCX_DIR};
 
 /// One file of the share tree, `rel_path` relative to the tree root
 /// (`filters/...`, `pandoc/datadir/...`, `formats/docx/...`).
@@ -27,8 +28,11 @@ fn collect(dir: &'static Dir<'static>, prefix: &str, out: &mut Vec<ShareEntry>) 
     }
 }
 
-/// Every share-tree file, sorted by path and deduped (`include_dir` entry
-/// order is not a contract).
+/// Every share-tree file, sorted by path (`include_dir` entry order is not a
+/// contract). The sources are the resources repo's filters and datadir, q2's
+/// docx formats and q2's filter-host directory, which join at `filters/`. Their
+/// paths are disjoint, ignoring case; should two collide, the first source
+/// wins.
 pub fn share_tree_entries() -> &'static [ShareEntry] {
     static ENTRIES: OnceLock<Vec<ShareEntry>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
@@ -36,8 +40,12 @@ pub fn share_tree_entries() -> &'static [ShareEntry] {
         collect(FILTERS_DIR, "filters", &mut entries);
         collect(DATADIR_DIR, "pandoc/datadir", &mut entries);
         collect(FORMATS_DOCX_DIR, "formats/docx", &mut entries);
+        collect(FILTER_HOST_DIR, "filters", &mut entries);
+        let collected = entries.len();
+        let mut seen = HashSet::new();
+        entries.retain(|e| seen.insert(e.rel_path.to_lowercase()));
+        debug_assert_eq!(collected, entries.len(), "share-tree paths collide");
         entries.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        entries.dedup_by(|a, b| a.rel_path == b.rel_path);
         entries
     })
 }
