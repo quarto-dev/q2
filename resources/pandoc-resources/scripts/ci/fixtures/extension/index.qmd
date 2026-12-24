@@ -1,0 +1,15 @@
+---
+title: Extension probe
+filters:
+  - qpr/probe
+---
+
+Marks:
+
+{{< hello >}}
+
+::: {.callout-note}
+A note, @fig-a.
+:::
+
+![A figure](img.png){#fig-a}

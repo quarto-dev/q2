@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Write the host contract's param table and lock file.
+
+    scripts/gen-host-lock [--root DIR]
+
+Rescans the `param()` keys that the Lua of the six trees reads
+(scripts/scan-param-keys), writes them between the PARAMS markers of
+filters/modules/profile_contract.lua, and writes `{api_version,
+schema_sha256}` to filters/modules/profile_contract.lock. Run it after any
+change to the schema or to a `param()` read, and commit both files.
+scripts/check-host-contract fails until you do.
+"""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import contract  # noqa: E402
+
+LITERAL = re.compile(r"""^("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?|true|false|nil|\{\})$""")
+
+
+def load_scan():
+    loader = importlib.machinery.SourceFileLoader("scan_param_keys", str(HERE / "scan-param-keys"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def defaults(root, scan):
+    """key -> the literal default every read of it passes; absent when reads
+    pass none, an expression, or different ones."""
+    files = list(scan.lua_files(root))
+    constants = scan.collect_constants(files)
+    found = {}
+    for f in files:
+        text = "\n".join(scan.strip_comment(l) for l in f.read_text().splitlines())
+        for m in scan.CALL.finditer(text):
+            if text[max(0, m.start() - 9):m.start()].strip().endswith("function"):
+                continue
+            args = scan.split_arguments(text[m.end():])
+            keys, _ = scan.resolve(args[0], constants)
+            value = args[1] if len(args) > 1 and LITERAL.match(args[1]) else None
+            for key in keys:
+                found.setdefault(key, set()).add(value)
+    return {k: next(iter(v)) for k, v in found.items() if len(v) == 1 and None not in v}
+
+
+def table(root):
+    """The Lua text of the param table."""
+    scan = load_scan()
+    keys, unresolved = scan.scan(root)
+    if unresolved:
+        sys.exit("cannot resolve param(" + ", ".join(sorted(unresolved)) + "); teach scripts/scan-param-keys")
+    default = defaults(Path(root), scan)
+    rows = []
+    for key in sorted(keys):
+        fields = [f"key = {json.dumps(key)}"]
+        if key in default:
+            fields.append(f"default = {json.dumps(default[key])}")
+        if "*" in key:
+            fields.append("family = true")
+        rows.append("    { " + ", ".join(fields) + " },\n")
+    return "  params = {\n" + "".join(rows) + "  },\n"
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--root", type=Path, default=HERE.parent)
+    a = p.parse_args()
+    path = a.root / contract.SCHEMA
+    text = contract.normalized(path).decode()
+    head, begin, rest = text.partition(contract.BEGIN_PARAMS)
+    _, end, tail = rest.partition(contract.END_PARAMS)
+    if not begin or not end:
+        sys.exit(f"{contract.SCHEMA} lacks the PARAMS markers")
+    path.write_bytes((head + begin + table(a.root) + "  " + end + tail).encode())
+    lock = {"api_version": contract.load(a.root)["api_version"], "schema_sha256": contract.digest(path)}
+    (a.root / contract.LOCK).write_bytes((json.dumps(lock, indent=2) + "\n").encode())
+    print(f"wrote {contract.SCHEMA} and {contract.LOCK}")
+
+
+if __name__ == "__main__":
+    main()

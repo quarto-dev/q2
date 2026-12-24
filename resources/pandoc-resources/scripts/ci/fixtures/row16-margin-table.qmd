@@ -1,0 +1,20 @@
+---
+title: "Row 16: margin table"
+format: latex
+keep-tex: true
+---
+
+```{r}
+#| label: tbl-plain
+#| tbl-cap: "Plain"
+#| column: margin
+knitr::kable(data.frame(a = 1:2, b = c("x", "y")))
+```
+
+```{r}
+#| label: tbl-widths
+#| tbl-cap: "Column widths"
+#| column: margin
+#| tbl-colwidths: [60, 40]
+knitr::kable(data.frame(a = 1:2, b = c("x", "y")))
+```

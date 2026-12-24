@@ -1,0 +1,8 @@
+---
+title: "Row 20: list author"
+author:
+  - Ada Lovelace
+  - Grace Hopper
+---
+
+Body.

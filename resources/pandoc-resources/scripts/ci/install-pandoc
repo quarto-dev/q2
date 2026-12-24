@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# install-pandoc <dir>: unpack every pandoc that PINS.toml targets (Linux
+# amd64) under <dir>/<version> and print one VERSION=PATH line each.
+set -euo pipefail
+dir=$1
+python3 -c 'import tomllib; print(*tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"], sep="\n")' |
+while read -r v; do
+  mkdir -p "$dir/$v"
+  curl -fsSL -o "$dir/$v.deb" \
+    "https://github.com/jgm/pandoc/releases/download/$v/pandoc-$v-1-amd64.deb"
+  dpkg -x "$dir/$v.deb" "$dir/$v"
+  echo "$v=$dir/$v/usr/bin/pandoc"
+done

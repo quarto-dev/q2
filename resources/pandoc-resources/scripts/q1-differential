@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Before/after differential of Quarto 1 renders.
+
+    scripts/q1-differential --q1-root <configured quarto-cli checkout> [--repo .] [--q1-patch NAME]...
+
+Builds one fake Quarto 1 root at a fixed path from a full `git archive` of the
+pin (so absolute paths that reach the output, like docx callout icons, are the
+same on both sides). The "before" renders use Quarto 1's own six trees. The
+"after" renders use this repository's six trees in their place, plus any named
+`--q1-patch`. Every fixture of `scripts/q1-differential-fixtures.txt` is
+rendered to each of its formats on both sides and the outputs compared byte for
+byte after the named normalizers below. A difference with no row in
+`scripts/q1-differential-allowlist.txt` makes the run exit 1. The harness never
+writes an allow-list row.
+
+Fixture lines: `<path>[<TAB><format>[,<format>...]]`. A path is relative to the
+repository root when a file exists there (`scripts/ci/fixtures/...`), otherwise
+to the Quarto 1 root (`tests/docs/...`). A directory is rendered as a project.
+Allow-list rows: `<fixture-path><TAB><output-file-or-glob><TAB><reason>`.
+
+Named normalizers (the only nondeterminism found at the null seam):
+  temp-dir-names    quarto-session / quarto-* random temporary names
+  epub-uuid         the random urn:uuid: of an epub
+  work-dir-paths    the before/after scratch directory in a message
+  pdf-bytes         a PDF is not compared when a .tex of the same name is kept; the
+                    renders pass keep-tex for latex and beamer, and compare the .tex
+  lua-source-lines  the line number in a `.lua:N)` warning location, on stderr
+                    status lines only
+"""
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FIXTURE_DIR = HERE / "ci" / "fixtures"
+DEFAULT_FORMATS = "typst,docx,html,latex"
+ZIPS = {".docx", ".pptx", ".epub", ".xlsx", ".odt"}
+TREES = [
+    ("filters", "src/resources/filters"),
+    ("pandoc/datadir", "src/resources/pandoc/datadir"),
+    ("formats/typst/pandoc/quarto", "src/resources/formats/typst/pandoc/quarto"),
+    ("formats/pdf/pandoc", "src/resources/formats/pdf/pandoc"),
+    ("formats/beamer/pandoc", "src/resources/formats/beamer/pandoc"),
+    ("tests/unit-lua", "tests/unit-lua"),
+]
+
+# Named normalizers: (name, compiled regex, replacement), applied to text outputs.
+NORMALIZERS = [
+    ("temp-dir-names", re.compile(rb"quarto-(session)?[0-9a-f]{16}[0-9a-f]*"), b"quarto-TEMP"),
+    ("epub-uuid", re.compile(rb"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"), b"urn:uuid:UUID"),
+    ("work-dir-paths", re.compile(rb"/(before|after)/(\d+)/"), b"/PHASE/\\2/"),
+    ("temp-file-names", re.compile(rb"(?<=/)[0-9a-f]{16}\.(json|html|md|yml|lua)\b"), b"TEMP.\\1"),
+]
+
+
+# Applied to the status (error and warning) lines of stderr only, never to output.
+STATUS_NORMALIZERS = [
+    ("lua-source-lines", re.compile(rb"\.lua:\d+\)"), b".lua:LINE)"),
+]
+
+
+def patch_format_typst_partials(root):
+    """Row 14: name `editorial-marks.typ` in format-typst.ts's partial list."""
+    p = root / "src/format/typst/format-typst.ts"
+    s = p.read_text()
+    needle = '          "biblio.typ",\n'
+    if s.count(needle) != 1:
+        sys.exit(f"{p}: the partial list line `\"biblio.typ\",` is not unique")
+    p.write_text(s.replace(needle, needle + '          "editorial-marks.typ",\n'))
+
+
+PATCHES = {"format-typst-partials": patch_format_typst_partials}
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, **kw)
+
+
+def md5(p):
+    return hashlib.md5(Path(p).read_bytes()).hexdigest()
+
+
+def build_root(q1_root, pin, dest):
+    dist = Path(q1_root) / "package/dist"
+    if not (dist / "bin/tools").exists():
+        sys.exit(f"{q1_root} is not configured: no package/dist/bin/tools")
+    arc = run(["git", "-C", str(q1_root), "archive", pin])
+    if arc.returncode:
+        sys.exit(f"git archive {pin} failed: {arc.stderr.decode()}")
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=arc.stdout, check=True)
+    b = dest / "package/dist/bin"
+    b.mkdir(parents=True)
+    shutil.copy2(dist / "bin/quarto", b / "quarto")
+    for n in ("tools", "deno_cache"):
+        os.symlink((dist / "bin" / n).resolve(), b / n)
+    cfg = dest / "package/dist/config"
+    cfg.mkdir()
+    (cfg / "deno-version").write_text((dist / "config/deno-version").read_text())
+    dev = json.loads((dist / "config/dev-config").read_text())
+    dev["script"] = md5(b / "quarto")
+    dev["importMap"] = md5(dest / "src/import_map.json")
+    (cfg / "dev-config").write_text(json.dumps(dev, indent=2))
+
+
+def swap_in_repo_trees(root, repo):
+    for src, dst in TREES:
+        if not (repo / src).is_dir():
+            sys.exit(f"{repo / src} is missing")
+        shutil.rmtree(root / dst)
+        shutil.copytree(repo / src, root / dst)
+
+
+def read_fixtures(path):
+    out = []
+    for line in Path(path).read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        out.append((parts[0].strip(), (parts[1] if len(parts) > 1 else DEFAULT_FORMATS).split(",")))
+    return out
+
+
+def read_allowlist(path):
+    rows = []
+    if Path(path).exists():
+        for line in Path(path).read_text().splitlines():
+            if line.strip() and not line.startswith("#"):
+                f = line.split("\t")
+                if len(f) != 3:
+                    sys.exit(f"{path}: a row needs <fixture>, <output>, <reason> separated by tabs: {line!r}")
+                rows.append(f)
+    return rows
+
+
+def resolve_fixture(rel, q1_root_dir):
+    for base in (ROOT, q1_root_dir):
+        if (base / rel).exists():
+            return base / rel
+    sys.exit(f"fixture {rel} exists under neither the repository nor the Quarto 1 root")
+
+
+def normalize(name, data):
+    for _, rx, repl in NORMALIZERS:
+        data = rx.sub(repl, data)
+    return data
+
+
+def normalize_status(data):
+    data = normalize("stderr", data)
+    for _, rx, repl in STATUS_NORMALIZERS:
+        data = rx.sub(repl, data)
+    return data
+
+
+def collect(workdir, skip):
+    """Map relative output path -> normalized bytes for everything rendered."""
+    out = {}
+    for p in sorted(workdir.rglob("*")):
+        rel = p.relative_to(workdir)
+        if p.is_dir() or rel.parts[0] == ".quarto" or str(rel) in skip or ".quarto" in rel.parts:
+            continue
+        if p.suffix == ".pdf" and p.with_suffix(".tex").exists():
+            continue
+        if p.suffix in ZIPS:
+            with zipfile.ZipFile(p) as z:
+                for m in sorted(z.namelist()):
+                    out[f"{rel}!{m}"] = normalize(m, z.read(m))
+        else:
+            out[str(rel)] = normalize(rel.name, p.read_bytes())
+    return out
+
+
+def render(root, src, fmt, workdir, env):
+    """Render `src` (file or project dir) to `fmt` in a fresh `workdir`."""
+    if workdir.exists():
+        shutil.rmtree(workdir)
+    workdir.mkdir(parents=True)
+    if src.is_dir():
+        shutil.copytree(src, workdir / src.name)
+        target = workdir / src.name
+        skip = set()
+    elif src.parent == FIXTURE_DIR:
+        # repo fixtures are siblings of their bibliographies and images
+        for p in FIXTURE_DIR.iterdir():
+            if p.is_file():
+                shutil.copy2(p, workdir / p.name)
+        target = workdir / src.name
+        skip = {p.name for p in FIXTURE_DIR.iterdir() if p.is_file()}
+    else:
+        shutil.copy2(src, workdir / src.name)
+        target = workdir / src.name
+        skip = {src.name}
+    extra = ["-M", "keep-tex:true"] if fmt in ("latex", "beamer") else []
+    r = run([str(root / "package/dist/bin/quarto"), "render", str(target), "--to", fmt, *extra],
+            env=env, cwd=workdir)
+    err = normalize_status(r.stderr)
+    # progress lines carry timings and temp names; keep only the status and error lines
+    err_lines = [l for l in err.decode(errors="replace").splitlines()
+                 if re.search(r"ERROR|WARN|error:|FATAL", l)]
+    return r.returncode, err_lines, collect(workdir, skip)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument("--q1-root", required=True, help="configured quarto-cli checkout (tools, deno cache, git)")
+    ap.add_argument("--repo", default=str(ROOT), help="repository whose six trees replace Quarto 1's")
+    ap.add_argument("--pin", help="quarto-cli commit (default: PINS.toml)")
+    ap.add_argument("--q1-patch", action="append", default=[], choices=sorted(PATCHES),
+                    help="named patch applied to the 'after' tree only")
+    ap.add_argument("--fixtures", default=str(HERE / "q1-differential-fixtures.txt"))
+    ap.add_argument("--allowlist", default=str(HERE / "q1-differential-allowlist.txt"))
+    ap.add_argument("--work-dir", help="scratch directory (default: a new temporary one, removed at the end)")
+    ap.add_argument("--only", help="run only fixtures whose path contains this text")
+    ap.add_argument("--pandoc", default=os.environ.get("QPR_PANDOC", "pandoc"))
+    a = ap.parse_args()
+
+    repo = Path(a.repo).resolve()
+    q1 = Path(a.q1_root).resolve()
+    pin = a.pin or tomllib.loads((repo / "PINS.toml").read_text())["quarto-cli"]["commit"]
+    pandoc = shutil.which(a.pandoc) or a.pandoc
+    deno = (q1 / "package/dist/config/deno-version").read_text().strip()
+    pandoc_v = run([pandoc, "--version"]).stdout.decode().splitlines()[0]
+    print(f"deno:   {deno}\npandoc: {pandoc_v}\nquarto: {pin} (quarto-cli pin)\nrepo:   "
+          f"{run(['git', '-C', str(repo), 'rev-parse', 'HEAD']).stdout.decode().strip()}"
+          f"{' + ' + ','.join(a.q1_patch) if a.q1_patch else ''}", flush=True)
+
+    allow = read_allowlist(a.allowlist)
+    fixtures = [f for f in read_fixtures(a.fixtures) if not a.only or a.only in f[0]]
+
+    tmp_ctx = None
+    if a.work_dir:
+        work = Path(a.work_dir).resolve()
+        work.mkdir(parents=True, exist_ok=True)
+    else:
+        tmp_ctx = tempfile.TemporaryDirectory(prefix="q1-differential-")
+        work = Path(tmp_ctx.name).resolve()
+    root = work / "root"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir()
+    build_root(q1, pin, root)
+
+    env = dict(os.environ, QUARTO_ROOT=str(root), QUARTO_NO_TYPECHECK="1", QUARTO_PANDOC=pandoc,
+               SOURCE_DATE_EPOCH="1", TZ="UTC", LANG="en_US.UTF-8")
+    jobs = [(rel, fmt) for rel, fmts in fixtures for fmt in fmts]
+    results = {}
+
+    def phase(tag):
+        for i, (rel, fmt) in enumerate(jobs):
+            src = resolve_fixture(rel, root)
+            results[(tag, i)] = render(root, src, fmt, work / tag / str(i), env)
+            print(f"  {tag}: {rel} -> {fmt}", flush=True)
+
+    print("before: Quarto 1's own trees")
+    phase("before")
+    print("after: the repository's trees" + (f" + patches {a.q1_patch}" if a.q1_patch else ""))
+    swap_in_repo_trees(root, repo)
+    for name in a.q1_patch:
+        PATCHES[name](root)
+    phase("after")
+
+    same = unlisted = listed = failed_same = 0
+    for i, (rel, fmt) in enumerate(jobs):
+        b, f = results[("before", i)], results[("after", i)]
+        label = f"{rel} [{fmt}]"
+        if b[0] != 0 and b == f:
+            failed_same += 1
+            print(f"SAME-FAILURE {label}: exit {b[0]} on both sides: {b[1][:2]}")
+            continue
+        diffs = []
+        if b[0] != f[0] or b[1] != f[1]:
+            diffs.append(f"<render status: exit {b[0]} vs {f[0]}; {b[1][:2]} vs {f[1][:2]}>")
+        for k in sorted(set(b[2]) | set(f[2])):
+            if b[2].get(k) != f[2].get(k):
+                diffs.append(k)
+        if not diffs:
+            same += 1
+            continue
+        for d in diffs:
+            ok = any(r[0] == rel and (fnmatch.fnmatch(d, r[1]) or r[1] == d) for r in allow)
+            if ok:
+                listed += 1
+                print(f"ALLOWED   {label}: {d}")
+            else:
+                unlisted += 1
+                print(f"DIFFERENT {label}: {d}")
+    print(f"\n{len(jobs)} comparisons: {same} identical, {failed_same} failed the same way on both sides, "
+          f"{listed} allow-listed differences, {unlisted} unlisted differences")
+    if tmp_ctx:
+        tmp_ctx.cleanup()
+    sys.exit(1 if unlisted else 0)
+
+
+if __name__ == "__main__":
+    main()

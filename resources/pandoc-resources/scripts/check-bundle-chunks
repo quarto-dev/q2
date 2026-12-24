@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Each filter quarto-cli inlines into one file still compiles that way.
+
+Rebuilds what quarto-cli's `buildFilter` writes for the eight filters its
+`prepare-dist` inlines, and compiles each with `luac -p`, which reports the
+limit of 200 local variables that only the concatenation can exceed.
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+
+BUNDLES = ["main.lua", "rmarkdown/pagebreak.lua", "quarto-init/quarto-init.lua",
+           "crossref/crossref.lua", "customwriter/customwriter.lua", "qmd-reader.lua",
+           "llms/llms.lua", "quarto-internals/leveloneanalysis.lua"]
+
+
+def bundle(path):
+    found = []
+
+    def take(match):
+        found.append(match[0])
+        return ""
+
+    source = re.sub(r"-- \[import\][\s\S]+-- \[/import\]", take, path.read_text()).lstrip()
+    imports = re.findall(r'^import\("(.*)?"\)$', found[-1] if found else "", re.M)
+    parts = [(path.parent / name).read_text() for name in imports]
+    return "".join(p if p.endswith("\n") else p + "\n" for p in parts) + source
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    args = parser.parse_args()
+    failed = False
+    with tempfile.TemporaryDirectory() as d:
+        for name in BUNDLES:
+            out = Path(d) / Path(name).name
+            out.write_text(bundle(args.repo / "filters" / name))
+            r = subprocess.run(["luac", "-p", str(out)], capture_output=True, text=True)
+            print(f"{'FAIL' if r.returncode else 'ok'} {name} {r.stderr.strip()}".rstrip())
+            failed |= bool(r.returncode)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

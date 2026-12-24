@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Check the history seeded from quarto-cli (seeded mode).
+
+Everything reachable from the tag `q1/base` was rewritten from quarto-cli by
+git-filter-repo. The repository is public, so that history must be right: its
+messages must not link into this repository or quarto-cli, it must account for
+every quarto-cli commit, and it must hold nothing outside the six trees. Commits
+after `q1/base` are this repository's own, or imports from quarto-cli; --imports
+checks those (see ImportChecker).
+
+Each violation prints a `FAIL <rule>: <detail>` line. The quarto-cli checkout
+needs commits and trees only, so a blobless clone is enough:
+
+    git clone --bare --filter=blob:none \\
+        https://github.com/quarto-dev/quarto-cli .cache/q1.git
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+
+Q1_PATHS = [
+    "src/resources/filters",
+    "src/resources/pandoc/datadir",
+    "src/resources/formats/typst/pandoc/quarto",
+    "src/resources/formats/pdf/pandoc",
+    "src/resources/formats/beamer/pandoc",
+    "tests/unit-lua",
+]
+TREES = {p.removeprefix("src/resources/"): p for p in Q1_PATHS}
+
+TRAILER = re.compile(r"Quarto-CLI-Commit: quarto-dev/quarto-cli@([0-9a-f]{40})")
+TRAILER_KEY = "Quarto-CLI-Commit:"
+
+REF = r"[\w.-]+/[\w.-]+#\d+"
+BARE = r"(?<![\w/&#])#\d+"
+URL = r"https?://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+"
+MESSAGE_RULES = {
+    # "argument #1" is the text of a Lua error message.
+    "bare-ref": re.compile(rf"(?<!argument ){BARE}"),
+    "closing-keyword": re.compile(
+        rf"(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+(?!(?<=argument )#)"
+        rf"(?:#\d+|{REF}|{URL})"),
+    "qualified-ref": re.compile(rf"(?<![\w/.-]){REF}"),
+    "issue-url": re.compile(URL),
+}
+HANDLE = re.compile(r"(?<![\w@/`\\])@([A-Za-z0-9][A-Za-z0-9-]*)\b")
+
+SECRETS = re.compile(
+    r"AKIA[0-9A-Z]{16}"
+    r"|gh[pousr]_[A-Za-z0-9]{36}"
+    r"|github_pat_[A-Za-z0-9_]{60,}"
+    r"|glpat-[A-Za-z0-9_-]{20}"
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|sk-(?:ant-)?[A-Za-z0-9_-]{32,}"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----")
+
+MAX_BLOB = 1_000_000
+ALLOWED_TAG = re.compile(r"q1/.+|split/v\d+\.\d+\.\d+(-rehearsal)?/.+|v\d+\.\d+\.\d+(-rehearsal)?")
+
+
+class Checker:
+    def __init__(self, repo, q1, config):
+        self.repo, self.q1, self.config = repo, q1, config
+        self.failures = []
+
+    def fail(self, rule, detail):
+        self.failures.append(f"FAIL {rule}: {detail}")
+
+    def git(self, *args, repo=None, input=None, ok=(0,)):
+        r = subprocess.run(
+            ["git", "-C", str(repo or self.repo), "-c", "core.quotePath=false", *args],
+            capture_output=True, input=input)
+        if r.returncode not in ok:
+            sys.exit(f"git {' '.join(args)} failed: {r.stderr.decode()}")
+        return r
+
+    def out(self, *args, repo=None):
+        return self.git(*args, repo=repo).stdout.decode("utf-8", "replace")
+
+    def config_lines(self, name):
+        text = (self.config / name).read_text()
+        return {s for line in text.splitlines()
+                if (s := line.strip()) and not s.startswith("#")}
+
+    def commits(self):
+        log = self.out("log", "--format=%x01%H%x00%P%x00%ae%x00%ce%x00%B%x02", "q1/base")
+        for record in re.findall(r"\x01(.*?)\x02", log, re.S):
+            sha, parents, author, committer, message = record.split("\0", 4)
+            yield sha, parents.split(), author, committer, message
+
+    def run(self):
+        if self.git("rev-parse", "-q", "--verify", "refs/tags/q1/base", ok=(0, 1)).returncode:
+            self.fail("base-tag", "no q1/base tag")
+            return
+        commits = list(self.commits())
+        ids = self.check_messages(commits)
+        self.check_ids(ids)
+        self.check_emails(commits)
+        self.check_objects()
+        self.check_changes()
+        self.check_secrets()
+        self.check_tags()
+
+    def check_messages(self, commits):
+        allowed = self.config_lines("allow-at.txt")
+        ids = {}
+        for sha, parents, _, _, message in commits:
+            trailers, body = [], []
+            for line in message.split("\n"):
+                (trailers if line.startswith(TRAILER_KEY) else body).append(line)
+            match = TRAILER.fullmatch(trailers[0]) if len(trailers) == 1 else None
+            if match:
+                ids[sha] = (match[1], len(parents) > 1)
+            else:
+                self.fail("trailer", f"{sha}: expected one well-formed trailer")
+            text = "\n".join(body)
+            for rule, pattern in MESSAGE_RULES.items():
+                for hit in pattern.finditer(text):
+                    self.fail(rule, f"{sha}: {hit[0]!r}")
+            for hit in HANDLE.finditer(text):
+                if hit[1] not in allowed:
+                    self.fail("at-handle", f"{sha}: {hit[0]!r}")
+        return ids
+
+    def check_ids(self, ids):
+        tip = self.out("rev-parse", "q1/base^{commit}").strip()
+        if tip not in ids:
+            return
+        base = ids[tip][0]
+        if self.git("cat-file", "-e", f"{base}^{{commit}}", repo=self.q1,
+                    ok=(0, 1, 128)).returncode:
+            self.fail("trailer-ids", f"base {base} is not in the quarto-cli checkout")
+            return
+
+        def q1(*options):
+            return self.out("rev-list", *options, base, "--", *Q1_PATHS,
+                            repo=self.q1).split()
+
+        plain = [i for i, merge in ids.values() if not merge]
+        expected = set(q1("--no-merges", "--full-history"))
+        for i in sorted(expected - set(plain)):
+            self.fail("trailer-ids", f"quarto-cli commit {i} has no seeded commit")
+        for i in sorted(set(plain) - expected):
+            self.fail("trailer-ids", f"{i} is not a quarto-cli commit on the six paths")
+        if len(plain) != len(set(plain)):
+            self.fail("trailer-ids", "two seeded commits name the same quarto-cli commit")
+
+        merges = set(self.out("rev-list", "--merges", base, repo=self.q1).split())
+        for i, merge in ids.values():
+            if merge and i not in merges:
+                self.fail("trailer-merge", f"{i} is not a quarto-cli merge")
+
+        for i in sorted(set(q1()) - {i for i, _ in ids.values()}):
+            self.fail("trailer-subset", f"{i} is missing from the seeded history")
+
+        for tree, path in TREES.items():
+            ours = self.git("rev-parse", f"q1/base:{tree}", ok=(0, 128)).stdout.strip()
+            theirs = self.git("rev-parse", f"{base}:{path}", repo=self.q1).stdout.strip()
+            if ours != theirs:
+                self.fail("base-tree", f"{tree} differs from quarto-cli {path}")
+
+    def check_emails(self, commits):
+        seen = {email for c in commits for email in (c[2], c[3])}
+        expected = self.config_lines("emails.txt")
+        for email in sorted(seen - expected):
+            self.fail("emails", f"{email} is not in emails.txt")
+        for email in sorted(expected - seen):
+            self.fail("emails", f"{email} is in emails.txt but not in the history")
+
+    def check_objects(self):
+        objects = self.git("rev-list", "--objects", "q1/base").stdout
+        sizes = self.git("cat-file", "--batch-check=%(objecttype) %(objectsize) %(rest)",
+                         input=objects).stdout.decode("utf-8", "replace")
+        for line in sizes.splitlines():
+            kind, size, path = line.split(" ", 2)
+            if kind == "blob" and int(size) > MAX_BLOB:
+                self.fail("blob-size", f"{path}: {size} bytes")
+        r = self.git("grep", "-I", "-l", "-P", r"\r$", "q1/base", "--", ok=(0, 1))
+        for name in r.stdout.decode("utf-8", "replace").splitlines():
+            self.fail("cr", name)
+
+    def check_changes(self):
+        """Every path any seeded commit ever held, and its mode."""
+        raw = self.out("log", "-m", "--root", "--raw", "--no-renames", "--format=",
+                       "q1/base")
+        outside, special = set(), set()
+        for line in raw.splitlines():
+            if not line.startswith(":"):
+                continue
+            meta, path = line.split("\t", 1)
+            mode = meta.split()[1]
+            if not path.startswith(tuple(f"{t}/" for t in TREES)):
+                outside.add(path)
+            if mode in ("120000", "160000"):
+                special.add(path)
+        for path in sorted(outside):
+            self.fail("paths", path)
+        for path in sorted(special):
+            self.fail("symlink-submodule", path)
+
+    def check_secrets(self):
+        patch = self.out("log", "-m", "--root", "-p", "--no-renames", "--no-textconv",
+                         "--no-ext-diff", "--format=commit %H", "q1/base")
+        sha = None
+        for line in patch.split("\n"):
+            if line.startswith("commit "):
+                sha = line[7:]
+            elif line.startswith("+") and SECRETS.search(line):
+                self.fail("secret", f"{sha}: added line looks like a secret")
+
+    def check_tags(self):
+        for name in self.out("for-each-ref", "--format=%(refname:strip=2)",
+                             "refs/tags").split():
+            if not ALLOWED_TAG.fullmatch(name):
+                self.fail("tags", f"{name}: not a q1/*, split/v*/* or release tag")
+            elif name.startswith("v"):
+                seeded = self.git("merge-base", "--is-ancestor", f"{name}^{{commit}}",
+                                  "q1/base", ok=(0, 1)).returncode == 0
+                if seeded:
+                    self.fail("tags", f"{name}: release tag on a seeded commit")
+
+
+class ImportChecker(Checker):
+    """The commits after q1/base. Each is an import patch (one
+    Quarto-CLI-Commit trailer, only the six trees), a pin advance (one
+    Quarto-CLI-Import-To trailer, only PINS.toml) or a repository commit
+    (neither). Between two pins, the import patches are exactly the commits
+    scripts/import-from-q1 selects, in its order."""
+
+    def run(self):
+        base = qpr.trailers(self.out("log", "-1", "--format=%B", "q1/base"), qpr.COMMIT_KEY)
+        if len(base) != 1 or not base[0]:
+            self.fail("base-tag", "q1/base has no trailer")
+            return
+        allowed = self.config_lines("allow-at.txt")
+        pin, pending = base[0], []
+        self.seed_pin = base[0]
+        for sha in self.out("rev-list", "--reverse", "--topo-order", "--no-merges",
+                            "q1/base..HEAD").split():
+            message = self.out("log", "-1", "--format=%B", sha)
+            patches = qpr.trailers(message, qpr.COMMIT_KEY)
+            advances = qpr.trailers(message, qpr.IMPORT_TO_KEY)
+            paths = self.out("diff-tree", "--no-commit-id", "--no-renames", "--name-only",
+                             "-r", sha).split("\n")
+            paths = [p for p in paths if p]
+            body = "\n".join(line for line in message.split("\n")
+                             if not line.startswith((qpr.COMMIT_KEY, qpr.IMPORT_TO_KEY)))
+            self.check_handles(sha, body, allowed)
+            self.check_added_lines(sha)
+            if len(patches) + len(advances) > 1 or None in patches + advances:
+                self.fail("trailer", f"{sha}: expected at most one well-formed trailer")
+            elif patches:
+                for rule, pattern in MESSAGE_RULES.items():
+                    for hit in pattern.finditer(body):
+                        self.fail(rule, f"{sha}: {hit[0]!r}")
+                if any(not p.startswith(tuple(f"{t}/" for t in TREES)) for p in paths):
+                    self.fail("import-paths", f"{sha}: an import patch leaves the six trees")
+                pending.append(patches[0])
+            elif advances:
+                self.check_advance(sha, paths, pin, advances[0], pending)
+                pin, pending = advances[0], []
+        if pending:
+            self.fail("import-ids", f"{len(pending)} import patches have no pin advance")
+        self.check_tags()
+
+    def check_handles(self, sha, text, allowed):
+        for hit in HANDLE.finditer(text):
+            if hit[1] not in allowed:
+                self.fail("at-handle", f"{sha}: {hit[0]!r}")
+
+    def check_added_lines(self, sha):
+        patch = self.out("diff-tree", "--root", "-p", "--no-commit-id", "--no-textconv",
+                         "--no-ext-diff", "-r", sha)
+        for line in patch.split("\n"):
+            if line.startswith("+") and SECRETS.search(line):
+                self.fail("secret", f"{sha}: added line looks like a secret")
+
+    def pin_at(self, rev):
+        return qpr.pins_commit(self.git("show", f"{rev}:PINS.toml", ok=(0, 128))
+                               .stdout.decode("utf-8", "replace"))
+
+    def check_advance(self, sha, paths, old, new, patches):
+        if paths != ["PINS.toml"]:
+            self.fail("pin-paths", f"{sha}: a pin advance touches only PINS.toml")
+        if self.pin_at(sha) != new:
+            self.fail("pin-value", f"{sha}: PINS.toml does not record the trailer id")
+        previous = self.pin_at(f"{sha}^")
+        if old == self.seed_pin and previous and qpr.is_ancestor(self.q1, old, previous) \
+                and not qpr.selected_commits(self.q1, old, previous):
+            # The seed's pin may be past the last commit on the six trees.
+            old = previous
+        if previous != old:
+            self.fail("pin-value", f"{sha}: the previous pin is not {old}")
+        if not qpr.is_ancestor(self.q1, old, new):
+            self.fail("pin-order", f"{sha}: {new} does not descend from {old}")
+            return
+        expected = qpr.selected_commits(self.q1, old, new)
+        if patches != expected:
+            self.fail("import-ids", f"{sha}: the patches before it are not quarto-cli's "
+                      f"{old[:9]}..{new[:9]} in order ({len(patches)} of {len(expected)})")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--q1", type=Path,
+                        help="quarto-cli checkout (default: .cache/q1 or .cache/q1.git)")
+    parser.add_argument("--imports", action="store_true",
+                        help="check the commits after q1/base instead of the seed")
+    parser.add_argument("--config-dir", type=Path,
+                        help="emails.txt and allow-at.txt (default: scripts/ci)")
+    args = parser.parse_args()
+    cache = args.repo / ".cache"
+    q1 = args.q1 or (cache / "q1" if (cache / "q1").exists() else cache / "q1.git")
+    if not q1.exists():
+        sys.exit(f"no quarto-cli checkout at {q1}; see --help")
+    kind = ImportChecker if args.imports else Checker
+    checker = kind(args.repo, q1, args.config_dir or args.repo / "scripts" / "ci")
+    checker.run()
+    for line in checker.failures:
+        print(line)
+    if checker.failures:
+        sys.exit(f"{len(checker.failures)} violations")
+    print(f"{'imports' if args.imports else 'seeded history'}: ok")
+
+
+if __name__ == "__main__":
+    main()

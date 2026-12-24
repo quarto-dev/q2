@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Publish the six per-tree splits to a remote.
+
+Without --release, pushes the branches `split/<tree>`. With --release, pushes
+the tags `split/<release>/<tree>` for the commit that release tags, after
+checking that every earlier release still has its six split tags, that each
+equals a fresh split, and that the new split descends from the newest one. All
+six refs go in one atomic push.
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+from qpr import git  # noqa: E402
+
+SPLIT_TREES = Path(__file__).resolve().parent / "split-trees"
+VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+def split(repo, rev, out):
+    r = subprocess.run([sys.executable, "-I", str(SPLIT_TREES), "--repo", str(repo),
+                        "--rev", rev, "--out", str(out)], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"split-trees failed at {rev}: {r.stdout}{r.stderr}")
+    return dict(line.removeprefix("split/").split(" ") for line in r.stdout.splitlines())
+
+
+def remote_refs(repo, remote):
+    return dict(reversed(line.split("\t")) for line in
+                git(repo, "ls-remote", remote).splitlines())
+
+
+def check_earlier(repo, remote, release, out, tips, scratch):
+    refs = remote_refs(repo, remote)
+    key = lambda tag: tuple(map(int, VERSION.match(tag).groups()))
+    earlier = sorted((tag for ref in refs
+                      if VERSION.fullmatch(tag := ref.removeprefix("refs/tags/"))
+                      and (not VERSION.fullmatch(release) or key(tag) < key(release))), key=key)
+    for number, tag in enumerate(earlier):
+        published = {t: refs.get(f"refs/tags/split/{tag}/{t}") for t in qpr.TREES}
+        missing = [t for t, sha in published.items() if not sha]
+        if missing:
+            sys.exit(f"release {tag} lacks split tags for {', '.join(missing)}; "
+                     "re-run its publish job first")
+        again = split(repo, f"refs/tags/{tag}^{{commit}}", scratch / str(number))
+        for tree, sha in published.items():
+            if again[tree] != sha:
+                sys.exit(f"split/{tag}/{tree} is {sha}, but a fresh split gives {again[tree]}")
+    if earlier:
+        newest = earlier[-1]
+        git(out, "fetch", "-q", remote, *(f"refs/tags/split/{newest}/{t}" for t in qpr.TREES))
+        for tree in qpr.TREES:
+            old = refs[f"refs/tags/split/{newest}/{tree}"]
+            if not qpr.is_ancestor(out, old, tips[tree]):
+                sys.exit(f"split of {tree} does not descend from split/{newest}/{tree}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--remote", required=True, help="URL or path to push to")
+    parser.add_argument("--out", type=Path, required=True, help="new directory for the splits")
+    parser.add_argument("--release", help="a release tag, such as v0.1.0")
+    args = parser.parse_args()
+    repo, out = args.repo.resolve(), args.out.resolve()
+    rev = f"refs/tags/{args.release}^{{commit}}" if args.release else "HEAD"
+    tips = split(repo, rev, out)
+    if args.release:
+        with tempfile.TemporaryDirectory() as scratch:
+            check_earlier(repo, args.remote, args.release, out, tips, Path(scratch))
+        refs = {f"refs/tags/split/{args.release}/{t}": tips[t] for t in qpr.TREES}
+    else:
+        refs = {f"refs/heads/split/{t}": tips[t] for t in qpr.TREES}
+    git(out, "push", "--atomic", "-q", args.remote,
+        *(f"{sha}:{ref}" for ref, sha in refs.items()))
+    seen = remote_refs(out, args.remote)
+    wrong = [ref for ref, sha in refs.items() if seen.get(ref) != sha]
+    if wrong:
+        sys.exit(f"the remote does not have what was pushed: {', '.join(wrong)}")
+    for ref, sha in refs.items():
+        print(ref, sha)
+
+
+if __name__ == "__main__":
+    main()

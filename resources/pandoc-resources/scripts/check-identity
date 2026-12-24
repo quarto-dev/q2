@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""The Quarto 1 default-list identity job.
+
+    scripts/check-identity --q1-ref REF [--q1 DIR] [--repo DIR] [--format F]...
+
+With no profile, the repo's resolved filter list must equal the list that
+Quarto 1's own `main.lua` builds at REF, for typst, html, docx and latex:
+emitted name, order, `traverser`, `flags` and plural shape (markers included). Both
+sides read the committed Quarto 1 params blob of the format
+(scripts/ci/q1-params-<format>.b64, captured by scripts/capture-q1-params).
+
+Q1 side: scripts/q1-dump-default-list on a `git archive` of REF's
+src/resources, generated on every run. Repo side: pandoc run with the repo's
+main.lua and QUARTO_HOST_DUMP, the dump hook; the repo's loader,
+filters/modules/filter_loader.lua, must exist, or the repo side fails with
+`no loader`.
+
+--q1 is a quarto-cli clone or checkout (default: a blobless bare clone in
+.cache/q1, which scripts/check-history uses too). --repo is the tree to test
+(default: this one; the weekly dry run passes its kept worktree).
+"""
+
+import argparse
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FORMATS = ["typst", "html", "docx", "latex"]
+LOADER = "filters/modules/filter_loader.lua"
+# `name` in a dump is the registry key, which is unique; `display_name` is the
+# name in the emitted list, so it is the one compared with Quarto 1's.
+FIELDS = ["display_name", "kind", "traverser", "flags", "plural"]
+Q1_URL = "https://github.com/quarto-dev/quarto-cli"
+
+
+def fail(msg):
+    print(f"FAIL {msg}")
+    sys.exit(1)
+
+
+def q1_checkout(q1, ref, dest):
+    """Extract src/resources of REF from a clone (bare or not) into dest."""
+    if q1 is None:
+        q1 = ROOT / ".cache/q1"
+        if not q1.exists():
+            subprocess.run(["git", "clone", "--bare", "--filter=blob:none", Q1_URL, str(q1)], check=True)
+    q1 = str(q1)
+    rev = subprocess.run(["git", "-C", q1, "rev-parse", "--verify", f"{ref}^{{commit}}"],
+                         capture_output=True, text=True)
+    if rev.returncode:
+        subprocess.run(["git", "-C", q1, "fetch", "-q", "origin", ref], check=False)
+        rev = subprocess.run(["git", "-C", q1, "rev-parse", "--verify", f"{ref}^{{commit}}"],
+                             capture_output=True, text=True)
+    if rev.returncode:
+        fail(f"identity: Quarto 1 ref {ref} is not in {q1}")
+    arc = subprocess.run(["git", "-C", q1, "archive", rev.stdout.strip(), "src/resources"], capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=arc.stdout, check=True)
+    return rev.stdout.strip()
+
+
+def q1_side(root, blob, out, pandoc):
+    r = subprocess.run([sys.executable, "-I", str(HERE / "q1-dump-default-list"), "--q1-root", str(root),
+                        "--blob", str(blob), "--out", str(out), "--pandoc", pandoc],
+                       capture_output=True, text=True)
+    return r
+
+
+def localize_blob(raw, q1_root):
+    """A committed blob names Quarto 1's own files (the built-in shortcode
+    extensions) as /scrubbed/q1/...; point them at the extracted tree."""
+    text = base64.b64decode(raw).decode().replace("/scrubbed/q1", str(q1_root))
+    return base64.b64encode(text.encode()).decode()
+
+
+def repo_side(repo, blob, q1_root, out, pandoc):
+    env = dict(os.environ, QUARTO_FILTER_PARAMS=localize_blob(Path(blob).read_text().strip(), q1_root),
+               QUARTO_SHARE_PATH=str(repo), QUARTO_HOST_DUMP=str(out))
+    out.unlink(missing_ok=True)
+    return subprocess.run([pandoc, "--data-dir", str(repo / "pandoc/datadir"), "-f", "markdown", "-t", "native",
+                           "-L", str(repo / "filters/main.lua")],
+                          input="x\n", capture_output=True, text=True, env=env)
+
+
+def project(entries):
+    return [{k: e.get(k) for k in FIELDS} for e in entries]
+
+
+def compare(fmt, q1_list, repo_list):
+    """Return the failure text for one format, or None."""
+    q1_names = [e["display_name"] for e in q1_list]
+    repo_names = [e["display_name"] for e in repo_list]
+    for name in q1_names:
+        if name not in repo_names:
+            return (f"{fmt}: entry '{name}' is in Q1's list but absent from the seamed loader's dump; if it was "
+                    f"merged in the old filter = shape, rewrite it with make")
+    for name in repo_names:
+        if name not in q1_names:
+            return f"{fmt}: entry '{name}' is in the seamed loader's dump but not in Q1's list at the ref"
+    for i, (a, b) in enumerate(zip(project(q1_list), project(repo_list))):
+        if a != b:
+            diff = {k: (a[k], b[k]) for k in FIELDS if a[k] != b[k]}
+            return f"{fmt}: element {i} ('{a['display_name']}') differs, Q1 vs repo: {json.dumps(diff, sort_keys=True)}"
+    if q1_names != repo_names:
+        return f"{fmt}: same entries, different order; Q1: {q1_names}; repo: {repo_names}"
+    return None
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--q1-ref", help="default: the quarto-cli commit of PINS.toml")
+    p.add_argument("--q1", type=Path)
+    p.add_argument("--repo", type=Path, default=ROOT)
+    p.add_argument("--format", action="append", choices=FORMATS)
+    p.add_argument("--pandoc", default=os.environ.get("QPR_PANDOC", "pandoc"))
+    a = p.parse_args()
+    ref = a.q1_ref or tomllib.loads((a.repo / "PINS.toml").read_text())["quarto-cli"]["commit"]
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="identity-") as tmp:
+        tmp = Path(tmp)
+        (tmp / "q1").mkdir()
+        sha = q1_checkout(a.q1, ref, tmp / "q1")
+        for fmt in a.format or FORMATS:
+            blob = ROOT / f"scripts/ci/q1-params-{fmt}.b64"
+            q1_out, repo_out = tmp / f"q1-{fmt}.json", tmp / f"repo-{fmt}.json"
+            r = q1_side(tmp / "q1", blob, q1_out, a.pandoc)
+            if r.returncode:
+                fail(f"identity: Quarto 1's own list at {sha[:9]} could not be dumped for {fmt}:\n{r.stderr or r.stdout}")
+            q1_list = json.loads(q1_out.read_text())["list"]
+            if not (a.repo / LOADER).is_file():
+                failures.append(f"{fmt}: no loader: {LOADER} does not exist; "
+                                f"Q1's list at {sha[:9]} has {len(q1_list)} entries")
+                continue
+            r = repo_side(a.repo, blob, tmp / "q1", repo_out, a.pandoc)
+            if not repo_out.exists() or repo_out.stat().st_size == 0:
+                failures.append(f"{fmt}: the seamed loader's dump is empty (it aborted); its stderr:\n{r.stderr.rstrip()}\n"
+                                f"if an entry was merged in the old filter = shape, rewrite it with make")
+                continue
+            msg = compare(fmt, q1_list, json.loads(repo_out.read_text())["list"])
+            if msg:
+                failures.append(msg)
+            else:
+                print(f"identity {fmt}: ok ({len(q1_list)} entries at {sha[:9]})")
+    if failures:
+        print("\n".join("FAIL identity " + f for f in failures))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

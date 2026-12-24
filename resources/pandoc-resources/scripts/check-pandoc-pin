@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""The pandoc-derived copies equal the templates of every targeted pandoc.
+
+A file that legitimately differs at a version needs a line in
+scripts/ci/pandoc-skew.txt: <path> TAB <version> TAB <reason>.
+"""
+
+import argparse
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+
+PARTIALS = ["after-header-includes", "font-settings", "fonts", "hypersetup", "passoptions"]
+
+
+def references():
+    """path in this repository -> pandoc arguments that print the original."""
+    def data(name):
+        return ["--print-default-data-file", f"templates/{name}"]
+
+    found = {}
+    for tree, fmt, template, names in (
+            ("pdf", "latex", "latex.template", [*PARTIALS, "document-metadata"]),
+            ("beamer", "beamer", "beamer.template", PARTIALS)):
+        base = f"formats/{tree}/pandoc"
+        found[f"{base}/{template}"] = ["-D", fmt]
+        found[f"{base}/latex.common"] = data("common.latex")
+        for name in names:
+            found[f"{base}/{name}.latex"] = data(f"{name}.latex")
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--pandoc", action="append", default=[], metavar="VERSION=PATH")
+    args = parser.parse_args()
+    binaries = dict(p.split("=", 1) for p in args.pandoc)
+    targets = tomllib.loads((args.repo / "PINS.toml").read_text())["pandoc"]["targets"]
+    skew = {tuple(line.split("\t")[:2]) for line in
+            (args.repo / "scripts/ci/pandoc-skew.txt").read_text().splitlines()
+            if line.strip() and not line.startswith("#")}
+    failures = []
+    for version in targets:
+        binary = binaries.get(version)
+        if not binary:
+            failures.append(f"FAIL pandoc {version}: no --pandoc {version}=PATH")
+            continue
+        for path, command in references().items():
+            original = subprocess.run([binary, *command], capture_output=True, check=True).stdout
+            if (args.repo / path).read_bytes() != original and (path, version) not in skew:
+                failures.append(f"FAIL {path} differs from pandoc {version}")
+    print("\n".join(failures) or f"pandoc pin ({', '.join(targets)}): ok")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

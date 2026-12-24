@@ -1,0 +1,9 @@
+---
+title: "Row 11: margin citations under citeproc"
+citeproc: true
+citation-location: margin
+bibliography: refs.bib
+keep-typ: true
+---
+
+A claim [@knuth84, p. 7] and another [see @knuth84, chap. 2, for details].

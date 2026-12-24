@@ -1,0 +1,55 @@
+name: publish-splits
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  # Publishes main's branches when a push started no run.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group per ref: a queued branch push must not cancel a tag's publication.
+  group: publish-splits-${{ github.ref }}
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with: { python-version: "3.13" }
+      - run: pip install git-filter-repo==2.47.0
+      - name: A release tag must be on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Split and push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          release=()
+          if [ "$GITHUB_REF_TYPE" = tag ]; then release=(--release "$GITHUB_REF_NAME"); fi
+          python3 -I scripts/publish-splits "${release[@]}" --out "$RUNNER_TEMP/splits" \
+            --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+      - name: GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I scripts/make-manifest --release "$GITHUB_REF_NAME" \
+            --splits "$RUNNER_TEMP/splits" > "$RUNNER_TEMP/manifest.json"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Commit $GITHUB_SHA. The record of this release is manifest.json."
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            "$RUNNER_TEMP/manifest.json" scripts/ci/commit-map
