@@ -38,7 +38,7 @@ These stand in for GT America, at the sizes the theme uses.
 
 ### Libre Franklin
 
-::: {style="font-family: 'Libre Franklin', sans-serif; font-size: 0.8rem; color: #676767"}
+::: {style="font-family: 'Libre Franklin', sans-serif; font-size: 0.8rem; color: var(--quarto-text-muted)"}
 See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 **Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
@@ -46,7 +46,7 @@ See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 ### Public Sans
 
-::: {style="font-family: 'Public Sans', sans-serif; font-size: 0.8rem; color: #676767"}
+::: {style="font-family: 'Public Sans', sans-serif; font-size: 0.8rem; color: var(--quarto-text-muted)"}
 See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 **Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
@@ -54,7 +54,7 @@ See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 ### Hanken Grotesk
 
-::: {style="font-family: 'Hanken Grotesk', sans-serif; font-size: 0.8rem; color: #676767"}
+::: {style="font-family: 'Hanken Grotesk', sans-serif; font-size: 0.8rem; color: var(--quarto-text-muted)"}
 See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 **Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
@@ -62,7 +62,7 @@ See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 ### Schibsted Grotesk
 
-::: {style="font-family: 'Schibsted Grotesk', sans-serif; font-size: 0.8rem; color: #676767"}
+::: {style="font-family: 'Schibsted Grotesk', sans-serif; font-size: 0.8rem; color: var(--quarto-text-muted)"}
 See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 **Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.
@@ -70,7 +70,7 @@ See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 ### Instrument Sans
 
-::: {style="font-family: 'Instrument Sans', sans-serif; font-size: 0.8rem; color: #676767"}
+::: {style="font-family: 'Instrument Sans', sans-serif; font-size: 0.8rem; color: var(--quarto-text-muted)"}
 See it in action · Model updates · Benchmarks · Limitations · Try it today
 
 **Figure 1:** A caption at the theme's caption size, with numerals 87.4, 1,204 and 0.41, long enough to wrap onto a second line in the text column.

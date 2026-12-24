@@ -4,6 +4,15 @@
 // List this file before `brand` in `theme:`. The defaults of later entries
 // compile first, so that order lets this file read the brand's variables.
 
+// Colors by role. theme-dark.scss sets the same variables for dark mode, so
+// nothing below this block should name a palette color.
+$ui-muted: $brand-gray !default;
+$ui-line: $brand-line !default;
+$ui-accent: $brand-clay !default;
+$ui-soft-bg: $brand-mist !default; // hovered and selected items
+$ui-code-bg: $brand-haze !default;
+$ui-scrim: rgba(40, 40, 40, 0.4) !default; // behind the search dialog
+
 // The interface font. brand.yml has no slot for a second text family, so
 // the rules below read it from this variable.
 $font-family-sans-serif: "Libre Franklin", system-ui, -apple-system, "Segoe UI", sans-serif !default;
@@ -15,18 +24,30 @@ $h4-font-size: 1.05rem !default;
 
 // Navbar on the page background
 $navbar-bg: $body-bg !default;
-$navbar-fg: $brand-ink !default;
-$navbar-hl: $brand-clay-deep !default;
-$navbar-brand: $brand-gray !default;
+$navbar-fg: $body-color !default;
+$navbar-hl: $link-color !default;
+$navbar-brand: $ui-muted !default;
 
 $toc-font-size: 0.8rem !default;
-$toc-color: $brand-ink !default;
+$toc-color: $body-color !default;
 $toc-inactive-border: transparent !default;
 $toc-active-border: transparent !default;
 $sidebar-font-size: 0.85rem !default;
 
-$border-color: $brand-line !default;
-$table-border-color: $brand-line !default;
+// No `!default` here: Quarto's listing styles set $text-muted before this
+// file compiles, so a default would be ignored.
+$text-muted: $ui-muted;
+$border-color: $ui-line !default;
+$input-border-color: $ui-line !default;
+$nav-tabs-border-color: $ui-line !default;
+$nav-tabs-link-active-color: $body-color !default;
+$nav-tabs-link-active-bg: $body-bg !default;
+$nav-tabs-link-active-border-color: $ui-line $ui-line $body-bg !default;
+$nav-tabs-link-hover-border-color: transparent !default;
+$dropdown-bg: $body-bg !default;
+$dropdown-border-color: $ui-line !default;
+$dropdown-link-hover-bg: $ui-soft-bg !default;
+$table-border-color: $ui-line !default;
 $grid-body-width: 710px !default;
 
 // Callouts. Titles and icons use the first set of colors, panels the
@@ -38,13 +59,11 @@ $callout-color-warning: #806724 !default;
 $callout-color-caution: #98581e !default;
 $callout-color-important: #a9464e !default;
 $callout-icon-scale: 0% !default;
-$callout-panels: (
-  "note": ($callout-color-note, #f3f1ed),
-  "tip": ($callout-color-tip, #eaf4ec),
-  "warning": ($callout-color-warning, #fbf1d9),
-  "caution": ($callout-color-caution, #fcebdf),
-  "important": ($callout-color-important, #f9e8e8)
-) !default;
+$callout-panel-note: #f3f1ed !default;
+$callout-panel-tip: #eaf4ec !default;
+$callout-panel-warning: #fbf1d9 !default;
+$callout-panel-caution: #fcebdf !default;
+$callout-panel-important: #f9e8e8 !default;
 $callout-link-color: #a4511d !default;
 
 // Syntax highlighting. Each color is at least 5:1 on the code block
@@ -70,7 +89,8 @@ caption,
 .table,
 .nav-tabs,
 .callout-title-container,
-.btn {
+.btn,
+.aa-DetachedOverlay {
   font-family: $font-family-sans-serif;
 }
 
@@ -96,7 +116,7 @@ caption,
   margin-block: 2.5rem 3rem;
   .quarto-title-meta {
     justify-content: center;
-    color: $brand-gray;
+    color: $ui-muted;
     font-size: 0.88rem;
   }
   &:has(.breadcrumb) {
@@ -114,7 +134,7 @@ h2 {
 // Links: readable text color, accent-colored underline
 main a:not(.btn, .anchorjs-link, .nav-link, .nav-page a) {
   text-decoration: underline;
-  text-decoration-color: $brand-clay;
+  text-decoration-color: $ui-accent;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
   &:hover {
@@ -124,7 +144,7 @@ main a:not(.btn, .anchorjs-link, .nav-link, .nav-page a) {
 
 // TOC: gray items, and a dot beside the active one
 .sidebar nav[role="doc-toc"] {
-  color: $brand-gray;
+  color: $ui-muted;
   > h2 {
     display: none;
   }
@@ -141,7 +161,7 @@ main a:not(.btn, .anchorjs-link, .nav-link, .nav-page a) {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: $brand-clay;
+    background: $ui-accent;
   }
 }
 
@@ -157,14 +177,14 @@ caption {
   line-height: 1.45;
   margin-top: 0.75rem;
   text-align: left;
-  color: $brand-gray;
+  color: $ui-muted;
 }
 
 .table {
   font-size: 0.8rem;
   th {
     font-weight: 500;
-    color: $brand-gray;
+    color: $ui-muted;
   }
 }
 
@@ -175,15 +195,16 @@ pre {
 
 // The filename is part of the block: same background, with a line below
 .code-with-filename {
-  .code-with-filename-file {
+  // Doubled to outweigh Quarto's own `.quarto-dark` rule for this bar
+  .code-with-filename-file.code-with-filename-file {
     padding: 0.4rem 0.63rem;
     border: 0;
-    border-bottom: 1px solid $brand-line;
+    border-bottom: 1px solid $ui-line;
     border-radius: 6px 6px 0 0;
-    background-color: $brand-haze;
+    background-color: $ui-code-bg;
     pre {
       background: none;
-      color: $brand-gray;
+      color: $ui-muted;
       font-size: 0.75rem;
     }
   }
@@ -196,7 +217,7 @@ pre {
 
 // Syntax highlighting, in the same hues as the callouts
 code.sourceCode [class*="hl-"] {
-  color: $brand-ink;
+  color: $body-color;
 }
 code.sourceCode {
   [class*="hl-keyword"] {
@@ -239,9 +260,32 @@ code.sourceCode {
 }
 
 blockquote {
-  border-left: 3px solid $brand-clay;
-  color: $brand-ink;
+  border-left: 3px solid $ui-accent;
+  color: $body-color;
   font-style: italic;
+}
+
+hr,
+#quarto-appendix {
+  border-color: $ui-line !important;
+  opacity: 1;
+}
+
+// Search dialog: the selected result is a soft gray, not solid accent
+.aa-DetachedOverlay.aa-DetachedOverlay {
+  background-color: $ui-scrim;
+
+  li.aa-Item[aria-selected="true"] {
+    .search-item,
+    .search-item * {
+      background-color: $ui-soft-bg !important;
+      color: $body-color !important;
+    }
+    .search-item mark.search-match {
+      color: $link-color !important;
+      font-weight: 600;
+    }
+  }
 }
 
 // Callouts: a tinted panel, with no border, bar or header band
@@ -322,9 +366,17 @@ div.callout.callout {
 
   // appearance="simple" and "minimal": an outline instead of a fill
   &.callout-style-simple {
-    border: 1px solid $brand-line;
+    border: 1px solid $ui-line;
   }
 }
+
+$callout-panels: (
+  "note": ($callout-color-note, $callout-panel-note),
+  "tip": ($callout-color-tip, $callout-panel-tip),
+  "warning": ($callout-color-warning, $callout-panel-warning),
+  "caution": ($callout-color-caution, $callout-panel-caution),
+  "important": ($callout-color-important, $callout-panel-important)
+);
 
 @each $name, $colors in $callout-panels {
   div.callout.callout-#{$name} {

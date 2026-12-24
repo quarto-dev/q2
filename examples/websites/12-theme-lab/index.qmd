@@ -4,7 +4,13 @@ subtitle: "An example website for trying out a new Quarto 2 theme"
 toc: false
 ---
 
+::: {.light-content}
 ![](images/hero.svg){fig-alt="Placeholder cover image made of wavy lines."}
+:::
+
+::: {.dark-content}
+![](images/hero-dark.svg){fig-alt="Placeholder cover image made of wavy lines."}
+:::
 
 This site exists to be restyled. Every page exercises a different part of a theme, and all of the styling is in `_brand.yml` and `theme.scss`.
 

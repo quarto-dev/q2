@@ -5,6 +5,12 @@ date: 2026-12-24
 toc-location: left
 ---
 
+::: {.light-content}
 ![](/images/hero.svg){fig-alt="Placeholder cover image made of wavy lines."}
+:::
+
+::: {.dark-content}
+![](/images/hero-dark.svg){fig-alt="Placeholder cover image made of wavy lines."}
+:::
 
 {{< include _article-body.qmd >}}

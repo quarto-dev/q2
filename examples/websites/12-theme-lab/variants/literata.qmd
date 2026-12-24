@@ -4,7 +4,9 @@ subtitle: "Literata + Hanken Grotesk"
 toc-location: left
 format:
   html:
-    theme: [../theme.scss, brand, literata.scss]
+    theme:
+      light: [../theme.scss, brand, literata.scss]
+      dark: [../theme.scss, ../theme-dark.scss, brand, literata.scss]
 ---
 
 {{< include ../_article-body.qmd >}}

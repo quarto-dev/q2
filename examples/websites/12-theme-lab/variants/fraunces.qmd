@@ -4,7 +4,9 @@ subtitle: "Fraunces + Libre Franklin"
 toc-location: left
 format:
   html:
-    theme: [../theme.scss, brand, fraunces.scss]
+    theme:
+      light: [../theme.scss, brand, fraunces.scss]
+      dark: [../theme.scss, ../theme-dark.scss, brand, fraunces.scss]
 ---
 
 {{< include ../_article-body.qmd >}}

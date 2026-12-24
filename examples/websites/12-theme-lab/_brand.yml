@@ -1,25 +1,38 @@
 # Theme Lab: a working draft of a modern built-in theme.
 #
-# Colors and fonts are here. Everything brand.yml cannot say is in theme.scss.
+# Colors and fonts are here. Everything brand.yml cannot say is in
+# theme.scss, and theme-dark.scss has its dark mode values.
 
 # 1. Color ------------------------------------------------------------
 color:
   palette:
+    # Light mode
     ink: "#282828"
-    gray: "#676767"        # 5.7:1 on white (WCAG AA for text)
+    gray: "#676767"        # 5.7:1 on paper
     paper: "#ffffff"
-    mist: "#f5f3f0"
-    haze: "#faf9f7"        # between paper and mist: code blocks
+    mist: "#f5f3f0"        # inline code
+    haze: "#faf9f7"        # code blocks, between paper and mist
     line: "#dedad5"
-    clay: "#d7804f"        # the accent. 2.96:1 on white: decoration only
-    clay-deep: "#ac5927"   # same hue, darkened to WCAG AA (4.5:1) on paper and mist: text
-  background: paper
-  foreground: ink
-  primary: clay-deep
-  secondary: gray
-  tertiary: mist
-  light: mist
-  dark: ink
+    clay-deep: "#ac5927"   # clay darkened to 4.5:1 on paper and mist, for text
+
+    # Dark mode
+    chalk: "#e3dfda"       # 13.8:1 on night
+    stone: "#a19c96"       # 6.7:1 on night
+    night: "#171412"
+    dusk: "#282421"        # inline code
+    ember: "#1e1b19"       # code blocks, between night and dusk
+    seam: "#3b3734"
+
+    # Both. The accent is 2.96:1 on paper, so light mode uses it only for
+    # decoration. On night it is 6.2:1, so dark mode uses it for text too.
+    clay: "#d7804f"
+  background: {light: paper, dark: night}
+  foreground: {light: ink, dark: chalk}
+  primary: {light: clay-deep, dark: clay}
+  secondary: {light: gray, dark: stone}
+  tertiary: {light: mist, dark: dusk}
+  light: {light: mist, dark: dusk}
+  dark: {light: ink, dark: chalk}
 
 # 2. Typography -------------------------------------------------------
 # All three families are on Google Fonts under the SIL Open Font License.
@@ -47,10 +60,10 @@ typography:
     family: IBM Plex Mono
     size: 0.82em
   monospace-inline:
-    color: ink
-    background-color: mist
+    color: {light: ink, dark: chalk}
+    background-color: {light: mist, dark: dusk}
   monospace-block:
-    background-color: haze
+    background-color: {light: haze, dark: ember}
     line-height: 1.55
   link:
-    color: clay-deep
+    color: {light: clay-deep, dark: clay}

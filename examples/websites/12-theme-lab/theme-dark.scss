@@ -1,0 +1,32 @@
+/*-- scss:defaults --*/
+
+// Dark mode values for theme.scss, and nothing else. List this file between
+// theme.scss and `brand`, so that these values win over the light ones.
+
+$ui-muted: $brand-stone !default;
+$ui-line: $brand-seam !default;
+$ui-accent: $brand-clay !default;
+$ui-soft-bg: $brand-dusk !default;
+$ui-code-bg: $brand-ember !default;
+$ui-scrim: rgba(0, 0, 0, 0.6) !default;
+
+// Titles and icons are at least 6.5:1 on their panels
+$callout-color-note: #aea9a1 !default;
+$callout-color-tip: #88b891 !default;
+$callout-color-warning: #c5a963 !default;
+$callout-color-caution: #e49b68 !default;
+$callout-color-important: #ed9295 !default;
+$callout-panel-note: #282521 !default;
+$callout-panel-tip: #1f2b21 !default;
+$callout-panel-warning: #2e2716 !default;
+$callout-panel-caution: #352317 !default;
+$callout-panel-important: #372121 !default;
+$callout-link-color: $brand-clay !default;
+
+// At least 5:1 on code blocks
+$code-comment: #928d86 !default;
+$code-string: #7dac86 !default;
+$code-keyword: #e18d5e !default;
+$code-function: #78a6cc !default;
+$code-constant: #c88fba !default;
+$code-type: #b99e5d !default;
