@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/callouts.docx",
-    "size": 18731,
-    "sha256": "00399c515068fe5e12e69c853cdb3fed945a18aaaa5486f5dcaec5e2d5b29fee"
+    "size": 18733,
+    "sha256": "fd112b38f8995429a419022d1b2261ad2cbb1aea46afedfc375b4d09df4e5d44"
   },
   {
     "path": "env.json",
@@ -32,7 +32,7 @@
   {
     "path": "meta.json",
     "size": 182,
-    "sha256": "e317052d24819f7e781662a78d8b5c0f2e984d54111e020a2fa52682d128d3ff"
+    "sha256": "17f597d1ea0bcb2aeec4d1ead97d1fc96961aa445706cdd914b9d2b4793b468c"
   },
   {
     "path": "reference/callouts.docx",

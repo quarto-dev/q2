@@ -272,7 +272,6 @@ $if(highlighting-definitions)$
 // syntax highlighting functions from skylighting:
 $highlighting-definitions$
 
-$endif$
+$endif$$if(editorial-marks)$
 
-$-- QUARTO2-PATCH (GH #1102): q2's editorial-mark functions, in a partial of their own.
-$editorial-marks.typ()$
+$editorial-marks.typ()$$endif$

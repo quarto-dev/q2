@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9607,
-    "sha256": "d1ef96512c33d1448a595f1a525271f441ddd2603f3876c437534a47ed598c2f"
+    "size": 9643,
+    "sha256": "a39d1a3a9dae4888ce3dc08541d186aea9e0f97944866e9177d9a07eba6f0623"
   },
   {
     "path": "fs/__q2_doc__/borges-refs.bib",
@@ -36,8 +36,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 64887,
-    "sha256": "726690bd5a1d908fc0b4ad09aa1a7fab083ff90bc62409aa53101ad5ebd8b0ee"
+    "size": 64947,
+    "sha256": "126959a28b01fe061065f3770fbea4e2fcba96aebb2639f533518446d16444bd"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-tex-template/after-body.tex",
@@ -157,7 +157,7 @@
   {
     "path": "meta.json",
     "size": 227,
-    "sha256": "aee1458bf141f036371fa334338f0810eb4cecaf3070f979156128ed0fad736c"
+    "sha256": "37c99404637823f0bb07d89b7964f9e94b43d4f9c596c191963e773ee72bcef9"
   },
   {
     "path": "reference/citation-margin-citeproc.tex",

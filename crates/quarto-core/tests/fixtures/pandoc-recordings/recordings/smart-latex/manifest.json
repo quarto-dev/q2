@@ -16,8 +16,8 @@
   },
   {
     "path": "fs/__q2_doc__/smart.qmd",
-    "size": 156,
-    "sha256": "3bcb7476625998f55dd767b8f0a9a5382f18e13614bd89b75c4eeb3b544f13b8"
+    "size": 243,
+    "sha256": "4f3f8396886f7cf2154658f010afafc18e758a874a0cfb836f284f66e878382a"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
@@ -31,8 +31,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 25076,
-    "sha256": "973ec49d95fe362a6fb9796cdb08d530777642159141fd821fe3f5610d46754d"
+    "size": 25101,
+    "sha256": "62fd419658e173c596e8bbebf15db7030c312f90dd9e98813ac03e9e18f53a01"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-tex-template/after-body.tex",
@@ -152,7 +152,7 @@
   {
     "path": "meta.json",
     "size": 170,
-    "sha256": "9d25341073f4b64411aa70e578daa63590b3c37b39050282bb81b7c9abbfcff5"
+    "sha256": "1bb5957bbee44f07af0b1761196726ffef33f84b384df3aac150d34955dec2bc"
   },
   {
     "path": "reference/smart.tex",

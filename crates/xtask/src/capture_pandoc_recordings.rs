@@ -699,6 +699,6 @@ mod tests {
         let mut trees: Vec<_> = rows.iter().map(|r| r.share_tree.as_str()).collect();
         trees.sort_unstable();
         trees.dedup();
-        assert_eq!(trees, ["266a70096c3b7ca1"]);
+        assert_eq!(trees, ["ecb557af6d8c315a"]);
     }
 }

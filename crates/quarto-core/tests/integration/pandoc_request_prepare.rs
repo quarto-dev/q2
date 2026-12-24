@@ -705,10 +705,7 @@ fn typst_request_matches_the_recorded_native_run() {
                     .iter()
                     .find(|f| f.path == want_path)
                     .unwrap_or_else(|| panic!("{name}: no request file {want_path}"));
-                let mut recorded = std::fs::read_to_string(&entry).unwrap();
-                if rel == "pandoc-typst-template/definitions.typ" {
-                    recorded = guard_editorial_marks(&recorded);
-                }
+                let recorded = std::fs::read_to_string(&entry).unwrap();
                 assert_eq!(
                     String::from_utf8_lossy(&file.bytes),
                     recorded,
@@ -726,23 +723,6 @@ fn typst_request_matches_the_recorded_native_run() {
             assert_eq!(staged, checked, "{name}: template files in the request");
         },
     );
-}
-
-/// The recordings predate the guard: they call the editorial-mark partial on a
-/// line of its own, and the shared template now glues a guard to its last
-/// directive. Recapturing them would replace the baseline, so swap that tail.
-fn guard_editorial_marks(recorded: &str) -> String {
-    let before = concat!(
-        "$endif$\n",
-        "\n",
-        "$-- QUARTO2-PATCH (GH #1102): q2's editorial-mark functions, in a partial of their own.\n",
-        "$editorial-marks.typ()$\n",
-    );
-    let after = "$endif$$if(editorial-marks)$\n\n$editorial-marks.typ()$$endif$\n";
-    let head = recorded
-        .strip_suffix(before)
-        .expect("the recorded definitions.typ ends with the unguarded call");
-    format!("{head}{after}")
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {

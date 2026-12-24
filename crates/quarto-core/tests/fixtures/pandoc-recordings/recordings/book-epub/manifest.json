@@ -6,31 +6,31 @@
   },
   {
     "path": "capture/Fixture-book.epub",
-    "size": 47576,
-    "sha256": "73331138d7ed52098b602dd4327ecda2140017ba79c9b58526003311cca287c5"
+    "size": 47577,
+    "sha256": "b36c863dcdfb8c54d31103031491842268ad3a5e60948e73f410a970d31f4cef"
   },
   {
     "path": "env.json",
-    "size": 9603,
-    "sha256": "ad2e3634692414a270a06a42ecb9b0f730289a345a67f9ecce8e6eb4714b9612"
+    "size": 9651,
+    "sha256": "4ddb9bf04e4ffc4902d95f1ecda8303e6190ea924a3c98e28ad44ac6fd324902"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/1ad5d1b5e9a9a6eb1cbe0f50f28b91b5bc09b07539ed28d3cc473b8674e8e44d",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/168a02f299853313138eb8c7055d3a2174e3deb31c7648a9f89cd608bd3d392a",
     "size": 690,
     "sha256": "05c21a5cd8f24eb468b5cf54da3f523f6c7ae4fe891d95d06aa6ff0a7b608a35"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/6a30dab4d36c11e7fd5b48f1a976dc38afc2031ebdc272ed594989fe3487c9d8",
-    "size": 968,
-    "sha256": "9512578be09bb3653c19d4c2e8e72dff43be55474d503772cd0545e4146c0109"
-  },
-  {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/854a4d572deb34af2291ff288c361b607e16548a46600173696779da9158accd",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/7891a96205ae2ed4da0d39d9dd7203e9ecd498fbd8dba226857be70f74122a11",
     "size": 736,
     "sha256": "7aef3b7a9dfc0accebcec7e26c0431c928b7772569f313b3933bc71c4b6469bb"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/cbb7e11e7cea5a0131f5710fb1591e6f1ef4b85974690dd7ab97a11cd384103b",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/991f08c5583caced9371f6e23a6186c430826cebdbc8e0cdab7e010de12ec32c",
+    "size": 968,
+    "sha256": "9512578be09bb3653c19d4c2e8e72dff43be55474d503772cd0545e4146c0109"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/ed48fde8b0263fe8d8bf01a0c2d774ad56433540593287575becae2eec3892bf",
     "size": 930,
     "sha256": "cb81279cb21328269fa1d852828c0e68cc58fcd442d9051bcfe8e4008e80a4c3"
   },
@@ -86,18 +86,18 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 47449,
-    "sha256": "4bbf0f48af61f41e9f62cea3889d51eef67b3f90d1a2fdd1cb12774c14e93410"
+    "size": 47491,
+    "sha256": "699878bfb7cd4ba2b60ab489779bc6737c888330708877177849c75a101b3459"
   },
   {
     "path": "meta.json",
     "size": 194,
-    "sha256": "9c5281d64ce655117b9869d5b589413e92baa52b525c36d368add4cd1ccceed0"
+    "sha256": "c3bbcf88e92eb1943d0086d3908ded94fb0ab15d9a0c7ba4a67aa3478253e7a8"
   },
   {
     "path": "reference/Fixture-book.epub",
-    "size": 47577,
-    "sha256": "f47a50ce7e14887f9a5d463b90f31233f02bd6b23a4143e421a8911f2ed12bac"
+    "size": 47573,
+    "sha256": "42fffb3c31fee2542369ba8e4f3256a5d8d6cd6a9635fe792351d5b8b71615f6"
   },
   {
     "path": "stderr.txt",

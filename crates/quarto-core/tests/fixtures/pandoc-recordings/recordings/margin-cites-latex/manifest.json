@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9591,
-    "sha256": "aba4b685b3d84bfd600f055d179ab1d01193efc385ee3c2b8b450f1b57259292"
+    "size": 9627,
+    "sha256": "0e04c0e5b975a3609ea680e2a2d1c74bd5aac6e966d5099971d162145c4f08bd"
   },
   {
     "path": "fs/__q2_doc__/margin-cites.qmd",
@@ -36,8 +36,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 29674,
-    "sha256": "099a5a963be406f30c9db317e022cca1576f24d73ea7745508a28e9b47f3c419"
+    "size": 29732,
+    "sha256": "5c9a3f05c47940a401aa66fc4ee3937848564ec191ec6f3b45141bc5ca0c9fe3"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-tex-template/after-body.tex",
@@ -157,7 +157,7 @@
   {
     "path": "meta.json",
     "size": 191,
-    "sha256": "f1719ece33eeeaaaea94c283a0dac6c0cd325b03566f44dfaab149311af7d000"
+    "sha256": "e112813eb358fde03bdd4e463158e93e1b55e982d7c8f85c3699da042d4de3b3"
   },
   {
     "path": "reference/margin-cites.tex",

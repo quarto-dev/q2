@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9927,
-    "sha256": "bf5927b2de7e1cbb0cdb30f3ac351be5205caa4db93a5ccdaae37a279087e119"
+    "size": 9831,
+    "sha256": "2920d842cff6ee5b1519c95c819654b8db5687e34427cf12c842b4c96f8e8b63"
   },
   {
     "path": "fs/__q2_cache_orange-book-subtree__/orange-book/_extension.yml",
@@ -135,24 +135,24 @@
     "sha256": "960b40343607803d8445b4219c75c46f3e70e96a3dc4d7823b2752e27ac1ea1c"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/4cc2bb86d31cc972b1686d20fa9ca8209ce6c51735fa7bfa1a163a4a93ca4e08",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/4b8307cbad1b0345694ecaa0e704d60c03092a4f567dd61a5f46613a9df0757b",
     "size": 930,
     "sha256": "5dbde81614ed01809b7440ab489cfc08960bf86501025f00a1e4fbd50ffe792e"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/52536604c112e91d918e0c3c93ac63ff1584420cd662e0cb0b6a1e9b208fca36",
-    "size": 968,
-    "sha256": "8b6fc17475938cff535d2d3d8008e0b7934c31e6496ec8aa403161056a855d30"
-  },
-  {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/a4250ef58d5f5360d3237606e62dcf5ad6ede9699e22f755aadce2cb5caa58c2",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/6ffa1afe31be4e336913df4acf5a0feb495621f69c024bbb7f1ff91c5b1e467d",
     "size": 736,
     "sha256": "a4e2b260b0b7e2aa41800d42359a31fa1c8d8be0563a2255818c0600cc8e8534"
   },
   {
-    "path": "fs/__q2_doc__/.quarto/cache/profiles/c6086369b694ca4b253427dfbdd0e4698b365bb774698efbd2b644b25e6fe7b3",
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/79c85887983e830ba655360e1987dca4f1fc3e1dd7d5e22eca2007904b489e81",
     "size": 690,
     "sha256": "73faaa91630300f5b18334ba3b3c86b79c76f3783b69027f53e48157c8aa2ffc"
+  },
+  {
+    "path": "fs/__q2_doc__/.quarto/cache/profiles/b40afa8c2e3110e158792b9c649a60cc5f804a31110520336aff06cb4e4ced26",
+    "size": 968,
+    "sha256": "8b6fc17475938cff535d2d3d8008e0b7934c31e6496ec8aa403161056a855d30"
   },
   {
     "path": "fs/__q2_doc__/_quarto.yml",
@@ -196,8 +196,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 50461,
-    "sha256": "b918c792ea538545cbf783ec9a4c0a074c5c6b1a14c577ba17ff551e47bb69d0"
+    "size": 49790,
+    "sha256": "125dc19effd7ae2b0665dfccd683017507383520ce6cdadca417111c611398ca"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -206,8 +206,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 8621,
-    "sha256": "106d6224f48655303166762657a66c1d2b50469f8fc2a532bc609c00b239f26c"
+    "size": 8561,
+    "sha256": "7eb3b06f4145052c5d8437893c41b1246f16154160a95478581883d86f6a71c9"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
@@ -252,7 +252,7 @@
   {
     "path": "meta.json",
     "size": 191,
-    "sha256": "8949354e9b8aa2b384e42428db05368666001f616faab6315cf859919a068178"
+    "sha256": "712c77c7c7106fa35e47a268a847d175d4a4f8eef1b3054667d0a5538973aae3"
   },
   {
     "path": "reference/Fixture-book.typ",

@@ -27,12 +27,12 @@
   {
     "path": "meta.json",
     "size": 175,
-    "sha256": "efafeefb81690b3309ee835cb3802e9d0cd2a918f0dfcd4ca3f834408e805955"
+    "sha256": "805fdf93aa9a38b23442d29a7a15f0c4e0ca5ddcfbc6e5480a6473451387281c"
   },
   {
     "path": "reference/synthetic-base.docx",
-    "size": 10503,
-    "sha256": "43611669546bb3dbeff53d31a1bbb136ec808af4f4becba59970b58ce219c02d"
+    "size": 10474,
+    "sha256": "87881eadb990d3e820e6f916c59607773c11107f936b4065182e0f1180743eb4"
   },
   {
     "path": "stderr.txt",

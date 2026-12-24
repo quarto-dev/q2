@@ -16,8 +16,8 @@
   },
   {
     "path": "fs/__q2_doc__/smart.qmd",
-    "size": 156,
-    "sha256": "3bcb7476625998f55dd767b8f0a9a5382f18e13614bd89b75c4eeb3b544f13b8"
+    "size": 243,
+    "sha256": "4f3f8396886f7cf2154658f010afafc18e758a874a0cfb836f284f66e878382a"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-beamer-template/after-body.tex",
@@ -141,13 +141,13 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 23729,
-    "sha256": "b729cca6e6695144078349a0d00c9bb1a859490391fd122bd89e4649f593a962"
+    "size": 23760,
+    "sha256": "3e5b882c324c79dbdffc4f9c1b1022cab1c6bf32106a77c6ec6c256ee4420f83"
   },
   {
     "path": "meta.json",
     "size": 194,
-    "sha256": "2daec922d676889c3eb119f716321982ba37c05152cba33f2569eeae58733329"
+    "sha256": "fb57999011adb889020402100e2ad7165bd188e0a400ce1d4aa4bf4a30248a41"
   },
   {
     "path": "reference/smart+without.tex",

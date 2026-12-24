@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/css-epub.epub",
-    "size": 23122,
-    "sha256": "b24ed4bd31ea83a7cffb6d76b0b5ef2072749ed44b2064103d15fa157019029e"
+    "size": 23123,
+    "sha256": "8e2957a2a006c438f51dd0f42a8afd93c573ed7973161fb20c6b9a0d6f29063c"
   },
   {
     "path": "env.json",
@@ -52,12 +52,12 @@
   {
     "path": "meta.json",
     "size": 182,
-    "sha256": "43fd23db51bc25199766ab6de8572d2c346f23fa910c1963af68a5bc1c62638b"
+    "sha256": "3ebc99d7fcfc07720547cff2e10dd8770125e3824dba304c17b71f15ceffda81"
   },
   {
     "path": "reference/css-epub.epub",
-    "size": 23124,
-    "sha256": "e9231d5b7be2b64a0c22875dc888db5e53cabad9516166216cad720847d1c5e9"
+    "size": 23120,
+    "sha256": "e2e55558c51a7e6c677132812249662d85da90ab903c3a520782d4ad23a0b5b8"
   },
   {
     "path": "stderr.txt",

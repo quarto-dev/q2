@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/annotations.docx",
-    "size": 10657,
-    "sha256": "58299f51f1a6ad1e83408f26ea0149fa99f0e73a702931b6eaa18a169a441042"
+    "size": 10634,
+    "sha256": "389e296e1cb86679847de15394c3c1afa31a7afde0dde9f4e59504db5a23b569"
   },
   {
     "path": "env.json",
@@ -32,12 +32,12 @@
   {
     "path": "meta.json",
     "size": 191,
-    "sha256": "32db3925f0650fe4e6efa5a16603f7c4358ee9dc142f6adc6577f531a5f8ebaf"
+    "sha256": "adf677ee1bf712df5fb8861b59279ce4851b115bb3c1440eb1f048c8f13a11cf"
   },
   {
     "path": "reference/annotations.docx",
-    "size": 10657,
-    "sha256": "58299f51f1a6ad1e83408f26ea0149fa99f0e73a702931b6eaa18a169a441042"
+    "size": 10634,
+    "sha256": "389e296e1cb86679847de15394c3c1afa31a7afde0dde9f4e59504db5a23b569"
   },
   {
     "path": "stderr.txt",

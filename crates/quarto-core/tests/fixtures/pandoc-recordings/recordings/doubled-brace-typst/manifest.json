@@ -26,8 +26,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 22481,
-    "sha256": "4b14b72d9d61e4f9954c39952c16a88589d2cab79ca1db9d1031d7eff5d092bc"
+    "size": 22675,
+    "sha256": "8712a8ee41c30cc68463f9624c1af65060b7ea71032a4c59a054392752fe9ef3"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -36,8 +36,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/definitions.typ",
-    "size": 8621,
-    "sha256": "106d6224f48655303166762657a66c1d2b50469f8fc2a532bc609c00b239f26c"
+    "size": 8561,
+    "sha256": "7eb3b06f4145052c5d8437893c41b1246f16154160a95478581883d86f6a71c9"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/editorial-marks.typ",
@@ -77,7 +77,7 @@
   {
     "path": "meta.json",
     "size": 194,
-    "sha256": "41b29fd2911528dcb0ccbc0185de7f51c5705da48cfe08ed57bf41b6512b831f"
+    "sha256": "812c8b9ce8dccb23c9636065c9ac555387ada5e1ba8856a01da44e8e99ddf7a4"
   },
   {
     "path": "reference/doubled-brace.typ",

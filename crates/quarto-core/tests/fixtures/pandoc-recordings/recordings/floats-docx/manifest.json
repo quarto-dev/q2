@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/floats.docx",
-    "size": 12035,
-    "sha256": "fb2ab1f701fa95b421d14151b3d0fc0d13282815451a2073f68f12c33c6da05d"
+    "size": 11844,
+    "sha256": "e4a3fde8b165d1f5dc12e60a15d7940ef34e5f2377a8d6992d94ea4d4ca06fd0"
   },
   {
     "path": "env.json",
@@ -37,12 +37,12 @@
   {
     "path": "meta.json",
     "size": 176,
-    "sha256": "8b7a25a1b33d434f307ba0c80b7de671807be593b55b0d137ddf88cb06f79b5f"
+    "sha256": "efcfea9c6536064e1651286690a878a41cf20d088c508f1b0cd593dba2e237ca"
   },
   {
     "path": "reference/floats.docx",
-    "size": 12035,
-    "sha256": "fb2ab1f701fa95b421d14151b3d0fc0d13282815451a2073f68f12c33c6da05d"
+    "size": 11844,
+    "sha256": "e4a3fde8b165d1f5dc12e60a15d7940ef34e5f2377a8d6992d94ea4d4ca06fd0"
   },
   {
     "path": "stderr.txt",

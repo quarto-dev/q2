@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/tables.docx",
-    "size": 10962,
-    "sha256": "33b2c301cae64ed5c016045b9426d491b79f3d67f2470b9ffd49b1faae3cb719"
+    "size": 10929,
+    "sha256": "77a222b89321542c86d316e9e5f2ffd3e3822f6ef571cd9522fef5f430a7c83b"
   },
   {
     "path": "env.json",
@@ -32,12 +32,12 @@
   {
     "path": "meta.json",
     "size": 176,
-    "sha256": "bda73d1c8044aca0dda758b4b6afe61e9d47364dd45a7caf76569fbc3fd7b8c9"
+    "sha256": "3a79081d54fa03e8adb5a1f68737eba5f8e6ecb35cf5472ceba7f7770150f988"
   },
   {
     "path": "reference/tables.docx",
-    "size": 10962,
-    "sha256": "33b2c301cae64ed5c016045b9426d491b79f3d67f2470b9ffd49b1faae3cb719"
+    "size": 10929,
+    "sha256": "77a222b89321542c86d316e9e5f2ffd3e3822f6ef571cd9522fef5f430a7c83b"
   },
   {
     "path": "stderr.txt",
