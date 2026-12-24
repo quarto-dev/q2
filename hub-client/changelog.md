@@ -23,6 +23,10 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-24
+
+- [`4776ecc25`](https://github.com/quarto-dev/q2/commits/4776ecc25): HTML documents that set no theme now use the new `clay` theme, and the preview loads its fonts. Use `theme: quarto-1-default` for the previous look
+
 ### 2026-12-23
 
 - [`45b106d97`](https://github.com/quarto-dev/q2/commits/45b106d97): Update the pandoc loader test so only documents without Quarto 2 nodes are expected to render the same without the host profile
