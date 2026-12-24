@@ -295,6 +295,12 @@ local marker_filters = {
           end
           return meta
         end
+      end,
+      -- after every user filter, so they all see the original ids
+      Pandoc = function(doc)
+        if _quarto.format.isDocxOutput() then
+          return require("modules/docxbookmarks")(doc)
+        end
       end
     }
   end,

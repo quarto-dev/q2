@@ -10,3 +10,7 @@ scripts/ci/fixtures/row17-implicit-figure-alt.qmd	*!docProps/custom.xml	declared
 scripts/ci/fixtures/extension	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
 scripts/ci/fixtures/book	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
 scripts/ci/fixtures/shortcodes-fold.qmd	*!docProps/custom.xml	declared change, GH quarto-dev/q2#1650: internal metadata is no longer a custom document property
+tests/docs/crossrefs/all-docx.qmd	*!word/document.xml	declared fix, quarto-cli#15331: a docx bookmark and its links are named after the id
+scripts/ci/fixtures/mixed.qmd	*!word/document.xml	declared fix, quarto-cli#15331: a docx bookmark and its links are named after the id
+scripts/ci/fixtures/extension	*!word/document.xml	declared fix, quarto-cli#15331: a docx bookmark and its links are named after the id
+scripts/ci/fixtures/book	*!word/document.xml	declared fix, quarto-cli#15331: a docx bookmark and its links are named after the id

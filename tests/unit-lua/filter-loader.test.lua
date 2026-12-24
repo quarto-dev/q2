@@ -42,6 +42,7 @@ _quarto = {
     isDocxOutput = function() return env.docx == true end,
   },
   modules = {},
+  ast = { vault = { _uuid = "vault" } },
 }
 quarto = { utils = { type = pandoc.utils.type, as_inlines = pandoc.utils.blocks_to_inlines } }
 
@@ -460,6 +461,35 @@ end
 
 function TestDocxInternalMeta:test_other_formats_keep_their_metadata()
   lu.assertEquals(post_finalize_meta(sample_meta()), sample_meta())
+end
+
+-- Bookmark names -------------------------------------------------------------
+
+TestDocxBookmarksMarker = {}
+
+local function post_finalize_id()
+  local groups = {}
+  for _, segment in ipairs(loader.construction_order) do groups[segment] = {} end
+  local doc = pandoc.Pandoc({ pandoc.Para({ pandoc.Span("s", pandoc.Attr("fig-plot")) }) })
+  for _, entry in ipairs(loader.build({ groups = groups })) do
+    if entry.name == "post-finalize" then
+      doc = entry.filter.Pandoc(doc) or doc
+    end
+  end
+  return doc.blocks[1].content[1].identifier
+end
+
+function TestDocxBookmarksMarker:tearDown()
+  env.docx = nil
+end
+
+function TestDocxBookmarksMarker:test_docx_ids_are_renamed()
+  env.docx = true
+  lu.assertEquals(post_finalize_id(), "fig_plot")
+end
+
+function TestDocxBookmarksMarker:test_other_formats_keep_their_ids()
+  lu.assertEquals(post_finalize_id(), "fig-plot")
 end
 
 os.exit(lu.LuaUnit.run())
