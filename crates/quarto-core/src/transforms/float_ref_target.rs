@@ -41,7 +41,10 @@
 //!    earlier by `codeblock_shorthand` into shape 1 and needs no arm here.
 //!
 //! A fifth shape, engine-emitted figure divs, matches shape (3) or (1)
-//! post-engine and is therefore handled by the same code paths.
+//! post-engine and is therefore handled by the same code paths. When the div
+//! is (or wraps) a labelled engine cell with display output, the float covers
+//! only that output: [`split_engine_cell`] leaves the echoed code in the cell,
+//! ahead of the float (GH #1664).
 //!
 //! ## Output
 //!
@@ -159,6 +162,13 @@ fn transform_block(
     // so the uniform `Block::Div` classifier below handles it exactly like the
     // `::: {#tbl-…}` authoring form (bd-4ly7ne01).
     maybe_wrap_bare_table_into_div(block, reg);
+
+    // A labelled engine cell keeps its code; only its display output becomes
+    // the float. Splitting before the recursion leaves an ordinary float Div
+    // inside the cell for the classifier below to find.
+    if let Block::Div(div) = block {
+        split_engine_cell(div, reg);
+    }
 
     // Q1 `kable_raw_latex_fixups`: a `tbl-` cell holding a raw kable
     // longtable hands its label and caption to a Table float built from the
@@ -448,6 +458,115 @@ fn maybe_wrap_bare_table_into_div(block: &mut Block, reg: &RefTypeRegistry) {
     if let Block::Div(div) = block {
         div.content.push(table_block);
     }
+}
+
+/// Attributes that make a panel out of a cell. Such a cell stays whole: the
+/// layout transform takes it apart itself.
+const LAYOUT_ATTRS: &[&str] = &["layout", "layout-ncol", "layout-nrow"];
+
+/// Rewrite a labelled engine cell so that the float holds only its display
+/// output and caption, and everything else (the echoed code, stdout, ...)
+/// stays in the cell ahead of it. Mirrors Q1's `parsefiguredivs.lua`
+/// `parse_float_div`. Inside the float, code is centered and cannot break
+/// across pages in Typst (GH #1664).
+///
+/// The label reaches this transform in one of two places:
+///
+/// - on a Div around the cell, `Div(#fig-x) > [Div.cell, caption]`, which is
+///   what `codeblock_shorthand` makes of `#| label: fig-x`. Such a Div has no
+///   `attr_source`, unlike one the author wrote around a cell by hand
+///   (`::: {#fig-x}`), whose whole content is the figure, as in Q1;
+/// - on the cell itself, `Div(#fig-x .cell)`.
+///
+/// Both become `Div.cell > [code, .., Div(#fig-x) > [display.., caption]]`.
+///
+/// Listings are left alone (the code is the float), and so are cells with a
+/// layout or without a `.cell-output-display`.
+fn split_engine_cell(div: &mut Div, reg: &RefTypeRegistry) {
+    let Some(def) = classify_div(&div.attr, reg).filter(|def| def.ref_type != "lst") else {
+        return;
+    };
+    let has_class = |d: &Div, class: &str| d.attr.1.iter().any(|c| c == class);
+    let is_display = |b: &Block| matches!(b, Block::Div(d) if has_class(d, "cell-output-display"));
+    let can_split = |cell: &Div| {
+        has_class(cell, "cell")
+            && !LAYOUT_ATTRS
+                .iter()
+                .any(|key| cell.attr.2.contains_key(*key))
+            && cell.content.iter().any(is_display)
+    };
+
+    // `float` starts out as the Div that carries the label, minus the cell.
+    let (mut cell, mut float) = if can_split(div) {
+        let mut cell = div.clone();
+        let mut float = Div {
+            content: Vec::new(),
+            ..div.clone()
+        };
+        float.attr.1.retain(|c| c != "cell");
+        if matches!(cell.content.last(), Some(Block::Paragraph(_))) {
+            float.content.extend(cell.content.pop());
+        }
+        // The float's own options must not be emitted on the cell as well.
+        let prefix = format!("{}-", def.ref_type);
+        cell.attr.2.retain(|key, _| !key.starts_with(&prefix));
+        cell.attr.0.clear();
+        cell.attr_source = AttrSourceInfo::empty();
+        (cell, float)
+    } else if div.attr_source.id.is_none()
+        && !LAYOUT_ATTRS.iter().any(|key| div.attr.2.contains_key(*key))
+        && let [Block::Div(inner)] | [Block::Div(inner), Block::Paragraph(_)] =
+            div.content.as_slice()
+        && can_split(inner)
+    {
+        let mut float = div.clone();
+        let Block::Div(mut cell) = float.content.remove(0) else {
+            unreachable!("matched a Div above");
+        };
+        // Some engines repeat the label on the cell.
+        if cell.attr.0 == float.attr.0 {
+            cell.attr.0.clear();
+        }
+        (*cell, float)
+    } else {
+        return;
+    };
+
+    // `column: margin` and the like place the float, not the code.
+    for class in cell.attr.1.iter().filter(|c| c.starts_with("column-")) {
+        if !float.attr.1.contains(class) {
+            float.attr.1.push(class.clone());
+        }
+    }
+    cell.attr.1.retain(|c| !c.starts_with("column-"));
+
+    let (displays, rest): (Blocks, Blocks) = cell.content.into_iter().partition(is_display);
+    float.content.splice(0..0, displays);
+    cell.content = coalesce_code_blocks(rest);
+    cell.content.push(Block::Div(Box::new(float)));
+    *div = cell;
+}
+
+/// Join neighbouring code blocks that have the same attributes: the output
+/// that separated them has moved into the float. Q1's `coalesce_code_blocks`.
+///
+/// The joined block keeps the first one's `source_info`: it is the key under
+/// which `CodeBlockGenerateTransform` stored the block's decorations (copy
+/// button, folding), which a combined span would not match.
+fn coalesce_code_blocks(blocks: Blocks) -> Blocks {
+    let mut out: Blocks = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if let Block::CodeBlock(next) = &block
+            && let Some(Block::CodeBlock(prev)) = out.last_mut()
+            && prev.attr == next.attr
+        {
+            prev.text.push('\n');
+            prev.text.push_str(&next.text);
+        } else {
+            out.push(block);
+        }
+    }
+    out
 }
 
 /// Canonicalize a float caption to the slot contract documented in the
@@ -2589,7 +2708,7 @@ mod tests {
             vec![inner],
         );
         let out = run_transform(vec![div], &reg);
-        let node = float_node(&out[0]);
+        let node = float_node(&plain_div(&out[0]).content[0]);
         assert_plain_caption(node, "CAP6");
         assert!(!node.attr.2.contains_key("tbl-cap"));
     }
@@ -2734,7 +2853,175 @@ mod tests {
         let cell = div_with("", &["cell"], &[], vec![display]);
         let div = div_with("fig-plot", &[], &[], vec![cell, para("Simple plot")]);
         let out = run_transform(vec![div], &reg);
-        let node = float_node(&out[0]);
+        let node = float_node(&plain_div(&out[0]).content[0]);
         assert_eq!(node.attr.2.get("fig-pos").map(String::as_str), Some("t"));
+    }
+
+    /// The wrapper Div `codeblock_shorthand` puts around a labelled cell:
+    /// like `div_with`, but the point is that its `attr_source` is empty.
+    fn sugared_wrapper(id: &str, attrs: &[(&str, &str)], cell: Block) -> Block {
+        div_with(id, &[], attrs, vec![cell, para("Caption")])
+    }
+
+    fn display(content: Block) -> Block {
+        div_with("", &["cell-output-display"], &[], vec![content])
+    }
+
+    fn plain_div(block: &Block) -> &Div {
+        let Block::Div(d) = block else {
+            panic!("expected a Div, got {block:?}");
+        };
+        d
+    }
+
+    fn classes(attr: &Attr) -> Vec<&str> {
+        attr.1.iter().map(String::as_str).collect()
+    }
+
+    /// GH #1664, Quarto 1's `parse_float_div`: a labelled cell keeps its
+    /// code, and only its display output goes in the float.
+    #[test]
+    fn labelled_cell_keeps_its_code_ahead_of_the_float() {
+        let reg = RefTypeRegistry::builtin();
+        for (id, output) in [("fig-plot", image_para()), ("tbl-x", empty_table())] {
+            let cell = div_with(
+                "",
+                &["cell"],
+                &[("data-n", "1")],
+                vec![code("r", "plot(1:3)"), display(output)],
+            );
+            let out = run_transform(vec![sugared_wrapper(id, &[], cell)], &reg);
+            let cell = plain_div(&out[0]);
+            assert_eq!(cell.attr.0, "");
+            assert_eq!(classes(&cell.attr), ["cell"]);
+            assert_eq!(cell.attr.2.get("data-n").map(String::as_str), Some("1"));
+            let [Block::CodeBlock(_), float] = cell.content.as_slice() else {
+                panic!("expected [code, float], got {:?}", cell.content);
+            };
+            let node = float_node(float);
+            assert_eq!(node.plain_data["identifier"], id);
+            assert_plain_caption(node, "Caption");
+            let [output] = slot_blocks(node, "content").as_slice() else {
+                panic!("the float holds only the display output: {node:?}");
+            };
+            assert_eq!(classes(&plain_div(output).attr), ["cell-output-display"]);
+        }
+    }
+
+    /// knitr labels the `.cell` of a table chunk (and of a subcaption
+    /// chunk) itself; there must still be one float, with one identifier.
+    #[test]
+    fn engine_labelled_cell_is_split_with_or_without_the_wrapper() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = |extra: Vec<Block>| {
+            let mut content = vec![code("r", "kable(x)"), display(empty_table())];
+            content.extend(extra);
+            div_with("tbl-x", &["cell"], &[("tbl-pos", "t")], content)
+        };
+        for input in [
+            cell(vec![para("Caption")]),
+            sugared_wrapper("tbl-x", &[], cell(vec![])),
+        ] {
+            let out = run_transform(vec![input], &reg);
+            let outer = plain_div(&out[0]);
+            assert_eq!(outer.attr.0, "", "the float carries the identifier");
+            assert!(matches!(outer.content[0], Block::CodeBlock(_)));
+            let mut floats = Vec::new();
+            collect_floats(&out, &mut floats);
+            assert_eq!(floats.len(), 1, "{out:?}");
+            assert_plain_caption(&floats[0], "Caption");
+            assert!(!floats[0].attr.1.contains(&"cell".to_string()));
+        }
+    }
+
+    #[test]
+    fn attribute_caption_of_a_split_cell_is_consumed() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = div_with(
+            "tbl-x",
+            &["cell"],
+            &[("tbl-cap", "Cap"), ("tbl-subcap", "[]"), ("data-n", "1")],
+            vec![display(empty_table())],
+        );
+        let out = run_transform(vec![cell], &reg);
+        let cell = plain_div(&out[0]);
+        let keys: Vec<_> = cell.attr.2.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["data-n"], "float options leave the cell");
+        assert_plain_caption(float_node(&cell.content[0]), "Cap");
+    }
+
+    /// `column:` places the figure, not the code.
+    #[test]
+    fn column_class_of_a_split_cell_moves_to_the_float() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = div_with(
+            "",
+            &["cell", "column-margin"],
+            &[],
+            vec![code("r", "plot(1)"), display(image_para())],
+        );
+        let out = run_transform(vec![sugared_wrapper("fig-m", &[], cell)], &reg);
+        let cell = plain_div(&out[0]);
+        assert_eq!(classes(&cell.attr), ["cell"]);
+        assert_eq!(
+            classes(&float_node(&cell.content[1]).attr),
+            ["column-margin"]
+        );
+    }
+
+    /// Two code blocks that end up side by side once the output between them
+    /// is gone are one block, as in Quarto 1 (`coalesce_code_blocks`).
+    #[test]
+    fn code_blocks_left_adjacent_by_the_split_are_joined() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = div_with(
+            "",
+            &["cell"],
+            &[],
+            vec![
+                code("r", "a"),
+                display(empty_table()),
+                code("r", "b"),
+                display(empty_table()),
+            ],
+        );
+        let out = run_transform(vec![sugared_wrapper("tbl-x", &[], cell)], &reg);
+        let [Block::CodeBlock(joined), float] = plain_div(&out[0]).content.as_slice() else {
+            panic!("expected [code, float], got {out:?}");
+        };
+        assert_eq!(joined.text, "a\nb");
+        assert_eq!(slot_blocks(float_node(float), "content").len(), 2);
+    }
+
+    /// Cells that are not split: a layout cell, a listing, a cell with no
+    /// display output, and a cell the author put in a figure Div by hand.
+    #[test]
+    fn other_floats_keep_the_whole_cell() {
+        let reg = RefTypeRegistry::builtin();
+        let cell = |attrs: &[(&str, &str)], with_display: bool| {
+            let mut content = vec![code("r", "plot(1)")];
+            if with_display {
+                content.push(display(image_para()));
+            }
+            div_with("", &["cell"], attrs, content)
+        };
+        let mut authored = sugared_wrapper("fig-a", &[], cell(&[], true));
+        if let Block::Div(d) = &mut authored {
+            d.attr_source.id = Some(si());
+        }
+        for input in [
+            sugared_wrapper("fig-a", &[], cell(&[("layout-ncol", "2")], true)),
+            sugared_wrapper("fig-a", &[("layout", "[[1]]")], cell(&[], true)),
+            sugared_wrapper("lst-a", &[], cell(&[], true)),
+            sugared_wrapper("fig-a", &[], cell(&[], false)),
+            authored,
+        ] {
+            let out = run_transform(vec![input], &reg);
+            let node = float_node(&out[0]);
+            let [inner] = slot_blocks(node, "content").as_slice() else {
+                panic!("expected the cell alone: {node:?}");
+            };
+            assert_eq!(classes(&plain_div(inner).attr), ["cell"]);
+        }
     }
 }
