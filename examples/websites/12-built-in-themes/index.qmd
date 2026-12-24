@@ -1,6 +1,6 @@
 ---
 title: "A quieter default"
-subtitle: "An example website for trying out a new Quarto 2 theme"
+subtitle: "An example of Quarto's own themes"
 toc: false
 ---
 
@@ -12,12 +12,16 @@ toc: false
 ![](images/hero-dark.svg){fig-alt="Placeholder cover image made of wavy lines."}
 :::
 
-This site exists to be restyled. Every page exercises a different part of a theme, and all of the styling is in `_brand.yml` and `theme.scss`.
+Quarto has four themes of its own, each with a light and a dark version. They share one layout, so you can switch between them without changing your content.
+
+- `clay`: a warm serif for articles. This page uses it.
+- `moss`: a sturdy serif for long reading, such as books and reports.
+- `tide`: sans-serif, for reference and software documentation.
+- `plum`: the ornamented one, for essays.
 
 ## Where to look
 
 - [Article](article.qmd): long-form reading, with the table of contents on the left, figures, captions, math and a table.
 - [Components](components.qmd): callouts, code, tabs, buttons and headings, with the table of contents on the right.
 - [Guide](guide/index.qmd): documentation pages with a sidebar *and* a table of contents.
-- [Fonts](fonts.qmd): candidate typefaces, each setting the same passage.
-- **Variants**, in the navbar: the same article in three other font pairings.
+- **Themes**, in the navbar: the article and the components in each theme.

@@ -1,0 +1,6 @@
+---
+title: "Components"
+subtitle: "tide: sans-serif, for reference and software documentation"
+---
+
+{{< include ../_components-body.qmd >}}

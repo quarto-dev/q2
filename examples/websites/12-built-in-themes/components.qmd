@@ -1,0 +1,6 @@
+---
+title: "Components"
+subtitle: "The parts Bootstrap usually styles for us"
+---
+
+{{< include _components-body.qmd >}}

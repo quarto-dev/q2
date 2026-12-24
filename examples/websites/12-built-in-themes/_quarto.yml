@@ -4,7 +4,7 @@ project:
   type: website
 
 website:
-  title: "Theme Lab"
+  title: "Quarto Themes"
   page-navigation: true
   sidebar:
     - id: guide
@@ -16,7 +16,7 @@ website:
             - guide/configuration.qmd
             - guide/publishing.qmd
   page-footer:
-    left: "Theme Lab, an example Quarto 2 website"
+    left: "An example of Quarto's own themes"
     right:
       - href: about.qmd
         text: About
@@ -32,23 +32,29 @@ navbar:
       text: Components
     - href: guide/index.qmd
       text: Guide
-    - href: fonts.qmd
-      text: Fonts
-    - text: Variants
+    - text: Themes
       menu:
-        - href: variants/fraunces.qmd
-          text: Fraunces + Libre Franklin
-        - href: variants/source-serif.qmd
-          text: Source Serif 4 + Public Sans
-        - href: variants/literata.qmd
-          text: Literata + Hanken Grotesk
-
-brand: _brand.yml
+        - href: article.qmd
+          text: "clay: article"
+        - href: components.qmd
+          text: "clay: components"
+        - href: moss/article.qmd
+          text: "moss: article"
+        - href: moss/components.qmd
+          text: "moss: components"
+        - href: tide/article.qmd
+          text: "tide: article"
+        - href: tide/components.qmd
+          text: "tide: components"
+        - href: plum/article.qmd
+          text: "plum: article"
+        - href: plum/components.qmd
+          text: "plum: components"
 
 format:
   html:
     toc: true
     theme:
-      light: [theme.scss, brand]
-      dark: [theme.scss, theme-dark.scss, brand]
+      light: clay
+      dark: clay
     respect-user-color-scheme: true

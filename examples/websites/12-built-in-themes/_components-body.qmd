@@ -1,8 +1,3 @@
----
-title: "Components"
-subtitle: "The parts Bootstrap usually styles for us"
----
-
 ## Callouts
 
 ::: callout-note
@@ -73,7 +68,7 @@ The default panel without its icon.
 
 ``` {.yaml filename="_quarto.yml"}
 website:
-  title: "Theme Lab"   # a comment
+  title: "My Site"   # a comment
   navbar: true
 ```
 
@@ -123,12 +118,22 @@ Text under a third-level heading.
 
 Text under a fourth-level heading.
 
+## Rules and drop caps
+
+::: {.drop-cap}
+An enlarged first letter is something you ask for, with the `drop-cap` class. It suits the start of an essay, and needs a paragraph long enough to reach past the letter, like this one, which goes on until it has filled a third line.
+:::
+
+---
+
+The line above is a horizontal rule.
+
 ## Margin content
 
 Quarto 1 places this figure in the right margin. Quarto 2's HTML output currently leaves it in the text column.
 
 ::: column-margin
-![A margin figure and its caption.](images/matrix-b.svg){fig-alt="Square grid of colored cells."}
+![A margin figure and its caption.](/images/matrix-b.svg){fig-alt="Square grid of colored cells."}
 :::
 
 A paragraph after it.

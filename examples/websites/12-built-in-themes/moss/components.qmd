@@ -1,0 +1,6 @@
+---
+title: "Components"
+subtitle: "moss: a sturdy serif for long reading"
+---
+
+{{< include ../_components-body.qmd >}}
