@@ -248,13 +248,15 @@ Decision 171: the PR lands by fast-forward. Steps 1 to 4 and permission 6 descri
 - [x] Compare the Windows failures of the branch with those of `main` plus the one-line compile fix, and fix what the
   branch caused. Record it in [CI and Windows results](#ci-and-windows-results).
 - [x] Set `status: done` in the epic.
-- [ ] Push the PR branch, with the owner's yes, and check that the PR checks pass at the tip.
+- [x] Push the PR branch, with the owner's yes, and check that the PR checks pass at the tip.
+  Every check passed at `72caba5de`.
 - [x] Update the PR description, with the owner's yes: it lands by fast-forward, 06a and 06b are not part of it, and
   `.gitattributes` changed after the description was written.
-- [ ] Confirm that `git merge-base HEAD origin/main` equals `git rev-parse origin/main`. If not, refresh with
+- [x] Confirm that `git merge-base HEAD origin/main` equals `git rev-parse origin/main`. If not, refresh with
   `re-add` (step 3), repoint the hashes in `hub-client/changelog.md`, and repeat the checks.
-- [ ] With the owner's yes, run `git push origin HEAD:main`, never with `--force`. Check that `origin/main` equals the tip
+- [x] With the owner's yes, run `git push origin HEAD:main`, never with `--force`. Check that `origin/main` equals the tip
   and that GitHub shows the PR as merged.
+  The owner approved on 2026-12-24, and had this commit, which changes only this plan, go to `main` without a PR run.
 
 ## Deferred to the owner
 
