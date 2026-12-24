@@ -225,3 +225,16 @@ The publish run `51471307509` passed. The release `v0.1.0` has the assets `commi
 6b917466f235764621680034f633753f71334f5a	refs/tags/split/v0.1.0/pandoc/datadir
 b9d0b38b065739109eea8d942ba708706c64226d	refs/tags/split/v0.1.0/tests/unit-lua
 ```
+
+## Plan 10: the `v0.1.1` release
+
+The owner approved each of the three actions on 2026-12-23, and the worker of plan 10 ran them in
+`~/src/quarto-pandoc-resources`:
+
+```bash
+git push origin a79d5c55:refs/heads/fix/docx-bookmarks     # ci run 51485623064, every job green
+git push origin a79d5c55:refs/heads/main                   # 7815b4dc..a79d5c55; publish-splits run 51485970897 passed
+git tag v0.1.1 a79d5c55 && git push origin v0.1.1          # run 51489237465 passed
+```
+
+The release `v0.1.1` has the assets `commit-map` and `manifest.json`, and six `split/v0.1.1/*` tags.

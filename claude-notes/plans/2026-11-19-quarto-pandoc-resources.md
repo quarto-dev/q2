@@ -3,7 +3,7 @@ title: 'Epic: Shared pandoc resources repo for Quarto 1 and Quarto 2'
 date: 2026-11-19
 date-modified: 2026-12-21
 description: 'Moves the Quarto 1 Lua filters, the pandoc data directory, and the Typst, LaTeX and Beamer template partials into quarto-dev/quarto-pandoc-resources, consumed by q2 as one subtree and by Quarto 1 as per-tree subtrees (proved locally), through a host profile that q2 owns.'
-status: draft  # Open: the per-filter (Tier 2) and interference rulings and the items listed under "Decisions deliberately not made".
+status: done  # Plans 06a and 06b are future experiments (decision 171).
 ---
 
 **Date:** 2026-11-19, revised 2026-11-20
@@ -782,6 +782,13 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     `word/document.xml`, only bookmark names and link anchors differ. It is released as `v0.1.1`, which q2 pulls after the
     assembled branch is rebased onto `main`.
 
+171. **The q2 PR lands by fast-forward, and the epic ends there.** After the Windows comparison, the owner has the tip of
+    `feature/quarto-pandoc-resources` pushed to `main` as a fast-forward, which closes quarto-dev/q2#1726. No squash, no
+    rebase and no merge commit. If `main` has moved, the branch is first refreshed with
+    `cargo xtask pull-pandoc-resources re-add` (plan 10, step 3). Plans 06a and 06b are future experiments, outside the
+    epic's completion; if run, they land in their own PRs. The reachability-gap fixes (decision 45) are outside the epic
+    and tracked under bd-w8byv1pj. Ruled on 2026-12-24.
+
 ## Decisions deliberately not made
 
 The user takes these in separate sessions. The plans record facts and questions, not answers.
@@ -1004,17 +1011,18 @@ edits the same files and stays serial, and so does the golden file: 03b, 08a, 08
 `pandoc-request.golden.json`, in that order (decisions 82 and 83). Each worker has its own checkout (decision 93). Outside the
 epic: 07b, the user\'s conversation with Quarto 1\'s maintainers (the last section of plan 07.2).
 
-- [ ] [00](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) done
-- [ ] [01a](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md), [01b](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md), [01c](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) done
-- [ ] [02a](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) and [02b](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) done
-- [ ] [04a](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) and [04b](2026-11-19-quarto-pandoc-resources/04b-corpus.md) done
-- [ ] [07.1](2026-11-19-quarto-pandoc-resources/07.1-null-seam-rehearsal.md) and [05](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) done
-- [ ] [03a](2026-11-19-quarto-pandoc-resources/03a-seam-shared-repo.md) and [03b](2026-11-19-quarto-pandoc-resources/03b-seam-q2-side.md) done
-- [ ] [08a](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md), [08b](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) and [08c](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) done
-- [ ] [07.2](2026-11-19-quarto-pandoc-resources/07.2-q1-proof-of-concept.md) done
-- [ ] [09 Gates and first push](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md) (the user\'s permissions)
-- [ ] [10 Final assembly](2026-11-19-quarto-pandoc-resources/10-final-assembly.md)
-- [ ] [06a](2026-11-19-quarto-pandoc-resources/06a-census.md) and [06b](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) (a stub; needs the user\'s Tier 2 rulings; starts after plan 10 and does not gate the push, decision 94)
+- [x] [00](2026-11-19-quarto-pandoc-resources/00-absorb-q1-head.md) done
+- [x] [01a](2026-11-19-quarto-pandoc-resources/01a-repo-seed.md), [01b](2026-11-19-quarto-pandoc-resources/01b-repo-machinery.md), [01c](2026-11-19-quarto-pandoc-resources/01c-identity-job.md) done
+- [x] [02a](2026-11-19-quarto-pandoc-resources/02a-q2-consumes-repo.md) and [02b](2026-11-19-quarto-pandoc-resources/02b-staleness-alarm.md) done
+- [x] [04a](2026-11-19-quarto-pandoc-resources/04a-replay-mode.md) and [04b](2026-11-19-quarto-pandoc-resources/04b-corpus.md) done
+- [x] [07.1](2026-11-19-quarto-pandoc-resources/07.1-null-seam-rehearsal.md) and [05](2026-11-19-quarto-pandoc-resources/05-bundle-splitting.md) done
+- [x] [03a](2026-11-19-quarto-pandoc-resources/03a-seam-shared-repo.md) and [03b](2026-11-19-quarto-pandoc-resources/03b-seam-q2-side.md) done
+- [x] [08a](2026-11-19-quarto-pandoc-resources/08a-upstream-fixes.md), [08b](2026-11-19-quarto-pandoc-resources/08b-seam-consumers.md) and [08c](2026-11-19-quarto-pandoc-resources/08c-q2-rust-rows.md) done
+- [x] [07.2](2026-11-19-quarto-pandoc-resources/07.2-q1-proof-of-concept.md) done
+- [x] [09 Gates and first push](2026-11-19-quarto-pandoc-resources/09-gates-and-first-push.md) (the user\'s permissions)
+- [x] [10 Final assembly](2026-11-19-quarto-pandoc-resources/10-final-assembly.md)
+
+Future experiments, not part of the epic's completion (decision 171): [06a](2026-11-19-quarto-pandoc-resources/06a-census.md) and [06b](2026-11-19-quarto-pandoc-resources/06b-leave-one-out.md) (a stub; needs the user's Tier 2 rulings).
 
 Research notes (evidence behind the plans):
 

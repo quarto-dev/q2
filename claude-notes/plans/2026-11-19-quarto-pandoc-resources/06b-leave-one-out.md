@@ -22,6 +22,10 @@ re-landed.
 - [6a](06a-census.md): the census counts and the flagged-entry list.
 - [4b](04b-corpus.md): the corpus for the real leave-one-out runs.
 
+## Future experiment
+
+Decision 171: this plan is not part of the epic's completion. If it runs, it starts from `main` and lands in its own PR.
+
 ## Done when
 
 every non-`required` registry name has a ledger row from a real corpus (the bootstrap rows are superseded; the `required` names keep theirs, because leave-one-out skips them), the

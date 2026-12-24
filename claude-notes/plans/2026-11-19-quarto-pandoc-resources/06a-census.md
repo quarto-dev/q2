@@ -25,6 +25,10 @@ on the real branches.
 - [4b](04b-corpus.md): the corpus and `corpus-manifest.json`.
 - [10](10-final-assembly.md): the final assembly landed first, since pruning starts after it (decision 94).
 
+## Future experiment
+
+Decision 171: this plan is not part of the epic's completion. If it runs, it starts from `main` and lands in its own PR.
+
 ## Done when
 
 the census has run over the committed recordings (and over every fixture that [04b](04b-corpus.md) added, including its latex and beamer recordings) and its

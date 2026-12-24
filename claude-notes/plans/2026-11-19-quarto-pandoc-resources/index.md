@@ -50,7 +50,7 @@ Most plans change the shared `quarto-pandoc-resources` repo, and decision 128 ma
 |---|---|---|
 | [5](05-bundle-splitting.md) | Declarative bundles: members as registry entries | [1b](01b-repo-machinery.md), [2a](02a-q2-consumes-repo.md), [4a](04a-replay-mode.md), [7.1](07.1-null-seam-rehearsal.md). |
 
-## Block 6: Pruning
+## Block 6: Pruning (future experiments, decision 171)
 
 | Plan | Title | Depends on |
 |---|---|---|
