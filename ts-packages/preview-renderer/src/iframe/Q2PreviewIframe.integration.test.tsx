@@ -256,6 +256,29 @@ describe('Q2PreviewIframe theme transport', () => {
         expect(revokeUrlSpy).not.toHaveBeenCalled();
     });
 
+    // The iframe loads the theme from a `blob:` URL, which a relative URL
+    // cannot resolve against, so the fonts have to travel inside the text.
+    test.each([
+        ['a single document', '/.quarto/project-artifacts/fonts/a.woff2'],
+        ['a website', '/.quarto/project-artifacts/quarto/fonts/a.woff2'],
+        ['a reveal.js deck', '/.quarto/project-artifacts/revealjs/fonts/a.woff2'],
+    ])('inlines the fonts of the theme for %s', (_name, vfsPath) => {
+        mockBinaryByPath.set(vfsPath, 'QUJD');
+        mockBytes =
+            '@font-face{src:url("fonts/a.woff2") format("woff2")}' +
+            '@font-face{src:url("fonts/missing.woff2")}' +
+            '@import url("https://example.com/x.css");' +
+            `hr{mask:url("data:image/svg+xml,%3Csvg xmlns='x' d='M1 2'/%3E") center}`;
+        const harness = renderWithFingerprint('abc');
+        expect(themePosts(harness.postMessage)[0].cssText).toBe(
+            '@font-face{src:url(data:font/woff2;base64,QUJD) format("woff2")}' +
+            '@font-face{src:url("fonts/missing.woff2")}' +
+            '@import url("https://example.com/x.css");' +
+            `hr{mask:url("data:image/svg+xml,%3Csvg xmlns='x' d='M1 2'/%3E") center}`,
+        );
+        harness.unmount();
+    });
+
     test('UPDATE_AST carries the parent project-link policy', () => {
         const { cw, postMessage, utils } = mountIframe({}, {
             currentFilePath: BASE_FILE_PATH,

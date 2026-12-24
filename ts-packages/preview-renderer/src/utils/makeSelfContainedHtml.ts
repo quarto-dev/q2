@@ -97,7 +97,7 @@ function toVfsKey(url: string, currentFilePath: string): string {
  * a file path to {@link resolveRelativePath}). Best-effort: any URL we
  * can't resolve (external, or absent from the VFS) is left verbatim.
  */
-function inlineCssUrls(
+export function inlineCssUrls(
   css: string,
   cssVfsKey: string,
   readers: SelfContainedReaders,
