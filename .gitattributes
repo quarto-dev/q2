@@ -44,6 +44,12 @@ crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.png binary
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.jpg binary
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.js text eol=lf
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.tex text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.latex text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.lock text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.toml text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.svg text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/LICENSE text eol=lf
+crates/quarto-core/tests/fixtures/pandoc-recordings/**/UNLICENSE text eol=lf
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.theme text eol=lf
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/fs/call text eol=lf
 crates/quarto-core/tests/fixtures/pandoc-recordings/**/*.odt binary
