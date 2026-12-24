@@ -94,6 +94,32 @@ git ls-remote staging refs/heads/main
 The runs and logs: [gate2-runs-3a-1489dd51.json](gate2-runs-3a-1489dd51.json) and
 [gate2-logs-3a-1489dd51.txt](gate2-logs-3a-1489dd51.txt).
 
+### Plan 9 (Gate 2)
+
+The owner approved on 2026-12-23, and the worker of plan 9 ran it:
+
+```bash
+cd ~/src/quarto-pandoc-resources
+git push staging main:main
+#    1489dd51..5f414e9c  main -> main
+git ls-remote staging refs/heads/main
+# 5f414e9c00c81d60885de06829fe76470ee33cf1  refs/heads/main
+```
+
+The push started run `51453429799` (`publish-splits`), which failed in `ci / lua` (two `hypersetup.latex`
+copies not listed in `pandoc-skew.txt`) and `ci / history` (a commit message named a GitHub handle).
+
+The owner approved the force push that followed the fixes:
+
+```bash
+git push --force-with-lease=main:5f414e9c00c81d60885de06829fe76470ee33cf1 staging main:main
+#  + 5f414e9c...7815b4dc main -> main (forced update)
+git ls-remote staging refs/heads/main
+# 7815b4dcbab7b22e3b30bd2c63ca456390162304  refs/heads/main
+```
+
+It started run `51458702485` (`publish-splits`).
+
 ## Row 2b
 
 The owner approved on 2026-12-22: apply the settings of `RELEASING.md` to staging, push the tag `v0.0.0-rehearsal`, then delete
@@ -132,3 +158,70 @@ Observed: the publish job pushed six `split/v0.0.0-rehearsal/*` tags and created
 `root_tree` and all six tree ids equal to the commit's) and `commit-map`. After the deletions, `git ls-remote staging` lists
 `main`, the six `split/*` branches and `q1/base` only, and there is no Release. No ruleset existed, so no bypass was needed.
 The runs are in [gate2-runs-1b-6a4d6a9f0.json](gate2-runs-1b-6a4d6a9f0.json).
+
+## Row 3a
+
+The owner's yes, on 2026-12-23. The push went before `main`, to the empty public repo.
+
+```bash
+git push origin q1/base
+#  * [new tag]           q1/base -> q1/base
+git ls-remote origin refs/tags/q1/base
+# 8762a612aa572a1cbca986ce78915f689c2ee450	refs/tags/q1/base
+```
+
+Required SEED-TIP, observed `8762a612aa572a1cbca986ce78915f689c2ee450`. Push protection accepted the push.
+
+## Row 3
+
+The owner's yes, on 2026-12-23.
+
+```bash
+git push origin main:main
+#  * [new branch]        main -> main
+git ls-remote origin
+# 7815b4dcbab7b22e3b30bd2c63ca456390162304	HEAD
+# 7815b4dcbab7b22e3b30bd2c63ca456390162304	refs/heads/main
+# 8762a612aa572a1cbca986ce78915f689c2ee450	refs/tags/q1/base
+```
+
+Required the Gates 2 and 4 SHA, observed `7815b4dcbab7b22e3b30bd2c63ca456390162304`.
+
+## Row 4
+
+The owner's yes, on 2026-12-23. The four `gh api` changes of the "Repository settings" section of the shared
+repo's `RELEASING.md`, run as written with `R=quarto-dev/quarto-pandoc-resources`, after the public CI passed
+and the six split branches matched Gate 4 (run `51470835731`, which the push of `main` started about three
+minutes after the push). Read back:
+
+```text
+allow_squash_merge false, has_issues true
+actions: enabled, allowed_actions selected, github_owned_allowed true, verified_allowed false
+ruleset "immutable tags": tag, active, refs/tags/v* refs/tags/split/** refs/tags/q1/**, update and deletion
+ruleset "main is green": branch, active, refs/heads/main, required_status_checks ("required")
+both bypass: RepositoryRole 5 (admin), always
+```
+
+## Row 5
+
+The owner's yes, on 2026-12-23.
+
+```bash
+git ls-remote origin refs/heads/main            # 7815b4dcbab7b22e3b30bd2c63ca456390162304
+git tag v0.1.0 7815b4dcbab7b22e3b30bd2c63ca456390162304
+git rev-parse 'v0.1.0^{commit}'                 # 7815b4dc..., equal to headSha in gate2-runs.json
+git push origin v0.1.0
+#  * [new tag]           v0.1.0 -> v0.1.0
+```
+
+The publish run `51471307509` passed. The release `v0.1.0` has the assets `commit-map` and `manifest.json`.
+`git ls-remote origin 'refs/tags/*'` lists six tags, equal to the ids of the Gate 4 re-run:
+
+```text
+331b02d268e7c74d8bb80fb54e35495f586fa7fe	refs/tags/split/v0.1.0/filters
+9c982d84546ac757b2d406dbd7fc3da4d986c45e	refs/tags/split/v0.1.0/formats/beamer/pandoc
+0f3e3b575ab50070c355c1f9821f4eb9502abd9b	refs/tags/split/v0.1.0/formats/pdf/pandoc
+0885eb6d8fdb2a38761f6871494046528205fc2e	refs/tags/split/v0.1.0/formats/typst/pandoc/quarto
+6b917466f235764621680034f633753f71334f5a	refs/tags/split/v0.1.0/pandoc/datadir
+b9d0b38b065739109eea8d942ba708706c64226d	refs/tags/split/v0.1.0/tests/unit-lua
+```

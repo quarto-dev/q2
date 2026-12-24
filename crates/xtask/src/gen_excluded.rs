@@ -209,7 +209,7 @@ pub fn generate(ledger: &str, required: &[String], census: Option<&str>) -> Resu
     let is_required = |name: &str| required.iter().any(|r| r == name);
     let refuse_required = |name: &str| -> Result<()> {
         if is_required(name) {
-            bail!("'{name}' is required; it cannot be excluded (decision 29)");
+            bail!("'{name}' is required; it cannot be excluded");
         }
         Ok(())
     };

@@ -988,7 +988,7 @@ fn render_document_to_file_typst_inserts_include_files() {
 /// Quarto 1 (#15415) passes the appearance the author requested to the Typst
 /// `callout()` function. `appearance="minimal"` is normalized to `simple` plus
 /// `icon=false` internally, so the requested value has to travel separately
-/// (QPR plan 00, pin review).
+/// (Quarto 1 reads `requested_appearance`).
 #[test]
 fn render_document_to_file_typst_passes_the_requested_minimal_appearance() {
     let temp = TempDir::new().unwrap();

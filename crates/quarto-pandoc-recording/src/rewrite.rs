@@ -482,7 +482,7 @@ pub fn rewrite_run(raw: &Path, set_root: &Path, name: &str, pandoc: Option<&Path
     )?;
 
     // The pandoc stderr of the capture, ANSI codes stripped and paths mapped
-    // to the placeholders (plan 04a compares replays against it).
+    // to the placeholders (replay compares against it).
     if let Ok(bytes) = std::fs::read(raw.join("stderr.txt")) {
         let text = strip_ansi(&String::from_utf8_lossy(&bytes));
         std::fs::write(dest.join("stderr.txt"), map.apply(&text))?;

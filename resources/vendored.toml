@@ -118,7 +118,7 @@ policy = "track"
 group = "quarto-cli"
 # A release tag of quarto-pandoc-resources; before v0.1.0 exists, the pulled
 # commit. Written by `cargo xtask pull-pandoc-resources`.
-version = "9d0c0cb548ec46cab9d0be32402893fb3b3f7214"
+version = "7815b4dcbab7b22e3b30bd2c63ca456390162304"
 version_sources = [{ kind = "subtree-split" }]
 upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-pandoc-resources", track = "tags", tag_prefix = "v" }
 guards = [

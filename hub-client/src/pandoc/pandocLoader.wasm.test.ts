@@ -98,19 +98,29 @@ describe.skipIf(!haveWasm)('loader and runner against the real pandoc.wasm', () 
       if (source !== null) files.push({ path: PROFILE, bytes: new TextEncoder().encode(source) });
       return { ...tree, files };
     };
-    const render = async (shareTree: ReturnType<typeof liveShareTree>) => {
+    const render = async (shareTree: ReturnType<typeof liveShareTree>, recording = 'callouts-docx') => {
       const { loader } = newLoader(() => gz);
       const runner = new PandocRunner({ loader, createWorker: nodePandocWorker });
-      const rec = loadRecording('callouts-docx');
+      const rec = loadRecording(recording);
       return runner.run({ ...rec.request, share_tree_version: shareTree.share_tree_version }, shareTree);
     };
+    const renderBytes = async (shareTree: ReturnType<typeof liveShareTree>, recording: string) => {
+      const out = await render(shareTree, recording);
+      if (!out.ok) throw new Error(`${out.kind}: ${out.stderr}`);
+      return Buffer.from(out.output);
+    };
 
-    it("renders with no profile as it does with q2's, through the default list", async () => {
-      const live = await render(liveShareTree());
-      const absent = await render(withProfile(null));
-      if (!live.ok) throw new Error(`${live.kind}: ${live.stderr}`);
-      if (!absent.ok) throw new Error(`${absent.kind}: ${absent.stderr}`);
-      expect(Buffer.from(absent.output).equals(Buffer.from(live.output))).toBe(true);
+    it("renders a document with no q2 nodes with no profile as it does with q2's", async () => {
+      const live = await renderBytes(liveShareTree(), 'features-docx');
+      const absent = await renderBytes(withProfile(null), 'features-docx');
+      expect(absent.equals(live)).toBe(true);
+    }, 240_000);
+
+    // The default list has no shim, so q2's callout nodes are decoded only under the profile.
+    it("needs q2's profile to render q2's callouts", async () => {
+      const live = await renderBytes(liveShareTree(), 'callouts-docx');
+      const absent = await renderBytes(withProfile(null), 'callouts-docx');
+      expect(absent.equals(live)).toBe(false);
     }, 240_000);
 
     it.each([

@@ -1,4 +1,4 @@
-//! The identity oracle (QPR plan 4a): replays every committed recording of a
+//! The identity oracle: replays every committed recording of a
 //! native pandoc run against the **live** share tree and the live staged
 //! templates, and requires the output (and the normalized stderr) to equal
 //! the baseline recorded before any refactor.
@@ -9,11 +9,11 @@
 //! one output byte fails here.
 //!
 //! Unix only (outputs embed the fixed replay path) and skipped, loudly, without
-//! pandoc at `PANDOC_PIN` on `PATH` (decision 101: every citing plan records
+//! pandoc at `PANDOC_PIN` on `PATH` (a report of a run states
 //! the replayed count, never just "green").
 //!
 //! `expected-diffs.toml` beside the recordings lists the fix-class commits
-//! that legitimately change a baseline recording (decision 142).
+//! that legitimately change a baseline recording.
 
 #![cfg(unix)]
 

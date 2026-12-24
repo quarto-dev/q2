@@ -1,8 +1,8 @@
 //! `capture-pandoc-recordings --smoke <DIR>`: a breadth set of recordings from
-//! Quarto 1's engine-free, non-HTML smoke documents (QPR plan 4b, for plan 6b).
+//! Quarto 1's engine-free, non-HTML smoke documents.
 //! It is a cache outside git, keyed by the baseline share tree; it is never
 //! committed, is excluded from `corpus_id`, and no ledger row cites it
-//! (decision 135). A document that q2 cannot render, or whose capture cannot be
+//! A document that q2 cannot render, or whose capture cannot be
 //! rewritten, is skipped and counted.
 
 use anyhow::{Context, Result, bail};

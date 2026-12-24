@@ -1,5 +1,5 @@
 //! The recording-set manifest, `recordings/corpus-manifest.json`, and the
-//! `corpus_id` that names the set (QPR plan 4b).
+//! `corpus_id` that names the set.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};

@@ -25,6 +25,7 @@ WASM rebuild is needed for a changelog-only edit.
 
 ### 2026-12-23
 
+- [`6da15cbd8`](https://github.com/quarto-dev/q2/commits/6da15cbd8): Update the pandoc loader test so only documents without Quarto 2 nodes are expected to render the same without the host profile
 - [`0acb19bd4`](https://github.com/quarto-dev/q2/commits/0acb19bd4): Downloading a `.typ` of a document with margin citations and `citeproc: true` no longer fails to find the bibliography
 
 ### 2026-12-22

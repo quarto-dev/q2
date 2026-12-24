@@ -121,11 +121,11 @@ pub fn pandoc_invocation_payload(request: &PandocRequest) -> serde_json::Value {
     })
 }
 
-/// The `request_manifest` sub-object of the invocation payload (QPR plan 4a):
+/// The `request_manifest` sub-object of the invocation payload:
 /// what a diagnosis needs beyond the AST, without the bytes. `files` and
 /// `resource_refs` are `{path, sha256, size}`; the remaining fields echo the
 /// request. `host` is reserved for the host-side identity (repo commit, profile
-/// `api_version` and modes), which plan 03b fills.
+/// `api_version` and modes), which nothing fills yet.
 fn request_manifest(request: &PandocRequest) -> serde_json::Value {
     use sha2::{Digest, Sha256};
 
@@ -2143,7 +2143,7 @@ mod tests {
         assert_eq!(m["output_path"], "/tmp/pw/out.docx");
         assert_eq!(m["expected_pandoc_wasm_sha256"], "");
         assert_eq!(m["pandoc_version"], crate::pandoc_filters::PANDOC_PIN);
-        assert!(m["host"].is_null(), "host identity is plan 3b's to fill");
+        assert!(m["host"].is_null(), "nothing fills the host identity yet");
         // the original keys are untouched
         assert_eq!(payload["job_id"], "0123456789abcdef");
         assert_eq!(payload["to_format"], "docx");

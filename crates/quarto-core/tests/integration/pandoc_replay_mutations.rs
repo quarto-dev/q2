@@ -1,4 +1,4 @@
-//! The mutation check (QPR plan 4b): the identity oracle is only worth what it
+//! The mutation check: the identity oracle is only worth what it
 //! can see. Each mutation removes a filter entry, or changes a line inside
 //! one, in a scratch copy of the live share tree, and requires the named
 //! recordings to differ from the baseline. A corpus that stays green under one
@@ -168,7 +168,7 @@ const MUTATIONS: &[Mutation] = &[
         edit: Edit::Remove("layout-meta-inject-latex-packages"),
         fails: &["callouts-latex", "callouts-beamer"],
     },
-    // Decision 102: the docx fig-alt fold-back.
+    // The docx fig-alt fold-back.
     Mutation {
         name: "docx-image-caption",
         edit: Edit::Replace {

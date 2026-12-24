@@ -33,12 +33,12 @@ pub const FORMATS: &[&str] = &[
     "docx", "pptx", "epub", "typst", "latex", "beamer", "gfm", "odt",
 ];
 
-/// The formats of the baseline fixtures (plans 00 and 04a). Adding `gfm` and
+/// The formats of the baseline fixtures. Adding `gfm` and
 /// `odt` to them would re-capture the baseline.
 pub const BASELINE_FORMATS: &[&str] = &["docx", "pptx", "epub", "typst", "latex", "beamer"];
 
 /// Whether a recording's input came from q2 as rendered, or was edited by hand
-/// to reach Lua that Rust pre-empts (QPR plan 4b, "Fixture classes").
+/// to reach Lua that Rust pre-empts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
     Q2Reachable,
@@ -621,7 +621,7 @@ mod tests {
         assert!(!verify.contains("capture_pandoc_recordings"));
     }
 
-    /// Per-format recording counts of the corpus (decision 109). A smaller but
+    /// Per-format recording counts of the corpus. A smaller but
     /// internally consistent corpus, which would silently move `corpus_id`,
     /// fails here.
     const FLOORS: &[(&str, usize)] = &[

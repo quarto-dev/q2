@@ -1,0 +1,1836 @@
+ci / lua	﻿2026-12-23T22:59:12.3272634Z Current runner version: '2.338.2'
+ci / lua	2026-12-23T22:59:12.3312795Z ##[group]Runner Image Provisioner
+ci / lua	2026-12-23T22:59:12.3314346Z Hosted Compute Agent
+ci / lua	2026-12-23T22:59:12.3315445Z Version: 20261111.635
+ci / lua	2026-12-23T22:59:12.3317076Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / lua	2026-12-23T22:59:12.3318482Z Build Date: 2026-11-11T01:49:01Z
+ci / lua	2026-12-23T22:59:12.3319881Z Worker ID: {9d3dbda3-d306-44db-b6b0-2ceac504982b}
+ci / lua	2026-12-23T22:59:12.3321284Z Region: centralus
+ci / lua	2026-12-23T22:59:12.3322300Z Cloud: Azure
+ci / lua	2026-12-23T22:59:12.3323403Z ##[endgroup]
+ci / lua	2026-12-23T22:59:12.3326833Z ##[group]Operating System
+ci / lua	2026-12-23T22:59:12.3328057Z Ubuntu
+ci / lua	2026-12-23T22:59:12.3329091Z 24.04.5
+ci / lua	2026-12-23T22:59:12.3330060Z LTS
+ci / lua	2026-12-23T22:59:12.3331152Z ##[endgroup]
+ci / lua	2026-12-23T22:59:12.3332184Z ##[group]Runner Image
+ci / lua	2026-12-23T22:59:12.3333318Z Image: ubuntu-24.04
+ci / lua	2026-12-23T22:59:12.3334384Z Version: 20261129.29.1
+ci / lua	2026-12-23T22:59:12.3336498Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / lua	2026-12-23T22:59:12.3339400Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / lua	2026-12-23T22:59:12.3341141Z ##[endgroup]
+ci / lua	2026-12-23T22:59:12.3343022Z ##[group]GITHUB_TOKEN Permissions
+ci / lua	2026-12-23T22:59:12.3346110Z Contents: read
+ci / lua	2026-12-23T22:59:12.3347330Z Metadata: read
+ci / lua	2026-12-23T22:59:12.3348269Z ##[endgroup]
+ci / lua	2026-12-23T22:59:12.3351821Z Secret source: Actions
+ci / lua	2026-12-23T22:59:12.3353488Z Cache mode: write
+ci / lua	2026-12-23T22:59:12.3355219Z Prepare workflow directory
+ci / lua	2026-12-23T22:59:12.3736407Z Prepare all required actions
+ci / lua	2026-12-23T22:59:12.3811485Z Getting action download info
+ci / lua	2026-12-23T22:59:12.7469088Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / lua	2026-12-23T22:59:12.9924859Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / lua	2026-12-23T22:59:12.9929877Z Complete job name: ci / lua
+ci / lua	2026-12-23T22:59:13.1041411Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / lua	2026-12-23T22:59:13.1042550Z with:
+ci / lua	2026-12-23T22:59:13.1043038Z   persist-credentials: false
+ci / lua	2026-12-23T22:59:13.1043664Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:13.1047743Z   token: ***
+ci / lua	2026-12-23T22:59:13.1048209Z   ssh-strict: true
+ci / lua	2026-12-23T22:59:13.1048675Z   ssh-user: git
+ci / lua	2026-12-23T22:59:13.1049127Z   clean: true
+ci / lua	2026-12-23T22:59:13.1049614Z   sparse-checkout-cone-mode: true
+ci / lua	2026-12-23T22:59:13.1050169Z   fetch-depth: 1
+ci / lua	2026-12-23T22:59:13.1050630Z   fetch-tags: false
+ci / lua	2026-12-23T22:59:13.1051108Z   show-progress: true
+ci / lua	2026-12-23T22:59:13.1051587Z   lfs: false
+ci / lua	2026-12-23T22:59:13.1052027Z   submodules: false
+ci / lua	2026-12-23T22:59:13.1052497Z   set-safe-directory: true
+ci / lua	2026-12-23T22:59:13.1053030Z   allow-unsafe-pr-checkout: false
+ci / lua	2026-12-23T22:59:13.1053862Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.5733990Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:13.5737774Z ##[group]Getting Git version info
+ci / lua	2026-12-23T22:59:13.5739729Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / lua	2026-12-23T22:59:13.5743012Z [command]/usr/bin/git version
+ci / lua	2026-12-23T22:59:13.5744448Z git version 2.56.1
+ci / lua	2026-12-23T22:59:13.5758530Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.5768917Z Temporarily overriding HOME='/home/runner/work/_temp/3b5c267e-3d2a-4bd0-8fcb-4b0f3a50d038' before making global git config changes
+ci / lua	2026-12-23T22:59:13.7133185Z Adding repository directory to the temporary git global config as a safe directory
+ci / lua	2026-12-23T22:59:13.7142361Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:13.7238618Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / lua	2026-12-23T22:59:13.7243340Z ##[group]Determining repository object format
+ci / lua	2026-12-23T22:59:13.7246513Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.7249796Z ##[group]Initializing the repository
+ci / lua	2026-12-23T22:59:13.7266863Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:13.7275472Z hint: Using 'master' as the name for the initial branch. This default branch name
+ci / lua	2026-12-23T22:59:13.7278789Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+ci / lua	2026-12-23T22:59:13.7281029Z hint: to use in all of your new repositories, which will suppress this warning,
+ci / lua	2026-12-23T22:59:13.7282906Z hint: call:
+ci / lua	2026-12-23T22:59:13.7284138Z hint:
+ci / lua	2026-12-23T22:59:13.7285507Z hint: 	git config --global init.defaultBranch <name>
+ci / lua	2026-12-23T22:59:13.7288726Z hint:
+ci / lua	2026-12-23T22:59:13.7290360Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+ci / lua	2026-12-23T22:59:13.7292530Z hint: 'development'. The just-created branch can be renamed via this command:
+ci / lua	2026-12-23T22:59:13.7294343Z hint:
+ci / lua	2026-12-23T22:59:13.7295563Z hint: 	git branch -m <name>
+ci / lua	2026-12-23T22:59:13.7301374Z hint:
+ci / lua	2026-12-23T22:59:13.7303171Z hint: Disable this message with "git config set advice.defaultBranchName false"
+ci / lua	2026-12-23T22:59:13.7305772Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / lua	2026-12-23T22:59:13.7311157Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:13.7315723Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.7331824Z ##[group]Disabling automatic garbage collection
+ci / lua	2026-12-23T22:59:13.7333668Z [command]/usr/bin/git config --local gc.auto 0
+ci / lua	2026-12-23T22:59:13.7338163Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.7340576Z ##[group]Setting up auth
+ci / lua	2026-12-23T22:59:13.7342047Z Removing SSH command configuration
+ci / lua	2026-12-23T22:59:13.7343985Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / lua	2026-12-23T22:59:13.7371559Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / lua	2026-12-23T22:59:13.7409927Z Removing HTTP extra header
+ci / lua	2026-12-23T22:59:13.7412177Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / lua	2026-12-23T22:59:13.7436867Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / lua	2026-12-23T22:59:13.7722586Z Removing includeIf entries pointing to credentials config files
+ci / lua	2026-12-23T22:59:13.7724960Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / lua	2026-12-23T22:59:13.7775602Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / lua	2026-12-23T22:59:13.8059141Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+ci / lua	2026-12-23T22:59:13.8111318Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:13.8166014Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:13.8202741Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:13.8249796Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:13.8298923Z ##[endgroup]
+ci / lua	2026-12-23T22:59:13.8301804Z ##[group]Fetching the repository
+ci / lua	2026-12-23T22:59:13.8305986Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / lua	2026-12-23T22:59:14.3839977Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:14.3877939Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / lua	2026-12-23T22:59:14.3946023Z [command]/usr/bin/git branch --list --remote origin/main
+ci / lua	2026-12-23T22:59:14.3947682Z   origin/main
+ci / lua	2026-12-23T22:59:14.3950260Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+ci / lua	2026-12-23T22:59:14.3951483Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / lua	2026-12-23T22:59:14.3954656Z ##[endgroup]
+ci / lua	2026-12-23T22:59:14.3956110Z ##[group]Determining the checkout info
+ci / lua	2026-12-23T22:59:14.3958216Z ##[endgroup]
+ci / lua	2026-12-23T22:59:14.3959124Z [command]/usr/bin/git sparse-checkout disable
+ci / lua	2026-12-23T22:59:14.3985854Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+ci / lua	2026-12-23T22:59:14.4035538Z ##[group]Checking out the ref
+ci / lua	2026-12-23T22:59:14.4040422Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+ci / lua	2026-12-23T22:59:14.4445597Z Switched to a new branch 'main'
+ci / lua	2026-12-23T22:59:14.4447811Z branch 'main' set up to track 'origin/main'.
+ci / lua	2026-12-23T22:59:14.4452404Z ##[endgroup]
+ci / lua	2026-12-23T22:59:14.4509680Z [command]/usr/bin/git log -1 --format=%H
+ci / lua	2026-12-23T22:59:14.4552026Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / lua	2026-12-23T22:59:14.4563884Z ##[group]Removing auth
+ci / lua	2026-12-23T22:59:14.4565516Z Removing SSH command configuration
+ci / lua	2026-12-23T22:59:14.4569446Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / lua	2026-12-23T22:59:14.4618609Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / lua	2026-12-23T22:59:14.4883224Z Removing HTTP extra header
+ci / lua	2026-12-23T22:59:14.4887824Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / lua	2026-12-23T22:59:14.4941958Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / lua	2026-12-23T22:59:14.5210209Z Removing includeIf entries pointing to credentials config files
+ci / lua	2026-12-23T22:59:14.5213974Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / lua	2026-12-23T22:59:14.5265369Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / lua	2026-12-23T22:59:14.5280192Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / lua	2026-12-23T22:59:14.5284644Z includeif.gitdir:/github/workspace/.git.path
+ci / lua	2026-12-23T22:59:14.5287668Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / lua	2026-12-23T22:59:14.5295243Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / lua	2026-12-23T22:59:14.5314917Z /home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:14.5330963Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-371922ac\-077e\-495c\-ab2e\-b1c151d7c294\.config
+ci / lua	2026-12-23T22:59:14.5391142Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / lua	2026-12-23T22:59:14.5426418Z /home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:14.5453575Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-371922ac\-077e\-495c\-ab2e\-b1c151d7c294\.config
+ci / lua	2026-12-23T22:59:14.5500430Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / lua	2026-12-23T22:59:14.5539330Z /github/runner_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:14.5560939Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-371922ac\-077e\-495c\-ab2e\-b1c151d7c294\.config
+ci / lua	2026-12-23T22:59:14.5609493Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / lua	2026-12-23T22:59:14.5643737Z /github/runner_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config
+ci / lua	2026-12-23T22:59:14.5654510Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-371922ac\-077e\-495c\-ab2e\-b1c151d7c294\.config
+ci / lua	2026-12-23T22:59:14.5703995Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / lua	2026-12-23T22:59:14.5994388Z Removing credentials config '/home/runner/work/_temp/git-credentials-371922ac-077e-495c-ab2e-b1c151d7c294.config'
+ci / lua	2026-12-23T22:59:14.6001671Z ##[endgroup]
+ci / lua	2026-12-23T22:59:14.6252526Z ##[group]Run sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4
+ci / lua	2026-12-23T22:59:14.6254440Z [36;1msudo apt-get update -qq && sudo apt-get install -y -qq lua5.4[0m
+ci / lua	2026-12-23T22:59:14.6256408Z [36;1mscripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"[0m
+ci / lua	2026-12-23T22:59:14.6258860Z [36;1mdirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"[0m
+ci / lua	2026-12-23T22:59:14.6308524Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:14.6309291Z ##[endgroup]
+ci / lua	2026-12-23T22:59:24.3936584Z Selecting previously unselected package lua5.4.
+ci / lua	2026-12-23T22:59:24.4273286Z (Reading database ... 
+ci / lua	2026-12-23T22:59:24.4274173Z (Reading database ... 5%
+ci / lua	2026-12-23T22:59:24.4274968Z (Reading database ... 10%
+ci / lua	2026-12-23T22:59:24.4275390Z (Reading database ... 15%
+ci / lua	2026-12-23T22:59:24.4275835Z (Reading database ... 20%
+ci / lua	2026-12-23T22:59:24.4276349Z (Reading database ... 25%
+ci / lua	2026-12-23T22:59:24.4277001Z (Reading database ... 30%
+ci / lua	2026-12-23T22:59:24.4277484Z (Reading database ... 35%
+ci / lua	2026-12-23T22:59:24.4277891Z (Reading database ... 40%
+ci / lua	2026-12-23T22:59:24.4278269Z (Reading database ... 45%
+ci / lua	2026-12-23T22:59:24.4278619Z (Reading database ... 50%
+ci / lua	2026-12-23T22:59:24.4350251Z (Reading database ... 55%
+ci / lua	2026-12-23T22:59:24.5615444Z (Reading database ... 60%
+ci / lua	2026-12-23T22:59:24.6727691Z (Reading database ... 65%
+ci / lua	2026-12-23T22:59:24.8238220Z (Reading database ... 70%
+ci / lua	2026-12-23T22:59:25.0324569Z (Reading database ... 75%
+ci / lua	2026-12-23T22:59:25.1691185Z (Reading database ... 80%
+ci / lua	2026-12-23T22:59:25.2848761Z (Reading database ... 85%
+ci / lua	2026-12-23T22:59:25.4181533Z (Reading database ... 90%
+ci / lua	2026-12-23T22:59:25.5711933Z (Reading database ... 95%
+ci / lua	2026-12-23T22:59:25.5712657Z (Reading database ... 100%
+ci / lua	2026-12-23T22:59:25.5831273Z (Reading database ... 217194 files and directories currently installed.)
+ci / lua	2026-12-23T22:59:25.5833949Z Preparing to unpack .../lua5.4_5.4.6-3build2_amd64.deb ...
+ci / lua	2026-12-23T22:59:25.5835820Z Unpacking lua5.4 (5.4.6-3build2) ...
+ci / lua	2026-12-23T22:59:25.6311701Z Setting up lua5.4 (5.4.6-3build2) ...
+ci / lua	2026-12-23T22:59:25.6375367Z update-alternatives: using /usr/bin/lua5.4 to provide /usr/bin/lua (lua-interpreter) in auto mode
+ci / lua	2026-12-23T22:59:25.6427094Z update-alternatives: using /usr/bin/luac5.4 to provide /usr/bin/luac (lua-compiler) in auto mode
+ci / lua	2026-12-23T22:59:25.6455986Z Processing triggers for man-db (2.12.0-4build2) ...
+ci / lua	2026-12-23T22:59:25.6480065Z Not building database; man-db/auto-update is not 'true'.
+ci / lua	2026-12-23T22:59:26.3618645Z 
+ci / lua	2026-12-23T22:59:26.3619132Z Running kernel seems to be up-to-date.
+ci / lua	2026-12-23T22:59:26.3619515Z 
+ci / lua	2026-12-23T22:59:26.3619681Z No services need to be restarted.
+ci / lua	2026-12-23T22:59:26.3619965Z 
+ci / lua	2026-12-23T22:59:26.3620130Z No containers need to be restarted.
+ci / lua	2026-12-23T22:59:26.3620428Z 
+ci / lua	2026-12-23T22:59:26.3620626Z No user sessions are running outdated binaries.
+ci / lua	2026-12-23T22:59:26.3621317Z 
+ci / lua	2026-12-23T22:59:26.3621643Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+ci / lua	2026-12-23T22:59:28.5803184Z ##[group]Run scripts/run-luaunit
+ci / lua	2026-12-23T22:59:28.5803596Z [36;1mscripts/run-luaunit[0m
+ci / lua	2026-12-23T22:59:28.5848159Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:28.5848436Z ##[endgroup]
+ci / lua	2026-12-23T22:59:28.6232594Z == path.test.lua
+ci / lua	2026-12-23T22:59:28.6420725Z ...
+ci / lua	2026-12-23T22:59:28.6427467Z Ran 3 tests in 0.000 seconds, 3 successes, 0 failures
+ci / lua	2026-12-23T22:59:28.6428166Z OK
+ci / lua	2026-12-23T22:59:28.6437898Z == mediabag.test.lua
+ci / lua	2026-12-23T22:59:28.6645342Z ....
+ci / lua	2026-12-23T22:59:28.6657269Z Ran 4 tests in 0.000 seconds, 4 successes, 0 failures
+ci / lua	2026-12-23T22:59:28.6667134Z OK
+ci / lua	2026-12-23T22:59:28.6677347Z == typst-css.test.lua
+ci / lua	2026-12-23T22:59:28.6847014Z ......................................................
+ci / lua	2026-12-23T22:59:28.6861016Z Ran 54 tests in 0.003 seconds, 54 successes, 0 failures
+ci / lua	2026-12-23T22:59:28.6875569Z OK
+ci / lua	2026-12-23T22:59:28.6877201Z == filter-loader.test.lua
+ci / lua	2026-12-23T22:59:28.7244185Z ............................
+ci / lua	2026-12-23T22:59:28.7246932Z Ran 28 tests in 0.015 seconds, 28 successes, 0 failures
+ci / lua	2026-12-23T22:59:28.7247819Z OK
+ci / lua	2026-12-23T22:59:28.7277590Z == host-profile.test.lua
+ci / lua	2026-12-23T22:59:28.9824592Z .......................................
+ci / lua	2026-12-23T22:59:28.9846419Z Ran 39 tests in 0.213 seconds, 39 successes, 0 failures
+ci / lua	2026-12-23T22:59:28.9852278Z OK
+ci / lua	2026-12-23T22:59:28.9852837Z == lazy-shortcodes.test.lua
+ci / lua	2026-12-23T22:59:29.0061269Z ..
+ci / lua	2026-12-23T22:59:29.0062330Z Ran 2 tests in 0.003 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.0063108Z OK
+ci / lua	2026-12-23T22:59:29.0087813Z == crossref-numbering.test.lua
+ci / lua	2026-12-23T22:59:29.0202267Z ..
+ci / lua	2026-12-23T22:59:29.0211752Z Ran 2 tests in 0.000 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.0212519Z OK
+ci / lua	2026-12-23T22:59:29.0213144Z == crossref-format.test.lua
+ci / lua	2026-12-23T22:59:29.0387249Z .......
+ci / lua	2026-12-23T22:59:29.0402393Z Ran 7 tests in 0.002 seconds, 7 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.0416317Z OK
+ci / lua	2026-12-23T22:59:29.0417210Z == typst-brand-yaml.test.lua
+ci / lua	2026-12-23T22:59:29.0620480Z ....
+ci / lua	2026-12-23T22:59:29.0636514Z Ran 4 tests in 0.000 seconds, 4 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.0647545Z OK
+ci / lua	2026-12-23T22:59:29.0678155Z == quarto-version-repr.test.lua 1.9.13
+ci / lua	2026-12-23T22:59:29.0849546Z ..
+ci / lua	2026-12-23T22:59:29.0854973Z Ran 2 tests in 0.000 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.0855755Z OK
+ci / lua	2026-12-23T22:59:29.0856324Z == quarto-version-repr.test.lua 1.2.3.4
+ci / lua	2026-12-23T22:59:29.1081804Z ..
+ci / lua	2026-12-23T22:59:29.1100433Z Ran 2 tests in 0.000 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.1113408Z OK
+ci / lua	2026-12-23T22:59:29.1118855Z == quarto-version-repr.test.lua 1.9.13+test.20260910
+ci / lua	2026-12-23T22:59:29.1314794Z ..
+ci / lua	2026-12-23T22:59:29.1316042Z Ran 2 tests in 0.000 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.1317143Z OK
+ci / lua	2026-12-23T22:59:29.1332177Z == quarto-version-repr.test.lua unknown
+ci / lua	2026-12-23T22:59:29.1514491Z ..
+ci / lua	2026-12-23T22:59:29.1516142Z Ran 2 tests in 0.000 seconds, 2 successes, 0 failures
+ci / lua	2026-12-23T22:59:29.1517114Z OK
+ci / lua	2026-12-23T22:59:29.1648390Z ##[group]Run git ls-files -z '*.lua' | xargs -0 -n1 luac -p
+ci / lua	2026-12-23T22:59:29.1648872Z [36;1mgit ls-files -z '*.lua' | xargs -0 -n1 luac -p[0m
+ci / lua	2026-12-23T22:59:29.1690317Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:29.1690586Z ##[endgroup]
+ci / lua	2026-12-23T22:59:29.4709452Z ##[group]Run scripts/check-bundle-chunks
+ci / lua	2026-12-23T22:59:29.4710080Z [36;1mscripts/check-bundle-chunks[0m
+ci / lua	2026-12-23T22:59:29.4769306Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:29.4769771Z ##[endgroup]
+ci / lua	2026-12-23T22:59:29.5714374Z ok main.lua
+ci / lua	2026-12-23T22:59:29.5714982Z ok rmarkdown/pagebreak.lua
+ci / lua	2026-12-23T22:59:29.5715677Z ok quarto-init/quarto-init.lua
+ci / lua	2026-12-23T22:59:29.5716385Z ok crossref/crossref.lua
+ci / lua	2026-12-23T22:59:29.5717266Z ok customwriter/customwriter.lua
+ci / lua	2026-12-23T22:59:29.5717927Z ok qmd-reader.lua
+ci / lua	2026-12-23T22:59:29.5718479Z ok llms/llms.lua
+ci / lua	2026-12-23T22:59:29.5719367Z ok quarto-internals/leveloneanalysis.lua
+ci / lua	2026-12-23T22:59:29.5819021Z ##[group]Run args=()
+ci / lua	2026-12-23T22:59:29.5819489Z [36;1margs=()[0m
+ci / lua	2026-12-23T22:59:29.5820158Z [36;1mwhile read -r line; do args+=(--pandoc "$line"); done < "$RUNNER_TEMP/pandoc.list"[0m
+ci / lua	2026-12-23T22:59:29.5821085Z [36;1mscripts/check-pandoc-pin "${args[@]}"[0m
+ci / lua	2026-12-23T22:59:29.5881363Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:29.5881800Z ##[endgroup]
+ci / lua	2026-12-23T22:59:29.7697641Z pandoc pin (3.13): ok
+ci / lua	2026-12-23T22:59:29.7839424Z ##[group]Run scripts/check-trees
+ci / lua	2026-12-23T22:59:29.7839993Z [36;1mscripts/check-trees[0m
+ci / lua	2026-12-23T22:59:29.7899336Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:29.7899755Z ##[endgroup]
+ci / lua	2026-12-23T22:59:29.8414579Z trees: ok
+ci / lua	2026-12-23T22:59:29.8492146Z ##[group]Run python3 -I scripts/check-param-keys
+ci / lua	2026-12-23T22:59:29.8492574Z [36;1mpython3 -I scripts/check-param-keys[0m
+ci / lua	2026-12-23T22:59:29.8532610Z shell: /usr/bin/bash -e {0}
+ci / lua	2026-12-23T22:59:29.8532871Z ##[endgroup]
+ci / lua	2026-12-23T22:59:30.3427250Z param keys: ok (90 keys read)
+ci / lua	2026-12-23T22:59:30.3608489Z Post job cleanup.
+ci / lua	2026-12-23T22:59:30.4662685Z [command]/usr/bin/git version
+ci / lua	2026-12-23T22:59:30.4737600Z git version 2.56.1
+ci / lua	2026-12-23T22:59:30.4806824Z Temporarily overriding HOME='/home/runner/work/_temp/aa76c708-e2c6-4dea-8efe-44e1c09732fd' before making global git config changes
+ci / lua	2026-12-23T22:59:30.4824160Z Adding repository directory to the temporary git global config as a safe directory
+ci / lua	2026-12-23T22:59:30.4837186Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / lua	2026-12-23T22:59:30.4850424Z Removing SSH command configuration
+ci / lua	2026-12-23T22:59:30.4851322Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / lua	2026-12-23T22:59:30.4928501Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / lua	2026-12-23T22:59:30.5399804Z Removing HTTP extra header
+ci / lua	2026-12-23T22:59:30.5407294Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / lua	2026-12-23T22:59:30.5478598Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / lua	2026-12-23T22:59:30.6189173Z Removing includeIf entries pointing to credentials config files
+ci / lua	2026-12-23T22:59:30.6208780Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / lua	2026-12-23T22:59:30.6284534Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / lua	2026-12-23T22:59:30.6857918Z Cleaning up orphan processes
+ci / identity	﻿2026-12-23T22:59:12.3946292Z Current runner version: '2.338.2'
+ci / identity	2026-12-23T22:59:12.3983922Z ##[group]Runner Image Provisioner
+ci / identity	2026-12-23T22:59:12.3985485Z Hosted Compute Agent
+ci / identity	2026-12-23T22:59:12.3986610Z Version: 20261111.635
+ci / identity	2026-12-23T22:59:12.3987976Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / identity	2026-12-23T22:59:12.3989353Z Build Date: 2026-11-11T01:49:01Z
+ci / identity	2026-12-23T22:59:12.3991047Z Worker ID: {92cc8b6c-b998-4cac-819e-509194408034}
+ci / identity	2026-12-23T22:59:12.3992525Z Region: eastus2
+ci / identity	2026-12-23T22:59:12.3993622Z Cloud: Azure
+ci / identity	2026-12-23T22:59:12.3994823Z ##[endgroup]
+ci / identity	2026-12-23T22:59:12.3997237Z ##[group]Operating System
+ci / identity	2026-12-23T22:59:12.3998370Z Ubuntu
+ci / identity	2026-12-23T22:59:12.3999550Z 24.04.5
+ci / identity	2026-12-23T22:59:12.4000706Z LTS
+ci / identity	2026-12-23T22:59:12.4001815Z ##[endgroup]
+ci / identity	2026-12-23T22:59:12.4002889Z ##[group]Runner Image
+ci / identity	2026-12-23T22:59:12.4004009Z Image: ubuntu-24.04
+ci / identity	2026-12-23T22:59:12.4005329Z Version: 20261129.29.1
+ci / identity	2026-12-23T22:59:12.4007701Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / identity	2026-12-23T22:59:12.4010979Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / identity	2026-12-23T22:59:12.4012801Z ##[endgroup]
+ci / identity	2026-12-23T22:59:12.4014865Z ##[group]GITHUB_TOKEN Permissions
+ci / identity	2026-12-23T22:59:12.4018046Z Contents: read
+ci / identity	2026-12-23T22:59:12.4019167Z Metadata: read
+ci / identity	2026-12-23T22:59:12.4020409Z ##[endgroup]
+ci / identity	2026-12-23T22:59:12.4024082Z Secret source: Actions
+ci / identity	2026-12-23T22:59:12.4025752Z Cache mode: write
+ci / identity	2026-12-23T22:59:12.4027454Z Prepare workflow directory
+ci / identity	2026-12-23T22:59:12.4509126Z Prepare all required actions
+ci / identity	2026-12-23T22:59:12.4611826Z Getting action download info
+ci / identity	2026-12-23T22:59:12.7530981Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / identity	2026-12-23T22:59:13.0316324Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / identity	2026-12-23T22:59:13.0321563Z Complete job name: ci / identity
+ci / identity	2026-12-23T22:59:13.1271013Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / identity	2026-12-23T22:59:13.1272241Z with:
+ci / identity	2026-12-23T22:59:13.1272754Z   persist-credentials: false
+ci / identity	2026-12-23T22:59:13.1273432Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:13.1277578Z   token: ***
+ci / identity	2026-12-23T22:59:13.1278084Z   ssh-strict: true
+ci / identity	2026-12-23T22:59:13.1278584Z   ssh-user: git
+ci / identity	2026-12-23T22:59:13.1279069Z   clean: true
+ci / identity	2026-12-23T22:59:13.1279806Z   sparse-checkout-cone-mode: true
+ci / identity	2026-12-23T22:59:13.1280711Z   fetch-depth: 1
+ci / identity	2026-12-23T22:59:13.1281226Z   fetch-tags: false
+ci / identity	2026-12-23T22:59:13.1281739Z   show-progress: true
+ci / identity	2026-12-23T22:59:13.1282250Z   lfs: false
+ci / identity	2026-12-23T22:59:13.1282722Z   submodules: false
+ci / identity	2026-12-23T22:59:13.1283231Z   set-safe-directory: true
+ci / identity	2026-12-23T22:59:13.1283802Z   allow-unsafe-pr-checkout: false
+ci / identity	2026-12-23T22:59:13.1284671Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.5679663Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:13.5685581Z ##[group]Getting Git version info
+ci / identity	2026-12-23T22:59:13.5688023Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / identity	2026-12-23T22:59:13.5691491Z [command]/usr/bin/git version
+ci / identity	2026-12-23T22:59:13.5692907Z git version 2.56.1
+ci / identity	2026-12-23T22:59:13.5698090Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.5707680Z Temporarily overriding HOME='/home/runner/work/_temp/b29114c2-c753-407b-bb47-3a28fc8e2dc4' before making global git config changes
+ci / identity	2026-12-23T22:59:13.5711154Z Adding repository directory to the temporary git global config as a safe directory
+ci / identity	2026-12-23T22:59:13.5713995Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:13.5719504Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / identity	2026-12-23T22:59:13.5722471Z ##[group]Determining repository object format
+ci / identity	2026-12-23T22:59:13.5724815Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.5726683Z ##[group]Initializing the repository
+ci / identity	2026-12-23T22:59:13.5729316Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:13.5731897Z hint: Using 'master' as the name for the initial branch. This default branch name
+ci / identity	2026-12-23T22:59:13.5980608Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+ci / identity	2026-12-23T22:59:13.5985045Z hint: to use in all of your new repositories, which will suppress this warning,
+ci / identity	2026-12-23T22:59:13.5986968Z hint: call:
+ci / identity	2026-12-23T22:59:13.5987697Z hint:
+ci / identity	2026-12-23T22:59:13.5991660Z hint: 	git config --global init.defaultBranch <name>
+ci / identity	2026-12-23T22:59:13.5992785Z hint:
+ci / identity	2026-12-23T22:59:13.5993785Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+ci / identity	2026-12-23T22:59:13.5995353Z hint: 'development'. The just-created branch can be renamed via this command:
+ci / identity	2026-12-23T22:59:13.5996611Z hint:
+ci / identity	2026-12-23T22:59:13.5997323Z hint: 	git branch -m <name>
+ci / identity	2026-12-23T22:59:13.5998131Z hint:
+ci / identity	2026-12-23T22:59:13.5999235Z hint: Disable this message with "git config set advice.defaultBranchName false"
+ci / identity	2026-12-23T22:59:13.6003140Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / identity	2026-12-23T22:59:13.6006431Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:13.6009299Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.6010769Z ##[group]Disabling automatic garbage collection
+ci / identity	2026-12-23T22:59:13.6011959Z [command]/usr/bin/git config --local gc.auto 0
+ci / identity	2026-12-23T22:59:13.6014772Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.6016265Z ##[group]Setting up auth
+ci / identity	2026-12-23T22:59:13.6017216Z Removing SSH command configuration
+ci / identity	2026-12-23T22:59:13.6018693Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / identity	2026-12-23T22:59:13.6022875Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / identity	2026-12-23T22:59:13.6193532Z Removing HTTP extra header
+ci / identity	2026-12-23T22:59:13.6201139Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / identity	2026-12-23T22:59:13.6249636Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / identity	2026-12-23T22:59:13.6597652Z Removing includeIf entries pointing to credentials config files
+ci / identity	2026-12-23T22:59:13.6600355Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / identity	2026-12-23T22:59:13.6604626Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / identity	2026-12-23T22:59:13.6879165Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+ci / identity	2026-12-23T22:59:13.6919478Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:13.6969764Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:13.7017263Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:13.7065094Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:13.7112739Z ##[endgroup]
+ci / identity	2026-12-23T22:59:13.7114527Z ##[group]Fetching the repository
+ci / identity	2026-12-23T22:59:13.7120964Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / identity	2026-12-23T22:59:14.0463300Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:14.0472936Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / identity	2026-12-23T22:59:14.0529466Z [command]/usr/bin/git branch --list --remote origin/main
+ci / identity	2026-12-23T22:59:14.0581637Z   origin/main
+ci / identity	2026-12-23T22:59:14.0662460Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+ci / identity	2026-12-23T22:59:14.0664329Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / identity	2026-12-23T22:59:14.0690728Z ##[endgroup]
+ci / identity	2026-12-23T22:59:14.0694647Z ##[group]Determining the checkout info
+ci / identity	2026-12-23T22:59:14.0696213Z ##[endgroup]
+ci / identity	2026-12-23T22:59:14.0697148Z [command]/usr/bin/git sparse-checkout disable
+ci / identity	2026-12-23T22:59:14.0951887Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+ci / identity	2026-12-23T22:59:14.0980448Z ##[group]Checking out the ref
+ci / identity	2026-12-23T22:59:14.0999134Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+ci / identity	2026-12-23T22:59:14.1341979Z Switched to a new branch 'main'
+ci / identity	2026-12-23T22:59:14.1357618Z branch 'main' set up to track 'origin/main'.
+ci / identity	2026-12-23T22:59:14.1388448Z ##[endgroup]
+ci / identity	2026-12-23T22:59:14.1427286Z [command]/usr/bin/git log -1 --format=%H
+ci / identity	2026-12-23T22:59:14.1461724Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / identity	2026-12-23T22:59:14.1469298Z ##[group]Removing auth
+ci / identity	2026-12-23T22:59:14.1470602Z Removing SSH command configuration
+ci / identity	2026-12-23T22:59:14.1474028Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / identity	2026-12-23T22:59:14.1522005Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / identity	2026-12-23T22:59:14.1801033Z Removing HTTP extra header
+ci / identity	2026-12-23T22:59:14.1803147Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / identity	2026-12-23T22:59:14.1846299Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / identity	2026-12-23T22:59:14.2121034Z Removing includeIf entries pointing to credentials config files
+ci / identity	2026-12-23T22:59:14.2123291Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / identity	2026-12-23T22:59:14.2163039Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / identity	2026-12-23T22:59:14.2165704Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / identity	2026-12-23T22:59:14.2167998Z includeif.gitdir:/github/workspace/.git.path
+ci / identity	2026-12-23T22:59:14.2170478Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / identity	2026-12-23T22:59:14.2182534Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / identity	2026-12-23T22:59:14.2215676Z /home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:14.2227215Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-b631f962\-60d5\-4d8b\-b69b\-6f9030ee58ce\.config
+ci / identity	2026-12-23T22:59:14.2288020Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / identity	2026-12-23T22:59:14.2326483Z /home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:14.2340250Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-b631f962\-60d5\-4d8b\-b69b\-6f9030ee58ce\.config
+ci / identity	2026-12-23T22:59:14.2399561Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / identity	2026-12-23T22:59:14.2438967Z /github/runner_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:14.2451713Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-b631f962\-60d5\-4d8b\-b69b\-6f9030ee58ce\.config
+ci / identity	2026-12-23T22:59:14.2499766Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / identity	2026-12-23T22:59:14.2537113Z /github/runner_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config
+ci / identity	2026-12-23T22:59:14.2551452Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-b631f962\-60d5\-4d8b\-b69b\-6f9030ee58ce\.config
+ci / identity	2026-12-23T22:59:14.2599709Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / identity	2026-12-23T22:59:14.2858995Z Removing credentials config '/home/runner/work/_temp/git-credentials-b631f962-60d5-4d8b-b69b-6f9030ee58ce.config'
+ci / identity	2026-12-23T22:59:14.2868612Z ##[endgroup]
+ci / identity	2026-12-23T22:59:14.3247753Z ##[group]Run scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+ci / identity	2026-12-23T22:59:14.3249041Z [36;1mscripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"[0m
+ci / identity	2026-12-23T22:59:14.3250360Z [36;1mdirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"[0m
+ci / identity	2026-12-23T22:59:14.3296863Z shell: /usr/bin/bash -e {0}
+ci / identity	2026-12-23T22:59:14.3297455Z ##[endgroup]
+ci / identity	2026-12-23T22:59:15.5173319Z ##[group]Run python3 -I scripts/check-identity
+ci / identity	2026-12-23T22:59:15.5174864Z [36;1mpython3 -I scripts/check-identity[0m
+ci / identity	2026-12-23T22:59:15.5224626Z shell: /usr/bin/bash -e {0}
+ci / identity	2026-12-23T22:59:15.5225671Z ##[endgroup]
+ci / identity	2026-12-23T22:59:15.5723462Z Cloning into bare repository '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.cache/q1'...
+ci / identity	2026-12-23T22:59:22.6154968Z identity typst: ok (94 entries at 4550edb47)
+ci / identity	2026-12-23T22:59:22.6156487Z identity html: ok (94 entries at 4550edb47)
+ci / identity	2026-12-23T22:59:22.6268732Z identity docx: ok (94 entries at 4550edb47)
+ci / identity	2026-12-23T22:59:22.6270964Z identity latex: ok (94 entries at 4550edb47)
+ci / identity	2026-12-23T22:59:22.6411475Z Post job cleanup.
+ci / identity	2026-12-23T22:59:22.7410945Z [command]/usr/bin/git version
+ci / identity	2026-12-23T22:59:22.7492710Z git version 2.56.1
+ci / identity	2026-12-23T22:59:22.7551539Z Temporarily overriding HOME='/home/runner/work/_temp/a3616fc8-c9e6-4cfb-a4f3-d85091e82318' before making global git config changes
+ci / identity	2026-12-23T22:59:22.7571394Z Adding repository directory to the temporary git global config as a safe directory
+ci / identity	2026-12-23T22:59:22.7591291Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / identity	2026-12-23T22:59:22.7615694Z Removing SSH command configuration
+ci / identity	2026-12-23T22:59:22.7616657Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / identity	2026-12-23T22:59:22.7681708Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / identity	2026-12-23T22:59:22.8146402Z Removing HTTP extra header
+ci / identity	2026-12-23T22:59:22.8147650Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / identity	2026-12-23T22:59:22.8232072Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / identity	2026-12-23T22:59:22.8976878Z Removing includeIf entries pointing to credentials config files
+ci / identity	2026-12-23T22:59:22.9010639Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / identity	2026-12-23T22:59:22.9091937Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / identity	2026-12-23T22:59:22.9748815Z Cleaning up orphan processes
+ci / windows	﻿2026-12-23T22:59:12.3362904Z Current runner version: '2.338.2'
+ci / windows	2026-12-23T22:59:12.3395261Z ##[group]Runner Image Provisioner
+ci / windows	2026-12-23T22:59:12.3396532Z Hosted Compute Agent
+ci / windows	2026-12-23T22:59:12.3397205Z Version: 20261207.648
+ci / windows	2026-12-23T22:59:12.3397890Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+ci / windows	2026-12-23T22:59:12.3398663Z Build Date: 2026-12-07T12:11:09Z
+ci / windows	2026-12-23T22:59:12.3399430Z Worker ID: {03bf3ae1-7e28-466f-af8a-848ae1cb13d6}
+ci / windows	2026-12-23T22:59:12.3400207Z Region: westus3
+ci / windows	2026-12-23T22:59:12.3400778Z Cloud: Azure
+ci / windows	2026-12-23T22:59:12.3401402Z ##[endgroup]
+ci / windows	2026-12-23T22:59:12.3403040Z ##[group]Operating System
+ci / windows	2026-12-23T22:59:12.3403790Z Microsoft Windows Server 2025
+ci / windows	2026-12-23T22:59:12.3404438Z 10.0.26100
+ci / windows	2026-12-23T22:59:12.3404986Z Datacenter
+ci / windows	2026-12-23T22:59:12.3405555Z ##[endgroup]
+ci / windows	2026-12-23T22:59:12.3406131Z ##[group]Runner Image
+ci / windows	2026-12-23T22:59:12.3406814Z Image: windows-2025-vs2026
+ci / windows	2026-12-23T22:59:12.3407463Z Version: 20261213.340.1
+ci / windows	2026-12-23T22:59:12.3409419Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+ci / windows	2026-12-23T22:59:12.3411504Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+ci / windows	2026-12-23T22:59:12.3412670Z ##[endgroup]
+ci / windows	2026-12-23T22:59:12.3413943Z ##[group]GITHUB_TOKEN Permissions
+ci / windows	2026-12-23T22:59:12.3416044Z Contents: read
+ci / windows	2026-12-23T22:59:12.3417128Z Metadata: read
+ci / windows	2026-12-23T22:59:12.3417746Z ##[endgroup]
+ci / windows	2026-12-23T22:59:12.3420264Z Secret source: Actions
+ci / windows	2026-12-23T22:59:12.3421258Z Cache mode: write
+ci / windows	2026-12-23T22:59:12.3422053Z Prepare workflow directory
+ci / windows	2026-12-23T22:59:12.3849765Z Prepare all required actions
+ci / windows	2026-12-23T22:59:12.3935701Z Getting action download info
+ci / windows	2026-12-23T22:59:12.6822671Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / windows	2026-12-23T22:59:12.8857842Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / windows	2026-12-23T22:59:12.8862016Z Complete job name: ci / windows
+ci / windows	2026-12-23T22:59:13.0490226Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / windows	2026-12-23T22:59:13.0491326Z with:
+ci / windows	2026-12-23T22:59:13.0491657Z   persist-credentials: false
+ci / windows	2026-12-23T22:59:13.0492104Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:13.0495655Z   token: ***
+ci / windows	2026-12-23T22:59:13.0495969Z   ssh-strict: true
+ci / windows	2026-12-23T22:59:13.0496285Z   ssh-user: git
+ci / windows	2026-12-23T22:59:13.0496585Z   clean: true
+ci / windows	2026-12-23T22:59:13.0496910Z   sparse-checkout-cone-mode: true
+ci / windows	2026-12-23T22:59:13.0497298Z   fetch-depth: 1
+ci / windows	2026-12-23T22:59:13.0497604Z   fetch-tags: false
+ci / windows	2026-12-23T22:59:13.0497928Z   show-progress: true
+ci / windows	2026-12-23T22:59:13.0498242Z   lfs: false
+ci / windows	2026-12-23T22:59:13.0498762Z   submodules: false
+ci / windows	2026-12-23T22:59:13.0499155Z   set-safe-directory: true
+ci / windows	2026-12-23T22:59:13.0499614Z   allow-unsafe-pr-checkout: false
+ci / windows	2026-12-23T22:59:13.0500217Z ##[endgroup]
+ci / windows	2026-12-23T22:59:14.6378363Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:14.6381850Z ##[group]Getting Git version info
+ci / windows	2026-12-23T22:59:14.6383474Z Working directory is 'D:\a\quarto-pandoc-resources\quarto-pandoc-resources'
+ci / windows	2026-12-23T22:59:14.6385418Z [command]"C:\Program Files\Git\bin\git.exe" version
+ci / windows	2026-12-23T22:59:14.6386490Z git version 2.56.1.windows.2
+ci / windows	2026-12-23T22:59:14.6389435Z ##[endgroup]
+ci / windows	2026-12-23T22:59:14.6395804Z Temporarily overriding HOME='D:\a\_temp\356accb8-0a93-401b-9841-75226ab23ef8' before making global git config changes
+ci / windows	2026-12-23T22:59:14.6398113Z Adding repository directory to the temporary git global config as a safe directory
+ci / windows	2026-12-23T22:59:14.6400996Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:14.6404863Z Deleting the contents of 'D:\a\quarto-pandoc-resources\quarto-pandoc-resources'
+ci / windows	2026-12-23T22:59:14.6407186Z ##[group]Determining repository object format
+ci / windows	2026-12-23T22:59:14.6412809Z ##[endgroup]
+ci / windows	2026-12-23T22:59:14.6414220Z ##[group]Initializing the repository
+ci / windows	2026-12-23T22:59:14.6416113Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:14.6418831Z Initialized empty Git repository in D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / windows	2026-12-23T22:59:14.6423685Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:14.6427552Z ##[endgroup]
+ci / windows	2026-12-23T22:59:14.6428990Z ##[group]Disabling automatic garbage collection
+ci / windows	2026-12-23T22:59:14.6430456Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+ci / windows	2026-12-23T22:59:14.6433385Z ##[endgroup]
+ci / windows	2026-12-23T22:59:14.6434720Z ##[group]Setting up auth
+ci / windows	2026-12-23T22:59:14.6435681Z Removing SSH command configuration
+ci / windows	2026-12-23T22:59:14.6437312Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows	2026-12-23T22:59:14.6441937Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows	2026-12-23T22:59:15.5398321Z Removing HTTP extra header
+ci / windows	2026-12-23T22:59:15.5404765Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows	2026-12-23T22:59:15.5722023Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows	2026-12-23T22:59:16.1624341Z Removing includeIf entries pointing to credentials config files
+ci / windows	2026-12-23T22:59:16.1646484Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows	2026-12-23T22:59:16.2006158Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows	2026-12-23T22:59:16.7877545Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+ci / windows	2026-12-23T22:59:16.8203139Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:16.8544500Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:16.8914479Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:16.9272924Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:16.9857632Z ##[endgroup]
+ci / windows	2026-12-23T22:59:16.9873852Z ##[group]Fetching the repository
+ci / windows	2026-12-23T22:59:16.9968147Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / windows	2026-12-23T22:59:18.3829711Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:18.3832567Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / windows	2026-12-23T22:59:18.3917044Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/main
+ci / windows	2026-12-23T22:59:18.4334947Z   origin/main
+ci / windows	2026-12-23T22:59:18.4377892Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/main
+ci / windows	2026-12-23T22:59:18.4734523Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / windows	2026-12-23T22:59:18.4767112Z ##[endgroup]
+ci / windows	2026-12-23T22:59:18.4767665Z ##[group]Determining the checkout info
+ci / windows	2026-12-23T22:59:18.4768251Z ##[endgroup]
+ci / windows	2026-12-23T22:59:18.4777315Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+ci / windows	2026-12-23T22:59:18.5265303Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+ci / windows	2026-12-23T22:59:18.5726187Z ##[group]Checking out the ref
+ci / windows	2026-12-23T22:59:18.5738658Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+ci / windows	2026-12-23T22:59:18.7157054Z Switched to a new branch 'main'
+ci / windows	2026-12-23T22:59:18.7205981Z branch 'main' set up to track 'origin/main'.
+ci / windows	2026-12-23T22:59:18.7248620Z ##[endgroup]
+ci / windows	2026-12-23T22:59:18.7675239Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+ci / windows	2026-12-23T22:59:18.7970825Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / windows	2026-12-23T22:59:18.8011091Z ##[group]Removing auth
+ci / windows	2026-12-23T22:59:18.8011693Z Removing SSH command configuration
+ci / windows	2026-12-23T22:59:18.8019209Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows	2026-12-23T22:59:18.8354521Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows	2026-12-23T22:59:19.4577749Z Removing HTTP extra header
+ci / windows	2026-12-23T22:59:19.4586329Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows	2026-12-23T22:59:19.5038094Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows	2026-12-23T22:59:20.0621032Z Removing includeIf entries pointing to credentials config files
+ci / windows	2026-12-23T22:59:20.0630480Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows	2026-12-23T22:59:20.0914005Z includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / windows	2026-12-23T22:59:20.0915037Z includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / windows	2026-12-23T22:59:20.0916441Z includeif.gitdir:/github/workspace/.git.path
+ci / windows	2026-12-23T22:59:20.0916950Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / windows	2026-12-23T22:59:20.0957296Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / windows	2026-12-23T22:59:20.1246681Z D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:20.1289379Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path D\:\\a\\_temp\\git\-credentials\-705b91ef\-f0fc\-46ae\-93c9\-1c467bba0aa6\.config
+ci / windows	2026-12-23T22:59:20.1639021Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / windows	2026-12-23T22:59:20.1924084Z D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:20.1965751Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-705b91ef\-f0fc\-46ae\-93c9\-1c467bba0aa6\.config
+ci / windows	2026-12-23T22:59:20.2304626Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / windows	2026-12-23T22:59:20.2639417Z /github/runner_temp/git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:20.2829625Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-705b91ef\-f0fc\-46ae\-93c9\-1c467bba0aa6\.config
+ci / windows	2026-12-23T22:59:20.3086923Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / windows	2026-12-23T22:59:20.3373365Z /github/runner_temp/git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config
+ci / windows	2026-12-23T22:59:20.3416402Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-705b91ef\-f0fc\-46ae\-93c9\-1c467bba0aa6\.config
+ci / windows	2026-12-23T22:59:20.3746901Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows	2026-12-23T22:59:20.9359812Z Removing credentials config 'D:\a\_temp\git-credentials-705b91ef-f0fc-46ae-93c9-1c467bba0aa6.config'
+ci / windows	2026-12-23T22:59:20.9371310Z ##[endgroup]
+ci / windows	2026-12-23T22:59:20.9711672Z ##[group]Run v=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')
+ci / windows	2026-12-23T22:59:20.9712585Z [36;1mv=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')[0m
+ci / windows	2026-12-23T22:59:20.9713230Z [36;1mcurl -fsSL -o "$RUNNER_TEMP/pandoc.zip" "https://github.com/jgm/pandoc/releases/download/$v/pandoc-$v-windows-x86_64.zip"[0m
+ci / windows	2026-12-23T22:59:20.9713742Z [36;1mpython -m zipfile -e "$RUNNER_TEMP/pandoc.zip" "$RUNNER_TEMP/pandoc"[0m
+ci / windows	2026-12-23T22:59:20.9714085Z [36;1mcygpath -w "$RUNNER_TEMP/pandoc/pandoc-$v" >> "$GITHUB_PATH"[0m
+ci / windows	2026-12-23T22:59:20.9729807Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+ci / windows	2026-12-23T22:59:20.9730139Z ##[endgroup]
+ci / windows	2026-12-23T22:59:23.7352267Z ##[group]Run git ls-files '*.lua' > lua-files.txt
+ci / windows	2026-12-23T22:59:23.7352682Z [36;1mgit ls-files '*.lua' > lua-files.txt[0m
+ci / windows	2026-12-23T22:59:23.7352991Z [36;1mpandoc lua scripts/ci/check-lua-syntax.lua lua-files.txt[0m
+ci / windows	2026-12-23T22:59:23.7367633Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+ci / windows	2026-12-23T22:59:23.7367959Z ##[endgroup]
+ci / windows	2026-12-23T22:59:25.8481384Z Post job cleanup.
+ci / windows	2026-12-23T22:59:26.0197210Z [command]"C:\Program Files\Git\bin\git.exe" version
+ci / windows	2026-12-23T22:59:26.0545805Z git version 2.56.1.windows.2
+ci / windows	2026-12-23T22:59:26.0697297Z Temporarily overriding HOME='D:\a\_temp\535f9c89-99b8-497c-bb81-3f74659ba955' before making global git config changes
+ci / windows	2026-12-23T22:59:26.0700664Z Adding repository directory to the temporary git global config as a safe directory
+ci / windows	2026-12-23T22:59:26.0702182Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows	2026-12-23T22:59:26.1170616Z Removing SSH command configuration
+ci / windows	2026-12-23T22:59:26.1178817Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows	2026-12-23T22:59:26.1515184Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows	2026-12-23T22:59:26.7453929Z Removing HTTP extra header
+ci / windows	2026-12-23T22:59:26.7462096Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows	2026-12-23T22:59:26.7905832Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows	2026-12-23T22:59:27.3592181Z Removing includeIf entries pointing to credentials config files
+ci / windows	2026-12-23T22:59:27.3603827Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows	2026-12-23T22:59:27.3941812Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows	2026-12-23T22:59:27.9629033Z Cleaning up orphan processes
+ci / history	﻿2026-12-23T22:59:12.3344559Z Current runner version: '2.338.2'
+ci / history	2026-12-23T22:59:12.3376066Z ##[group]Runner Image Provisioner
+ci / history	2026-12-23T22:59:12.3377388Z Hosted Compute Agent
+ci / history	2026-12-23T22:59:12.3378408Z Version: 20261111.635
+ci / history	2026-12-23T22:59:12.3379356Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / history	2026-12-23T22:59:12.3380476Z Build Date: 2026-11-11T01:49:01Z
+ci / history	2026-12-23T22:59:12.3381489Z Worker ID: {e5f2a48a-3929-4325-a940-01c23a18a0a6}
+ci / history	2026-12-23T22:59:12.3382506Z Region: eastus
+ci / history	2026-12-23T22:59:12.3383361Z Cloud: Azure
+ci / history	2026-12-23T22:59:12.3384144Z ##[endgroup]
+ci / history	2026-12-23T22:59:12.3386362Z ##[group]Operating System
+ci / history	2026-12-23T22:59:12.3387492Z Ubuntu
+ci / history	2026-12-23T22:59:12.3388226Z 24.04.5
+ci / history	2026-12-23T22:59:12.3388978Z LTS
+ci / history	2026-12-23T22:59:12.3389634Z ##[endgroup]
+ci / history	2026-12-23T22:59:12.3390418Z ##[group]Runner Image
+ci / history	2026-12-23T22:59:12.3391324Z Image: ubuntu-24.04
+ci / history	2026-12-23T22:59:12.3392144Z Version: 20261129.29.1
+ci / history	2026-12-23T22:59:12.3393950Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / history	2026-12-23T22:59:12.3396278Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / history	2026-12-23T22:59:12.3397980Z ##[endgroup]
+ci / history	2026-12-23T22:59:12.3399727Z ##[group]GITHUB_TOKEN Permissions
+ci / history	2026-12-23T22:59:12.3403129Z Contents: read
+ci / history	2026-12-23T22:59:12.3404010Z Metadata: read
+ci / history	2026-12-23T22:59:12.3404914Z ##[endgroup]
+ci / history	2026-12-23T22:59:12.3408741Z Secret source: Actions
+ci / history	2026-12-23T22:59:12.3410245Z Cache mode: write
+ci / history	2026-12-23T22:59:12.3411291Z Prepare workflow directory
+ci / history	2026-12-23T22:59:12.3974519Z Prepare all required actions
+ci / history	2026-12-23T22:59:12.4077806Z Getting action download info
+ci / history	2026-12-23T22:59:12.6950215Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / history	2026-12-23T22:59:12.9420689Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / history	2026-12-23T22:59:12.9425813Z Complete job name: ci / history
+ci / history	2026-12-23T22:59:13.0001026Z ##[group]Checking docker version
+ci / history	2026-12-23T22:59:13.0013798Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+ci / history	2026-12-23T22:59:13.0995347Z '1.48'
+ci / history	2026-12-23T22:59:13.1009594Z Docker daemon API version: '1.48'
+ci / history	2026-12-23T22:59:13.1010702Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+ci / history	2026-12-23T22:59:13.1209759Z '1.48'
+ci / history	2026-12-23T22:59:13.1219783Z Docker client API version: '1.48'
+ci / history	2026-12-23T22:59:13.1225840Z ##[endgroup]
+ci / history	2026-12-23T22:59:13.1228691Z ##[group]Clean up resources from previous jobs
+ci / history	2026-12-23T22:59:13.1234067Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=2bba15"
+ci / history	2026-12-23T22:59:13.1418993Z ##[command]/usr/bin/docker network prune --force --filter "label=2bba15"
+ci / history	2026-12-23T22:59:13.1581508Z ##[endgroup]
+ci / history	2026-12-23T22:59:13.1582379Z ##[group]Create local container network
+ci / history	2026-12-23T22:59:13.1592708Z ##[command]/usr/bin/docker network create --label 2bba15 github_network_2f88b63686184643aef622a1e55d0473
+ci / history	2026-12-23T22:59:13.2361573Z 9bc656e5b5180a6177bab4854226589e31473aecc3783f38eef3718f29a3466c
+ci / history	2026-12-23T22:59:13.2371529Z ##[endgroup]
+ci / history	2026-12-23T22:59:13.2404117Z ##[group]Starting job container
+ci / history	2026-12-23T22:59:13.2428417Z ##[command]/usr/bin/docker pull python:3.13-bookworm@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f
+ci / history	2026-12-23T22:59:13.4637472Z docker.io/library/python@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f: Pulling from library/python
+ci / history	2026-12-23T22:59:13.5518703Z 7a0f09ed50fc: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5519973Z 947a1ddac059: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5521353Z ed3691e25b33: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5522482Z d55abb2a91a4: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5523744Z c251e2b0b56a: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5525201Z 0a1284027625: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5526540Z a646a4f3ce5c: Pulling fs layer
+ci / history	2026-12-23T22:59:13.5527947Z d55abb2a91a4: Waiting
+ci / history	2026-12-23T22:59:13.5528986Z c251e2b0b56a: Waiting
+ci / history	2026-12-23T22:59:13.5530344Z 0a1284027625: Waiting
+ci / history	2026-12-23T22:59:13.5531435Z a646a4f3ce5c: Waiting
+ci / history	2026-12-23T22:59:13.8182520Z 947a1ddac059: Verifying Checksum
+ci / history	2026-12-23T22:59:13.8209945Z 947a1ddac059: Download complete
+ci / history	2026-12-23T22:59:13.8411394Z 7a0f09ed50fc: Verifying Checksum
+ci / history	2026-12-23T22:59:13.8414102Z 7a0f09ed50fc: Download complete
+ci / history	2026-12-23T22:59:13.9853948Z ed3691e25b33: Verifying Checksum
+ci / history	2026-12-23T22:59:13.9864192Z ed3691e25b33: Download complete
+ci / history	2026-12-23T22:59:14.0309508Z c251e2b0b56a: Verifying Checksum
+ci / history	2026-12-23T22:59:14.0312393Z c251e2b0b56a: Download complete
+ci / history	2026-12-23T22:59:14.0763196Z a646a4f3ce5c: Verifying Checksum
+ci / history	2026-12-23T22:59:14.0782630Z a646a4f3ce5c: Download complete
+ci / history	2026-12-23T22:59:14.1524920Z 0a1284027625: Verifying Checksum
+ci / history	2026-12-23T22:59:14.1528687Z 0a1284027625: Download complete
+ci / history	2026-12-23T22:59:14.8530916Z d55abb2a91a4: Verifying Checksum
+ci / history	2026-12-23T22:59:14.8536565Z d55abb2a91a4: Download complete
+ci / history	2026-12-23T22:59:16.4227646Z 7a0f09ed50fc: Pull complete
+ci / history	2026-12-23T22:59:22.5828789Z 947a1ddac059: Pull complete
+ci / history	2026-12-23T22:59:26.9612448Z ed3691e25b33: Pull complete
+ci / history	2026-12-23T22:59:32.7567508Z d55abb2a91a4: Pull complete
+ci / history	2026-12-23T22:59:39.2438950Z c251e2b0b56a: Pull complete
+ci / history	2026-12-23T22:59:40.9043148Z 0a1284027625: Pull complete
+ci / history	2026-12-23T22:59:40.9251981Z a646a4f3ce5c: Pull complete
+ci / history	2026-12-23T22:59:40.9324054Z Digest: sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f
+ci / history	2026-12-23T22:59:40.9344938Z Status: Downloaded newer image for python@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f
+ci / history	2026-12-23T22:59:40.9355348Z docker.io/library/python:3.13-bookworm@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f
+ci / history	2026-12-23T22:59:40.9485787Z ##[command]/usr/bin/docker create --name 4bc61ba7cae04fbf99b522d9fd30c8af_python313bookwormsha25613fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f_48af06 --label 2bba15 --workdir /__w/quarto-pandoc-resources/quarto-pandoc-resources --network github_network_2f88b63686184643aef622a1e55d0473  -e "HOME=/github/home" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work":"/__w" -v "/home/runner/actions-runner/cached/2.338.2/externals":"/__e":ro -v "/home/runner/work/_temp":"/__w/_temp" -v "/home/runner/work/_actions":"/__w/_actions" -v "/opt/hostedtoolcache":"/__t" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" --entrypoint "tail" python:3.13-bookworm@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f "-f" "/dev/null"
+ci / history	2026-12-23T22:59:41.0029222Z 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:41.0052337Z ##[command]/usr/bin/docker start 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:41.2369289Z 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:41.2394307Z ##[command]/usr/bin/docker ps --all --filter id=4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+ci / history	2026-12-23T22:59:41.2551297Z 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f Up Less than a second
+ci / history	2026-12-23T22:59:41.2578773Z ##[command]/usr/bin/docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:41.2728826Z HOME=/github/home
+ci / history	2026-12-23T22:59:41.2738128Z GITHUB_ACTIONS=true
+ci / history	2026-12-23T22:59:41.2739960Z CI=true
+ci / history	2026-12-23T22:59:41.2740719Z PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ci / history	2026-12-23T22:59:41.2741787Z LANG=C.UTF-8
+ci / history	2026-12-23T22:59:41.2742318Z GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305
+ci / history	2026-12-23T22:59:41.2742888Z PYTHON_VERSION=3.13.18
+ci / history	2026-12-23T22:59:41.2743505Z PYTHON_SHA256=abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68
+ci / history	2026-12-23T22:59:41.2753416Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.2764038Z ##[group]Waiting for all services to be ready
+ci / history	2026-12-23T22:59:41.2765951Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.3083851Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / history	2026-12-23T22:59:41.3084559Z with:
+ci / history	2026-12-23T22:59:41.3084935Z   fetch-depth: 0
+ci / history	2026-12-23T22:59:41.3085307Z   persist-credentials: false
+ci / history	2026-12-23T22:59:41.3085770Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:41.3088964Z   token: ***
+ci / history	2026-12-23T22:59:41.3089301Z   ssh-strict: true
+ci / history	2026-12-23T22:59:41.3089633Z   ssh-user: git
+ci / history	2026-12-23T22:59:41.3089939Z   clean: true
+ci / history	2026-12-23T22:59:41.3090319Z   sparse-checkout-cone-mode: true
+ci / history	2026-12-23T22:59:41.3090707Z   fetch-tags: false
+ci / history	2026-12-23T22:59:41.3091024Z   show-progress: true
+ci / history	2026-12-23T22:59:41.3091356Z   lfs: false
+ci / history	2026-12-23T22:59:41.3091655Z   submodules: false
+ci / history	2026-12-23T22:59:41.3091987Z   set-safe-directory: true
+ci / history	2026-12-23T22:59:41.3092366Z   allow-unsafe-pr-checkout: false
+ci / history	2026-12-23T22:59:41.3092907Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.3160609Z ##[command]/usr/bin/docker exec  4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f sh -c "cat /etc/*release | grep ^ID"
+ci / history	2026-12-23T22:59:41.7161258Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:41.7170557Z ##[group]Getting Git version info
+ci / history	2026-12-23T22:59:41.7180345Z Working directory is '/__w/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / history	2026-12-23T22:59:41.7182295Z [command]/usr/bin/git version
+ci / history	2026-12-23T22:59:41.7199863Z git version 2.39.5
+ci / history	2026-12-23T22:59:41.7278872Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.7286548Z Temporarily overriding HOME='/__w/_temp/9ccc75ef-46f4-4c1b-9b49-890841c640da' before making global git config changes
+ci / history	2026-12-23T22:59:41.7288318Z Adding repository directory to the temporary git global config as a safe directory
+ci / history	2026-12-23T22:59:41.7289630Z [command]/usr/bin/git config --global --add safe.directory /__w/quarto-pandoc-resources/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:41.7330339Z Deleting the contents of '/__w/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / history	2026-12-23T22:59:41.7342828Z ##[group]Determining repository object format
+ci / history	2026-12-23T22:59:41.7344130Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.7345620Z ##[group]Initializing the repository
+ci / history	2026-12-23T22:59:41.7359332Z [command]/usr/bin/git init /__w/quarto-pandoc-resources/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:41.7409038Z hint: Using 'master' as the name for the initial branch. This default branch name
+ci / history	2026-12-23T22:59:41.7419601Z hint: is subject to change. To configure the initial branch name to use in all
+ci / history	2026-12-23T22:59:41.7426535Z hint: of your new repositories, which will suppress this warning, call:
+ci / history	2026-12-23T22:59:41.7428404Z hint: 
+ci / history	2026-12-23T22:59:41.7431503Z hint: 	git config --global init.defaultBranch <name>
+ci / history	2026-12-23T22:59:41.7435961Z hint: 
+ci / history	2026-12-23T22:59:41.7436739Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+ci / history	2026-12-23T22:59:41.7448290Z hint: 'development'. The just-created branch can be renamed via this command:
+ci / history	2026-12-23T22:59:41.7449380Z hint: 
+ci / history	2026-12-23T22:59:41.7449978Z hint: 	git branch -m <name>
+ci / history	2026-12-23T22:59:41.7451033Z Initialized empty Git repository in /__w/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / history	2026-12-23T22:59:41.7473848Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:41.7562541Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.7581821Z ##[group]Disabling automatic garbage collection
+ci / history	2026-12-23T22:59:41.7585132Z [command]/usr/bin/git config --local gc.auto 0
+ci / history	2026-12-23T22:59:41.7620126Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.7620893Z ##[group]Setting up auth
+ci / history	2026-12-23T22:59:41.7621518Z Removing SSH command configuration
+ci / history	2026-12-23T22:59:41.7622392Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / history	2026-12-23T22:59:41.7624945Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / history	2026-12-23T22:59:41.7979479Z Removing HTTP extra header
+ci / history	2026-12-23T22:59:41.8023296Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / history	2026-12-23T22:59:41.8101517Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / history	2026-12-23T22:59:41.8388604Z Removing includeIf entries pointing to credentials config files
+ci / history	2026-12-23T22:59:41.8448936Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / history	2026-12-23T22:59:41.8518358Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / history	2026-12-23T22:59:41.8761993Z [command]/usr/bin/git config --file /__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+ci / history	2026-12-23T22:59:41.8855949Z [command]/usr/bin/git config --local includeIf.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:41.8919332Z [command]/usr/bin/git config --local includeIf.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:41.8988675Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:41.9030143Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:41.9088147Z ##[endgroup]
+ci / history	2026-12-23T22:59:41.9091458Z ##[group]Fetching the repository
+ci / history	2026-12-23T22:59:41.9108597Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+ci / history	2026-12-23T22:59:42.8660051Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:42.8660963Z  * [new branch]        main                 -> origin/main
+ci / history	2026-12-23T22:59:42.8661538Z  * [new branch]        split/filters        -> origin/split/filters
+ci / history	2026-12-23T22:59:42.8662309Z  * [new branch]        split/formats/beamer/pandoc -> origin/split/formats/beamer/pandoc
+ci / history	2026-12-23T22:59:42.8663198Z  * [new branch]        split/formats/pdf/pandoc -> origin/split/formats/pdf/pandoc
+ci / history	2026-12-23T22:59:42.8664049Z  * [new branch]        split/formats/typst/pandoc/quarto -> origin/split/formats/typst/pandoc/quarto
+ci / history	2026-12-23T22:59:42.8671390Z  * [new branch]        split/pandoc/datadir -> origin/split/pandoc/datadir
+ci / history	2026-12-23T22:59:42.8679289Z  * [new branch]        split/tests/unit-lua -> origin/split/tests/unit-lua
+ci / history	2026-12-23T22:59:42.8680483Z  * [new tag]           q1/base              -> q1/base
+ci / history	2026-12-23T22:59:42.8709029Z [command]/usr/bin/git branch --list --remote origin/main
+ci / history	2026-12-23T22:59:42.8741599Z   origin/main
+ci / history	2026-12-23T22:59:42.8749618Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+ci / history	2026-12-23T22:59:42.8781754Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / history	2026-12-23T22:59:42.8787705Z ##[endgroup]
+ci / history	2026-12-23T22:59:42.8788735Z ##[group]Determining the checkout info
+ci / history	2026-12-23T22:59:42.8791104Z ##[endgroup]
+ci / history	2026-12-23T22:59:42.8791847Z [command]/usr/bin/git sparse-checkout disable
+ci / history	2026-12-23T22:59:42.8842819Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+ci / history	2026-12-23T22:59:42.8877298Z ##[group]Checking out the ref
+ci / history	2026-12-23T22:59:42.8883018Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+ci / history	2026-12-23T22:59:42.9160815Z Switched to a new branch 'main'
+ci / history	2026-12-23T22:59:42.9162139Z branch 'main' set up to track 'origin/main'.
+ci / history	2026-12-23T22:59:42.9174872Z ##[endgroup]
+ci / history	2026-12-23T22:59:42.9212642Z [command]/usr/bin/git log -1 --format=%H
+ci / history	2026-12-23T22:59:42.9243665Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / history	2026-12-23T22:59:42.9269136Z ##[group]Removing auth
+ci / history	2026-12-23T22:59:42.9270730Z Removing SSH command configuration
+ci / history	2026-12-23T22:59:42.9274379Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / history	2026-12-23T22:59:42.9338554Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / history	2026-12-23T22:59:42.9540179Z Removing HTTP extra header
+ci / history	2026-12-23T22:59:42.9545948Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / history	2026-12-23T22:59:42.9588090Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / history	2026-12-23T22:59:42.9830736Z Removing includeIf entries pointing to credentials config files
+ci / history	2026-12-23T22:59:42.9835318Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / history	2026-12-23T22:59:42.9864419Z includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / history	2026-12-23T22:59:42.9865550Z includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / history	2026-12-23T22:59:42.9866592Z includeif.gitdir:/github/workspace/.git.path
+ci / history	2026-12-23T22:59:42.9867465Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / history	2026-12-23T22:59:42.9878732Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / history	2026-12-23T22:59:42.9910217Z /__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:42.9923956Z [command]/usr/bin/git config --local --unset includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/__w\/_temp\/git\-credentials\-d531d5a4\-5bf0\-4b08\-a078\-598878b19a14\.config
+ci / history	2026-12-23T22:59:42.9959578Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / history	2026-12-23T22:59:42.9985189Z /__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:42.9998099Z [command]/usr/bin/git config --local --unset includeif.gitdir:/__w/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/__w\/_temp\/git\-credentials\-d531d5a4\-5bf0\-4b08\-a078\-598878b19a14\.config
+ci / history	2026-12-23T22:59:43.0038635Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / history	2026-12-23T22:59:43.0066263Z /github/runner_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:43.0076253Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-d531d5a4\-5bf0\-4b08\-a078\-598878b19a14\.config
+ci / history	2026-12-23T22:59:43.0116334Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / history	2026-12-23T22:59:43.0147920Z /github/runner_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config
+ci / history	2026-12-23T22:59:43.0150568Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-d531d5a4\-5bf0\-4b08\-a078\-598878b19a14\.config
+ci / history	2026-12-23T22:59:43.0191744Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / history	2026-12-23T22:59:43.0420443Z Removing credentials config '/__w/_temp/git-credentials-d531d5a4-5bf0-4b08-a078-598878b19a14.config'
+ci / history	2026-12-23T22:59:43.0438402Z ##[endgroup]
+ci / history	2026-12-23T22:59:43.0682476Z ##[group]Run git config --global --add safe.directory "$GITHUB_WORKSPACE"
+ci / history	2026-12-23T22:59:43.0683185Z [36;1mgit config --global --add safe.directory "$GITHUB_WORKSPACE"[0m
+ci / history	2026-12-23T22:59:43.0686616Z shell: sh -e {0}
+ci / history	2026-12-23T22:59:43.0687320Z ##[endgroup]
+ci / history	2026-12-23T22:59:43.1371970Z ##[group]Run git clone --bare --filter=blob:none https://github.com/quarto-dev/quarto-cli .cache/q1
+ci / history	2026-12-23T22:59:43.1373050Z [36;1mgit clone --bare --filter=blob:none https://github.com/quarto-dev/quarto-cli .cache/q1[0m
+ci / history	2026-12-23T22:59:43.1373790Z shell: sh -e {0}
+ci / history	2026-12-23T22:59:43.1374147Z ##[endgroup]
+ci / history	2026-12-23T22:59:43.1938434Z Cloning into bare repository '.cache/q1'...
+ci / history	2026-12-23T22:59:44.8530095Z ##[group]Run python3 -I scripts/check-history
+ci / history	2026-12-23T22:59:44.8530551Z [36;1mpython3 -I scripts/check-history[0m
+ci / history	2026-12-23T22:59:44.8531043Z shell: sh -e {0}
+ci / history	2026-12-23T22:59:44.8531381Z ##[endgroup]
+ci / history	2026-12-23T22:59:47.3358591Z seeded history: ok
+ci / history	2026-12-23T22:59:47.3525538Z ##[group]Run python3 -I scripts/check-history --imports
+ci / history	2026-12-23T22:59:47.3526084Z [36;1mpython3 -I scripts/check-history --imports[0m
+ci / history	2026-12-23T22:59:47.3526578Z shell: sh -e {0}
+ci / history	2026-12-23T22:59:47.3527173Z ##[endgroup]
+ci / history	2026-12-23T22:59:47.6530223Z imports: ok
+ci / history	2026-12-23T22:59:47.6675271Z ##[group]Run python3 -I scripts/check-typst-partials
+ci / history	2026-12-23T22:59:47.6676097Z [36;1mpython3 -I scripts/check-typst-partials[0m
+ci / history	2026-12-23T22:59:47.6677300Z shell: sh -e {0}
+ci / history	2026-12-23T22:59:47.6678015Z ##[endgroup]
+ci / history	2026-12-23T22:59:47.8974032Z typst partials: ok
+ci / history	2026-12-23T22:59:47.9240319Z Post job cleanup.
+ci / history	2026-12-23T22:59:47.9250679Z ##[command]/usr/bin/docker exec  4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f sh -c "cat /etc/*release | grep ^ID"
+ci / history	2026-12-23T22:59:48.1248654Z [command]/usr/bin/git version
+ci / history	2026-12-23T22:59:48.1298053Z git version 2.39.5
+ci / history	2026-12-23T22:59:48.1377668Z Copying '/github/home/.gitconfig' to '/__w/_temp/b594f9f3-32bb-42e9-84e2-9e7ccfe45d2d/.gitconfig'
+ci / history	2026-12-23T22:59:48.1394296Z Temporarily overriding HOME='/__w/_temp/b594f9f3-32bb-42e9-84e2-9e7ccfe45d2d' before making global git config changes
+ci / history	2026-12-23T22:59:48.1430092Z Adding repository directory to the temporary git global config as a safe directory
+ci / history	2026-12-23T22:59:48.1432597Z [command]/usr/bin/git config --global --add safe.directory /__w/quarto-pandoc-resources/quarto-pandoc-resources
+ci / history	2026-12-23T22:59:48.1517911Z Removing SSH command configuration
+ci / history	2026-12-23T22:59:48.1537839Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / history	2026-12-23T22:59:48.1676368Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / history	2026-12-23T22:59:48.1998028Z Removing HTTP extra header
+ci / history	2026-12-23T22:59:48.2018304Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / history	2026-12-23T22:59:48.2085372Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / history	2026-12-23T22:59:48.2388784Z Removing includeIf entries pointing to credentials config files
+ci / history	2026-12-23T22:59:48.2426060Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / history	2026-12-23T22:59:48.2468313Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / history	2026-12-23T22:59:48.2888021Z Stop and remove container: 4bc61ba7cae04fbf99b522d9fd30c8af_python313bookwormsha25613fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f_48af06
+ci / history	2026-12-23T22:59:48.2896133Z ##[command]/usr/bin/docker rm --force 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:48.5312284Z 4af21512d042272a515cd451898f2041ba8ffb5479b37dc2a10b6d62561f746f
+ci / history	2026-12-23T22:59:48.5351955Z Remove container network: github_network_2f88b63686184643aef622a1e55d0473
+ci / history	2026-12-23T22:59:48.5355932Z ##[command]/usr/bin/docker network rm github_network_2f88b63686184643aef622a1e55d0473
+ci / history	2026-12-23T22:59:48.6035773Z github_network_2f88b63686184643aef622a1e55d0473
+ci / history	2026-12-23T22:59:48.6118651Z Cleaning up orphan processes
+ci / contract	﻿2026-12-23T22:59:12.1980597Z Current runner version: '2.338.2'
+ci / contract	2026-12-23T22:59:12.1999235Z ##[group]Runner Image Provisioner
+ci / contract	2026-12-23T22:59:12.1999892Z Hosted Compute Agent
+ci / contract	2026-12-23T22:59:12.2000308Z Version: 20261111.635
+ci / contract	2026-12-23T22:59:12.2000740Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / contract	2026-12-23T22:59:12.2001265Z Build Date: 2026-11-11T01:49:01Z
+ci / contract	2026-12-23T22:59:12.2001778Z Worker ID: {6b910dbe-b0ed-44e8-b6d2-aa93e6e5469e}
+ci / contract	2026-12-23T22:59:12.2002242Z Region: centralus
+ci / contract	2026-12-23T22:59:12.2002674Z Cloud: Azure
+ci / contract	2026-12-23T22:59:12.2003056Z ##[endgroup]
+ci / contract	2026-12-23T22:59:12.2003998Z ##[group]Operating System
+ci / contract	2026-12-23T22:59:12.2004445Z Ubuntu
+ci / contract	2026-12-23T22:59:12.2004791Z 24.04.5
+ci / contract	2026-12-23T22:59:12.2005195Z LTS
+ci / contract	2026-12-23T22:59:12.2005554Z ##[endgroup]
+ci / contract	2026-12-23T22:59:12.2005969Z ##[group]Runner Image
+ci / contract	2026-12-23T22:59:12.2006423Z Image: ubuntu-24.04
+ci / contract	2026-12-23T22:59:12.2006815Z Version: 20261129.29.1
+ci / contract	2026-12-23T22:59:12.2007674Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / contract	2026-12-23T22:59:12.2008875Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / contract	2026-12-23T22:59:12.2009603Z ##[endgroup]
+ci / contract	2026-12-23T22:59:12.2010385Z ##[group]GITHUB_TOKEN Permissions
+ci / contract	2026-12-23T22:59:12.2011783Z Contents: read
+ci / contract	2026-12-23T22:59:12.2012177Z Metadata: read
+ci / contract	2026-12-23T22:59:12.2012689Z ##[endgroup]
+ci / contract	2026-12-23T22:59:12.2014090Z Secret source: Actions
+ci / contract	2026-12-23T22:59:12.2014755Z Cache mode: write
+ci / contract	2026-12-23T22:59:12.2015219Z Prepare workflow directory
+ci / contract	2026-12-23T22:59:12.2257527Z Prepare all required actions
+ci / contract	2026-12-23T22:59:12.2323462Z Getting action download info
+ci / contract	2026-12-23T22:59:12.5279449Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / contract	2026-12-23T22:59:12.7100698Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / contract	2026-12-23T22:59:12.7103660Z Complete job name: ci / contract
+ci / contract	2026-12-23T22:59:12.7650950Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / contract	2026-12-23T22:59:12.7651506Z with:
+ci / contract	2026-12-23T22:59:12.7651780Z   persist-credentials: false
+ci / contract	2026-12-23T22:59:12.7652133Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:12.7654740Z   token: ***
+ci / contract	2026-12-23T22:59:12.7655000Z   ssh-strict: true
+ci / contract	2026-12-23T22:59:12.7655260Z   ssh-user: git
+ci / contract	2026-12-23T22:59:12.7655515Z   clean: true
+ci / contract	2026-12-23T22:59:12.7655782Z   sparse-checkout-cone-mode: true
+ci / contract	2026-12-23T22:59:12.7656094Z   fetch-depth: 1
+ci / contract	2026-12-23T22:59:12.7656356Z   fetch-tags: false
+ci / contract	2026-12-23T22:59:12.7656622Z   show-progress: true
+ci / contract	2026-12-23T22:59:12.7656891Z   lfs: false
+ci / contract	2026-12-23T22:59:12.7657141Z   submodules: false
+ci / contract	2026-12-23T22:59:12.7657417Z   set-safe-directory: true
+ci / contract	2026-12-23T22:59:12.7657720Z   allow-unsafe-pr-checkout: false
+ci / contract	2026-12-23T22:59:12.7658115Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.0182497Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:13.0184530Z ##[group]Getting Git version info
+ci / contract	2026-12-23T22:59:13.0187525Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / contract	2026-12-23T22:59:13.0188921Z [command]/usr/bin/git version
+ci / contract	2026-12-23T22:59:13.0374744Z git version 2.56.1
+ci / contract	2026-12-23T22:59:13.0432807Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.0439766Z Temporarily overriding HOME='/home/runner/work/_temp/05234782-d00d-4dad-a95e-bf89c5fc698c' before making global git config changes
+ci / contract	2026-12-23T22:59:13.0441402Z Adding repository directory to the temporary git global config as a safe directory
+ci / contract	2026-12-23T22:59:13.0443169Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:13.0481975Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / contract	2026-12-23T22:59:13.0483426Z ##[group]Determining repository object format
+ci / contract	2026-12-23T22:59:13.0484653Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.0485526Z ##[group]Initializing the repository
+ci / contract	2026-12-23T22:59:13.0487013Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:13.0632058Z hint: Using 'master' as the name for the initial branch. This default branch name
+ci / contract	2026-12-23T22:59:13.0633774Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+ci / contract	2026-12-23T22:59:13.0635105Z hint: to use in all of your new repositories, which will suppress this warning,
+ci / contract	2026-12-23T22:59:13.0649381Z hint: call:
+ci / contract	2026-12-23T22:59:13.0662416Z hint:
+ci / contract	2026-12-23T22:59:13.0663210Z hint: 	git config --global init.defaultBranch <name>
+ci / contract	2026-12-23T22:59:13.0664204Z hint:
+ci / contract	2026-12-23T22:59:13.0666361Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+ci / contract	2026-12-23T22:59:13.0667209Z hint: 'development'. The just-created branch can be renamed via this command:
+ci / contract	2026-12-23T22:59:13.0667879Z hint:
+ci / contract	2026-12-23T22:59:13.0668254Z hint: 	git branch -m <name>
+ci / contract	2026-12-23T22:59:13.0668832Z hint:
+ci / contract	2026-12-23T22:59:13.0669456Z hint: Disable this message with "git config set advice.defaultBranchName false"
+ci / contract	2026-12-23T22:59:13.0670535Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / contract	2026-12-23T22:59:13.0672290Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:13.0763886Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.0764794Z ##[group]Disabling automatic garbage collection
+ci / contract	2026-12-23T22:59:13.0765913Z [command]/usr/bin/git config --local gc.auto 0
+ci / contract	2026-12-23T22:59:13.0848273Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.0857895Z ##[group]Setting up auth
+ci / contract	2026-12-23T22:59:13.0867121Z Removing SSH command configuration
+ci / contract	2026-12-23T22:59:13.0902452Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / contract	2026-12-23T22:59:13.0905250Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / contract	2026-12-23T22:59:13.1302316Z Removing HTTP extra header
+ci / contract	2026-12-23T22:59:13.1308013Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / contract	2026-12-23T22:59:13.1353686Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / contract	2026-12-23T22:59:13.1570284Z Removing includeIf entries pointing to credentials config files
+ci / contract	2026-12-23T22:59:13.1573050Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / contract	2026-12-23T22:59:13.1615828Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / contract	2026-12-23T22:59:13.1939713Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+ci / contract	2026-12-23T22:59:13.1943697Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.1965605Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.1997070Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.2039412Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.2082382Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.2083548Z ##[group]Fetching the repository
+ci / contract	2026-12-23T22:59:13.2090486Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / contract	2026-12-23T22:59:13.7980086Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:13.8701846Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / contract	2026-12-23T22:59:13.8704527Z [command]/usr/bin/git branch --list --remote origin/main
+ci / contract	2026-12-23T22:59:13.8705375Z   origin/main
+ci / contract	2026-12-23T22:59:13.8707237Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+ci / contract	2026-12-23T22:59:13.8708356Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / contract	2026-12-23T22:59:13.8711148Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.8712449Z ##[group]Determining the checkout info
+ci / contract	2026-12-23T22:59:13.8713820Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.8716407Z [command]/usr/bin/git sparse-checkout disable
+ci / contract	2026-12-23T22:59:13.8719059Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+ci / contract	2026-12-23T22:59:13.8721812Z ##[group]Checking out the ref
+ci / contract	2026-12-23T22:59:13.8722786Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+ci / contract	2026-12-23T22:59:13.8723774Z Switched to a new branch 'main'
+ci / contract	2026-12-23T22:59:13.8724567Z branch 'main' set up to track 'origin/main'.
+ci / contract	2026-12-23T22:59:13.8726981Z ##[endgroup]
+ci / contract	2026-12-23T22:59:13.8739679Z [command]/usr/bin/git log -1 --format=%H
+ci / contract	2026-12-23T22:59:13.8769425Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / contract	2026-12-23T22:59:13.8776652Z ##[group]Removing auth
+ci / contract	2026-12-23T22:59:13.8777996Z Removing SSH command configuration
+ci / contract	2026-12-23T22:59:13.8780178Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / contract	2026-12-23T22:59:13.8824492Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / contract	2026-12-23T22:59:13.9051650Z Removing HTTP extra header
+ci / contract	2026-12-23T22:59:13.9054170Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / contract	2026-12-23T22:59:13.9096055Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / contract	2026-12-23T22:59:13.9333069Z Removing includeIf entries pointing to credentials config files
+ci / contract	2026-12-23T22:59:13.9334810Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / contract	2026-12-23T22:59:13.9372433Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / contract	2026-12-23T22:59:13.9373969Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / contract	2026-12-23T22:59:13.9379799Z includeif.gitdir:/github/workspace/.git.path
+ci / contract	2026-12-23T22:59:13.9381311Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / contract	2026-12-23T22:59:13.9384764Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / contract	2026-12-23T22:59:13.9420033Z /home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.9517911Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-9abc5318\-b57b\-4654\-9697\-c559162748c2\.config
+ci / contract	2026-12-23T22:59:13.9523015Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / contract	2026-12-23T22:59:13.9558854Z /home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.9565904Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-9abc5318\-b57b\-4654\-9697\-c559162748c2\.config
+ci / contract	2026-12-23T22:59:13.9621664Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / contract	2026-12-23T22:59:13.9659200Z /github/runner_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.9666833Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-9abc5318\-b57b\-4654\-9697\-c559162748c2\.config
+ci / contract	2026-12-23T22:59:13.9712121Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / contract	2026-12-23T22:59:13.9748854Z /github/runner_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config
+ci / contract	2026-12-23T22:59:13.9757234Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-9abc5318\-b57b\-4654\-9697\-c559162748c2\.config
+ci / contract	2026-12-23T22:59:13.9803189Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / contract	2026-12-23T22:59:14.0136967Z Removing credentials config '/home/runner/work/_temp/git-credentials-9abc5318-b57b-4654-9697-c559162748c2.config'
+ci / contract	2026-12-23T22:59:14.0141038Z ##[endgroup]
+ci / contract	2026-12-23T22:59:14.0272691Z ##[group]Run scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+ci / contract	2026-12-23T22:59:14.0273765Z [36;1mscripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"[0m
+ci / contract	2026-12-23T22:59:14.0274736Z [36;1mdirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"[0m
+ci / contract	2026-12-23T22:59:14.0321051Z shell: /usr/bin/bash -e {0}
+ci / contract	2026-12-23T22:59:14.0321634Z ##[endgroup]
+ci / contract	2026-12-23T22:59:14.9526396Z ##[group]Run python3 -I scripts/check-host-contract
+ci / contract	2026-12-23T22:59:14.9527184Z [36;1mpython3 -I scripts/check-host-contract[0m
+ci / contract	2026-12-23T22:59:14.9567380Z shell: /usr/bin/bash -e {0}
+ci / contract	2026-12-23T22:59:14.9567826Z ##[endgroup]
+ci / contract	2026-12-23T22:59:15.5206617Z Cloning into bare repository '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.cache/q1'...
+ci / contract	2026-12-23T22:59:17.3420242Z host contract: ok
+ci / contract	2026-12-23T22:59:17.3735155Z Post job cleanup.
+ci / contract	2026-12-23T22:59:17.4763989Z [command]/usr/bin/git version
+ci / contract	2026-12-23T22:59:17.4849556Z git version 2.56.1
+ci / contract	2026-12-23T22:59:17.4926604Z Temporarily overriding HOME='/home/runner/work/_temp/07d6464d-c311-4df7-8740-65e048ff41d0' before making global git config changes
+ci / contract	2026-12-23T22:59:17.4927530Z Adding repository directory to the temporary git global config as a safe directory
+ci / contract	2026-12-23T22:59:17.4928453Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / contract	2026-12-23T22:59:17.5120228Z Removing SSH command configuration
+ci / contract	2026-12-23T22:59:17.5121238Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / contract	2026-12-23T22:59:17.5140803Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / contract	2026-12-23T22:59:17.5839266Z Removing HTTP extra header
+ci / contract	2026-12-23T22:59:17.5844183Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / contract	2026-12-23T22:59:17.5949990Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / contract	2026-12-23T22:59:17.6459967Z Removing includeIf entries pointing to credentials config files
+ci / contract	2026-12-23T22:59:17.6460778Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / contract	2026-12-23T22:59:17.6522019Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / contract	2026-12-23T22:59:17.6936146Z Cleaning up orphan processes
+ci / scripts	﻿2026-12-23T22:59:12.3690566Z Current runner version: '2.338.2'
+ci / scripts	2026-12-23T22:59:12.3721731Z ##[group]Runner Image Provisioner
+ci / scripts	2026-12-23T22:59:12.3722798Z Hosted Compute Agent
+ci / scripts	2026-12-23T22:59:12.3723520Z Version: 20261111.635
+ci / scripts	2026-12-23T22:59:12.3724378Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / scripts	2026-12-23T22:59:12.3725257Z Build Date: 2026-11-11T01:49:01Z
+ci / scripts	2026-12-23T22:59:12.3726079Z Worker ID: {d0f19960-41c8-46b3-b364-4fa52398b8e8}
+ci / scripts	2026-12-23T22:59:12.3727115Z Region: westus2
+ci / scripts	2026-12-23T22:59:12.3727978Z Cloud: Azure
+ci / scripts	2026-12-23T22:59:12.3728771Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:12.3730569Z ##[group]Operating System
+ci / scripts	2026-12-23T22:59:12.3731323Z Ubuntu
+ci / scripts	2026-12-23T22:59:12.3732099Z 24.04.5
+ci / scripts	2026-12-23T22:59:12.3732734Z LTS
+ci / scripts	2026-12-23T22:59:12.3733478Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:12.3734191Z ##[group]Runner Image
+ci / scripts	2026-12-23T22:59:12.3734946Z Image: ubuntu-24.04
+ci / scripts	2026-12-23T22:59:12.3735768Z Version: 20261129.29.1
+ci / scripts	2026-12-23T22:59:12.3737272Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / scripts	2026-12-23T22:59:12.3739698Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / scripts	2026-12-23T22:59:12.3740896Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:12.3742380Z ##[group]GITHUB_TOKEN Permissions
+ci / scripts	2026-12-23T22:59:12.3744624Z Contents: read
+ci / scripts	2026-12-23T22:59:12.3745517Z Metadata: read
+ci / scripts	2026-12-23T22:59:12.3746230Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:12.3749034Z Secret source: Actions
+ci / scripts	2026-12-23T22:59:12.3750229Z Cache mode: write
+ci / scripts	2026-12-23T22:59:12.3751212Z Prepare workflow directory
+ci / scripts	2026-12-23T22:59:12.4281078Z Prepare all required actions
+ci / scripts	2026-12-23T22:59:12.4362683Z Getting action download info
+ci / scripts	2026-12-23T22:59:12.8873951Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / scripts	2026-12-23T22:59:13.0464881Z Download action repository 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0' (SHA:6d4fd22b20465ccc0f7354476588e8df7c9ca0e0)
+ci / scripts	2026-12-23T22:59:13.3278639Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / scripts	2026-12-23T22:59:13.3284531Z Complete job name: ci / scripts
+ci / scripts	2026-12-23T22:59:13.4319281Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / scripts	2026-12-23T22:59:13.4320636Z with:
+ci / scripts	2026-12-23T22:59:13.4321191Z   persist-credentials: false
+ci / scripts	2026-12-23T22:59:13.4321851Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:13.4327941Z   token: ***
+ci / scripts	2026-12-23T22:59:13.4328517Z   ssh-strict: true
+ci / scripts	2026-12-23T22:59:13.4329065Z   ssh-user: git
+ci / scripts	2026-12-23T22:59:13.4329601Z   clean: true
+ci / scripts	2026-12-23T22:59:13.4330177Z   sparse-checkout-cone-mode: true
+ci / scripts	2026-12-23T22:59:13.4330855Z   fetch-depth: 1
+ci / scripts	2026-12-23T22:59:13.4331417Z   fetch-tags: false
+ci / scripts	2026-12-23T22:59:13.4331956Z   show-progress: true
+ci / scripts	2026-12-23T22:59:13.4332525Z   lfs: false
+ci / scripts	2026-12-23T22:59:13.4333042Z   submodules: false
+ci / scripts	2026-12-23T22:59:13.4333612Z   set-safe-directory: true
+ci / scripts	2026-12-23T22:59:13.4334242Z   allow-unsafe-pr-checkout: false
+ci / scripts	2026-12-23T22:59:13.4335368Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:13.9370534Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:13.9373478Z ##[group]Getting Git version info
+ci / scripts	2026-12-23T22:59:13.9374645Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / scripts	2026-12-23T22:59:13.9409307Z [command]/usr/bin/git version
+ci / scripts	2026-12-23T22:59:13.9471685Z git version 2.56.1
+ci / scripts	2026-12-23T22:59:13.9476548Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:13.9495145Z Temporarily overriding HOME='/home/runner/work/_temp/c80e2f1c-f16a-4288-91e5-29b91c2d4b7e' before making global git config changes
+ci / scripts	2026-12-23T22:59:13.9497662Z Adding repository directory to the temporary git global config as a safe directory
+ci / scripts	2026-12-23T22:59:13.9506108Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:13.9625311Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+ci / scripts	2026-12-23T22:59:13.9629356Z ##[group]Determining repository object format
+ci / scripts	2026-12-23T22:59:13.9632456Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:13.9633710Z ##[group]Initializing the repository
+ci / scripts	2026-12-23T22:59:13.9636464Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:13.9694404Z hint: Using 'master' as the name for the initial branch. This default branch name
+ci / scripts	2026-12-23T22:59:13.9696625Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+ci / scripts	2026-12-23T22:59:13.9714188Z hint: to use in all of your new repositories, which will suppress this warning,
+ci / scripts	2026-12-23T22:59:13.9715460Z hint: call:
+ci / scripts	2026-12-23T22:59:13.9716161Z hint:
+ci / scripts	2026-12-23T22:59:13.9717002Z hint: 	git config --global init.defaultBranch <name>
+ci / scripts	2026-12-23T22:59:13.9718132Z hint:
+ci / scripts	2026-12-23T22:59:13.9719126Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+ci / scripts	2026-12-23T22:59:13.9720537Z hint: 'development'. The just-created branch can be renamed via this command:
+ci / scripts	2026-12-23T22:59:13.9721727Z hint:
+ci / scripts	2026-12-23T22:59:13.9722396Z hint: 	git branch -m <name>
+ci / scripts	2026-12-23T22:59:13.9723303Z hint:
+ci / scripts	2026-12-23T22:59:13.9724366Z hint: Disable this message with "git config set advice.defaultBranchName false"
+ci / scripts	2026-12-23T22:59:13.9726356Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / scripts	2026-12-23T22:59:13.9765314Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:13.9835130Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:13.9851367Z ##[group]Disabling automatic garbage collection
+ci / scripts	2026-12-23T22:59:13.9852431Z [command]/usr/bin/git config --local gc.auto 0
+ci / scripts	2026-12-23T22:59:14.0079338Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.0081159Z ##[group]Setting up auth
+ci / scripts	2026-12-23T22:59:14.0082248Z Removing SSH command configuration
+ci / scripts	2026-12-23T22:59:14.0083593Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / scripts	2026-12-23T22:59:14.0087427Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / scripts	2026-12-23T22:59:14.0563305Z Removing HTTP extra header
+ci / scripts	2026-12-23T22:59:14.0569924Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / scripts	2026-12-23T22:59:14.0613682Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / scripts	2026-12-23T22:59:14.0860799Z Removing includeIf entries pointing to credentials config files
+ci / scripts	2026-12-23T22:59:14.0862357Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / scripts	2026-12-23T22:59:14.0903226Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / scripts	2026-12-23T22:59:14.1156010Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+ci / scripts	2026-12-23T22:59:14.1199127Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.1280365Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.1307441Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.1379764Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.1420123Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.1421178Z ##[group]Fetching the repository
+ci / scripts	2026-12-23T22:59:14.1427676Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / scripts	2026-12-23T22:59:14.5898659Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / scripts	2026-12-23T22:59:14.5906249Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / scripts	2026-12-23T22:59:14.5919070Z [command]/usr/bin/git branch --list --remote origin/main
+ci / scripts	2026-12-23T22:59:14.5953107Z   origin/main
+ci / scripts	2026-12-23T22:59:14.5960318Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+ci / scripts	2026-12-23T22:59:14.5993364Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / scripts	2026-12-23T22:59:14.5997714Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.5999425Z ##[group]Determining the checkout info
+ci / scripts	2026-12-23T22:59:14.6001124Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.6002802Z [command]/usr/bin/git sparse-checkout disable
+ci / scripts	2026-12-23T22:59:14.6067584Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+ci / scripts	2026-12-23T22:59:14.6112361Z ##[group]Checking out the ref
+ci / scripts	2026-12-23T22:59:14.6114452Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+ci / scripts	2026-12-23T22:59:14.6780630Z Switched to a new branch 'main'
+ci / scripts	2026-12-23T22:59:14.6788656Z branch 'main' set up to track 'origin/main'.
+ci / scripts	2026-12-23T22:59:14.6792641Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.6842393Z [command]/usr/bin/git log -1 --format=%H
+ci / scripts	2026-12-23T22:59:14.6876532Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / scripts	2026-12-23T22:59:14.6902573Z ##[group]Removing auth
+ci / scripts	2026-12-23T22:59:14.6903771Z Removing SSH command configuration
+ci / scripts	2026-12-23T22:59:14.6905587Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / scripts	2026-12-23T22:59:14.6932525Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / scripts	2026-12-23T22:59:14.7153420Z Removing HTTP extra header
+ci / scripts	2026-12-23T22:59:14.7155940Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / scripts	2026-12-23T22:59:14.7208151Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / scripts	2026-12-23T22:59:14.7449327Z Removing includeIf entries pointing to credentials config files
+ci / scripts	2026-12-23T22:59:14.7460860Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / scripts	2026-12-23T22:59:14.7517153Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / scripts	2026-12-23T22:59:14.7521286Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / scripts	2026-12-23T22:59:14.7524619Z includeif.gitdir:/github/workspace/.git.path
+ci / scripts	2026-12-23T22:59:14.7526719Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / scripts	2026-12-23T22:59:14.7532603Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / scripts	2026-12-23T22:59:14.7570194Z /home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.7580423Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-100b3461\-cb82\-49ac\-9647\-ab1da477acad\.config
+ci / scripts	2026-12-23T22:59:14.7623888Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / scripts	2026-12-23T22:59:14.7656340Z /home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.7668049Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-100b3461\-cb82\-49ac\-9647\-ab1da477acad\.config
+ci / scripts	2026-12-23T22:59:14.7714504Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / scripts	2026-12-23T22:59:14.7754478Z /github/runner_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.7760023Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-100b3461\-cb82\-49ac\-9647\-ab1da477acad\.config
+ci / scripts	2026-12-23T22:59:14.7804187Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / scripts	2026-12-23T22:59:14.7836243Z /github/runner_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config
+ci / scripts	2026-12-23T22:59:14.7845732Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-100b3461\-cb82\-49ac\-9647\-ab1da477acad\.config
+ci / scripts	2026-12-23T22:59:14.7886264Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / scripts	2026-12-23T22:59:14.8115854Z Removing credentials config '/home/runner/work/_temp/git-credentials-100b3461-cb82-49ac-9647-ab1da477acad.config'
+ci / scripts	2026-12-23T22:59:14.8127225Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.8511278Z ##[group]Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+ci / scripts	2026-12-23T22:59:14.8513168Z with:
+ci / scripts	2026-12-23T22:59:14.8514077Z   python-version: 3.13
+ci / scripts	2026-12-23T22:59:14.8515128Z   check-latest: false
+ci / scripts	2026-12-23T22:59:14.8524574Z   token: ***
+ci / scripts	2026-12-23T22:59:14.8525592Z   mirror: https://raw.githubusercontent.com/actions/python-versions/main
+ci / scripts	2026-12-23T22:59:14.8526816Z   update-environment: true
+ci / scripts	2026-12-23T22:59:14.8527588Z   allow-prereleases: false
+ci / scripts	2026-12-23T22:59:14.8528591Z   freethreaded: false
+ci / scripts	2026-12-23T22:59:14.8529279Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.9545430Z ##[group]Installed versions
+ci / scripts	2026-12-23T22:59:14.9611294Z Successfully set up CPython (3.13.18)
+ci / scripts	2026-12-23T22:59:14.9613483Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:14.9916104Z ##[group]Run sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4
+ci / scripts	2026-12-23T22:59:14.9918768Z [36;1msudo apt-get update -qq && sudo apt-get install -y -qq lua5.4[0m
+ci / scripts	2026-12-23T22:59:14.9920713Z [36;1mpip install git-filter-repo==2.47.0[0m
+ci / scripts	2026-12-23T22:59:14.9922839Z [36;1mscripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"[0m
+ci / scripts	2026-12-23T22:59:14.9925594Z [36;1mdirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"[0m
+ci / scripts	2026-12-23T22:59:15.0004293Z shell: /usr/bin/bash -e {0}
+ci / scripts	2026-12-23T22:59:15.0005383Z env:
+ci / scripts	2026-12-23T22:59:15.0006482Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:15.0008569Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+ci / scripts	2026-12-23T22:59:15.0010523Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:15.0012393Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:15.0014227Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:15.0016077Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+ci / scripts	2026-12-23T22:59:15.0017626Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:22.9613013Z Selecting previously unselected package lua5.4.
+ci / scripts	2026-12-23T22:59:22.9791430Z (Reading database ... 
+ci / scripts	2026-12-23T22:59:22.9792105Z (Reading database ... 5%
+ci / scripts	2026-12-23T22:59:22.9792579Z (Reading database ... 10%
+ci / scripts	2026-12-23T22:59:22.9792831Z (Reading database ... 15%
+ci / scripts	2026-12-23T22:59:22.9793099Z (Reading database ... 20%
+ci / scripts	2026-12-23T22:59:22.9793351Z (Reading database ... 25%
+ci / scripts	2026-12-23T22:59:22.9793577Z (Reading database ... 30%
+ci / scripts	2026-12-23T22:59:22.9794034Z (Reading database ... 35%
+ci / scripts	2026-12-23T22:59:22.9794546Z (Reading database ... 40%
+ci / scripts	2026-12-23T22:59:22.9795065Z (Reading database ... 45%
+ci / scripts	2026-12-23T22:59:22.9795548Z (Reading database ... 50%
+ci / scripts	2026-12-23T22:59:22.9839183Z (Reading database ... 55%
+ci / scripts	2026-12-23T22:59:23.1241562Z (Reading database ... 60%
+ci / scripts	2026-12-23T22:59:23.2387935Z (Reading database ... 65%
+ci / scripts	2026-12-23T22:59:23.4081690Z (Reading database ... 70%
+ci / scripts	2026-12-23T22:59:23.6280638Z (Reading database ... 75%
+ci / scripts	2026-12-23T22:59:23.7440048Z (Reading database ... 80%
+ci / scripts	2026-12-23T22:59:23.8556938Z (Reading database ... 85%
+ci / scripts	2026-12-23T22:59:23.9434286Z (Reading database ... 90%
+ci / scripts	2026-12-23T22:59:24.0699113Z (Reading database ... 95%
+ci / scripts	2026-12-23T22:59:24.0699753Z (Reading database ... 100%
+ci / scripts	2026-12-23T22:59:24.0700370Z (Reading database ... 217194 files and directories currently installed.)
+ci / scripts	2026-12-23T22:59:24.0743394Z Preparing to unpack .../lua5.4_5.4.6-3build2_amd64.deb ...
+ci / scripts	2026-12-23T22:59:24.0967506Z Unpacking lua5.4 (5.4.6-3build2) ...
+ci / scripts	2026-12-23T22:59:24.1620981Z Setting up lua5.4 (5.4.6-3build2) ...
+ci / scripts	2026-12-23T22:59:24.1678286Z update-alternatives: using /usr/bin/lua5.4 to provide /usr/bin/lua (lua-interpreter) in auto mode
+ci / scripts	2026-12-23T22:59:24.1723176Z update-alternatives: using /usr/bin/luac5.4 to provide /usr/bin/luac (lua-compiler) in auto mode
+ci / scripts	2026-12-23T22:59:24.1758493Z Processing triggers for man-db (2.12.0-4build2) ...
+ci / scripts	2026-12-23T22:59:24.1789182Z Not building database; man-db/auto-update is not 'true'.
+ci / scripts	2026-12-23T22:59:24.7281258Z 
+ci / scripts	2026-12-23T22:59:24.7282219Z Running kernel seems to be up-to-date.
+ci / scripts	2026-12-23T22:59:24.7282758Z 
+ci / scripts	2026-12-23T22:59:24.7283052Z No services need to be restarted.
+ci / scripts	2026-12-23T22:59:24.7283573Z 
+ci / scripts	2026-12-23T22:59:24.7283926Z No containers need to be restarted.
+ci / scripts	2026-12-23T22:59:24.7295195Z 
+ci / scripts	2026-12-23T22:59:24.7295658Z No user sessions are running outdated binaries.
+ci / scripts	2026-12-23T22:59:24.7306955Z 
+ci / scripts	2026-12-23T22:59:24.7307645Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+ci / scripts	2026-12-23T22:59:27.4790990Z Collecting git-filter-repo==2.47.0
+ci / scripts	2026-12-23T22:59:27.5293050Z   Downloading git_filter_repo-2.47.0-py3-none-any.whl.metadata (31 kB)
+ci / scripts	2026-12-23T22:59:27.5473454Z Downloading git_filter_repo-2.47.0-py3-none-any.whl (76 kB)
+ci / scripts	2026-12-23T22:59:27.6043138Z Installing collected packages: git-filter-repo
+ci / scripts	2026-12-23T22:59:27.6429359Z Successfully installed git-filter-repo-2.47.0
+ci / scripts	2026-12-23T22:59:27.6431154Z 
+ci / scripts	2026-12-23T22:59:27.6431548Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+ci / scripts	2026-12-23T22:59:27.6432280Z [notice] To update, run: pip install --upgrade pip
+ci / scripts	2026-12-23T22:59:28.5384158Z ##[group]Run python3 -m unittest discover -s scripts/tests
+ci / scripts	2026-12-23T22:59:28.5384522Z [36;1mpython3 -m unittest discover -s scripts/tests[0m
+ci / scripts	2026-12-23T22:59:28.5425590Z shell: /usr/bin/bash -e {0}
+ci / scripts	2026-12-23T22:59:28.5425803Z env:
+ci / scripts	2026-12-23T22:59:28.5426029Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:28.5426375Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+ci / scripts	2026-12-23T22:59:28.5426714Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:28.5427004Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:28.5427293Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+ci / scripts	2026-12-23T22:59:28.5427600Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+ci / scripts	2026-12-23T22:59:28.5428083Z ##[endgroup]
+ci / scripts	2026-12-23T22:59:49.6239897Z ...................................................................../opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpejegmcbh'>
+ci / scripts	2026-12-23T22:59:49.6240739Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6241287Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpkhg7wl4w'>
+ci / scripts	2026-12-23T22:59:49.6241834Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6253454Z /opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpg_p8xmrx'>
+ci / scripts	2026-12-23T22:59:49.6254526Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6268748Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmp9ta0v3jl'>
+ci / scripts	2026-12-23T22:59:49.6270119Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6284572Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpatq8aemv'>
+ci / scripts	2026-12-23T22:59:49.6285681Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6299213Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmp3yz6wqmw'>
+ci / scripts	2026-12-23T22:59:49.6300313Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6312527Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpz9lunce7'>
+ci / scripts	2026-12-23T22:59:49.6313642Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6334072Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpn8sdfgnc'>
+ci / scripts	2026-12-23T22:59:49.6335186Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6347416Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpo3m27y75'>
+ci / scripts	2026-12-23T22:59:49.6348759Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6359571Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpou175s5c'>
+ci / scripts	2026-12-23T22:59:49.6360661Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6371241Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpl5folj5l'>
+ci / scripts	2026-12-23T22:59:49.6372335Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6382901Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpetae7r5m'>
+ci / scripts	2026-12-23T22:59:49.6384021Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:49.6394887Z ./opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpv7sk27j3'>
+ci / scripts	2026-12-23T22:59:49.6396000Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T22:59:50.1570033Z .../opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/tempfile.py:1021: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpy_s0zxq6'>
+ci / scripts	2026-12-23T22:59:50.1578439Z   _warnings.warn(warn_message, ResourceWarning)
+ci / scripts	2026-12-23T23:00:39.2666608Z .............................................................
+ci / scripts	2026-12-23T23:00:39.2667456Z ----------------------------------------------------------------------
+ci / scripts	2026-12-23T23:00:39.2668189Z Ran 144 tests in 70.469s
+ci / scripts	2026-12-23T23:00:39.2668539Z 
+ci / scripts	2026-12-23T23:00:39.2668795Z OK
+ci / scripts	2026-12-23T23:00:39.2876786Z Post job cleanup.
+ci / scripts	2026-12-23T23:00:39.4077905Z Post job cleanup.
+ci / scripts	2026-12-23T23:00:39.5062750Z [command]/usr/bin/git version
+ci / scripts	2026-12-23T23:00:39.5138636Z git version 2.56.1
+ci / scripts	2026-12-23T23:00:39.5199086Z Temporarily overriding HOME='/home/runner/work/_temp/34fca86e-6257-44e2-bc54-06d8e206e7d8' before making global git config changes
+ci / scripts	2026-12-23T23:00:39.5200565Z Adding repository directory to the temporary git global config as a safe directory
+ci / scripts	2026-12-23T23:00:39.5201836Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+ci / scripts	2026-12-23T23:00:39.5260448Z Removing SSH command configuration
+ci / scripts	2026-12-23T23:00:39.5262159Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+ci / scripts	2026-12-23T23:00:39.5350183Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+ci / scripts	2026-12-23T23:00:39.5735223Z Removing HTTP extra header
+ci / scripts	2026-12-23T23:00:39.5740092Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / scripts	2026-12-23T23:00:39.5854110Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+ci / scripts	2026-12-23T23:00:39.6397621Z Removing includeIf entries pointing to credentials config files
+ci / scripts	2026-12-23T23:00:39.6408796Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / scripts	2026-12-23T23:00:39.6440280Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+ci / scripts	2026-12-23T23:00:39.6956938Z Cleaning up orphan processes
+ci / windows-loader	﻿2026-12-23T22:59:14.9376952Z Current runner version: '2.338.2'
+ci / windows-loader	2026-12-23T22:59:14.9433944Z ##[group]Runner Image Provisioner
+ci / windows-loader	2026-12-23T22:59:14.9436094Z Hosted Compute Agent
+ci / windows-loader	2026-12-23T22:59:14.9436833Z Version: 20261207.648
+ci / windows-loader	2026-12-23T22:59:14.9437559Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+ci / windows-loader	2026-12-23T22:59:14.9438327Z Build Date: 2026-12-07T12:11:09Z
+ci / windows-loader	2026-12-23T22:59:14.9438890Z Worker ID: {5173c6aa-5042-4ea4-a13a-3ec6f11660e3}
+ci / windows-loader	2026-12-23T22:59:14.9439439Z Region: eastus2
+ci / windows-loader	2026-12-23T22:59:14.9440139Z Cloud: Azure
+ci / windows-loader	2026-12-23T22:59:14.9440540Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:14.9441869Z ##[group]Operating System
+ci / windows-loader	2026-12-23T22:59:14.9442560Z Microsoft Windows Server 2025
+ci / windows-loader	2026-12-23T22:59:14.9443120Z 10.0.26100
+ci / windows-loader	2026-12-23T22:59:14.9443551Z Datacenter
+ci / windows-loader	2026-12-23T22:59:14.9443954Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:14.9444387Z ##[group]Runner Image
+ci / windows-loader	2026-12-23T22:59:14.9444882Z Image: windows-2025-vs2026
+ci / windows-loader	2026-12-23T22:59:14.9445394Z Version: 20261213.340.1
+ci / windows-loader	2026-12-23T22:59:14.9446754Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+ci / windows-loader	2026-12-23T22:59:14.9449556Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+ci / windows-loader	2026-12-23T22:59:14.9451188Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:14.9452749Z ##[group]GITHUB_TOKEN Permissions
+ci / windows-loader	2026-12-23T22:59:14.9455322Z Contents: read
+ci / windows-loader	2026-12-23T22:59:14.9456007Z Metadata: read
+ci / windows-loader	2026-12-23T22:59:14.9456689Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:14.9459327Z Secret source: Actions
+ci / windows-loader	2026-12-23T22:59:14.9460821Z Cache mode: write
+ci / windows-loader	2026-12-23T22:59:14.9461764Z Prepare workflow directory
+ci / windows-loader	2026-12-23T22:59:14.9792165Z Prepare all required actions
+ci / windows-loader	2026-12-23T22:59:14.9874019Z Getting action download info
+ci / windows-loader	2026-12-23T22:59:15.1896832Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+ci / windows-loader	2026-12-23T22:59:15.7204639Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / windows-loader	2026-12-23T22:59:15.7208358Z Complete job name: ci / windows-loader
+ci / windows-loader	2026-12-23T22:59:16.3942142Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+ci / windows-loader	2026-12-23T22:59:16.3943086Z with:
+ci / windows-loader	2026-12-23T22:59:16.3943353Z   persist-credentials: false
+ci / windows-loader	2026-12-23T22:59:16.3943741Z   repository: gordonwoodhull/quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:16.3947517Z   token: ***
+ci / windows-loader	2026-12-23T22:59:16.3947784Z   ssh-strict: true
+ci / windows-loader	2026-12-23T22:59:16.3948045Z   ssh-user: git
+ci / windows-loader	2026-12-23T22:59:16.3948282Z   clean: true
+ci / windows-loader	2026-12-23T22:59:16.3948542Z   sparse-checkout-cone-mode: true
+ci / windows-loader	2026-12-23T22:59:16.3948869Z   fetch-depth: 1
+ci / windows-loader	2026-12-23T22:59:16.3949139Z   fetch-tags: false
+ci / windows-loader	2026-12-23T22:59:16.3949398Z   show-progress: true
+ci / windows-loader	2026-12-23T22:59:16.3949666Z   lfs: false
+ci / windows-loader	2026-12-23T22:59:16.3949921Z   submodules: false
+ci / windows-loader	2026-12-23T22:59:16.3950179Z   set-safe-directory: true
+ci / windows-loader	2026-12-23T22:59:16.3950527Z   allow-unsafe-pr-checkout: false
+ci / windows-loader	2026-12-23T22:59:16.3951096Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:16.5426968Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:16.5432928Z ##[group]Getting Git version info
+ci / windows-loader	2026-12-23T22:59:16.5434342Z Working directory is 'D:\a\quarto-pandoc-resources\quarto-pandoc-resources'
+ci / windows-loader	2026-12-23T22:59:16.6193901Z [command]"C:\Program Files\Git\bin\git.exe" version
+ci / windows-loader	2026-12-23T22:59:16.9327637Z git version 2.56.1.windows.2
+ci / windows-loader	2026-12-23T22:59:18.2278781Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:18.2286204Z Temporarily overriding HOME='D:\a\_temp\7215a7d0-8fe6-471d-bdd6-a67a978ac08a' before making global git config changes
+ci / windows-loader	2026-12-23T22:59:18.2286758Z Adding repository directory to the temporary git global config as a safe directory
+ci / windows-loader	2026-12-23T22:59:18.2287347Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:18.2288182Z Deleting the contents of 'D:\a\quarto-pandoc-resources\quarto-pandoc-resources'
+ci / windows-loader	2026-12-23T22:59:18.2291076Z ##[group]Determining repository object format
+ci / windows-loader	2026-12-23T22:59:18.2291426Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:18.2291747Z ##[group]Initializing the repository
+ci / windows-loader	2026-12-23T22:59:18.2292130Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:18.2292621Z Initialized empty Git repository in D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+ci / windows-loader	2026-12-23T22:59:18.2293413Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:18.2294471Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:18.2294754Z ##[group]Disabling automatic garbage collection
+ci / windows-loader	2026-12-23T22:59:18.2295069Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+ci / windows-loader	2026-12-23T22:59:18.2295624Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:18.2295876Z ##[group]Setting up auth
+ci / windows-loader	2026-12-23T22:59:18.2296091Z Removing SSH command configuration
+ci / windows-loader	2026-12-23T22:59:18.2296442Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows-loader	2026-12-23T22:59:18.2297390Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows-loader	2026-12-23T22:59:18.6645823Z Removing HTTP extra header
+ci / windows-loader	2026-12-23T22:59:18.6654878Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows-loader	2026-12-23T22:59:18.6968013Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows-loader	2026-12-23T22:59:19.1969012Z Removing includeIf entries pointing to credentials config files
+ci / windows-loader	2026-12-23T22:59:19.1969930Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows-loader	2026-12-23T22:59:19.2276574Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows-loader	2026-12-23T22:59:19.7498736Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+ci / windows-loader	2026-12-23T22:59:19.7826488Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:19.8130450Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:19.8487480Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:19.8811450Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:19.9151131Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:19.9151593Z ##[group]Fetching the repository
+ci / windows-loader	2026-12-23T22:59:19.9152722Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7815b4dcbab7b22e3b30bd2c63ca456390162304:refs/remotes/origin/main
+ci / windows-loader	2026-12-23T22:59:20.9509824Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:20.9511526Z  * [new ref]         7815b4dcbab7b22e3b30bd2c63ca456390162304 -> origin/main
+ci / windows-loader	2026-12-23T22:59:20.9553150Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/main
+ci / windows-loader	2026-12-23T22:59:20.9898053Z   origin/main
+ci / windows-loader	2026-12-23T22:59:20.9958157Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/main
+ci / windows-loader	2026-12-23T22:59:21.0262006Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / windows-loader	2026-12-23T22:59:21.0300586Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:21.0309181Z ##[group]Determining the checkout info
+ci / windows-loader	2026-12-23T22:59:21.0309865Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:21.0312379Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+ci / windows-loader	2026-12-23T22:59:21.0760502Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+ci / windows-loader	2026-12-23T22:59:21.1055098Z ##[group]Checking out the ref
+ci / windows-loader	2026-12-23T22:59:21.1063170Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+ci / windows-loader	2026-12-23T22:59:21.2387637Z Switched to a new branch 'main'
+ci / windows-loader	2026-12-23T22:59:21.2456274Z branch 'main' set up to track 'origin/main'.
+ci / windows-loader	2026-12-23T22:59:21.2533623Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:21.2991330Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+ci / windows-loader	2026-12-23T22:59:21.3261110Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+ci / windows-loader	2026-12-23T22:59:21.3299003Z ##[group]Removing auth
+ci / windows-loader	2026-12-23T22:59:21.3299620Z Removing SSH command configuration
+ci / windows-loader	2026-12-23T22:59:21.3306757Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows-loader	2026-12-23T22:59:21.3805112Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows-loader	2026-12-23T22:59:21.8647257Z Removing HTTP extra header
+ci / windows-loader	2026-12-23T22:59:21.8654919Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows-loader	2026-12-23T22:59:21.8948573Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows-loader	2026-12-23T22:59:22.3860700Z Removing includeIf entries pointing to credentials config files
+ci / windows-loader	2026-12-23T22:59:22.3869688Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows-loader	2026-12-23T22:59:22.4124342Z includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / windows-loader	2026-12-23T22:59:22.4125302Z includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / windows-loader	2026-12-23T22:59:22.4126043Z includeif.gitdir:/github/workspace/.git.path
+ci / windows-loader	2026-12-23T22:59:22.4127041Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / windows-loader	2026-12-23T22:59:22.4164159Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+ci / windows-loader	2026-12-23T22:59:22.4450788Z D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:22.4632984Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git.path D\:\\a\\_temp\\git\-credentials\-615d1218\-41a3\-434e\-99ce\-9df576668bd0\.config
+ci / windows-loader	2026-12-23T22:59:22.4871844Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+ci / windows-loader	2026-12-23T22:59:22.5131492Z D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:22.5167233Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-615d1218\-41a3\-434e\-99ce\-9df576668bd0\.config
+ci / windows-loader	2026-12-23T22:59:22.5460899Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+ci / windows-loader	2026-12-23T22:59:22.5712495Z /github/runner_temp/git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:22.5746234Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-615d1218\-41a3\-434e\-99ce\-9df576668bd0\.config
+ci / windows-loader	2026-12-23T22:59:22.6034935Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+ci / windows-loader	2026-12-23T22:59:22.6279926Z /github/runner_temp/git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config
+ci / windows-loader	2026-12-23T22:59:22.6313856Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-615d1218\-41a3\-434e\-99ce\-9df576668bd0\.config
+ci / windows-loader	2026-12-23T22:59:22.6602607Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows-loader	2026-12-23T22:59:23.1609111Z Removing credentials config 'D:\a\_temp\git-credentials-615d1218-41a3-434e-99ce-9df576668bd0.config'
+ci / windows-loader	2026-12-23T22:59:23.1619351Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:23.1915409Z ##[group]Run v=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')
+ci / windows-loader	2026-12-23T22:59:23.1916100Z [36;1mv=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')[0m
+ci / windows-loader	2026-12-23T22:59:23.1916725Z [36;1mcurl -fsSL -o "$RUNNER_TEMP/pandoc.zip" "https://github.com/jgm/pandoc/releases/download/$v/pandoc-$v-windows-x86_64.zip"[0m
+ci / windows-loader	2026-12-23T22:59:23.1917246Z [36;1mpython -m zipfile -e "$RUNNER_TEMP/pandoc.zip" "$RUNNER_TEMP/pandoc"[0m
+ci / windows-loader	2026-12-23T22:59:23.1917607Z [36;1mcygpath -w "$RUNNER_TEMP/pandoc/pandoc-$v" >> "$GITHUB_PATH"[0m
+ci / windows-loader	2026-12-23T22:59:23.1934873Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+ci / windows-loader	2026-12-23T22:59:23.1935190Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:25.8589188Z ##[group]Run python -I scripts/run-luaunit --only filter-loader --only host-profile
+ci / windows-loader	2026-12-23T22:59:25.8589839Z [36;1mpython -I scripts/run-luaunit --only filter-loader --only host-profile[0m
+ci / windows-loader	2026-12-23T22:59:25.8603503Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+ci / windows-loader	2026-12-23T22:59:25.8603829Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:25.9758985Z == filter-loader.test.lua
+ci / windows-loader	2026-12-23T22:59:27.7527901Z ............................
+ci / windows-loader	2026-12-23T22:59:27.7528610Z Ran 28 tests in 0.011 seconds, 28 successes, 0 failures
+ci / windows-loader	2026-12-23T22:59:27.7529686Z OK
+ci / windows-loader	2026-12-23T22:59:27.7565309Z == host-profile.test.lua
+ci / windows-loader	2026-12-23T22:59:30.6718650Z .......................................
+ci / windows-loader	2026-12-23T22:59:30.6719400Z Ran 39 tests in 2.894 seconds, 39 successes, 0 failures
+ci / windows-loader	2026-12-23T22:59:30.6719921Z OK
+ci / windows-loader	2026-12-23T22:59:30.7182876Z ##[group]Run python -I scripts/check-loader-silent
+ci / windows-loader	2026-12-23T22:59:30.7183428Z [36;1mpython -I scripts/check-loader-silent[0m
+ci / windows-loader	2026-12-23T22:59:30.7197708Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+ci / windows-loader	2026-12-23T22:59:30.7198017Z ##[endgroup]
+ci / windows-loader	2026-12-23T22:59:31.0261170Z loader: silent
+ci / windows-loader	2026-12-23T22:59:31.0569379Z Post job cleanup.
+ci / windows-loader	2026-12-23T22:59:31.2172553Z [command]"C:\Program Files\Git\bin\git.exe" version
+ci / windows-loader	2026-12-23T22:59:31.2708513Z git version 2.56.1.windows.2
+ci / windows-loader	2026-12-23T22:59:31.2855646Z Temporarily overriding HOME='D:\a\_temp\d47bc2e6-5225-4dfb-b09b-dc85e872a089' before making global git config changes
+ci / windows-loader	2026-12-23T22:59:31.2867976Z Adding repository directory to the temporary git global config as a safe directory
+ci / windows-loader	2026-12-23T22:59:31.2875663Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\quarto-pandoc-resources\quarto-pandoc-resources
+ci / windows-loader	2026-12-23T22:59:31.3337333Z Removing SSH command configuration
+ci / windows-loader	2026-12-23T22:59:31.3351316Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+ci / windows-loader	2026-12-23T22:59:31.3779624Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+ci / windows-loader	2026-12-23T22:59:31.9901767Z Removing HTTP extra header
+ci / windows-loader	2026-12-23T22:59:31.9911173Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+ci / windows-loader	2026-12-23T22:59:32.0227122Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+ci / windows-loader	2026-12-23T22:59:32.5395129Z Removing includeIf entries pointing to credentials config files
+ci / windows-loader	2026-12-23T22:59:32.5405915Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+ci / windows-loader	2026-12-23T22:59:32.5715463Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+ci / windows-loader	2026-12-23T22:59:33.1333950Z Cleaning up orphan processes
+ci / required	﻿2026-12-23T23:00:45.3593121Z Current runner version: '2.338.2'
+ci / required	2026-12-23T23:00:45.3622330Z ##[group]Runner Image Provisioner
+ci / required	2026-12-23T23:00:45.3623798Z Hosted Compute Agent
+ci / required	2026-12-23T23:00:45.3624544Z Version: 20261111.635
+ci / required	2026-12-23T23:00:45.3625435Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+ci / required	2026-12-23T23:00:45.3626324Z Build Date: 2026-11-11T01:49:01Z
+ci / required	2026-12-23T23:00:45.3627144Z Worker ID: {d25ae8d6-0030-480e-8748-77fb964bf17d}
+ci / required	2026-12-23T23:00:45.3628108Z Region: westus2
+ci / required	2026-12-23T23:00:45.3628822Z Cloud: Azure
+ci / required	2026-12-23T23:00:45.3629495Z ##[endgroup]
+ci / required	2026-12-23T23:00:45.3631253Z ##[group]Operating System
+ci / required	2026-12-23T23:00:45.3632034Z Ubuntu
+ci / required	2026-12-23T23:00:45.3632973Z 24.04.5
+ci / required	2026-12-23T23:00:45.3633644Z LTS
+ci / required	2026-12-23T23:00:45.3634374Z ##[endgroup]
+ci / required	2026-12-23T23:00:45.3635064Z ##[group]Runner Image
+ci / required	2026-12-23T23:00:45.3635780Z Image: ubuntu-24.04
+ci / required	2026-12-23T23:00:45.3636541Z Version: 20261129.29.1
+ci / required	2026-12-23T23:00:45.3638110Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+ci / required	2026-12-23T23:00:45.3640132Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+ci / required	2026-12-23T23:00:45.3641342Z ##[endgroup]
+ci / required	2026-12-23T23:00:45.3642944Z ##[group]GITHUB_TOKEN Permissions
+ci / required	2026-12-23T23:00:45.3645337Z Contents: read
+ci / required	2026-12-23T23:00:45.3646115Z Metadata: read
+ci / required	2026-12-23T23:00:45.3646868Z ##[endgroup]
+ci / required	2026-12-23T23:00:45.3649130Z Secret source: Actions
+ci / required	2026-12-23T23:00:45.3650384Z Cache mode: write
+ci / required	2026-12-23T23:00:45.3651175Z Prepare workflow directory
+ci / required	2026-12-23T23:00:45.4081795Z Prepare all required actions
+ci / required	2026-12-23T23:00:45.4214202Z Uses: gordonwoodhull/quarto-pandoc-resources/.github/workflows/ci.yml@refs/heads/main (7815b4dcbab7b22e3b30bd2c63ca456390162304)
+ci / required	2026-12-23T23:00:45.4220512Z Complete job name: ci / required
+ci / required	2026-12-23T23:00:45.5913662Z ##[group]Run echo "$NEEDS" | jq -e --arg red "$EXPECTED_RED" \
+ci / required	2026-12-23T23:00:45.5914957Z [36;1mecho "$NEEDS" | jq -e --arg red "$EXPECTED_RED" \[0m
+ci / required	2026-12-23T23:00:45.5916462Z [36;1m  '[to_entries[] | select(.key as $k | ($red | split(" ") | index($k)) | not)[0m
+ci / required	2026-12-23T23:00:45.5917713Z [36;1m    | select(.value.result != "success")] | length == 0'[0m
+ci / required	2026-12-23T23:00:45.7066093Z shell: /usr/bin/bash -e {0}
+ci / required	2026-12-23T23:00:45.7070983Z env:
+ci / required	2026-12-23T23:00:45.7078782Z   NEEDS: {
+ci / required	  "lua": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "scripts": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "history": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "windows": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "identity": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "contract": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  },
+ci / required	  "windows-loader": {
+ci / required	    "result": "success",
+ci / required	    "outputs": {}
+ci / required	  }
+ci / required	}
+ci / required	2026-12-23T23:00:45.7189251Z   EXPECTED_RED: 
+ci / required	2026-12-23T23:00:45.7190070Z ##[endgroup]
+ci / required	2026-12-23T23:00:45.7454229Z true
+ci / required	2026-12-23T23:00:45.7595870Z Cleaning up orphan processes
+publish	﻿2026-12-23T23:00:52.1311377Z Current runner version: '2.338.2'
+publish	2026-12-23T23:00:52.1342587Z ##[group]Runner Image Provisioner
+publish	2026-12-23T23:00:52.1343587Z Hosted Compute Agent
+publish	2026-12-23T23:00:52.1344420Z Version: 20261111.635
+publish	2026-12-23T23:00:52.1345202Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+publish	2026-12-23T23:00:52.1346108Z Build Date: 2026-11-11T01:49:01Z
+publish	2026-12-23T23:00:52.1347025Z Worker ID: {29766ab1-0589-4848-8740-7cb462d5b3f0}
+publish	2026-12-23T23:00:52.1347911Z Region: eastus2
+publish	2026-12-23T23:00:52.1348625Z Cloud: Azure
+publish	2026-12-23T23:00:52.1349327Z ##[endgroup]
+publish	2026-12-23T23:00:52.1351130Z ##[group]Operating System
+publish	2026-12-23T23:00:52.1352185Z Ubuntu
+publish	2026-12-23T23:00:52.1352877Z 24.04.5
+publish	2026-12-23T23:00:52.1353547Z LTS
+publish	2026-12-23T23:00:52.1354221Z ##[endgroup]
+publish	2026-12-23T23:00:52.1354971Z ##[group]Runner Image
+publish	2026-12-23T23:00:52.1355872Z Image: ubuntu-24.04
+publish	2026-12-23T23:00:52.1356577Z Version: 20261129.29.1
+publish	2026-12-23T23:00:52.1358216Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+publish	2026-12-23T23:00:52.1360307Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+publish	2026-12-23T23:00:52.1361872Z ##[endgroup]
+publish	2026-12-23T23:00:52.1363354Z ##[group]GITHUB_TOKEN Permissions
+publish	2026-12-23T23:00:52.1365794Z Contents: write
+publish	2026-12-23T23:00:52.1366584Z Metadata: read
+publish	2026-12-23T23:00:52.1367307Z ##[endgroup]
+publish	2026-12-23T23:00:52.1369616Z Secret source: Actions
+publish	2026-12-23T23:00:52.1370794Z Cache mode: write
+publish	2026-12-23T23:00:52.1372268Z Prepare workflow directory
+publish	2026-12-23T23:00:52.1742392Z Prepare all required actions
+publish	2026-12-23T23:00:52.1821789Z Getting action download info
+publish	2026-12-23T23:00:52.4598133Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+publish	2026-12-23T23:00:52.5805673Z Download action repository 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0' (SHA:6d4fd22b20465ccc0f7354476588e8df7c9ca0e0)
+publish	2026-12-23T23:00:52.8365465Z Complete job name: publish
+publish	2026-12-23T23:00:52.9112454Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+publish	2026-12-23T23:00:52.9113379Z with:
+publish	2026-12-23T23:00:52.9113734Z   fetch-depth: 0
+publish	2026-12-23T23:00:52.9114117Z   persist-credentials: false
+publish	2026-12-23T23:00:52.9114604Z   repository: gordonwoodhull/quarto-pandoc-resources
+publish	2026-12-23T23:00:52.9117668Z   token: ***
+publish	2026-12-23T23:00:52.9118025Z   ssh-strict: true
+publish	2026-12-23T23:00:52.9118390Z   ssh-user: git
+publish	2026-12-23T23:00:52.9118787Z   clean: true
+publish	2026-12-23T23:00:52.9119153Z   sparse-checkout-cone-mode: true
+publish	2026-12-23T23:00:52.9119575Z   fetch-tags: false
+publish	2026-12-23T23:00:52.9119949Z   show-progress: true
+publish	2026-12-23T23:00:52.9120315Z   lfs: false
+publish	2026-12-23T23:00:52.9120657Z   submodules: false
+publish	2026-12-23T23:00:52.9121024Z   set-safe-directory: true
+publish	2026-12-23T23:00:52.9121674Z   allow-unsafe-pr-checkout: false
+publish	2026-12-23T23:00:52.9122313Z ##[endgroup]
+publish	2026-12-23T23:00:53.4597901Z Syncing repository: gordonwoodhull/quarto-pandoc-resources
+publish	2026-12-23T23:00:53.4602027Z ##[group]Getting Git version info
+publish	2026-12-23T23:00:53.4622623Z Working directory is '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	2026-12-23T23:00:53.4722083Z [command]/usr/bin/git version
+publish	2026-12-23T23:00:53.4723680Z git version 2.56.1
+publish	2026-12-23T23:00:53.4728355Z ##[endgroup]
+publish	2026-12-23T23:00:53.4741774Z Temporarily overriding HOME='/home/runner/work/_temp/fd2d1acc-d0b3-4414-940e-100d13d47c79' before making global git config changes
+publish	2026-12-23T23:00:53.5638144Z Adding repository directory to the temporary git global config as a safe directory
+publish	2026-12-23T23:00:53.5640453Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	2026-12-23T23:00:53.5644651Z Deleting the contents of '/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources'
+publish	2026-12-23T23:00:53.5646760Z ##[group]Determining repository object format
+publish	2026-12-23T23:00:53.5648498Z ##[endgroup]
+publish	2026-12-23T23:00:53.5650075Z ##[group]Initializing the repository
+publish	2026-12-23T23:00:53.5652153Z [command]/usr/bin/git init /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	2026-12-23T23:00:53.5653889Z hint: Using 'master' as the name for the initial branch. This default branch name
+publish	2026-12-23T23:00:53.5655422Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+publish	2026-12-23T23:00:53.5656933Z hint: to use in all of your new repositories, which will suppress this warning,
+publish	2026-12-23T23:00:53.5658168Z hint: call:
+publish	2026-12-23T23:00:53.5659188Z hint:
+publish	2026-12-23T23:00:53.5660321Z hint: 	git config --global init.defaultBranch <name>
+publish	2026-12-23T23:00:53.5661594Z hint:
+publish	2026-12-23T23:00:53.5662856Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+publish	2026-12-23T23:00:53.5664365Z hint: 'development'. The just-created branch can be renamed via this command:
+publish	2026-12-23T23:00:53.5665573Z hint:
+publish	2026-12-23T23:00:53.5666538Z hint: 	git branch -m <name>
+publish	2026-12-23T23:00:53.5667553Z hint:
+publish	2026-12-23T23:00:53.5668838Z hint: Disable this message with "git config set advice.defaultBranchName false"
+publish	2026-12-23T23:00:53.5670602Z Initialized empty Git repository in /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/
+publish	2026-12-23T23:00:53.5674198Z [command]/usr/bin/git remote add origin https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	2026-12-23T23:00:53.5677326Z ##[endgroup]
+publish	2026-12-23T23:00:53.5678782Z ##[group]Disabling automatic garbage collection
+publish	2026-12-23T23:00:53.5679943Z [command]/usr/bin/git config --local gc.auto 0
+publish	2026-12-23T23:00:53.5683056Z ##[endgroup]
+publish	2026-12-23T23:00:53.5684698Z ##[group]Setting up auth
+publish	2026-12-23T23:00:53.5685699Z Removing SSH command configuration
+publish	2026-12-23T23:00:53.5687063Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	2026-12-23T23:00:53.5690973Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	2026-12-23T23:00:53.6365203Z Removing HTTP extra header
+publish	2026-12-23T23:00:53.6367134Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	2026-12-23T23:00:53.6398941Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	2026-12-23T23:00:53.6672596Z Removing includeIf entries pointing to credentials config files
+publish	2026-12-23T23:00:53.6674518Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	2026-12-23T23:00:53.6711958Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	2026-12-23T23:00:53.6996095Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+publish	2026-12-23T23:00:53.7043020Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path /home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:53.7083470Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:53.7123545Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:53.7163750Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:53.7206010Z ##[endgroup]
+publish	2026-12-23T23:00:53.7207868Z ##[group]Fetching the repository
+publish	2026-12-23T23:00:53.7213055Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+publish	2026-12-23T23:00:54.7078498Z From https://github.com/gordonwoodhull/quarto-pandoc-resources
+publish	2026-12-23T23:00:54.7081023Z  * [new branch]        main                 -> origin/main
+publish	2026-12-23T23:00:54.7082365Z  * [new branch]        split/filters        -> origin/split/filters
+publish	2026-12-23T23:00:54.7083988Z  * [new branch]        split/formats/beamer/pandoc -> origin/split/formats/beamer/pandoc
+publish	2026-12-23T23:00:54.7085578Z  * [new branch]        split/formats/pdf/pandoc -> origin/split/formats/pdf/pandoc
+publish	2026-12-23T23:00:54.7087244Z  * [new branch]        split/formats/typst/pandoc/quarto -> origin/split/formats/typst/pandoc/quarto
+publish	2026-12-23T23:00:54.7089048Z  * [new branch]        split/pandoc/datadir -> origin/split/pandoc/datadir
+publish	2026-12-23T23:00:54.7090942Z  * [new branch]        split/tests/unit-lua -> origin/split/tests/unit-lua
+publish	2026-12-23T23:00:54.7092732Z  * [new tag]           q1/base              -> q1/base
+publish	2026-12-23T23:00:54.7095408Z [command]/usr/bin/git branch --list --remote origin/main
+publish	2026-12-23T23:00:54.7137091Z   origin/main
+publish	2026-12-23T23:00:54.7145909Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+publish	2026-12-23T23:00:54.7179073Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+publish	2026-12-23T23:00:54.7184040Z ##[endgroup]
+publish	2026-12-23T23:00:54.7185616Z ##[group]Determining the checkout info
+publish	2026-12-23T23:00:54.7188062Z ##[endgroup]
+publish	2026-12-23T23:00:54.7189470Z [command]/usr/bin/git sparse-checkout disable
+publish	2026-12-23T23:00:54.9142780Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+publish	2026-12-23T23:00:54.9213958Z ##[group]Checking out the ref
+publish	2026-12-23T23:00:54.9283003Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+publish	2026-12-23T23:00:54.9459073Z Switched to a new branch 'main'
+publish	2026-12-23T23:00:54.9472263Z branch 'main' set up to track 'origin/main'.
+publish	2026-12-23T23:00:54.9482748Z ##[endgroup]
+publish	2026-12-23T23:00:54.9522685Z [command]/usr/bin/git log -1 --format=%H
+publish	2026-12-23T23:00:54.9557830Z 7815b4dcbab7b22e3b30bd2c63ca456390162304
+publish	2026-12-23T23:00:54.9567583Z ##[group]Removing auth
+publish	2026-12-23T23:00:54.9568657Z Removing SSH command configuration
+publish	2026-12-23T23:00:54.9571637Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	2026-12-23T23:00:54.9610277Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	2026-12-23T23:00:54.9831542Z Removing HTTP extra header
+publish	2026-12-23T23:00:54.9835668Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	2026-12-23T23:00:54.9875723Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	2026-12-23T23:00:55.0109149Z Removing includeIf entries pointing to credentials config files
+publish	2026-12-23T23:00:55.0110466Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	2026-12-23T23:00:55.1183319Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	2026-12-23T23:00:55.1185199Z includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	2026-12-23T23:00:55.1187266Z includeif.gitdir:/github/workspace/.git.path
+publish	2026-12-23T23:00:55.1190285Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	2026-12-23T23:00:55.1192595Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path
+publish	2026-12-23T23:00:55.1227649Z /home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:55.1236928Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-cd3ab8c0\-d901\-4b91\-9680\-ace5184e0551\.config
+publish	2026-12-23T23:00:55.1593619Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path
+publish	2026-12-23T23:00:55.1595416Z /home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:55.1639340Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-cd3ab8c0\-d901\-4b91\-9680\-ace5184e0551\.config
+publish	2026-12-23T23:00:55.1641339Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+publish	2026-12-23T23:00:55.1642101Z /github/runner_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:55.1643674Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-cd3ab8c0\-d901\-4b91\-9680\-ace5184e0551\.config
+publish	2026-12-23T23:00:55.1645206Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+publish	2026-12-23T23:00:55.1645996Z /github/runner_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config
+publish	2026-12-23T23:00:55.1647490Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-cd3ab8c0\-d901\-4b91\-9680\-ace5184e0551\.config
+publish	2026-12-23T23:00:55.1694467Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	2026-12-23T23:00:55.2032001Z Removing credentials config '/home/runner/work/_temp/git-credentials-cd3ab8c0-d901-4b91-9680-ace5184e0551.config'
+publish	2026-12-23T23:00:55.2034318Z ##[endgroup]
+publish	2026-12-23T23:00:55.2339497Z ##[group]Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+publish	2026-12-23T23:00:55.2339840Z with:
+publish	2026-12-23T23:00:55.2340021Z   python-version: 3.13
+publish	2026-12-23T23:00:55.2340213Z   check-latest: false
+publish	2026-12-23T23:00:55.2342248Z   token: ***
+publish	2026-12-23T23:00:55.2342519Z   mirror: https://raw.githubusercontent.com/actions/python-versions/main
+publish	2026-12-23T23:00:55.2342834Z   update-environment: true
+publish	2026-12-23T23:00:55.2343041Z   allow-prereleases: false
+publish	2026-12-23T23:00:55.2343230Z   freethreaded: false
+publish	2026-12-23T23:00:55.2343423Z ##[endgroup]
+publish	2026-12-23T23:00:55.3352610Z ##[group]Installed versions
+publish	2026-12-23T23:00:55.3428095Z Successfully set up CPython (3.13.18)
+publish	2026-12-23T23:00:55.3428890Z ##[endgroup]
+publish	2026-12-23T23:00:55.3625759Z ##[group]Run pip install git-filter-repo==2.47.0
+publish	2026-12-23T23:00:55.3626339Z [36;1mpip install git-filter-repo==2.47.0[0m
+publish	2026-12-23T23:00:55.3711755Z shell: /usr/bin/bash -e {0}
+publish	2026-12-23T23:00:55.3712102Z env:
+publish	2026-12-23T23:00:55.3712440Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:55.3713011Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	2026-12-23T23:00:55.3713540Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:55.3714010Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:55.3714478Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:55.3714965Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	2026-12-23T23:00:55.3715370Z ##[endgroup]
+publish	2026-12-23T23:00:56.6430655Z Collecting git-filter-repo==2.47.0
+publish	2026-12-23T23:00:56.7061286Z   Downloading git_filter_repo-2.47.0-py3-none-any.whl.metadata (31 kB)
+publish	2026-12-23T23:00:56.7274706Z Downloading git_filter_repo-2.47.0-py3-none-any.whl (76 kB)
+publish	2026-12-23T23:00:56.8016511Z Installing collected packages: git-filter-repo
+publish	2026-12-23T23:00:56.8371834Z Successfully installed git-filter-repo-2.47.0
+publish	2026-12-23T23:00:56.8379642Z 
+publish	2026-12-23T23:00:56.8380189Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+publish	2026-12-23T23:00:56.8381515Z [notice] To update, run: pip install --upgrade pip
+publish	2026-12-23T23:00:56.8936816Z ##[group]Run release=()
+publish	2026-12-23T23:00:56.8937070Z [36;1mrelease=()[0m
+publish	2026-12-23T23:00:56.8937397Z [36;1mif [ "$GITHUB_REF_TYPE" = tag ]; then release=(--release "$GITHUB_REF_NAME"); fi[0m
+publish	2026-12-23T23:00:56.8937854Z [36;1mpython3 -I scripts/publish-splits "${release[@]}" --out "$RUNNER_TEMP/splits" \[0m
+publish	2026-12-23T23:00:56.8938343Z [36;1m  --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"[0m
+publish	2026-12-23T23:00:56.8976258Z shell: /usr/bin/bash -e {0}
+publish	2026-12-23T23:00:56.8976477Z env:
+publish	2026-12-23T23:00:56.8976703Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:56.8977064Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+publish	2026-12-23T23:00:56.8977403Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:56.8977706Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:56.8978001Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+publish	2026-12-23T23:00:56.8978358Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib
+publish	2026-12-23T23:00:56.8980352Z   GITHUB_TOKEN: ***
+publish	2026-12-23T23:00:56.8980535Z ##[endgroup]
+publish	2026-12-23T23:01:04.2033595Z refs/heads/split/filters 331b02d268e7c74d8bb80fb54e35495f586fa7fe
+publish	2026-12-23T23:01:04.2034363Z refs/heads/split/pandoc/datadir 6b917466f235764621680034f633753f71334f5a
+publish	2026-12-23T23:01:04.2035064Z refs/heads/split/formats/typst/pandoc/quarto 0885eb6d8fdb2a38761f6871494046528205fc2e
+publish	2026-12-23T23:01:04.2035767Z refs/heads/split/formats/pdf/pandoc 0f3e3b575ab50070c355c1f9821f4eb9502abd9b
+publish	2026-12-23T23:01:04.2036444Z refs/heads/split/formats/beamer/pandoc 9c982d84546ac757b2d406dbd7fc3da4d986c45e
+publish	2026-12-23T23:01:04.2037130Z refs/heads/split/tests/unit-lua b9d0b38b065739109eea8d942ba708706c64226d
+publish	2026-12-23T23:01:04.2208877Z Post job cleanup.
+publish	2026-12-23T23:01:04.3460653Z Post job cleanup.
+publish	2026-12-23T23:01:04.4661958Z [command]/usr/bin/git version
+publish	2026-12-23T23:01:04.4739252Z git version 2.56.1
+publish	2026-12-23T23:01:04.4796564Z Temporarily overriding HOME='/home/runner/work/_temp/ce3ac5d5-8b2a-40bc-aab0-04438fd90caa' before making global git config changes
+publish	2026-12-23T23:01:04.4803669Z Adding repository directory to the temporary git global config as a safe directory
+publish	2026-12-23T23:01:04.4832505Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/quarto-pandoc-resources/quarto-pandoc-resources
+publish	2026-12-23T23:01:04.4901131Z Removing SSH command configuration
+publish	2026-12-23T23:01:04.4903837Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+publish	2026-12-23T23:01:04.4979871Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+publish	2026-12-23T23:01:04.5302472Z Removing HTTP extra header
+publish	2026-12-23T23:01:04.5303328Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+publish	2026-12-23T23:01:04.5412824Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+publish	2026-12-23T23:01:04.5723098Z Removing includeIf entries pointing to credentials config files
+publish	2026-12-23T23:01:04.5724016Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+publish	2026-12-23T23:01:04.5807127Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+publish	2026-12-23T23:01:04.6215901Z Cleaning up orphan processes

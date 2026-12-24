@@ -203,19 +203,19 @@ fn without_excluded(list: &Value, excluded: &Value) -> Value {
     Value::Array(kept.cloned().collect())
 }
 
-/// A dump's list without the entries of the `crossref` segment.
-fn without_crossref(list: &Value, registry: &Value) -> Value {
-    let crossref: BTreeSet<&str> = registry
+/// A dump's list without the entries of `segment`.
+fn without_segment(list: &Value, registry: &Value, segment: &str) -> Value {
+    let names: BTreeSet<&str> = registry
         .as_array()
         .unwrap()
         .iter()
-        .filter(|r| r["segment"] == "crossref")
+        .filter(|r| r["segment"] == segment)
         .filter_map(|r| r["name"].as_str())
         .collect();
     let rows = list.as_array().unwrap().iter();
     let kept = rows.filter(|r| {
         let name = r["name"].as_str().unwrap_or_default();
-        !crossref
+        !names
             .iter()
             .any(|c| *c == name || c.starts_with(&format!("{name}/")))
     });
@@ -223,7 +223,7 @@ fn without_crossref(list: &Value, registry: &Value) -> Value {
 }
 
 /// The profile resolves to the list that runs without it, element for element,
-/// except for what its `excluded` table leaves out. Only the profile knows that
+/// plus its shim segment and except for what its `excluded` table leaves out. Only the profile knows that
 /// q2 numbers the external formats itself, so for those it also leaves out the
 /// crossref segment.
 ///
@@ -244,11 +244,14 @@ fn the_profile_resolves_to_the_default_chain() {
         let mut expected = without_excluded(&b["list"], &a["excluded"]);
         if a["modes"]["crossref_numbering"] == "external" {
             assert_eq!(b["modes"]["crossref_numbering"], "internal", "{format}");
-            expected = without_crossref(&expected, &b["registry"]);
+            expected = without_segment(&expected, &b["registry"], "crossref");
         } else {
             assert_eq!(a["modes"], b["modes"], "{format}");
         }
-        assert_eq!(a["list"], expected, "{format}");
+        // Only the profile has a shim segment; the ordering tests place it.
+        let shared = without_segment(&a["list"], &a["registry"], "shim");
+        assert_ne!(shared, a["list"], "{format}: the profile adds no shim");
+        assert_eq!(shared, expected, "{format}");
     }
 }
 

@@ -39,7 +39,26 @@ const version = nativeVersion();
 const problem = version === null ? `no native typst (${bin})` : version !== pinned ? `native typst is ${version}, the browser compiler is ${pinned}` : !existsSync(pdfjsMain) ? 'pdf.js is not fetched (node scripts/fetch-pandoc-wasm.mjs)' : null;
 if (problem && required) throw new Error(`TYPST_PARITY_REQUIRED=1 but ${problem}`);
 
-const FIXTURES = ['callouts', 'citations', 'crossrefs', 'images', 'shortcodes', 'tables'];
+const FIXTURES = [
+  'alt-caption',
+  'annotations',
+  'book',
+  'callouts',
+  'citations',
+  'crossrefs',
+  'doubled-brace',
+  'features',
+  'floats',
+  'images',
+  'margin-cites',
+  'margin-table',
+  'raw-html-typst',
+  'shortcodes',
+  'synthetic-combined-hidden',
+  'synthetic-contents-shortcode',
+  'tables',
+  'typst-footer',
+];
 
 async function pdfFacts(pdf: Uint8Array): Promise<{ pages: number; text: string }> {
   const pdfjs = await import(/* @vite-ignore */ pathToFileURL(pdfjsMain).href);

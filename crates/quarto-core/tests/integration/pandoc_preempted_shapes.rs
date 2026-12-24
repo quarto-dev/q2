@@ -1,6 +1,6 @@
 //! Rust pre-empts some shapes the Quarto 1 filters handle, so the corpus
-//! reaches those filters only through synthetic recordings (QPR plan 4b,
-//! "Fixture classes"). These tests keep the shapes pre-empted: if one reaches
+//! reaches those filters only through synthetic recordings. These tests keep
+//! the shapes pre-empted: if one reaches
 //! the pandoc input, the filter entry it names is no longer dead for q2.
 
 use std::path::Path;

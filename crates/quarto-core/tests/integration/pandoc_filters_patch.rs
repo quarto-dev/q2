@@ -3,7 +3,7 @@
 //!
 //! P3's crossref-numbering patch (upstream PR quarto-dev/quarto-cli#14913) is
 //! now in quarto-pandoc-resources itself, so no vendored file carries a patch
-//! marker. #15077's `render_docx_fixups` backport (bd-ykjwiqcc) went the same
+//! marker. #15077's `render_docx_fixups` backport went the same
 //! way when the pin moved to Quarto 1 `v1.12.4`, which contains it verbatim.
 
 use std::path::{Path, PathBuf};

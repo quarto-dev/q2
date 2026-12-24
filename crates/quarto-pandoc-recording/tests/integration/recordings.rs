@@ -103,8 +103,8 @@ fn recordings_hold_no_machine_paths_anywhere() {
     }
 }
 
-/// Every recording stores the capture's pandoc stderr, the baseline plan 04a
-/// compares replays against.
+/// Every recording stores the capture's pandoc stderr, the baseline that replay
+/// compares against.
 #[test]
 fn every_recording_has_a_stderr_baseline() {
     for rec in recordings() {

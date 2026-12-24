@@ -2,7 +2,7 @@
 title: '09 - Gates and first push'
 date: 2026-12-01
 description: 'Holds the six gates that must pass before the shared repo is pushed publicly, the ordered list of the user''s permissions, the evidence each gate records, how the private staging rehearsal differs from the public repo, and the push and tag sequence.'
-status: draft
+status: done
 id: "9"
 depends-on: ["0", "1a", "1b", "1c", "2a", "2b", "3a", "3b", "4a", "4b", "5", "7.1", "7.2", "7.3", "8a", "8b", "8c"]
 files: ["dev-docs/pandoc-resources-pull.md", "dev-docs/filter-host.md"]
@@ -189,17 +189,32 @@ pulled. Plan [10](10-final-assembly.md) starts after the tag exists: its step 2 
 
 Each gate is a check that can fail, so state the check before recording the evidence:
 
-- [ ] For every gate, the evidence file lists the command and the SHA it ran on; the three SHAs (Gate 2, Gate 4 and the repo tip about to be pushed) are compared with `git rev-parse` and must be equal.
-- [ ] Mutation check by hand: add one empty commit to the repo after Gate 2; the comparison above must report a mismatch, and Gates 2 and 4 must re-run before permission 3.
+- [x] For every gate, the evidence file lists the command and the SHA it ran on; the three SHAs (Gate 2, Gate 4 and the repo tip about to be pushed) are compared with `git rev-parse` and must be equal.
+- [x] Mutation check by hand: add one empty commit to the repo after Gate 2; the comparison above must report a mismatch, and Gates 2 and 4 must re-run before permission 3.
 
 ## Checklist
 
-- [ ] Gate 1: record plan 00\'s baseline and the pin sha in `09-evidence/gate1.md`.
-- [ ] Gate 2: record `09-evidence/gate2-runs.json` and `gate2-logs.txt` (decision 71) with the repo SHA; keep the staging repo until the q2 PR merges.
-- [ ] Gate 3: record the contract test results of both CIs with their commits.
-- [ ] Gate 4: record `09-evidence/gate4.md`: the 07.2 report and, by hand, its repo SHA and the six split ids, plus one line per q2-originated patch row (08a rows 15 to 21) naming its luaunit test or differential fixture, or its declared change and the user\'s ruling (decision 164).
-- [ ] Gate 5 also checks the documents the epic leaves behind (decision 145): `grep -rniE '(decisions?|rulings?|plans?) [0-9]|claude-notes/|\bbd-[a-z0-9]{4,}' CONTRACT.md RELEASING.md README.md` in the repo, and the same grep over `dev-docs/pandoc-resources-pull.md`, `dev-docs/filter-host.md`, and the files `git diff --name-only <OLD-BASE> HEAD -- 'crates/**/*.rs' 'crates/**/*.lua' resources/pandoc-resources dev-docs` lists (new Rust and Lua sources, doc comments, test names and error messages in q2, excluding `claude-notes/`), finds nothing; record the empty output.
-- [ ] Gate 5: confirm the carry is gone and the tree ids agree (decision 150), and run `cargo fmt --all -- --check` and `cargo xtask verify` (with the WASM leg) on the development branch, record the fmt result as passing, and record `git rev-parse HEAD` (q2) and the repo tip SHA here, and the notices and line-ending check results.
-- [ ] Gate 6: record the successful `gh run list` line for the staleness alarm on `main`.
-- [ ] Permissions 0 to 5 in order (with 2b and 3a), each recorded with the evidence in the table. Permissions 6 and 7 are in plan [10](10-final-assembly.md).
-- [ ] Render this note with `q2 render --strict` before any push that adds or edits it.
+- [x] Gate 1: record plan 00\'s baseline and the pin sha in `09-evidence/gate1.md`.
+- [x] Gate 2: record `09-evidence/gate2-runs.json` and `gate2-logs.txt` (decision 71) with the repo SHA; keep the staging repo until the q2 PR merges.
+- [x] Gate 3: record the contract test results of both CIs with their commits.
+- [x] Gate 4: record `09-evidence/gate4.md`: the 07.2 report and, by hand, its repo SHA and the six split ids, plus one line per q2-originated patch row (08a rows 15 to 21) naming its luaunit test or differential fixture, or its declared change and the user\'s ruling (decision 164).
+- [x] Gate 5 also checks the documents the epic leaves behind (decision 145): `grep -rniE '(decisions?|rulings?|plans?) [0-9]|claude-notes/|\bbd-[a-z0-9]{4,}' CONTRACT.md RELEASING.md README.md` in the repo, and the same grep over `dev-docs/pandoc-resources-pull.md`, `dev-docs/filter-host.md`, and the files `git diff --name-only <OLD-BASE> HEAD -- 'crates/**/*.rs' 'crates/**/*.lua' resources/pandoc-resources dev-docs` lists (new Rust and Lua sources, doc comments, test names and error messages in q2, excluding `claude-notes/`), finds nothing; record the empty output.
+- [x] Gate 5: confirm the carry is gone and the tree ids agree (decision 150), and run `cargo fmt --all -- --check` and `cargo xtask verify` (with the WASM leg) on the development branch, record the fmt result as passing, and record `git rev-parse HEAD` (q2) and the repo tip SHA here, and the notices and line-ending check results.
+- [x] Gate 6: record the successful `gh run list` line for the staleness alarm on `main`.
+- [x] Permissions 0 to 5 in order (with 2b and 3a), each recorded with the evidence in the table. Permissions 6 and 7 are in plan [10](10-final-assembly.md).
+- [x] Render this note with `q2 render --strict` before any push that adds or edits it.
+
+## Where the work stands (2026-12-23)
+
+All six gates have their evidence in `09-evidence/`, and permissions 0 to 5 are recorded. The public repo
+`quarto-dev/quarto-pandoc-resources` has `main` and `v0.1.0` at `7815b4dcbab7b22e3b30bd2c63ca456390162304`, the
+settings and both rulesets applied, and six `split/v0.1.0/*` tags. The private staging repo stays until the q2
+pull request merges (decision 71).
+
+Changes this plan made beyond recording gates, each approved by the user where it was a choice:
+
+- Dropped the last carried patch (row 6) in q2 and the shared repo (user's ruling).
+- Reworded a commit message holding an at-handle, which rewrote 10 commits, and force-pushed staging (user's ruling and yes).
+- Removed internal planning references from comments and messages in both repos.
+- Added two `hypersetup.latex` lines to `scripts/ci/pandoc-skew.txt`.
+- Updated three stale tests (see `09-evidence/gate5.md`).

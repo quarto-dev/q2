@@ -210,7 +210,7 @@ return {
   api_version = 1,
 
   register = function(host)
-    -- main.lua imports the shim in q2's carried tree
+    -- a test may define a stand-in group before loading the profile
     if not quarto_pandoc_shim_filters then
       assert(loadfile(modules_dir .. "../quarto2-shim.lua"))()
     end

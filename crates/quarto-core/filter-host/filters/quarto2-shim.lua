@@ -274,13 +274,13 @@ local function route_proof(node, wire)
   -- Q1 sets this when it parses the Div (`parse_proof_div`), before
   -- `crossrefMetaInject` decides whether the LaTeX preamble needs the
   -- `remark`/`solution`/`refremark`/... environments; the renderer setting
-  -- it again is too late. The shim replaces that parse (bd-igafiaxw).
+  -- it again is too late. The shim replaces that parse.
   crossref.using_theorems = true
   -- Proof's renderer never reads `tbl.order`. Its non-LaTeX/Typst branch
   -- (docx, ...) takes the number of a `rem-`/`sol-` block from
   -- `crossref.index.entries[identifier]` instead, which Q1's own
   -- `crossref_theorems()` fills. Under `crossref-numbering: external` that
-  -- filter group never runs, so register Q2's order there (bd-igafiaxw).
+  -- filter group never runs, so register Q2's order there.
   -- When Q1 does number, it overwrites the entry with its own.
   if wire.data.order ~= nil and attr.identifier ~= "" and
       _quarto.host.mode("crossref_numbering") ~= "internal" then
@@ -328,7 +328,7 @@ local function route_float_ref_target(node, wire)
   end
   local kind = category.name
   local content = wire.slots.content
-  -- QUARTO2-PATCH (plan 3.6): Quarto 1 clears an image's caption when it builds a
+  -- QUARTO2-PATCH: Quarto 1 clears an image's caption when it builds a
   -- figure float (`parsefiguredivs.lua:508`), so the LaTeX writer cannot fall back to
   -- the caption as `alt=`. q2's wire node keeps it. Clear a caption that is the float's
   -- own caption; a differing one is an explicit alt and stays.
@@ -441,7 +441,7 @@ local function route_callout(node, wire)
   local scaffold, tbl = quarto.Callout{
     type = wire.data.type,
     appearance = wire.data.appearance,
-    -- QUARTO2-PATCH (QPR plan 00): Q1's constructor reads this back as
+    -- QUARTO2-PATCH: Q1's constructor reads this back as
     -- `requested_appearance == "minimal"` (callout.lua:105); the Typst writer
     -- passes it to `callout()`. Rust normalizes minimal to simple + icon=false.
     requested_appearance = wire.data.requested_appearance,
@@ -656,7 +656,7 @@ end
 -- rather than reimplementing the format-specific `RawInline` injection.
 -- `alt` is a Typst-only accessibility parameter
 -- (`equations.lua:100-101,120-125`); `renderEquation` ignores it for other
--- formats. QUARTO2-PATCH (plan 3.6): it is the span's `alt` attribute, as in
+-- formats. QUARTO2-PATCH: it is the span's `alt` attribute, as in
 -- Quarto 1's `equations.lua:55-65`.
 --
 -- `order` is Q2's already-computed order, but **not always present**

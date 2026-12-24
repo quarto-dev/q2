@@ -116,6 +116,16 @@ order and stop at the first one that applies.
 Plan 09\'s rows before the push keep their evidence unless a repo commit landed after Gate 2 (decision 61). The org-policy and
 secret-scanning reads of plan 09 expire and re-run before any further public push.
 
+## Rulings and findings during the assembly
+
+- **`OLD` is `868062175`, not plan 00's `OLD-BASE`.** The integration branch was rebased onto `868062175` after plan 00
+  recorded `41804b68f`, so `git merge-base HEAD origin/main` is `868062175`. The squash base and the `comm -13` check use it.
+- **quarto-dev/q2#1649 landed on `main` after `v0.1.0`.** It patches the vendored tree this branch removes. The owner ruled
+  (2026-12-23, decision 170) that it goes into the shared repo, with Quarto 1 getting the fix too (quarto-cli#15331), and
+  is released as `v0.1.1`. The assembly still re-adds `v0.1.0`; the pull of `v0.1.1` follows the rebase onto `main`.
+- **Squash grouping.** The owner chose six chronological commits by theme: plans and the Quarto 1 refresh; the replay oracle;
+  consuming the shared repo; the corpus and mutation checks; the host profile and patch rows; gate fixes and records.
+
 ## Recorded values
 
 | Name | Value | Command that produced it | SHA it ran on |
@@ -142,6 +152,7 @@ secret-scanning reads of plan 09 expire and re-run before any further public pus
 - [ ] Step 2a: snapshot the development branch to `history/...` and record it as `DEV`; then `/git-revise squash` with `BASE=<OLD-BASE>` and the subtree commits dropped, on the assembled branch (record its name as `ASSEMBLED`).
 - [ ] Step 2b: re-add the subtree from the `v0.1.0` tag with the release policy (`cargo xtask pull-pandoc-resources re-add --from <the repo's URL> --ref v0.1.0`).
 - [ ] Step 2c: record `NEW` (`git merge-base <assembled> origin/main`) and `TAG-SHA` (the commit `v0.1.0` points at), and run the `comm -13` check and the per-file patch comparison.
+- [ ] Before step 2d: re-record the pandoc recordings, now that no patch is carried (`dev-docs/pandoc-resources-pull.md`, step 5).
 - [ ] Step 2d: re-run the replay oracle and `cargo xtask verify` (with the WASM leg) on the assembled branch; record the SHAs.
 - [ ] Step 3: before each rebase onto `main`, drop the tip subtree merge, rebase, re-add (the xtask mode that re-adds at the current tip); never rebase with the merge in place.
 - [ ] Step 4: plan 09\'s permissions 3 to 5 (push `main`, apply the ruleset, tag `v0.1.0`) and the publish job are done before this plan; re-check six split tags and the six split ids against the `manifest.json` asset; check the tree equality; open the q2 PR as a merge.

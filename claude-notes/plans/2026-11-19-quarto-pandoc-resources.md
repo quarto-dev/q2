@@ -776,6 +776,11 @@ environment, failure message texts, `.gitattributes` lines, CI token split) are 
     `pandoc/datadir`, the PDF and Beamer partials and `tests/unit-lua` are unchanged, so facts measured on them at
     `cda410214` hold. A later Q1 commit does not move the pin; it is lag for the first import. Amends decision 7.
     Plans 00, 01a, 02b, 07.1, 07.2, 08a and 08c.
+170. **The docx bookmark names of quarto-dev/q2#1649 go into the shared repo, for Quarto 1 too.** The change landed on q2 `main`
+    after `v0.1.0`, so decision 164 applies. It runs unguarded in the `post-finalize` marker, after every user filter, because
+    it fixes a bug filed against Quarto 1 (quarto-cli#15331). The Quarto 1 change is declared and allow-listed: in
+    `word/document.xml`, only bookmark names and link anchors differ. It is released as `v0.1.1`, which q2 pulls after the
+    assembled branch is rebased onto `main`.
 
 ## Decisions deliberately not made
 
