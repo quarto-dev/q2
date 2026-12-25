@@ -705,14 +705,18 @@ fn biblatex_entry_to_reference(
         .as_deref()
         .or(document_lang)
         .is_none_or(is_english_language);
-    let get_title_text = |keys: &[&str]| {
+    let get_cased_text = |keys: &[&str], sentence_case: bool| {
         keys.iter().find_map(|key| {
             entry
                 .get(key)
-                .map(|chunks| format_bibtex_title_case(chunks, english))
+                .map(|chunks| format_bibtex_title_case(chunks, sentence_case))
                 .filter(|value| !value.is_empty())
         })
     };
+    let get_title_text = |keys: &[&str]| get_cased_text(keys, english);
+    // A journal name is a proper name, so it keeps its case in any language,
+    // as in Pandoc (issue #1759).
+    let get_journal_text = |keys: &[&str]| get_cased_text(keys, false);
     // biblatex's default (useprefix=false) treats the von-part as a
     // dropping particle; the entry's `options` field can opt into keeping
     // it with the family name, as pandoc does.
@@ -837,8 +841,9 @@ fn biblatex_entry_to_reference(
         ref_type: ref_type.to_string(),
         title: get_title_text(&["title"]),
         title_short: get_title_text(&["shorttitle"]),
-        container_title: get_title_text(&["journaltitle", "journal", "booktitle"]),
-        container_title_short: get_title_text(&["shortjournal"]),
+        container_title: get_journal_text(&["journaltitle", "journal"])
+            .or_else(|| get_title_text(&["booktitle"])),
+        container_title_short: get_journal_text(&["shortjournal"]),
         collection_title: get_title_text(&["series"]),
         // Reports name their publisher in `institution` and theses in
         // `school`; pandoc's citeproc maps both to the CSL publisher.
@@ -926,12 +931,13 @@ fn is_english_language(lang: &str) -> bool {
         )
 }
 
-/// Format a BibTeX title. Braced text becomes a `nocase` span. For English
-/// titles, the other words are converted to sentence case; for any other
-/// language they keep their case, as in Pandoc.
+/// Format a BibTeX title. Braced text becomes a `nocase` span. With
+/// `sentence_case` (English titles), the other words are converted to
+/// sentence case; without it (other languages, journal names) they keep
+/// their case, as in Pandoc.
 fn format_bibtex_title_case(
     chunks: &[biblatex::Spanned<biblatex::Chunk>],
-    english: bool,
+    sentence_case: bool,
 ) -> String {
     use std::fmt::Write as _;
 
@@ -970,7 +976,7 @@ fn format_bibtex_title_case(
             if word.is_empty() {
                 return;
             }
-            if english {
+            if sentence_case {
                 output.push_str(&format_bibtex_word(word, *first, *capitalize_next));
             } else {
                 output.push_str(word);
@@ -5217,7 +5223,7 @@ mod tests {
         assert_eq!(by_id("unknown2026").ref_type, "");
         assert_eq!(
             by_id("macro2025").container_title.as_deref(),
-            Some("Journal of testing")
+            Some("Journal of Testing")
         );
         assert_eq!(
             by_id("paper2024").container_title.as_deref(),
@@ -5253,6 +5259,56 @@ mod tests {
         assert_eq!(
             rendered,
             "Proceedings of NASA systems: a lowercase work with iPhone. Another study"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_bibtex_journal_name_keeps_case() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("references.bib"),
+            r#"@article{journal,
+  title = {Mobility in Cities},
+  journal = {Transportation Research Part A: Policy and Practice}
+}
+@article{journaltitle,
+  journaltitle = {the Journal of {NASA} Things},
+  shortjournal = {Transp. Res. Part A}
+}
+@misc{misc,
+  journal = {AP News}
+}
+@inproceedings{paper,
+  booktitle = {Proceedings of the Systems Conference}
+}"#,
+        )
+        .unwrap();
+        let references =
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
+        let by_id = |id: &str| references.iter().find(|r| r.id == id).unwrap();
+
+        // A journal name is a proper name (issue #1759).
+        let journal = by_id("journal");
+        assert_eq!(
+            journal.container_title.as_deref(),
+            Some("Transportation Research Part A: Policy and Practice")
+        );
+        assert_eq!(journal.title.as_deref(), Some("Mobility in cities"));
+        let journaltitle = by_id("journaltitle");
+        assert_eq!(
+            journaltitle.container_title.as_deref(),
+            Some("the Journal of <span class=\"nocase\">NASA</span> Things")
+        );
+        assert_eq!(
+            journaltitle.container_title_short.as_deref(),
+            Some("Transp. Res. Part A")
+        );
+        assert_eq!(by_id("misc").container_title.as_deref(), Some("AP News"));
+        // `booktitle` is still converted to sentence case, as in Pandoc.
+        assert_eq!(
+            by_id("paper").container_title.as_deref(),
+            Some("Proceedings of the systems conference")
         );
     }
 
