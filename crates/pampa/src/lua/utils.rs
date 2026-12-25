@@ -16,12 +16,15 @@ use quarto_pandoc_types::config_value::{ConfigMapEntry, ConfigValue, ConfigValue
 use quarto_source_map::{By, SourceInfo};
 
 use super::config_value::{LuaConfigNull, LuaConfigSpecial, peek_config_value, push_config_value};
-use super::constructors::LuaListAttributes;
+use super::constructors::{
+    LuaCaption, LuaCell, LuaListAttributes, LuaRow, LuaTableBody, LuaTableFoot, LuaTableHead,
+};
 use super::metadata::LuaMetaProxy;
 use super::nodes::{LuaNodes, NodesShape};
 use super::pandoc_doc::peek_pandoc_doc;
 use super::types::{
-    LuaAttr, LuaBlock, LuaCitation, LuaInline, filter_source_info, inlines_to_lua_table,
+    LuaAttr, LuaAttributesProxy, LuaBlock, LuaCitation, LuaInline, filter_source_info,
+    inlines_to_lua_table,
 };
 
 /// Register the pandoc.utils namespace
@@ -334,6 +337,27 @@ fn userdata_type_name(ud: &AnyUserData) -> Option<String> {
     }
     if ud.is::<LuaAttr>() {
         return Some("Attr".to_string());
+    }
+    if ud.is::<LuaAttributesProxy>() {
+        return Some("AttributeList".to_string());
+    }
+    if ud.is::<LuaTableHead>() {
+        return Some("TableHead".to_string());
+    }
+    if ud.is::<LuaTableBody>() {
+        return Some("TableBody".to_string());
+    }
+    if ud.is::<LuaTableFoot>() {
+        return Some("TableFoot".to_string());
+    }
+    if ud.is::<LuaRow>() {
+        return Some("Row".to_string());
+    }
+    if ud.is::<LuaCell>() {
+        return Some("Cell".to_string());
+    }
+    if ud.is::<LuaCaption>() {
+        return Some("Caption".to_string());
     }
     if ud.is::<LuaCitation>() {
         return Some("Citation".to_string());
