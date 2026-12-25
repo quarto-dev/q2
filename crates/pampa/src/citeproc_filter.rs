@@ -758,16 +758,39 @@ fn biblatex_entry_to_reference(
 
     let pages = get_verbatim(&["pages"]).map(normalize_bibtex_pages);
     let mut other = hashlink::LinkedHashMap::new();
-    if let Some(genre) = match entry.entry_type {
-        EntryType::PhdThesis => Some("PhD thesis"),
-        EntryType::MastersThesis => Some("Master’s thesis"),
-        _ => None,
-    } {
-        other.insert(
-            "genre".to_string(),
-            serde_json::Value::String(genre.to_string()),
-        );
+    // An explicit `type` overrides the thesis entry types' own genre.
+    let genre = get_verbatim(&["type"])
+        .map(|kind| match bibtex_type_term(&kind) {
+            Some(term) => term.to_string(),
+            None => kind,
+        })
+        .or_else(|| {
+            match entry.entry_type {
+                EntryType::PhdThesis => Some("PhD thesis"),
+                EntryType::MastersThesis => Some("Master’s thesis"),
+                _ => None,
+            }
+            .map(str::to_string)
+        });
+    if let Some(genre) = genre {
+        other.insert("genre".to_string(), serde_json::Value::String(genre));
     }
+    // A report's number is the CSL `number`, which styles print after the
+    // genre ("White Paper No. 12"), rather than an issue.
+    let mut issue = get_verbatim(&["number", "issue"]);
+    if matches!(entry.entry_type, EntryType::TechReport | EntryType::Report)
+        && let Some(number) = issue.take()
+    {
+        other.insert("number".to_string(), serde_json::Value::String(number));
+    }
+    // Reports name their publisher in `institution`, theses in `school` and
+    // `@misc` entries often in `howpublished`; pandoc's reader joins them
+    // all, in this order, into the CSL publisher.
+    let publishers: Vec<String> = ["school", "institution", "howpublished", "publisher"]
+        .iter()
+        .filter_map(|key| get_verbatim(&[key]))
+        .map(|value| unwrap_url_commands(&value))
+        .collect();
     let issued = match entry.date() {
         Ok(PermissiveType::Typed(date)) => {
             let date_parts = match date.value {
@@ -840,13 +863,11 @@ fn biblatex_entry_to_reference(
         container_title: get_title_text(&["journaltitle", "journal", "booktitle"]),
         container_title_short: get_title_text(&["shortjournal"]),
         collection_title: get_title_text(&["series"]),
-        // Reports name their publisher in `institution` and theses in
-        // `school`; pandoc's citeproc maps both to the CSL publisher.
-        publisher: get_verbatim(&["publisher", "institution", "school"]),
+        publisher: (!publishers.is_empty()).then(|| publishers.join("; ")),
         publisher_place: get_verbatim(&["location", "address"]),
         edition: get_verbatim(&["edition"]).map(StringOrNumber::String),
         volume: get_verbatim(&["volume"]).map(StringOrNumber::String),
-        issue: get_verbatim(&["number", "issue"]).map(StringOrNumber::String),
+        issue: issue.map(StringOrNumber::String),
         page: pages.clone(),
         page_first: pages.as_deref().and_then(|pages| {
             pages
@@ -892,6 +913,53 @@ fn biblatex_entry_to_reference(
     };
     reference.extract_all_particles();
     Ok(reference)
+}
+
+/// Replace each `\url{…}` with its address. The `biblatex` crate keeps
+/// commands it doesn't know as written, and `howpublished = {\url{…}}` is the
+/// usual way to give a `@misc` entry a web address.
+fn unwrap_url_commands(text: &str) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("\\url{") {
+        let Some((url, tail)) = after.split_once('}') else {
+            break;
+        };
+        result.push_str(before);
+        result.push_str(url);
+        rest = tail;
+    }
+    result.push_str(rest);
+    result
+}
+
+/// The English text of a biblatex localization key used as a `type` value,
+/// as Pandoc's reader resolves it. Any other `type` is literal text.
+fn bibtex_type_term(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "phdthesis" => "PhD thesis",
+        "mathesis" => "Master’s thesis",
+        "bathesis" => "Bachelor’s thesis",
+        "candthesis" => "Candidate thesis",
+        "techreport" => "technical report",
+        "resreport" => "research report",
+        "software" => "computer software",
+        "datacd" => "CD-ROM",
+        "audiocd" => "audio CD",
+        "patent" => "patent",
+        "patentde" => "German patent",
+        "patenteu" => "European patent",
+        "patentfr" => "French patent",
+        "patentuk" => "British patent",
+        "patentus" => "U.S. patent",
+        "patreq" => "patent request",
+        "patreqde" => "German patent request",
+        "patreqeu" => "European patent request",
+        "patreqfr" => "French patent request",
+        "patrequk" => "British patent request",
+        "patrequs" => "U.S. patent request",
+        _ => return None,
+    })
 }
 
 /// Whether a biblatex `options` field (e.g. `maxnames=3, useprefix`) turns
@@ -5225,6 +5293,45 @@ mod tests {
         );
     }
 
+    /// `howpublished` joins the CSL publisher and `type` sets the genre, as
+    /// in Pandoc's reader; a report's `number` is the CSL `number` (issue
+    /// #1758).
+    #[test]
+    fn bibtex_howpublished_type_and_report_number() {
+        let bib = r#"
+@misc{news, title={T}, howpublished={Leidsch Dagblad}}
+@misc{weblink, title={T}, howpublished={Online: \url{https://example.org/a_b}}}
+@misc{both, title={T}, howpublished={How}, publisher={Pub}, type={Leaflet}}
+@techreport{white, title={T}, institution={I}, type={White paper}, number={12}}
+@report{term, title={T}, institution={I}, type={techreport}, issue={7}}
+@techreport{untyped, title={T}, institution={I}}
+@phdthesis{habil, title={T}, school={S}, type={Habilitation}}
+@phdthesis{phd, title={T}, school={S}, type={}}
+@thesis{master, title={T}, institution={S}, type={mathesis}}
+@article{letter, title={T}, journal={J}, type={Letter}, number={5}}
+"#;
+        let rt = MemRuntime::new(&[("/mem/types.bib", bib)]);
+        let references = load_bibliography("types.bib", Path::new("/mem"), &rt, None).unwrap();
+        let fields: Vec<[Option<String>; 4]> = references
+            .iter()
+            .map(|r| ["publisher", "genre", "number", "issue"].map(|name| r.get_variable(name)))
+            .collect();
+        let expected = [
+            [Some("Leidsch Dagblad"), None, None, None],
+            [Some("Online: https://example.org/a_b"), None, None, None],
+            [Some("How; Pub"), Some("Leaflet"), None, None],
+            [Some("I"), Some("White paper"), Some("12"), None],
+            [Some("I"), Some("technical report"), Some("7"), None],
+            [Some("I"), None, None, None],
+            [Some("S"), Some("Habilitation"), None, None],
+            [Some("S"), Some("PhD thesis"), None, None],
+            [Some("S"), Some("Master’s thesis"), None, None],
+            [None, Some("Letter"), None, Some("5")],
+        ]
+        .map(|row| row.map(|value| value.map(str::to_string)));
+        assert_eq!(fields, expected);
+    }
+
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn test_load_bibtex_title_case_and_protected_spans() {
@@ -5972,6 +6079,38 @@ mod tests {
         assert!(!text.contains("Preprint"), "{text}");
         assert!(!text.contains('\u{201C}'), "{text}");
         assert!(text.contains("A Web Page"), "{text}");
+    }
+
+    /// The default style prints a `@misc` entry's `howpublished` and a
+    /// report's `type` with its number (issue #1758).
+    #[test]
+    fn bibtex_howpublished_and_report_type_are_rendered() {
+        let bib = "@misc{news, author={Jansen, Piet}, title={A news item}, \
+                   howpublished={Leidsch Dagblad}, year={2025}}\n\
+                   @techreport{report, author={Smith, Ann}, title={A report}, \
+                   institution={Example Institute}, type={White paper}, number={12}, year={2024}}";
+        let rt = MemRuntime::new(&[("/mem/refs.bib", bib)]);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![
+                ("bibliography", meta_string("refs.bib")),
+                ("nocite", meta_string("@*")),
+            ]),
+            blocks: vec![],
+        };
+        let (out, _, _, _) =
+            apply_citeproc_filter(pandoc, ASTContext::new(), "html", Path::new("/mem"), &rt)
+                .unwrap();
+        let entries: Vec<String> = bibliography_entries(&out)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                "Jansen, Piet. 2025. A News Item. Leidsch Dagblad.",
+                "Smith, Ann. 2024. A Report. White Paper No. 12. Example Institute.",
+            ]
+        );
     }
 
     fn entry_ids(pandoc: &Pandoc) -> Vec<String> {
