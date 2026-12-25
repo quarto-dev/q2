@@ -300,6 +300,51 @@ end
     run_filter(filter_code, doc).await;
 }
 
+/// Table parts and attributes report pandoc's type names, not the names
+/// of the Rust wrappers (GH #1723).
+#[tokio::test]
+async fn test_type_table_parts_and_attributes() {
+    let filter_code = r#"
+function Para(elem)
+    local cell = pandoc.Cell({pandoc.Plain{pandoc.Str("a")}})
+    local row = pandoc.Row({cell})
+    local tbl = pandoc.Table(
+        {long = {pandoc.Plain{pandoc.Str("caption")}}},
+        {{pandoc.AlignDefault, nil}},
+        pandoc.TableHead({row}),
+        {{attr = pandoc.Attr(), body = {row}, head = {}, row_head_columns = 0}},
+        pandoc.TableFoot({row}),
+        pandoc.Attr("tbl", {}, {key = "value"})
+    )
+
+    local function check(what, value, expected)
+        local typ = pandoc.utils.type(value)
+        if typ ~= expected then
+            error(what .. ": expected type '" .. expected .. "', got '" .. typ .. "'")
+        end
+    end
+
+    check("head", tbl.head, "TableHead")
+    check("body", tbl.bodies[1], "TableBody")
+    check("foot", tbl.foot, "TableFoot")
+    check("row", tbl.bodies[1].body[1], "Row")
+    check("cell", tbl.bodies[1].body[1].cells[1], "Cell")
+    check("caption", tbl.caption, "Caption")
+    check("attributes", tbl.attributes, "AttributeList")
+    check("attr.attributes", tbl.attr.attributes, "AttributeList")
+
+    return elem
+end
+"#;
+
+    let doc = create_test_doc(vec![Inline::Str(Str {
+        text: "test".to_string(),
+        source_info: quarto_source_map::SourceInfo::for_test(),
+    })]);
+
+    run_filter(filter_code, doc).await;
+}
+
 // ============================================================================
 // pandoc.utils.sha1 tests
 // ============================================================================
