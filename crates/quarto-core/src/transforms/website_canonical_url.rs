@@ -69,19 +69,30 @@ impl AstTransform for WebsiteCanonicalUrlTransform {
 
 /// Pure-metadata helper that powers the transform.
 ///
-/// - **No `website.site-url`** → no-op.
-/// - **No `output_href` available** → no-op (single-doc renders or
+/// - **No `website.site-url`** → drop a `canonical-url: true`.
+/// - **No `output_href` available** → the same (single-doc renders or
 ///   when the current page is missing from the index — defensive).
 /// - **Both present** → set `canonical-url = compose_canonical(...)`.
 fn apply_canonical_url(meta: &mut ConfigValue, output_href: Option<&str>) {
     let Some(site_url) = website_site_url(meta) else {
+        drop_true_canonical_url(meta);
         return;
     };
     let Some(href) = output_href else {
+        drop_true_canonical_url(meta);
         return;
     };
     let canonical = compose_canonical(&site_url, href);
     set_canonical_url(meta, canonical);
+}
+
+/// Remove a `canonical-url: true`. It asks for the composed URL, so when
+/// there is none the page gets no link; left in place, the template
+/// would print it as `href="true"` (GH #1729).
+fn drop_true_canonical_url(meta: &mut ConfigValue) {
+    if meta.get("canonical-url").and_then(|v| v.as_bool()) == Some(true) {
+        meta.remove("canonical-url");
+    }
 }
 
 /// Compose the canonical URL from a site-url and a project-relative
@@ -143,6 +154,38 @@ mod tests {
         let mut meta = map_with(vec![("title", s("Doc"))]);
         apply_canonical_url(&mut meta, Some("doc.html"));
         assert!(meta.get("canonical-url").is_none());
+    }
+
+    /// With no `site-url` or no `output_href`, `canonical-url: true` is
+    /// dropped: the template would print it as `href="true"` (GH #1729).
+    #[test]
+    fn canonical_url_true_dropped_when_no_url_can_be_composed() {
+        let yes = || ConfigValue::new_bool(true, SourceInfo::for_test());
+
+        let mut no_site_url = map_with(vec![("canonical-url", yes())]);
+        apply_canonical_url(&mut no_site_url, Some("doc.html"));
+        assert!(no_site_url.get("canonical-url").is_none());
+
+        let mut no_href = map_with(vec![
+            (
+                "website",
+                map_with(vec![("site-url", s("https://example.com/"))]),
+            ),
+            ("canonical-url", yes()),
+        ]);
+        apply_canonical_url(&mut no_href, None);
+        assert!(no_href.get("canonical-url").is_none());
+    }
+
+    /// A URL needs no `site-url`, so it is kept.
+    #[test]
+    fn canonical_url_string_kept_without_site_url() {
+        let mut meta = map_with(vec![("canonical-url", s("https://example.com/own"))]);
+        apply_canonical_url(&mut meta, Some("doc.html"));
+        assert_eq!(
+            meta.get("canonical-url").and_then(|v| v.as_str()),
+            Some("https://example.com/own")
+        );
     }
 
     /// Plan test 20: site-url + output_href compose to a full URL.
