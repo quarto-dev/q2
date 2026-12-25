@@ -51,13 +51,21 @@ pub(crate) fn unit_span_pattern() -> String {
 }
 
 /// One line that opens a backtick fence: optional blockquote prefix, then
+/// optional list markers (each with its own blockquote prefix), then
 /// indentation, three or more backticks, then an info string with no
-/// backtick. Groups: `prefix`, `indent`, `ticks`, `info` (trimmed).
-pub(crate) const FENCE_OPENER_LINE: &str =
-    r"^(?P<prefix>(?: {0,3}> ?)*)(?P<indent> *)(?P<ticks>`{3,})[ \t]*(?P<info>[^`]*?)[ \t]*$";
+/// backtick. Groups: `prefix`, `list`, `indent`, `ticks`, `info` (trimmed).
+/// `list` is empty unless the fence shares its line with a list marker: a
+/// bullet, a number, or the example marker `(@)`.
+pub(crate) const FENCE_OPENER_LINE: &str = r"^(?P<prefix>(?: {0,3}> ?)*)(?P<list>(?: *(?:[-+*]|[0-9]{1,9}[.)]|\(@\))[ \t]+(?: {0,3}> ?)*)*)(?P<indent> *)(?P<ticks>`{3,})[ \t]*(?P<info>[^`]*?)[ \t]*$";
 
-/// One line that can close a backtick fence: the same shape with no info.
+/// One line that can close a backtick fence: the same shape with no list
+/// marker and no info.
 pub(crate) const FENCE_CLOSER_LINE: &str = r"^(?:(?: {0,3}> ?)*)(?: *)(?P<ticks>`{3,})[ \t]*$";
+
+/// One line that can close a backtick fence opened on a list marker line. A
+/// blockquote inside the item sits at the item's content column, which can be
+/// more than three spaces in, and a tab can indent the item's content.
+pub(crate) const LIST_FENCE_CLOSER_LINE: &str = r"^(?:[ \t]*>)*[ \t]*(?P<ticks>`{3,})[ \t]*$";
 
 /// A braced cell info string: `{lang}` or `{lang tail}`. Groups: `lang`,
 /// `tail` (the attribute tail, untrimmed, optional).

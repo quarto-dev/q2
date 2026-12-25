@@ -1,0 +1,63 @@
+---
+title: The echoed code of a labelled cell stays outside its float (GH 1664)
+keep-typ: true
+_quarto:
+  tests:
+    html:
+      ensureHtmlElements:
+        -
+          - "div.cell > div.code-copy-outer-scaffold pre"
+          # Selected by id alone: hub-client's E2E suite runs this file against
+          # the preview DOM, which has `<figure id="fig-plot">` and a plain
+          # `<div id="tbl-x">` where the HTML writer nests a figure in a div.
+          - "div.cell > #fig-plot div.cell-output-display"
+          - "div.cell > #tbl-x div.cell-output-display table"
+          - "#fig-plot figcaption"
+        -
+          - "#fig-plot pre"
+          - "#tbl-x pre"
+          - "#fig-plot.cell"
+      ensureFileRegexMatches:
+        - ["Figure.1: The figure caption", "Table.1: The table caption"]
+        - ["Table.2:"]
+      noErrors: true
+    typst:
+      ensureTypstFileRegexMatches:
+        - ["PLOTCODE[^\\n]*\\n#figure\\(", "TABLECODE[^\\n]*\\n#figure\\("]
+        - ["#figure\\(\\[\\s*#(Skylighting|block)"]
+      noErrors: true
+---
+
+::: {#fig-plot .cell}
+
+```{.r .cell-code}
+PLOTCODE(1)
+```
+
+::: {.cell-output-display}
+
+text standing in for a plot
+
+:::
+
+The figure caption
+
+:::
+
+::: {#tbl-x .cell tbl-cap="The table caption"}
+
+```{.r .cell-code}
+TABLECODE(1)
+```
+
+::: {.cell-output-display}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+:::
+
+:::
+
+See @fig-plot and @tbl-x.

@@ -8,6 +8,23 @@ belongs in that repository, then a pull. The files q2 adds to the share tree are
 in `crates/quarto-core/filter-host/`, and each is listed in
 `dev-docs/pandoc-resources-pins.toml`.
 
+## Change a filter or template
+
+1. In a clone of quarto-pandoc-resources, make the change on a branch. Quarto 1
+   is meant to share these files, so keep its output unchanged, or declare the
+   difference in `scripts/q1-differential-allowlist.txt`. See `CONTRACT.md`
+   there.
+2. To try it in q2 before it's released, pull your commit on a throwaway
+   branch:
+
+   ```bash
+   cargo xtask pull-pandoc-resources pull --from <path-to-clone> --ref <sha>
+   ```
+
+3. Merge the change in quarto-pandoc-resources, then cut a release as
+   `RELEASING.md` there describes.
+4. In q2, pull the release tag. Don't commit the throwaway pull from step 2.
+
 ## Read the diff first
 
 The tests execute the pulled Lua, so read it before you run any of them. After
@@ -95,7 +112,7 @@ If the new base **already contains the subtree**, merge each pull again under it
 prefix. Inside an epic, `epic-lanes.py rebase` does this. `re-add` does not work
 in this case.
 
-If the new base **doesn't contain the subtree** (`main`, until the epic merges),
+If the new base **doesn't contain the subtree** (a commit from before it was added),
 use `re-add`, which drops the subtree commits, replays the rest onto `--onto`
 (default `origin/main`), and adds the subtree again:
 

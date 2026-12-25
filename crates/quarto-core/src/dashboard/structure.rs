@@ -557,6 +557,7 @@ pub fn build_cards(
             );
         } else if has_class(&d.attr, "cell") {
             let id = d.attr.0.clone();
+            wrap_floats_as_outputs(&mut d.content);
             out.extend(
                 cell_to_card(*d, doc)
                     .into_iter()
@@ -570,12 +571,60 @@ pub fn build_cards(
     out
 }
 
-/// A cross-referenced figure cell (`label: fig-…`) arrives with the float
-/// wrapped *around* the cell (`float > figure > … > .cell > outputs`); Q1
-/// sees the cell outermost (`.cell > .cell-output-display > float`). Turn
-/// `float` inside out into that shape so it becomes a card like any cell:
-/// the cell's outputs stay inside the float (unwrapped), anything else
-/// (echoed code) stays in the cell ahead of the float. `None` (and `float`
+/// A cross-referenced figure cell (`label: fig-…`) arrives with its float in
+/// the cell and its outputs in the float (`.cell > float > figure > … >
+/// .cell-output-display`). Q1's dashboard works on
+/// `.cell > .cell-output-display > float`, so unwrap the outputs and wrap the
+/// float instead.
+fn wrap_floats_as_outputs(blocks: &mut Blocks) {
+    fn unwrap_outputs(blocks: &mut Blocks) {
+        for mut block in std::mem::take(blocks) {
+            match block {
+                Block::Div(d) if has_class(&d.attr, "cell-output-display") => {
+                    blocks.extend(d.content);
+                    continue;
+                }
+                Block::Div(ref mut d) => unwrap_outputs(&mut d.content),
+                Block::Figure(ref mut f) => unwrap_outputs(&mut f.content),
+                _ => {}
+            }
+            blocks.push(block);
+        }
+    }
+    for block in blocks.iter_mut() {
+        if let Block::Div(float) = block
+            && has_class(&float.attr, "quarto-float")
+        {
+            unwrap_outputs(&mut float.content);
+            let empty = empty_div(float.source_info.clone());
+            *block = display_output(std::mem::replace(&mut **float, empty));
+        }
+    }
+}
+
+/// `float` as the content of a `.cell-output-display`.
+fn display_output(float: Div) -> Block {
+    let mut output = empty_div(generated());
+    output.attr.1.push("cell-output-display".to_string());
+    output.content.push(Block::Div(Box::new(float)));
+    Block::Div(Box::new(output))
+}
+
+fn empty_div(source_info: SourceInfo) -> Div {
+    Div {
+        attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
+        content: Vec::new(),
+        source_info,
+        attr_source: AttrSourceInfo::empty(),
+    }
+}
+
+/// A figure Div the author wrote around a cell by hand (`::: {#fig-x}`)
+/// arrives with the float *around* the cell (`float > figure > … > .cell >
+/// outputs`). Turn `float` inside out into the shape
+/// [`wrap_floats_as_outputs`] makes, so it becomes a card like any cell: the
+/// cell's outputs stay inside the float (unwrapped), anything else (echoed
+/// code) stays in the cell ahead of the float. `None` (and `float`
 /// untouched) when there is no cell inside.
 fn cell_around_float(float: &mut Div) -> Option<Div> {
     fn take_cell(blocks: &mut Blocks) -> Option<Div> {
@@ -613,26 +662,9 @@ fn cell_around_float(float: &mut Div) -> Option<Div> {
         None
     }
     let mut cell = take_cell(&mut float.content)?;
-    let float = std::mem::replace(
-        float,
-        Div {
-            attr: (String::new(), Vec::new(), LinkedHashMap::new()).into(),
-            content: Vec::new(),
-            source_info: float.source_info.clone(),
-            attr_source: AttrSourceInfo::empty(),
-        },
-    );
-    cell.content.push(Block::Div(Box::new(Div {
-        attr: (
-            String::new(),
-            vec!["cell-output-display".to_string()],
-            LinkedHashMap::new(),
-        )
-            .into(),
-        content: vec![Block::Div(Box::new(float))],
-        source_info: generated(),
-        attr_source: AttrSourceInfo::empty(),
-    })));
+    let empty = empty_div(float.source_info.clone());
+    let float = std::mem::replace(float, empty);
+    cell.content.push(display_output(float));
     Some(cell)
 }
 
@@ -1566,8 +1598,8 @@ mod tests {
             .collect()
     }
 
-    /// A `label: fig-…` cell reaches the dashboard pass as a float around
-    /// the cell; it becomes a card whose body holds the float, as in Q1.
+    /// A cell in a hand-written `::: {#fig-…}` Div reaches the dashboard pass
+    /// as a float around the cell; it becomes a card whose body holds the float, as in Q1.
     #[test]
     fn float_around_a_cell_becomes_a_card() {
         let doc = DashboardOptions::default();
@@ -1606,6 +1638,36 @@ mod tests {
                 .content
                 .iter()
                 .any(|b| matches!(b, Block::Div(d) if has_class(&d.attr, "cell")))
+        );
+    }
+
+    /// A `label: fig-…` cell: the crossref transform has already left the echoed code ahead of a float that holds the outputs.
+    #[test]
+    fn float_inside_a_cell_is_a_display_output() {
+        let doc = DashboardOptions::default();
+        let blocks = build_cards(
+            parse(
+                "::: {.cell}\n\n```r\nplot(cars)\n```\n\n::: {#fig-cars .quarto-float .quarto-figure}\n\n::: {.cell-output-display}\n\n![](x.png)\n\n:::\n\n:::\n\n:::\n",
+            ),
+            &doc,
+            &mut Vec::new(),
+        );
+        let cards = cards(&blocks);
+        assert_eq!(cards.len(), 1, "{blocks:#?}");
+        let [Block::CodeBlock(_), Block::Div(display)] = cards[0].bodies[0].as_slice() else {
+            panic!("expected [code, display]: {:#?}", cards[0].bodies);
+        };
+        assert!(has_class(&display.attr, "cell-output-display"));
+        let [Block::Div(float)] = display.content.as_slice() else {
+            panic!("expected the float: {display:#?}");
+        };
+        assert_eq!(float.attr.0, "fig-cars");
+        assert!(
+            matches!(
+                float.content.as_slice(),
+                [Block::Paragraph(_) | Block::Plain(_) | Block::Figure(_)]
+            ),
+            "the outputs are unwrapped inside the float: {float:#?}"
         );
     }
 

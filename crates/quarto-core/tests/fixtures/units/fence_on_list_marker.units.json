@@ -1,0 +1,23 @@
+[
+  {
+    "code": "a",
+    "kind": "span",
+    "lang": "python",
+    "line": 5,
+    "span_index": 0
+  },
+  {
+    "code": "after_bullet = 1\n",
+    "index": 0,
+    "kind": "cell",
+    "lang": "python",
+    "line": 7
+  },
+  {
+    "code": "after_nested = 1\n",
+    "index": 1,
+    "kind": "cell",
+    "lang": "python",
+    "line": 19
+  }
+]
