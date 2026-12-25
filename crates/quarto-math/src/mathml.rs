@@ -486,25 +486,27 @@ impl Writer {
         variant: Option<Variant>,
     ) {
         let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let (open, close, align): (Option<&str>, Option<&str>, Option<String>) = match layout {
+        let (open, close) = match layout {
             EnvLayout::Matrix => (
                 delims.map(|(l, _)| l.as_str()),
                 delims.map(|(_, r)| r.as_str()),
-                None,
             ),
-            EnvLayout::Cases => (Some("{"), None, Some("left".to_string())),
-            EnvLayout::Rcases => (None, Some("}"), Some("left".to_string())),
-            EnvLayout::Aligned => (
-                None,
-                None,
-                Some(
-                    (0..cols)
-                        .map(|i| if i % 2 == 0 { "right" } else { "left" })
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-            ),
-            EnvLayout::Gathered => (None, None, None),
+            EnvLayout::Cases => (Some("{"), None),
+            EnvLayout::Rcases => (None, Some("}")),
+            EnvLayout::Aligned | EnvLayout::Gathered => (None, None),
+        };
+        // Alignment goes on each cell as CSS: `columnalign` is not in MathML
+        // Core, and Chrome ignores it. Chrome also lays a cell's content out as
+        // a block, which `text-align: right` leaves at the left edge, so right
+        // columns need `justify-items` too. (`text-align: -webkit-right` also
+        // moves the block, but garbles the row in Safari.)
+        let open_cell = |col: usize| match layout {
+            EnvLayout::Cases | EnvLayout::Rcases => r#"<mtd style="text-align: left">"#,
+            EnvLayout::Aligned if col.is_multiple_of(2) => {
+                r#"<mtd style="text-align: right; justify-items: end">"#
+            }
+            EnvLayout::Aligned => r#"<mtd style="text-align: left">"#,
+            EnvLayout::Matrix | EnvLayout::Gathered => "<mtd>",
         };
         let fenced = open.is_some() || close.is_some();
         if fenced {
@@ -513,24 +515,20 @@ impl Writer {
                 self.mo(l, None, true);
             }
         }
-        match align {
-            Some(a) => {
-                let _ = write!(self.out, r#"<mtable columnalign="{a}">"#);
-            }
-            None => self.out.push_str("<mtable>"),
-        }
+        self.out.push_str("<mtable>");
         if rows.is_empty() {
             self.out.push_str("<mtr><mtd></mtd></mtr>");
         }
         for row in rows {
             self.out.push_str("<mtr>");
-            for cell in row {
-                self.out.push_str("<mtd>");
+            for (col, cell) in row.iter().enumerate() {
+                self.out.push_str(open_cell(col));
                 self.arg(cell, variant);
                 self.out.push_str("</mtd>");
             }
-            for _ in row.len()..cols {
-                self.out.push_str("<mtd></mtd>");
+            for col in row.len()..cols {
+                self.out.push_str(open_cell(col));
+                self.out.push_str("</mtd>");
             }
             self.out.push_str("</mtr>");
         }

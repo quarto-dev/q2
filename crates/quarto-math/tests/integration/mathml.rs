@@ -496,11 +496,21 @@ fn environments_become_tables() {
     );
     assert_eq!(
         body_display("\\begin{cases} x & x \\geq 0 \\\\ -x & x < 0 \\end{cases}"),
-        r#"<mrow><mrow><mo stretchy="true">{</mo><mtable columnalign="left"><mtr><mtd><mi>x</mi></mtd><mtd><mrow><mi>x</mi><mo>≥</mo><mn>0</mn></mrow></mtd></mtr><mtr><mtd><mrow><mo>−</mo><mi>x</mi></mrow></mtd><mtd><mrow><mi>x</mi><mo>&lt;</mo><mn>0</mn></mrow></mtd></mtr></mtable></mrow></mrow>"#
+        r#"<mrow><mrow><mo stretchy="true">{</mo><mtable><mtr><mtd style="text-align: left"><mi>x</mi></mtd><mtd style="text-align: left"><mrow><mi>x</mi><mo>≥</mo><mn>0</mn></mrow></mtd></mtr><mtr><mtd style="text-align: left"><mrow><mo>−</mo><mi>x</mi></mrow></mtd><mtd style="text-align: left"><mrow><mi>x</mi><mo>&lt;</mo><mn>0</mn></mrow></mtd></mtr></mtable></mrow></mrow>"#
     );
     assert_eq!(
         body_display("\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}"),
-        r#"<mrow><mtable columnalign="right left"><mtr><mtd><mi>a</mi></mtd><mtd><mrow><mo>=</mo><mi>b</mi></mrow></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mrow><mo>=</mo><mi>d</mi></mrow></mtd></mtr></mtable></mrow>"#
+        r#"<mrow><mtable><mtr><mtd style="text-align: right; justify-items: end"><mi>a</mi></mtd><mtd style="text-align: left"><mrow><mo>=</mo><mi>b</mi></mrow></mtd></mtr><mtr><mtd style="text-align: right; justify-items: end"><mi>c</mi></mtd><mtd style="text-align: left"><mrow><mo>=</mo><mi>d</mi></mrow></mtd></mtr></mtable></mrow>"#
+    );
+    // A short row's padding cells carry their column's alignment too.
+    assert_eq!(
+        body_display("\\begin{aligned} a \\\\ c &= d \\end{aligned}"),
+        r#"<mrow><mtable><mtr><mtd style="text-align: right; justify-items: end"><mi>a</mi></mtd><mtd style="text-align: left"><mrow></mrow></mtd></mtr><mtr><mtd style="text-align: right; justify-items: end"><mi>c</mi></mtd><mtd style="text-align: left"><mrow><mo>=</mo><mi>d</mi></mrow></mtd></mtr></mtable></mrow>"#
+    );
+    // A matrix inside an aligned cell keeps its own, centered, cells.
+    assert_eq!(
+        body_display("\\begin{aligned} \\begin{matrix} a \\end{matrix} \\end{aligned}"),
+        r#"<mrow><mtable><mtr><mtd style="text-align: right; justify-items: end"><mtable><mtr><mtd><mi>a</mi></mtd></mtr></mtable></mtd></mtr></mtable></mrow>"#
     );
     assert_eq!(
         body_display("\\begin{gathered} a \\\\ b \\end{gathered}"),
