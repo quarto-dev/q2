@@ -47,6 +47,18 @@ execution off stays off. To execute such a document anyway, override its
 metadata for the one render, with `-M 'execute:{enabled: true}'`.
 :::
 
+To turn execution off for one document, set `enabled: false` in its front
+matter:
+
+```yaml
+execute:
+  enabled: false
+```
+
+Each R or Jupyter cell is then shown as code with no output, even one that
+sets `eval: true`. Jupyter starts no kernel and leaves inline expressions as
+written; knitr still evaluates inline R expressions.
+
 ## Displaying code cells without running them
 
 Writing *about* Quarto means showing readers what a cell looks like without
@@ -349,7 +361,8 @@ has no value; the kernel answers with a `SyntaxError` and the render stops
 with error [`Q-18-10`](../../errors/engine/Q-18-10.qmd), naming the span as
 `file:line:col` together with the kernel's message. `error: true` does not
 apply to a span, and neither does `execute: eval: false`: a span runs
-either way.
+either way. With `execute: enabled: false` nothing runs, so a span stays as
+written.
 
 #### How a value is inserted
 
