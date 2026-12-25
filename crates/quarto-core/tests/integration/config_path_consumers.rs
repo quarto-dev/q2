@@ -512,3 +512,66 @@ fn lua_sees_marked_paths_in_project_root_form() {
         );
     }
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// license.url (URL space, GH #1727)
+// ═══════════════════════════════════════════════════════════════════
+
+/// The `href` of the page's `rel="license"` link.
+fn license_href(html: &str) -> &str {
+    let end = html
+        .find(r#"" rel="license""#)
+        .unwrap_or_else(|| panic!("no license link in:\n{html}"));
+    let start = html[..end].rfind(r#"href=""#).expect("href before rel") + r#"href=""#.len();
+    &html[start..end]
+}
+
+#[test]
+fn project_license_url_is_relative_to_each_page() {
+    for url in ["index.qmd", "/index.qmd"] {
+        let (project_dir, _) = render_project(two_page_site(&format!(
+            "license:\n  text: Terms\n  url: {url}\n"
+        )));
+        let site = project_dir.join("_site");
+        assert_eq!(
+            license_href(&read(&site.join("index.html"))),
+            "index.html",
+            "{url}"
+        );
+        assert_eq!(
+            license_href(&read(&site.join("sub/page.html"))),
+            "../index.html",
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn front_matter_license_url_is_relative_to_the_document() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site("")(p);
+        write(
+            &p.join("sub/page.qmd"),
+            "---\ntitle: Sub\nlicense:\n  text: Terms\n  url: terms.html#use\n---\n\nHello sub.\n",
+        );
+    });
+    assert_eq!(
+        license_href(&read(&project_dir.join("_site/sub/page.html"))),
+        "terms.html#use"
+    );
+}
+
+#[test]
+fn directory_metadata_license_url_is_relative_to_the_metadata_file() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site("")(p);
+        write(
+            &p.join("sub/_metadata.yml"),
+            "license:\n  text: Terms\n  url: ../index.qmd\n",
+        );
+    });
+    assert_eq!(
+        license_href(&read(&project_dir.join("_site/sub/page.html"))),
+        "../index.html"
+    );
+}
