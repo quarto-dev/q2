@@ -3,6 +3,7 @@
 
 pub mod bibliography_order;
 pub mod csl_conformance;
+pub mod dropping_particle;
 pub mod error_tests;
 pub mod same_author_year;
 

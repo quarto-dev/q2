@@ -179,7 +179,8 @@ pub fn find_year_suffix_ambiguities(
         .collect()
 }
 
-/// Find year-suffix ambiguities using FULL author match (family + given names).
+/// Find year-suffix ambiguities using FULL author match (family + given names +
+/// dropping particle).
 ///
 /// This is more precise than `find_year_suffix_ambiguities` because it only groups
 /// items that have truly identical author lists, not just matching family names.
@@ -193,7 +194,7 @@ pub fn find_year_suffix_with_full_author_match(
     items: Vec<DisambData>,
     processor: &crate::types::Processor,
 ) -> Vec<Vec<DisambData>> {
-    // Group by full author list (family + given) + year
+    // Group by full author list (family + given + dropping particle) + year
     let mut groups: HashMap<String, Vec<DisambData>> = HashMap::new();
 
     for data in items {
@@ -205,15 +206,17 @@ pub fn find_year_suffix_with_full_author_match(
             .and_then(|parts| parts.first())
             .and_then(|part| part.first().copied());
 
-        // Create key from FULL author names (family + given) + year
-        // This ensures "A. Smith" and "B. Smith" are in different groups
+        // Create key from FULL author names (family + given + dropping particle) + year
+        // This ensures "A. Smith" and "B. Smith" are in different groups, and so are
+        // "Jan Dijk" and "Jan van Dijk"
         let author_key: String = data
             .names
             .iter()
             .map(|n| {
                 let family = n.family.as_deref().unwrap_or("");
                 let given = n.given.as_deref().unwrap_or("");
-                format!("{}|{}", family, given)
+                let particle = n.dropping_particle.as_deref().unwrap_or("");
+                format!("{}|{}|{}", family, given, particle)
             })
             .collect::<Vec<_>>()
             .join("||");
@@ -446,13 +449,13 @@ fn get_name_signature(
         .map(|(i, name)| {
             let family = name.family.clone();
             let given = match givenname_rule {
-                Some(GivenNameDisambiguationRule::AllNames) => name.given.clone(),
+                Some(GivenNameDisambiguationRule::AllNames) => given_with_particle(name),
                 Some(GivenNameDisambiguationRule::AllNamesWithInitials) => {
                     name.given.as_ref().map(|g| get_initials(g))
                 }
                 Some(GivenNameDisambiguationRule::PrimaryName) => {
                     if i == 0 {
-                        name.given.clone()
+                        given_with_particle(name)
                     } else {
                         None
                     }
@@ -464,12 +467,24 @@ fn get_name_signature(
                         None
                     }
                 }
-                Some(GivenNameDisambiguationRule::ByCite) => name.given.clone(),
+                Some(GivenNameDisambiguationRule::ByCite) => given_with_particle(name),
                 None => None, // No given name consideration
             };
             (family, given)
         })
         .collect()
+}
+
+/// The given name followed by the dropping particle ("Jan van" for "Jan van Dijk").
+///
+/// Showing a full given name also shows the dropping particle, so the two together
+/// tell apart people who share a family name. `None` if there is no given name.
+fn given_with_particle(name: &Name) -> Option<String> {
+    let given = name.given.as_ref()?;
+    Some(match &name.dropping_particle {
+        Some(particle) => format!("{} {}", given, particle),
+        None => given.clone(),
+    })
 }
 
 /// Get initials from a given name.
@@ -827,9 +842,10 @@ pub fn apply_global_name_disambiguation(
 
         // Calculate full given names (normalized: collapse whitespace and periods for comparison)
         // This ensures "J. J." and "J.J." are treated as equivalent
+        // The dropping particle counts too: "Jan Dijk" and "Jan van Dijk" are different people
         let full_given: Vec<_> = group
             .iter()
-            .map(|(_, n)| n.given.as_ref().map(|g| normalize_given_name(g)))
+            .map(|(_, n)| given_with_particle(n).map(|g| normalize_given_name(&g)))
             .collect();
         let unique_full_given: HashSet<_> = full_given.iter().flatten().collect();
 
