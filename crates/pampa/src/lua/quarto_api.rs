@@ -1243,7 +1243,7 @@ fn register_quarto_utils(lua: &Lua, quarto: &Table) -> Result<()> {
 }
 
 /// Normalize a path by collapsing `.` and `..` without touching the filesystem.
-fn normalize_path(path: &Path) -> String {
+pub(super) fn normalize_path(path: &Path) -> String {
     let mut components = Vec::new();
     for component in path.components() {
         match component {

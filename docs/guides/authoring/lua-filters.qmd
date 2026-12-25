@@ -509,6 +509,18 @@ So a page at `guides/intro.qmd` links to `appendix.qmd` at the root with:
 local href = quarto.project.offset .. "/appendix.html"
 ```
 
+To read a file that sits next to the document, pass its name to
+`quarto.utils.resolve_path_relative_to_document`. It works wherever the
+document is in the project:
+
+``` lua
+local path = quarto.utils.resolve_path_relative_to_document("notice.txt")
+local file = io.open(path, "r")
+```
+
+Absolute paths, URLs, `data:` URIs and `#` references come back unchanged. For
+a file that sits next to your filter instead, use `quarto.utils.resolve_path`.
+
 `PANDOC_STATE.input_files` (a one-element list holding `input_file`) and
 `PANDOC_STATE.output_file` are set too, for filters written against pandoc's
 API. The other `PANDOC_STATE` fields have no equivalent here and are `nil`.

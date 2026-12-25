@@ -278,6 +278,41 @@ fn dir_metadata_language_file_resolves_against_its_own_dir() {
     );
 }
 
+/// GH #1716: the metadata merge already rebases an extension format's
+/// `language:` to its project-root form, so the stage must not resolve it
+/// against `_extension.yml` a second time.
+#[test]
+fn extension_format_language_file_resolves_against_the_extension() {
+    let (project_dir, summary) = render_project_as("demo-html", false, |p| {
+        write(
+            &p.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n  render:\n    - docs/page.qmd\n",
+        );
+        write(
+            &p.join("_extensions/demo/_extension.yml"),
+            "title: Demo\nauthor: q2-tests\nversion: 0.0.1\ncontributes:\n  formats:\n    html:\n      language: _language.yml\n",
+        );
+        write(
+            &p.join("_extensions/demo/_language.yml"),
+            "toc-title-website: \"CONTENTS-1716\"\n",
+        );
+        write(
+            &p.join("docs/page.qmd"),
+            "---\ntitle: Page\nformat: demo-html\ntoc: true\n---\n\n## One\n\nText.\n\n## Two\n\nText.\n",
+        );
+    });
+    let errors = error_diagnostics(&summary);
+    assert!(
+        errors.is_empty(),
+        "no language-file error expected; got {errors:?}"
+    );
+    let html = read(&project_dir.join("_site/docs/page.html"));
+    assert!(
+        html.contains("CONTENTS-1716"),
+        "an extension format's language file resolves next to `_extension.yml`; got:\n{html}"
+    );
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // title-block-banner (image probe + copy)
 // ═══════════════════════════════════════════════════════════════════
