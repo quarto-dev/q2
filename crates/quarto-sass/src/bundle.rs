@@ -20,9 +20,7 @@ use std::path::Path;
 
 use crate::error::SassError;
 use crate::layer::parse_layer;
-use crate::resources::{
-    BOOTSTRAP_RESOURCES, QUARTO_BOOTSTRAP_RESOURCES, SASS_UTILS_RESOURCES, THEMES_RESOURCES,
-};
+use crate::resources::{BOOTSTRAP_RESOURCES, QUARTO_BOOTSTRAP_RESOURCES, SASS_UTILS_RESOURCES};
 use crate::themes::{BuiltInTheme, ThemeContext, ThemeSpec};
 use crate::types::SassLayer;
 
@@ -154,12 +152,7 @@ pub fn load_quarto_layer() -> Result<SassLayer, SassError> {
 ///
 /// Parses the theme's SCSS file to extract layer sections.
 pub fn load_theme(theme: BuiltInTheme) -> Result<SassLayer, SassError> {
-    let filename = theme.filename();
-    let content = THEMES_RESOURCES
-        .read_str(Path::new(&filename))
-        .ok_or_else(|| SassError::ThemeNotFound(theme.name().to_string()))?;
-
-    parse_layer(content, Some(&filename))
+    crate::themes::load_theme_layer(theme)
 }
 
 /// Load the title block SCSS layer.

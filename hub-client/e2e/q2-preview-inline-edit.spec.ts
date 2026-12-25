@@ -209,8 +209,9 @@ test.describe('q2-preview inline editing', () => {
 
     test('activating a heading preserves all surrounding layout (no crunch)', async ({ page }) => {
         const serverUrl = getServerUrl();
+        // The default theme draws no rule under headings; this one does.
         const QMD =
-            '---\nformat: q2-preview\n---\n\nIntro paragraph.\n\n## A Heading\n\nBody paragraph one.\n\nBody paragraph two.\n';
+            '---\nformat: q2-preview\ntheme: quarto-1-default\n---\n\nIntro paragraph.\n\n## A Heading\n\nBody paragraph one.\n\nBody paragraph two.\n';
         const docId = await createProjectOnServer(serverUrl, [
             { path: '_quarto.yml', content: 'project:\n  type: default\n', contentType: 'text' },
             { path: 'crunch-heading.qmd', content: QMD, contentType: 'text' },

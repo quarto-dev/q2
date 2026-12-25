@@ -1,0 +1,24 @@
+/*-- scss:defaults --*/
+
+// The dark values of moss.scss, and nothing else.
+
+@include ui-follow-page(#131611, #dde1dc, #88ab75);
+$body-bg: #131611 !default;
+$body-color: #dde1dc !default;
+$ui-muted: #9ba098 !default;
+$ui-line: #343a31 !default;
+$ui-accent: #88ab75 !default;
+$ui-soft-bg: #1f251c !default;
+$ui-code-bg: #191e16 !default;
+$primary: #88ab75 !default;
+
+$callout-color-note: #a2aa9e !default;
+$callout-panel-note: #1f251c !default;
+$callout-link-color: #7c9f6a !default;
+
+$code-comment: #8b9188 !default;
+$code-keyword: #87ac73 !default;
+$code-string: #c39c66 !default;
+$code-function: #76a7d0 !default;
+$code-constant: #cc8fb7 !default;
+$code-type: #d49375 !default;

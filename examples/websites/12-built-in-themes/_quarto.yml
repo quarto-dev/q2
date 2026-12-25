@@ -1,0 +1,60 @@
+quarto-required: "^2"
+
+project:
+  type: website
+
+website:
+  title: "Quarto Themes"
+  page-navigation: true
+  sidebar:
+    - id: guide
+      title: "Guide"
+      contents:
+        - guide/index.qmd
+        - section: "Writing"
+          contents:
+            - guide/configuration.qmd
+            - guide/publishing.qmd
+  page-footer:
+    left: "An example of Quarto's own themes"
+    right:
+      - href: about.qmd
+        text: About
+      - icon: github
+        href: https://github.com/quarto-dev/q2
+        aria-label: GitHub
+
+navbar:
+  right:
+    - href: article.qmd
+      text: Article
+    - href: components.qmd
+      text: Components
+    - href: guide/index.qmd
+      text: Guide
+    - text: Themes
+      menu:
+        - href: article.qmd
+          text: "clay: article"
+        - href: components.qmd
+          text: "clay: components"
+        - href: moss/article.qmd
+          text: "moss: article"
+        - href: moss/components.qmd
+          text: "moss: components"
+        - href: tide/article.qmd
+          text: "tide: article"
+        - href: tide/components.qmd
+          text: "tide: components"
+        - href: plum/article.qmd
+          text: "plum: article"
+        - href: plum/components.qmd
+          text: "plum: components"
+
+format:
+  html:
+    toc: true
+    theme:
+      light: clay
+      dark: clay
+    respect-user-color-scheme: true

@@ -11,13 +11,17 @@ variants that readers can switch between.
 
 ## Basic themes
 
-Pick any built-in [Bootswatch](https://bootswatch.com) theme by name:
+The default theme is `clay`, one of [Quarto's own](#quarto-themes). Pick any
+other built-in theme by name:
 
 ``` yaml
 format:
   html:
-    theme: cosmo
+    theme: moss
 ```
+
+The [Bootswatch](https://bootswatch.com) themes, such as `cosmo` and `darkly`,
+are built in too.
 
 Layer custom SCSS on top of a built-in theme by listing entries in
 order — later entries override earlier ones:
@@ -35,11 +39,88 @@ Custom theme files use SCSS with Quarto's layer markers
 rules), and can use all of Bootstrap's variables, functions, and
 mixins.
 
-`theme: default` selects plain Bootstrap with no Bootswatch theme,
-which is also what you get when `theme:` is not set. To opt out of
-Bootstrap entirely, use `theme: none`. Quarto 1's `theme: pandoc`
+If a list has no built-in theme, your SCSS starts from plain Bootstrap.
+To start from the default theme instead, put `default` first:
+
+``` yaml
+format:
+  html:
+    theme:
+      - default
+      - custom.scss
+```
+
+`theme: default` is another name for `clay`. To opt out of Bootstrap
+entirely, use `theme: none`. Quarto 1's `theme: pandoc`
 is not supported yet: Quarto 2 ignores it with a warning
 ([`Q-14-12`](/errors/theme/Q-14-12.qmd)) and uses plain Bootstrap.
+
+### Coming from Quarto 1 {#quarto-1-default}
+
+In Quarto 1, the default theme was plain Bootstrap. To keep that look, use
+`quarto-1-default`:
+
+``` yaml
+format:
+  html:
+    theme: quarto-1-default
+```
+
+A `brand:` with no `theme:` is also applied on top of the default theme. To
+apply it to plain Bootstrap, as Quarto 1 did, set `theme: quarto-1-default`.
+
+### Quarto's own themes {#quarto-themes}
+
+Quarto has four themes of its own:
+
+| Theme | Text | Good for |
+|---|---|---|
+| `clay`, the default | Newsreader, a warm serif | Articles and blogs |
+| `moss` | Literata, a sturdy serif | Books, reports and course notes |
+| `tide` | IBM Plex Sans | Software documentation and tutorials |
+| `plum` | Source Serif 4, with Fraunces headings | Essays |
+
+They share one layout, so you can switch between them without changing your
+content. Their fonts ship with Quarto and are copied into your output, so
+readers do not download them from a font service.
+
+Each theme has a light and a dark version. A theme name on its own is the light
+version. To give readers both, use the name for each
+[color scheme](#dark-mode):
+
+``` yaml
+format:
+  html:
+    theme:
+      light: clay
+      dark: clay
+```
+
+For a page that is always dark, add `-dark` to the name:
+
+``` yaml
+format:
+  html:
+    theme: clay-dark
+```
+
+These themes also have their own syntax highlighting colors. If you set
+[`syntax-highlighting:`](#syntax-highlighting), your choice is used instead.
+
+To start a paragraph with an enlarged first letter, give it the `drop-cap`
+class:
+
+``` markdown
+::: {.drop-cap}
+The first paragraph of the essay starts here.
+:::
+```
+
+The class works only in these four themes. In `plum`, a horizontal rule
+(`---`) is drawn as a small leaf.
+
+These themes are for HTML pages. Reveal.js presentations have their own
+[themes](/presentations/revealjs/index.qmd).
 
 ### Task lists {#task-lists}
 
@@ -125,7 +206,7 @@ only in the matching scheme:
 :::
 ```
 
-### Syntax highlighting
+### Syntax highlighting {#syntax-highlighting}
 
 The `syntax-highlighting:` option selects the code-highlighting
 palette. (`highlight-style:` is accepted as a deprecated alias, as in

@@ -129,8 +129,14 @@ fn builtin_user_layers(config: &ThemeConfig) -> Result<Vec<crate::SassLayer>, Sa
     if config.title_block_layer {
         layers.push(load_title_block_layer()?);
     }
+    layers.push(load_highlight_layer(
+        config.highlight_style.as_ref().map(|h| h.name.as_str()),
+    )?);
+    // Quarto's own themes have a code palette, used unless the page chose one.
+    if config.highlight_style.is_none() {
+        layers.extend(crate::quarto_themes::load_code_layer(&config.themes)?);
+    }
     layers.extend([
-        load_highlight_layer(config.highlight_style.as_ref().map(|h| h.name.as_str()))?,
         load_embed_example_layer()?,
         load_copy_code_layer()?,
         load_equation_number_layer()?,

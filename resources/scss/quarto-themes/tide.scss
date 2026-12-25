@@ -1,0 +1,29 @@
+/*-- scss:defaults --*/
+
+// Sans-serif throughout, for reference and software documentation.
+
+$font-family-sans-serif: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif !default;
+$font-family-base: $font-family-sans-serif !default;
+$font-size-base: 0.95rem !default;
+$ui-headings-tracking: -0.01em !default;
+
+@include ui-follow-page(#ffffff, #20282a, #137184);
+$body-bg: #ffffff !default;
+$body-color: #20282a !default;
+$ui-muted: #5a6669 !default;
+$ui-line: #d2dde0 !default;
+$ui-accent: #4ea6bb !default;
+$ui-soft-bg: #e9f4f7 !default;
+$ui-code-bg: #f4fafb !default;
+$primary: #137184 !default;
+
+$callout-color-note: #5b6a6e !default;
+$callout-panel-note: #e9f4f7 !default;
+$callout-link-color: #147284 !default;
+
+$code-comment: #606b6e !default;
+$code-keyword: #1b7390 !default;
+$code-string: #477451 !default;
+$code-function: #6c61a2 !default;
+$code-constant: #995476 !default;
+$code-type: #87632d !default;

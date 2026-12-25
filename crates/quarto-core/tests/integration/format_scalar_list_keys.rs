@@ -86,7 +86,7 @@ fn project_css_and_document_css_both_link_project_first() {
     ]);
     let links = stylesheet_links(&html).join("\n");
     assert!(
-        pos(&links, "a.css") < pos(&links, "b.css"),
+        pos(&links, r#""a.css""#) < pos(&links, r#""b.css""#),
         "both links, project first:\n{links}"
     );
 }
@@ -107,7 +107,7 @@ fn format_html_css_in_both_layers_joins() {
     ]);
     let links = stylesheet_links(&html).join("\n");
     assert!(
-        pos(&links, "a.css") < pos(&links, "b.css"),
+        pos(&links, r#""a.css""#) < pos(&links, r#""b.css""#),
         "both links, project first:\n{links}"
     );
 }
@@ -127,7 +127,7 @@ fn top_level_css_and_format_css_in_one_file_join() {
     ]);
     let links = stylesheet_links(&html).join("\n");
     assert!(
-        pos(&links, "a.css") < pos(&links, "b.css"),
+        pos(&links, r#""a.css""#) < pos(&links, r#""b.css""#),
         "both links, top level first:\n{links}"
     );
 }

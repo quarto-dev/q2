@@ -1,0 +1,6 @@
+---
+title: "Components"
+subtitle: "plum: the ornamented one"
+---
+
+{{< include ../_components-body.qmd >}}

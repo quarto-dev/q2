@@ -1,0 +1,15 @@
+---
+title: "Getting started"
+---
+
+Documentation pages have both a sidebar and a table of contents, so this is where interface text competes most with the body.
+
+## Install
+
+```bash
+q2 render
+```
+
+## Next steps
+
+Continue with [Configuration](configuration.qmd).

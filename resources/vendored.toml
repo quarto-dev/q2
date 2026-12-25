@@ -597,6 +597,130 @@ informational. 2026-10-21: Quarto 1 v1.11.6 still ships 1.13.1 — no action.
 '''
 
 # ===========================================================================
+# Fonts of Quarto's own themes (clay, moss, tide, plum)
+# ===========================================================================
+
+[[asset]]
+id = "theme-fonts-index"
+title = "Theme fonts README"
+paths = ["resources/theme-fonts/README.md"]
+policy = "native"
+
+[[asset]]
+id = "font-newsreader"
+title = "Newsreader web fonts"
+paths = [
+  "resources/theme-fonts/newsreader",
+  "resources/scss/quarto-themes/fonts/_newsreader.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_newsreader.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/newsreader" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-literata"
+title = "Literata web fonts"
+paths = [
+  "resources/theme-fonts/literata",
+  "resources/scss/quarto-themes/fonts/_literata.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_literata.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/literata" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-source-serif-4"
+title = "Source Serif 4 web fonts"
+paths = [
+  "resources/theme-fonts/source-serif-4",
+  "resources/scss/quarto-themes/fonts/_source-serif-4.scss",
+]
+policy = "track"
+version = "5.3.2"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_source-serif-4.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/source-serif-4" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-fraunces"
+title = "Fraunces web fonts"
+paths = [
+  "resources/theme-fonts/fraunces",
+  "resources/scss/quarto-themes/fonts/_fraunces.scss",
+]
+policy = "track"
+version = "5.3.2"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_fraunces.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/fraunces" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-libre-franklin"
+title = "Libre Franklin web fonts"
+paths = [
+  "resources/theme-fonts/libre-franklin",
+  "resources/scss/quarto-themes/fonts/_libre-franklin.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_libre-franklin.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/libre-franklin" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-ibm-plex-mono"
+title = "IBM Plex Mono web fonts"
+paths = [
+  "resources/theme-fonts/ibm-plex-mono",
+  "resources/scss/quarto-themes/fonts/_ibm-plex-mono.scss",
+]
+policy = "track"
+version = "2.5.0"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_ibm-plex-mono.scss" }]
+upstream = { kind = "npm", package = "@ibm/plex-mono" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+notes = 'IBM reserves the font name "Plex": ship IBM’s own files, never a converted or subset copy.'
+
+[[asset]]
+id = "font-ibm-plex-sans"
+title = "IBM Plex Sans web fonts"
+paths = [
+  "resources/theme-fonts/ibm-plex-sans",
+  "resources/scss/quarto-themes/fonts/_ibm-plex-sans.scss",
+]
+policy = "track"
+version = "2.0.0"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_ibm-plex-sans.scss" }]
+upstream = { kind = "npm", package = "@ibm/plex-sans" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+notes = 'IBM reserves the font name "Plex": ship IBM’s own files, never a converted or subset copy.'
+
+# ===========================================================================
 # Standalone JS libraries
 # ===========================================================================
 
@@ -1222,6 +1346,18 @@ paths = [
   "resources/scss/html/templates/highlight-default.scss",
   "resources/scss/html/templates/highlight.scss",
   "resources/scss/html/templates/link-external.scss",
+  "resources/scss/quarto-themes/README.md",
+  "resources/scss/quarto-themes/_base.scss",
+  "resources/scss/quarto-themes/_code.scss",
+  "resources/scss/quarto-themes/_dark.scss",
+  "resources/scss/quarto-themes/clay.scss",
+  "resources/scss/quarto-themes/clay-dark.scss",
+  "resources/scss/quarto-themes/moss.scss",
+  "resources/scss/quarto-themes/moss-dark.scss",
+  "resources/scss/quarto-themes/plum.scss",
+  "resources/scss/quarto-themes/plum-dark.scss",
+  "resources/scss/quarto-themes/tide.scss",
+  "resources/scss/quarto-themes/tide-dark.scss",
   "resources/scss/revealjs/README.md",
   "resources/scss/revealjs/quarto-revealjs.scss",
 ]

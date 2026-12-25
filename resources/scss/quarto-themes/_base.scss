@@ -1,0 +1,510 @@
+/*-- scss:functions --*/
+
+// A brand or a user's SCSS can change the page colors of a theme, even from
+// light to dark. This derives the palette of such a page from its own colors,
+// so that text stays readable on callouts and code blocks. Each theme file
+// calls it with its own colors before it sets them. When the page keeps them,
+// it does nothing.
+@mixin ui-follow-page($theme-bg, $theme-color, $theme-primary) {
+  $bg: if(variable-exists(body-bg), $body-bg, $theme-bg);
+  $color: if(variable-exists(body-color), $body-color, $theme-color);
+
+  @if $bg != $theme-bg or $color != $theme-color {
+    $dark: lightness($color) > lightness($bg);
+    @if $dark != (lightness($theme-color) > lightness($theme-bg)) {
+      // The theme's hues are made for the other kind of page
+      $primary: mix($color, $theme-primary, 45%) !default !global;
+      @include ui-hues($dark);
+    }
+    $ui-muted: mix($color, $bg, 72%) !default !global;
+    $ui-line: mix($color, $bg, 17%) !default !global;
+    $ui-soft-bg: mix($color, $bg, 4.5%) !default !global;
+    $ui-code-bg: mix($color, $bg, 3%) !default !global;
+    $callout-color-note: $ui-muted !default !global;
+    $callout-panel-note: $ui-soft-bg !default !global;
+  }
+  @if variable-exists(primary) {
+    $ui-accent: $primary !default !global;
+    $callout-link-color: if(variable-exists(link-color), $link-color, $primary) !default !global;
+  }
+}
+
+// Callout and code colors for any dark or light page. $ui-scrim goes behind
+// the search dialog.
+@mixin ui-hues($dark) {
+  @if $dark {
+    $ui-scrim: rgba(0, 0, 0, 0.6) !default !global;
+    $callout-color-tip: #88b891 !default !global;
+    $callout-color-warning: #c5a963 !default !global;
+    $callout-color-caution: #e49b68 !default !global;
+    $callout-color-important: #ed9295 !default !global;
+    $callout-panel-tip: #1f2b21 !default !global;
+    $callout-panel-warning: #2e2716 !default !global;
+    $callout-panel-caution: #352317 !default !global;
+    $callout-panel-important: #372121 !default !global;
+    $code-comment: #928d86 !default !global;
+    $code-keyword: #e18d5e !default !global;
+    $code-string: #7dac86 !default !global;
+    $code-function: #78a6cc !default !global;
+    $code-constant: #c88fba !default !global;
+    $code-type: #b99e5d !default !global;
+  } @else {
+    $ui-scrim: rgba(40, 40, 40, 0.4) !default !global;
+    $callout-color-tip: #4c7253 !default !global;
+    $callout-color-warning: #806724 !default !global;
+    $callout-color-caution: #98581e !default !global;
+    $callout-color-important: #a9464e !default !global;
+    $callout-panel-tip: #eaf4ec !default !global;
+    $callout-panel-warning: #fbf1d9 !default !global;
+    $callout-panel-caution: #fcebdf !default !global;
+    $callout-panel-important: #f9e8e8 !default !global;
+    $code-comment: #706b64 !default !global;
+    $code-keyword: #a85522 !default !global;
+    $code-string: #4b7554 !default !global;
+    $code-function: #447094 !default !global;
+    $code-constant: #905a84 !default !global;
+    $code-type: #816825 !default !global;
+  }
+}
+
+/*-- scss:defaults --*/
+
+// The base of Quarto's own themes: every rule they share, written against
+// role variables. Each theme file sets the values, and compiles before this
+// one, so nothing here should name a color that depends on the theme.
+//
+// A theme must call ui-follow-page() with its colors, and then set:
+//   $body-bg, $body-color, $primary
+//   $ui-muted      secondary text
+//   $ui-line       borders and rules
+//   $ui-accent     decoration only; it may be too light for text
+//   $ui-soft-bg    inline code, notes, hovered and selected items
+//   $ui-code-bg    code blocks, between $body-bg and $ui-soft-bg
+//   $callout-color-note, $callout-panel-note, $callout-link-color
+//   $code-*        syntax colors (see _code.scss)
+//   $font-family-base
+//
+// Text must reach 4.5:1 on its background. The test
+// `text_meets_wcag_aa_in_every_theme` in quarto-sass lists the pairs.
+
+// Fonts. $font-family-sans-serif is the interface font.
+$font-family-sans-serif: "Libre Franklin", system-ui, -apple-system, "Segoe UI", sans-serif !default;
+$font-family-monospace: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !default;
+$headings-font-family: $font-family-base !default;
+$headings-font-weight: 600 !default;
+$h1h2h3-font-weight: $headings-font-weight !default;
+$headings-line-height: 1.35 !default;
+$ui-headings-tracking: normal !default;
+$line-height-base: 1.6 !default;
+
+$h1-font-size: 1.8rem !default;
+$h2-font-size: 1.37rem !default;
+$h3-font-size: 1.2rem !default;
+$h4-font-size: 1.05rem !default;
+
+// Colors that follow from the roles
+$link-color: $primary !default;
+$secondary: $ui-muted !default;
+$light: $ui-soft-bg !default;
+$dark: $body-color !default;
+$body-secondary-color: $ui-muted !default;
+$pre-color: $body-color !default;
+
+// Quarto's listing styles set these two before any theme compiles, so a
+// plain default would be ignored. Any other value is the user's choice.
+$text-muted: if(variable-exists(text-muted) and $text-muted != #6c757d, $text-muted, $ui-muted);
+$border-color: if(variable-exists(border-color) and $border-color != #dee2e6, $border-color, $ui-line);
+
+// Code
+$code-font-size: 0.82em !default;
+$code-block-font-size: 0.82em !default;
+$code-color: $body-color !default;
+$code-bg: $ui-soft-bg !default;
+$pre-line-height: 1.55 !default;
+$code-block-line-height: 1.55 !default;
+
+// Navbar on the page background
+$navbar-bg: $body-bg !default;
+$navbar-fg: $body-color !default;
+$navbar-hl: $link-color !default;
+$navbar-brand: $ui-muted !default;
+
+$toc-font-size: 0.8rem !default;
+$toc-color: $body-color !default;
+$toc-inactive-border: transparent !default;
+$toc-active-border: transparent !default;
+$sidebar-font-size: 0.85rem !default;
+
+$input-border-color: $ui-line !default;
+$nav-tabs-border-color: $ui-line !default;
+$nav-tabs-link-active-color: $body-color !default;
+$nav-tabs-link-active-bg: $body-bg !default;
+$nav-tabs-link-active-border-color: $ui-line $ui-line $body-bg !default;
+$nav-tabs-link-hover-border-color: transparent !default;
+$dropdown-bg: $body-bg !default;
+$dropdown-border-color: $ui-line !default;
+$dropdown-link-hover-bg: $ui-soft-bg !default;
+$table-border-color: $ui-line !default;
+$grid-body-width: 710px !default;
+
+// Callouts. Titles and icons use $callout-color-*, panels $callout-panel-*.
+@include ui-hues(false);
+$callout-icon-scale: 0% !default;
+
+// Title banner: a dark band with light text, in light and dark mode. Pages set
+// their own banner color or image, which is usually dark, and keep this text.
+$title-banner-bg: if(lightness($body-color) > lightness($body-bg), $ui-soft-bg, $body-color) !default;
+$title-banner-color: if(lightness($body-color) > lightness($body-bg), $body-color, $body-bg) !default;
+
+/*-- scss:rules --*/
+
+// The interface font, for everything around the text
+.navbar,
+.sidebar,
+.quarto-page-breadcrumbs,
+.nav-footer,
+.page-navigation,
+.quarto-announcement-content,
+.listing-category,
+.quarto-listing-category,
+.quarto-post .metadata,
+.card-attribution,
+figcaption,
+caption,
+.table,
+.nav-tabs,
+.callout-title-container,
+.btn,
+.aa-DetachedOverlay {
+  font-family: $font-family-sans-serif;
+}
+
+.navbar {
+  font-size: 0.94rem;
+}
+
+.navbar-brand {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.breadcrumb {
+  font-size: 0.8rem;
+}
+
+// Footnote arrows are faded by default, which takes them below readable
+// contrast.
+#quarto-appendix.default section {
+  [role="doc-endnotes"],
+  > *:not(a) {
+    opacity: 1;
+  }
+}
+
+// Title block, centered except on documentation pages, where the breadcrumbs
+// above it start at the left edge. `title-block-style: plain` and `none` leave
+// out title-block.scss, which defines bannerColor(), and so these rules too.
+@if function-exists(bannerColor) {
+  .quarto-title-meta,
+  .quarto-title-meta-author,
+  .quarto-title-meta-heading,
+  .block-title,
+  .quarto-category {
+    font-family: $font-family-sans-serif;
+  }
+  #title-block-header {
+    text-align: center;
+    margin-block: 2.5rem 3rem;
+    .quarto-title-meta,
+    .quarto-title-meta-author {
+      justify-content: center;
+      color: $ui-muted;
+      font-size: 0.88rem;
+    }
+    .quarto-categories {
+      justify-content: center;
+    }
+    &:has(.breadcrumb) {
+      text-align: left;
+      margin-block: 1rem 2rem;
+      .quarto-categories {
+        justify-content: flex-start;
+      }
+    }
+  }
+  // On a narrow page with a sidebar, Quarto's rules drop the space below the
+  // header, which leaves the text against the author and date.
+  body.nav-sidebar #title-block-header {
+    margin-block-end: 2rem;
+  }
+  // Labels such as "Author" are faded by default too
+  #title-block-header.quarto-title-block.default {
+    .quarto-title-meta-heading,
+    .block-title,
+    .quarto-category {
+      opacity: 1;
+    }
+    .quarto-categories:not(.quarto-title-banner *) .quarto-category {
+      color: $ui-muted;
+      border-color: $ui-line;
+    }
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  letter-spacing: $ui-headings-tracking;
+}
+
+h2 {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-top: 3rem;
+}
+
+// Links: readable text color, accent-colored underline
+main a:not(.btn, .anchorjs-link, .nav-link, .nav-page a) {
+  text-decoration: underline;
+  text-decoration-color: $ui-accent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+// The description on a listing's card links to the page, but reads as text
+main .delink a:not(.btn) {
+  color: inherit;
+  text-decoration: none;
+}
+.quarto-announcement-content a {
+  color: inherit;
+}
+
+// TOC: gray items, and a dot beside the active one
+.sidebar nav[role="doc-toc"] {
+  color: $ui-muted;
+  > h2 {
+    display: none;
+  }
+  > ul a {
+    position: relative;
+    line-height: 1.4;
+    padding-block: 0.3rem;
+  }
+  a.active::before {
+    content: "";
+    position: absolute;
+    left: -0.25rem;
+    top: 0.85em;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: $ui-accent;
+  }
+}
+
+figure {
+  margin-block: 2rem;
+  img {
+    border-radius: 6px;
+  }
+}
+figcaption,
+caption {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin-top: 0.75rem;
+  text-align: left;
+  color: $ui-muted;
+}
+
+.table {
+  font-size: 0.8rem;
+  th {
+    font-weight: 500;
+    color: $ui-muted;
+  }
+}
+
+div.sourceCode,
+pre {
+  border-radius: 6px;
+}
+
+// The filename is part of the block: same background, with a line below
+.code-with-filename {
+  // Doubled to outweigh Quarto's own `.quarto-dark` rule for this bar
+  .code-with-filename-file.code-with-filename-file {
+    padding: 0.4rem 0.63rem;
+    border: 0;
+    border-bottom: 1px solid $ui-line;
+    border-radius: 6px 6px 0 0;
+    background-color: if(type-of($code-block-bg) == color, $code-block-bg, $ui-code-bg);
+    pre {
+      background: none;
+      color: $ui-muted;
+      font-size: 0.75rem;
+    }
+  }
+  div.sourceCode,
+  div.sourceCode pre {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}
+
+blockquote {
+  border-left: 3px solid $ui-accent;
+  color: $body-color;
+  font-style: italic;
+}
+
+// An enlarged first letter, for authors who ask for one: `::: {.drop-cap}`
+p.drop-cap::first-letter,
+.drop-cap > p:first-of-type::first-letter {
+  float: left;
+  padding: 0.07em 0.08em 0 0;
+  font-family: $headings-font-family;
+  font-size: 3.35em;
+  font-weight: $headings-font-weight;
+  line-height: 0.8;
+  color: $primary;
+}
+
+hr,
+#quarto-appendix {
+  border-color: $ui-line !important;
+  opacity: 1;
+}
+
+// Search dialog: the selected result is a soft gray, not solid accent
+.aa-DetachedOverlay.aa-DetachedOverlay {
+  background-color: $ui-scrim;
+
+  li.aa-Item[aria-selected="true"] {
+    .search-item,
+    .search-item * {
+      background-color: $ui-soft-bg !important;
+      color: $body-color !important;
+    }
+    .search-item mark.search-match {
+      color: $link-color !important;
+      font-weight: 600;
+    }
+  }
+}
+
+// Callouts: a tinted panel, with no border, bar or header band
+div.callout.callout {
+  border: 0;
+  border-radius: 6px;
+  padding: 0.85rem 1.1rem;
+  margin-block: 1.75rem;
+
+  > .callout-header {
+    align-items: center;
+    padding: 0;
+    margin: 0;
+    background: none;
+    opacity: 1;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+
+  .callout-icon-container {
+    display: flex;
+    padding: 0 !important; // Quarto has a more specific rule for each type
+    margin-right: 0.45rem;
+  }
+  .callout-icon,
+  .callout-toggle {
+    display: flex;
+    line-height: 1;
+  }
+  &.no-icon .callout-icon-container {
+    display: none;
+  }
+
+  .callout-title-container {
+    margin: 0;
+  }
+
+  .callout-btn-toggle {
+    padding: 0 !important;
+    .callout-toggle::before {
+      margin: 0;
+    }
+  }
+
+  &:is(.callout-style-default, .callout-style-simple) .callout-body {
+    padding: 0;
+    margin: 0;
+    font-size: 1rem;
+  }
+  &.callout-titled.callout:is(.callout-style-default, .callout-style-simple) .callout-body {
+    padding: 0.4rem 0 0;
+  }
+  .callout-body-container {
+    > :first-child {
+      margin-top: 0;
+      padding-top: 0;
+    }
+    // !important: Quarto's own rule for this element is more specific
+    > :last-child {
+      margin-bottom: 0 !important;
+      padding-bottom: 0 !important;
+    }
+  }
+
+  a:not(.btn) {
+    color: $callout-link-color;
+  }
+
+  // Code sits on the page color, because its usual gray is lost on a tint.
+  // _code.scss does the same for code blocks.
+  :not(pre) > code {
+    background-color: $body-bg;
+  }
+  pre.sourceCode {
+    padding-left: 0.6em;
+  }
+
+  // appearance="simple" and "minimal": an outline instead of a fill
+  &.callout-style-simple {
+    border: 1px solid $ui-line;
+  }
+}
+
+$callout-panels: (
+  "note": ($callout-color-note, $callout-panel-note),
+  "tip": ($callout-color-tip, $callout-panel-tip),
+  "warning": ($callout-color-warning, $callout-panel-warning),
+  "caution": ($callout-color-caution, $callout-panel-caution),
+  "important": ($callout-color-important, $callout-panel-important)
+);
+
+@each $name, $colors in $callout-panels {
+  div.callout.callout-#{$name} {
+    > .callout-header {
+      color: nth($colors, 1);
+    }
+    &.callout-style-default {
+      background-color: nth($colors, 2);
+    }
+  }
+}
+
+// The selected page of a dashboard has a gray tab, too dark for link text
+// (this variable exists only when a dashboard is compiled).
+@if variable-exists(dashboard-card-toolbar-top-margin) {
+  .quarto-dashboard .navbar .nav-link.active {
+    color: $body-color;
+  }
+}

@@ -367,6 +367,25 @@ fn decode_cache_value(bytes: &[u8]) -> Option<(Vec<ManifestEntry>, &[u8])> {
     Some((manifest, &rest[json_end + 1..]))
 }
 
+/// The compiled CSS of the default theme ([`quarto_sass::DEFAULT_THEME`])
+/// with its cache key, kept for the life of the process. The hub renders on
+/// every keystroke, and its persistent cache can be missing (no IndexedDB).
+/// Plain Bootstrap has the same in `quarto_sass::compile_default_css`.
+static DEFAULT_THEME_CSS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+
+/// Whether a variant is the default theme with nothing added, the one bundle
+/// that [`DEFAULT_THEME_CSS`] holds.
+fn is_default_theme_bundle(config: &ThemeConfig, doc_vars: &SassLayer) -> bool {
+    matches!(
+        config.themes.as_slice(),
+        [quarto_sass::ThemeSpec::BuiltIn(theme)] if *theme == quarto_sass::DEFAULT_THEME
+    ) && doc_vars.is_empty()
+        && config.title_block_layer
+        && config.highlight_style.is_none()
+        && !config.dashboard_layer
+        && config.listing_layer
+}
+
 /// Why a cache lookup did not produce CSS.
 enum CacheMiss {
     /// No entry under the key, an undecodable entry, or a cache error.
@@ -773,11 +792,11 @@ impl PipelineStage for CompileThemeCssStage {
                 .with_code("Q-14-12")
                 .problem(
                     "Quarto 2 does not implement the Bootstrap-free `pandoc` theme yet; \
-                     the entry is ignored and the page uses the default Bootstrap theme.",
+                     the entry is ignored and the page uses plain Bootstrap.",
                 )
                 .add_hint(
-                    "Use `theme: none` to drop Bootstrap entirely, or `theme: default` \
-                     for plain Bootstrap?",
+                    "Use `theme: none` to drop Bootstrap entirely, or \
+                     `theme: quarto-1-default` for plain Bootstrap?",
                 )
                 .with_location(location)
                 .build(),
@@ -900,6 +919,18 @@ impl PipelineStage for CompileThemeCssStage {
             ctx.add_diagnostics(warnings);
         }
 
+        // The fonts that ship with Quarto's own themes go to the same place.
+        // Both variants use the same files, so a pair stores them once.
+        let dark_config = theme_config.dark_variant();
+        for config in std::iter::once(theme_config).chain(dark_config.as_ref()) {
+            crate::brand_fonts::publish_theme_fonts(
+                &mut ctx.artifacts,
+                &config.themes,
+                theme_artifact_dir(ctx.project.is_single_file),
+            )
+            .map_err(PipelineError::Structured)?;
+        }
+
         // Marked theme entries are in pivot (project-root-relative) form
         // (bd-okqrjh8v), so the context's base is the project root.
         let mut theme_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
@@ -917,7 +948,7 @@ impl PipelineStage for CompileThemeCssStage {
         )
         .await?;
 
-        if let Some(dark_cfg) = theme_config.dark_variant() {
+        if let Some(dark_cfg) = dark_config {
             let mut dark_context = ThemeContext::new(ctx.project.dir.clone(), runtime.as_ref());
             if let Some(rb) = resolved.dark_brand.as_ref() {
                 dark_context = dark_context.with_brand(&rb.brand);
@@ -1023,7 +1054,7 @@ async fn variant_css(
         trace_event!(
             ctx,
             EventLevel::Debug,
-            "no theme / no doc-vars, compiling default Bootstrap + Quarto layer"
+            "plain Bootstrap / no doc-vars, compiling the shared Bootstrap + Quarto layer"
         );
         sass_perf::COMPILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !cache_ok {
@@ -1132,6 +1163,20 @@ async fn variant_css(
         }
     }
 
+    let default_bundle = !key.is_empty() && is_default_theme_bundle(variant_config, doc_vars);
+    if default_bundle
+        && let Some((cached_key, css)) = DEFAULT_THEME_CSS.get()
+        && *cached_key == key
+    {
+        trace_event!(ctx, EventLevel::Debug, "reusing the default theme's CSS");
+        sass_perf::HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if cache_ok {
+            // The bundle has no user files, so its manifest is empty.
+            cache_store_css(ctx.runtime.as_ref(), &key, css, &[]).await;
+        }
+        return Ok(css.clone());
+    }
+
     trace_event!(
         ctx,
         EventLevel::Debug,
@@ -1151,6 +1196,9 @@ async fn variant_css(
             // unavailable), with the import closure this compile loaded.
             if cache_ok && !key.is_empty() {
                 cache_store_css(ctx.runtime.as_ref(), &key, &out.css, &out.loaded_files).await;
+            }
+            if default_bundle {
+                let _ = DEFAULT_THEME_CSS.set((key, out.css.clone()));
             }
             Ok(out.css)
         }
@@ -1949,16 +1997,17 @@ mod tests {
 
     #[tokio::test]
     async fn default_theme_compiles_plain_bootstrap_without_warning() {
-        // GH #1036: Quarto 1's `theme: default` means plain Bootstrap.
+        // `theme: quarto-1-default` is plain Bootstrap, which Quarto 1
+        // called `default` (GH #1036).
         let runtime: Arc<dyn quarto_system_runtime::SystemRuntime> =
             Arc::new(quarto_system_runtime::NativeRuntime::new());
         let mut ctx = make_stage_context(runtime);
         let stage = CompileThemeCssStage::new();
 
         stage
-            .run(make_doc_ast(meta_with_theme("default")), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
-            .expect("`theme: default` must not fail the stage");
+            .expect("`theme: quarto-1-default` must not fail the stage");
 
         let css = get_css_artifact(&ctx);
         assert_ne!(css, DEFAULT_CSS);
@@ -2137,7 +2186,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_no_theme_path_writes_runtime_cache() {
+    async fn default_theme_compiles_once_without_a_runtime_cache() {
+        // The hub renders on every keystroke, and a browser may have no
+        // persistent cache, as here.
+        let stage = CompileThemeCssStage::new();
+        let mut css = Vec::new();
+        let before = sass_perf_counters();
+        for meta in [empty_meta(), meta_with_theme("clay")] {
+            let mut ctx = make_stage_context(Arc::new(quarto_system_runtime::NativeRuntime::new()));
+            stage.run(make_doc_ast(meta), &mut ctx).await.unwrap();
+            css.push(get_css_artifact(&ctx));
+        }
+        assert_eq!(sass_perf_counters().compiles - before.compiles, 1);
+        assert!(css[0].contains("Newsreader"));
+        assert_eq!(css[0], css[1]);
+
+        // Another theme is not served from it.
+        let mut ctx = make_stage_context(Arc::new(quarto_system_runtime::NativeRuntime::new()));
+        let meta = meta_with_theme("moss");
+        stage.run(make_doc_ast(meta), &mut ctx).await.unwrap();
+        assert_ne!(get_css_artifact(&ctx), css[0]);
+    }
+
+    #[tokio::test]
+    async fn test_plain_bootstrap_path_writes_runtime_cache() {
         // After a successful first compile, the default-cache key and the
         // version sentinel should both be present in the runtime cache.
         // Proves the no-theme path routes through cache_set_lru +
@@ -2151,7 +2223,7 @@ mod tests {
         let mut ctx = make_stage_context(runtime.clone());
         let stage = CompileThemeCssStage::new();
         stage
-            .run(make_doc_ast(empty_meta()), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
             .unwrap();
 
@@ -2170,7 +2242,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_no_theme_path_uses_cached_value_on_subsequent_run() {
+    async fn test_plain_bootstrap_path_uses_cached_value_on_subsequent_run() {
         // Pre-populating the cache with a recognizable sentinel string
         // makes a second-run hit observable: the stage must return the
         // sentinel unchanged rather than recompiling.
@@ -2201,7 +2273,7 @@ mod tests {
         let mut ctx = make_stage_context(runtime.clone());
         let stage = CompileThemeCssStage::new();
         stage
-            .run(make_doc_ast(empty_meta()), &mut ctx)
+            .run(make_doc_ast(meta_with_theme("quarto-1-default")), &mut ctx)
             .await
             .unwrap();
 

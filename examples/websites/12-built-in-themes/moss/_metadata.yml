@@ -1,0 +1,5 @@
+format:
+  html:
+    theme:
+      light: moss
+      dark: moss
