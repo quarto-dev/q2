@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/floats.typ",
-    "size": 17087,
-    "sha256": "4ae653887a9901f56e85ba3c318bf0ae7f7b451e56db6c67b342b29dc848d132"
+    "size": 17077,
+    "sha256": "d94d86e0f3a7934a04172ee8a823b82a18c74985d797c8aeaad70388c49a54f3"
   },
   {
     "path": "env.json",
@@ -31,8 +31,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 37450,
-    "sha256": "227295af73066e78d8f4ec985e7c22e950271898f9e1ccda9eb4c460d0a2dbc2"
+    "size": 37554,
+    "sha256": "ee34a7eb1267b1df453d21856d934b74f86f5b54bb7f8a30ca557ca16d71dd27"
   },
   {
     "path": "fs/__q2_tmp__/pandoc-typst-template/biblio.typ",
@@ -86,8 +86,8 @@
   },
   {
     "path": "reference/floats.typ",
-    "size": 17087,
-    "sha256": "4ae653887a9901f56e85ba3c318bf0ae7f7b451e56db6c67b342b29dc848d132"
+    "size": 17077,
+    "sha256": "d94d86e0f3a7934a04172ee8a823b82a18c74985d797c8aeaad70388c49a54f3"
   },
   {
     "path": "stderr.txt",

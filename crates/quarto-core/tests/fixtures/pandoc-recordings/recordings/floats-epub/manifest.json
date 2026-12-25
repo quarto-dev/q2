@@ -6,8 +6,8 @@
   },
   {
     "path": "capture/floats.epub",
-    "size": 25893,
-    "sha256": "0b275abd9e42d87c9ea8d965e54680dd3003633ce27d63bea7823210d4bd5521"
+    "size": 25889,
+    "sha256": "0ef365243a7b17a83620ee464023d2587bf65eada91d051cdecd1e232e309d29"
   },
   {
     "path": "env.json",
@@ -41,8 +41,8 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 37255,
-    "sha256": "c8c63aaefd3b86b48b36fea87381e4d6947caf08f4aad74040aa1e2490db92a9"
+    "size": 37359,
+    "sha256": "c8bb75987a0463d729cebd6b25cb2759f100183ac2bb92cd5a4b757a517aae59"
   },
   {
     "path": "meta.json",
@@ -51,8 +51,8 @@
   },
   {
     "path": "reference/floats.epub",
-    "size": 25893,
-    "sha256": "ecabd4d3f28f882ac152c2243cd26fa737ccec416c424576b8efe97fa4624b8c"
+    "size": 25891,
+    "sha256": "9cb41a6bfa3e664d7a4fc6f7dcb7cab47862a77fd4c6408100ee468e8a703e02"
   },
   {
     "path": "stderr.txt",
