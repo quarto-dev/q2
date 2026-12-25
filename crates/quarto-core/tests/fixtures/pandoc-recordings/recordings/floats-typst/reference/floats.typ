@@ -656,7 +656,6 @@ See #ref(<fig-both>, supplement: [Figure]), #ref(<fig-l>, supplement: [Figure]),
 )
 
 #figure([
-#block[
 #table(
   columns: 2,
   align: (auto,auto,),
@@ -665,7 +664,6 @@ See #ref(<fig-both>, supplement: [Figure]), #ref(<fig-l>, supplement: [Figure]),
   [7], [8],
 )
 
-]
 ], caption: figure.caption(
 position: top, 
 [
