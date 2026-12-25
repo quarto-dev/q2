@@ -1,0 +1,15 @@
+---
+title: Smart punctuation
+format:
+  latex:
+    variant: -smart
+  beamer:
+    variant: -smart
+  # the key a `--to beamer+without` render reads
+  beamer+without:
+    variant: -smart
+---
+
+## Slide
+
+"Quoted" text -- with dashes --- and dots...

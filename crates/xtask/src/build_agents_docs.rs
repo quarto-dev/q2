@@ -46,7 +46,16 @@ pub fn run(release: bool) -> Result<()> {
     // (e.g. `*_files/`) in the source tree, so a post-render `git
     // status` would report a clean checkout as dirty. What we want to
     // record is the state of the sources the docs were built from.
-    let info = embed_info(&root)?;
+    // The embed only records a flag, so name the files here: a build log
+    // is the only place to find out what dirtied a CI checkout (GH #1687).
+    let dirty = dirty_entries(&root)?;
+    if !dirty.is_empty() {
+        println!("warning: staging the docs from a dirty tree:");
+        for entry in &dirty {
+            println!("  {entry}");
+        }
+    }
+    let info = embed_info(&root, !dirty.is_empty())?;
 
     // `docs/_quarto.yml` declares the gitignored `docs/examples/` tree as
     // a project resource, and `q2 render` refuses to run when a declared
@@ -189,17 +198,26 @@ fn stage_site(manifest_json: &str, site_dir: &Path, dist_dir: &Path) -> Result<u
     Ok(staged)
 }
 
+/// The `git status --porcelain` lines (status code + path) of everything
+/// that makes the checkout dirty: modified tracked files and untracked
+/// files that are not ignored. Empty when the tree is clean.
+fn dirty_entries(root: &Path) -> Result<Vec<String>> {
+    let status = git_stdout(root, &["status", "--porcelain"])?;
+    Ok(status.lines().map(str::to_string).collect())
+}
+
 /// Provenance sidecar for `q2 docs llms --embed-info`: the staging
 /// checkout's HEAD commit and whether the working tree was dirty.
-fn embed_info(root: &Path) -> Result<String> {
+fn embed_info(root: &Path, dirty: bool) -> Result<String> {
     let commit = git_stdout(root, &["rev-parse", "HEAD"])?;
-    let dirty = !git_stdout(root, &["status", "--porcelain"])?.is_empty();
     Ok(format!(
         "{}\n",
         serde_json::json!({ "commit": commit, "dirty": dirty })
     ))
 }
 
+/// Only trailing whitespace is trimmed: a leading space is part of the
+/// status code in `git status --porcelain` lines.
 fn git_stdout(root: &Path, args: &[&str]) -> Result<String> {
     let out = std::process::Command::new("git")
         .args(args)
@@ -212,7 +230,7 @@ fn git_stdout(root: &Path, args: &[&str]) -> Result<String> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
 fn find_project_root() -> Result<PathBuf> {
@@ -233,7 +251,7 @@ fn find_project_root() -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::stage_site;
+    use super::{dirty_entries, embed_info, git_stdout, stage_site};
 
     fn manifest(entries: &[&str]) -> String {
         serde_json::json!({ "version": 1, "generated": entries }).to_string()
@@ -309,5 +327,42 @@ mod tests {
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("ghost.md"), "{err:#}");
+    }
+
+    #[test]
+    fn dirty_entries_name_modified_and_untracked_files_but_not_ignored_ones() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let git = |args: &[&str]| git_stdout(root, args).unwrap();
+        git(&["init", "-q"]);
+        std::fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+        std::fs::write(root.join("tracked.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "init",
+        ]);
+        std::fs::write(root.join("ignored.txt"), "x").unwrap();
+        assert_eq!(dirty_entries(root).unwrap(), Vec::<String>::new());
+
+        std::fs::write(root.join("tracked.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("asset.tar.gz"), "x").unwrap();
+        assert_eq!(
+            dirty_entries(root).unwrap(),
+            [" M tracked.txt", "?? asset.tar.gz"]
+        );
+
+        let info: serde_json::Value =
+            serde_json::from_str(&embed_info(root, true).unwrap()).unwrap();
+        assert_eq!(info["commit"], git(&["rev-parse", "HEAD"]));
+        assert_eq!(info["dirty"], true);
     }
 }

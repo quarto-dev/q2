@@ -1,0 +1,53 @@
+---
+title: Features
+---
+
+::: {.hidden}
+A hidden note.[^h]
+:::
+
+[^h]: Footnote inside hidden content.
+
+::: {.landscape}
+Landscape paragraph.
+:::
+
+::: {.cell}
+:::
+
+::: {.cell renderings='["light","dark"]'}
+::: {.cell-output-display}
+![Light](img/square.png){width=1in}
+:::
+
+::: {.cell-output-display}
+![Dark](img/square.png){width=1in}
+:::
+:::
+
+::: {layout-ncol=2}
+
+![A](img/square.png){width=1in}
+
+![B](img/square.png){width=1in}
+
+:::
+
+```{=html}
+<table>
+<thead><tr><th>h1</th><th>h2</th></tr></thead>
+<tbody><tr><td>c1</td><td>c2</td></tr></tbody>
+</table>
+```
+
+::: {.definition-list}
+
+- Term
+
+  - Definition text.
+
+:::
+
+![Captioned lightbox image](img/square.png){.lightbox width=1in}
+
+![](img/square.png){alt="Plain alt text" width=1in}

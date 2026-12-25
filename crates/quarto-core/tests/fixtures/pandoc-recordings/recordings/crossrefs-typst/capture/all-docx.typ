@@ -40,10 +40,7 @@
   #stack(dir: ltr, spacing: 3pt, super[#num], contents)
 ]
 
-#show terms.item: it => block(breakable: false)[
-  #text(weight: "bold")[#it.term]
-  #block(inset: (left: 1.5em, top: -0.4em))[#it.description]
-]
+#set terms(hanging-indent: 1.5em)
 
 // Some quarto-specific definitions.
 
@@ -183,26 +180,35 @@
 }
 
 // 2023-10-09: #fa-icon("fa-info") is not working, so we'll eval "#fa-info()" instead
-#let callout(body: [], title: "Callout", background_color: rgb("#dddddd"), icon: none, icon_color: black, body_background_color: white) = {
+#let callout(body: [], title: "Callout", background_color: rgb("#dddddd"), icon: none, icon_color: black, body_background_color: white, kind: "none", appearance: "default") = {
   block(
     breakable: false, 
     fill: background_color, 
     stroke: (paint: icon_color, thickness: 0.5pt, cap: "round"), 
     width: 100%, 
     radius: 2pt,
-    block(
-      inset: 1pt,
-      width: 100%, 
-      below: 0pt, 
+    if title != none {
       block(
-        fill: background_color,
+        inset: 1pt,
         width: 100%,
-        inset: 8pt)[#if icon != none [#text(icon_color, weight: 900)[#icon] ]#title]) +
+        below: 0pt,
+        block(
+          fill: background_color,
+          width: 100%,
+          inset: 8pt)[#if icon != none [#text(icon_color, weight: 900)[#icon] ]#title])
+    } +
       if(body != []){
         block(
           inset: 1pt, 
           width: 100%, 
-          block(fill: body_background_color, width: 100%, inset: 8pt, body))
+          block(fill: body_background_color, width: 100%, inset: 8pt,
+            // without a title bar, the icon goes next to the content
+            if title == none and icon != none {
+              grid(columns: (auto, 1fr), column-gutter: 0.5em,
+                text(icon_color, weight: 900)[#icon], body)
+            } else {
+              body
+            }))
       }
     )
 }
@@ -489,8 +495,6 @@
   stroke: none
 )
 #import "@preview/theorion:0.4.1": make-frame
-
-// Simple theorem render: bold title with period, italic body
 #let simple-theorem-render(prefix: none, title: "", full-title: auto, body) = {
   if full-title != "" and full-title != auto and full-title != none {
     strong[#full-title.]
@@ -501,7 +505,7 @@
 }
 #let (theorem-counter, theorem-box, theorem, show-theorem) = make-frame(
   "theorem",
-  text(weight: "bold")[Theorem],
+  text(weight: "bold", "Theorem"),
   inherited-levels: theorem-inherited-levels,
   numbering: theorem-numbering,
   render: simple-theorem-render,

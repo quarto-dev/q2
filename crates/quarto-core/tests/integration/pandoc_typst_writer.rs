@@ -984,3 +984,54 @@ fn render_document_to_file_typst_inserts_include_files() {
     );
     assert!(h < b && b < body && body < a, "wrong order:\n{text}");
 }
+
+/// Quarto 1 (#15415) passes the appearance the author requested to the Typst
+/// `callout()` function. `appearance="minimal"` is normalized to `simple` plus
+/// `icon=false` internally, so the requested value has to travel separately
+/// (Quarto 1 reads `requested_appearance`).
+#[test]
+fn render_document_to_file_typst_passes_the_requested_minimal_appearance() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = temp.path().canonicalize().unwrap();
+    let input_path = project_dir.join("f.qmd");
+    write(
+        &input_path,
+        "---\ntitle: F\n---\n\n::: {.callout-note appearance=\"minimal\"}\nMinimal body.\n:::\n\n::: {.callout-tip appearance=\"simple\"}\nSimple body.\n:::\n",
+    );
+
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let output_path = project_dir.join("f.typ");
+    let options = RenderToFileOptions {
+        output_path: Some(output_path.clone()),
+        ..Default::default()
+    };
+    render_document_to_file(
+        &input_path,
+        "typst",
+        &options,
+        None,
+        runtime,
+        None,
+        None,
+        None,
+    )
+    .expect("typst render should succeed");
+
+    let text = std::fs::read_to_string(&output_path).unwrap();
+    // Pandoc writes the value of each `appearance:` argument on the next line.
+    let lines: Vec<&str> = text.lines().collect();
+    let calls: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.trim() == "appearance:")
+        .map(|(i, _)| lines[i + 1].trim())
+        .collect();
+    assert!(
+        calls.iter().any(|l| l.contains("\"minimal\"")),
+        "the minimal callout should pass appearance \"minimal\"; appearance lines: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|l| l.contains("\"simple\"")),
+        "the simple callout should still pass appearance \"simple\"; appearance lines: {calls:?}"
+    );
+}

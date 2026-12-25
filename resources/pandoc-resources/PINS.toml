@@ -1,0 +1,8 @@
+schema = 1
+
+[quarto-cli]
+commit   = "4550edb47a9e666dfdb4cfa4e19ce96706a04899"   # all quarto-cli changes up to here are imported
+describe = "v1.12.4"                                    # informational, read by no check
+
+[pandoc]
+targets = ["3.13"]

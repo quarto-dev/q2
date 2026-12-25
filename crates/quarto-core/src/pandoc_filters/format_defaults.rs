@@ -11,7 +11,7 @@
 //!   `default-image-extension`), taken from Q1's `formats.ts`/
 //!   `formats-shared.ts` at the pinned tag. `page-width`/`output-divs` are
 //!   **not** pandoc CLI flags — Q1's own `layout.ts`/filter code reads them
-//!   from `QUARTO_FILTER_PARAMS` (verified: `resources/pandoc-filters/filters/layout/wp.lua`'s
+//!   from `QUARTO_FILTER_PARAMS` (verified: `resources/pandoc-resources/filters/layout/wp.lua`'s
 //!   `wpPageWidth()` reads `param("page-width", nil)`; `output-divs` is
 //!   already a `QUARTO_FILTER_PARAMS` key in
 //!   [`super::params::insert_active_filters`]). `default-image-extension`
@@ -316,7 +316,7 @@ pub fn build_forwarded_args(
     // Typst never consumes pandoc's own `--toc`/`--toc-depth`-driven
     // internal TOC-insertion (`WriterOptions.writerTableOfContents`/
     // `writerTOCDepth`) directly as a writer feature — both
-    // `resources/pandoc-filters/typst-template/typst-template.typ` (Q2's own
+    // `resources/pandoc-resources/formats/typst/pandoc/quarto/typst-template.typ` (Q2's own
     // default template) and every vendored extension's own `typst-show.typ`
     // (e.g. orange-book) read `toc`/`toc-depth` purely as
     // `$toc$`/`$toc-depth$` *template variables*, feeding a native Typst
@@ -330,7 +330,7 @@ pub fn build_forwarded_args(
     //
     // This does NOT mean `$toc-depth$` is simply populated straight from
     // document metadata regardless of CLI flags, though — the vendored
-    // `resources/pandoc-filters/filters/quarto-post/typst.lua`'s `Meta`
+    // `resources/pandoc-resources/filters/quarto-post/typst.lua`'s `Meta`
     // filter (ported from Q1) unconditionally *overwrites*
     // `meta["toc-depth"]` with `tostring(PANDOC_WRITER_OPTIONS["toc_depth"])`
     // before the template ever substitutes `$toc-depth$` — i.e. by

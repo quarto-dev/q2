@@ -40,10 +40,7 @@
   #stack(dir: ltr, spacing: 3pt, super[#num], contents)
 ]
 
-#show terms.item: it => block(breakable: false)[
-  #text(weight: "bold")[#it.term]
-  #block(inset: (left: 1.5em, top: -0.4em))[#it.description]
-]
+#set terms(hanging-indent: 1.5em)
 
 // Some quarto-specific definitions.
 
@@ -183,26 +180,35 @@
 }
 
 // 2023-10-09: #fa-icon("fa-info") is not working, so we'll eval "#fa-info()" instead
-#let callout(body: [], title: "Callout", background_color: rgb("#dddddd"), icon: none, icon_color: black, body_background_color: white) = {
+#let callout(body: [], title: "Callout", background_color: rgb("#dddddd"), icon: none, icon_color: black, body_background_color: white, kind: "none", appearance: "default") = {
   block(
     breakable: false, 
     fill: background_color, 
     stroke: (paint: icon_color, thickness: 0.5pt, cap: "round"), 
     width: 100%, 
     radius: 2pt,
-    block(
-      inset: 1pt,
-      width: 100%, 
-      below: 0pt, 
+    if title != none {
       block(
-        fill: background_color,
+        inset: 1pt,
         width: 100%,
-        inset: 8pt)[#if icon != none [#text(icon_color, weight: 900)[#icon] ]#title]) +
+        below: 0pt,
+        block(
+          fill: background_color,
+          width: 100%,
+          inset: 8pt)[#if icon != none [#text(icon_color, weight: 900)[#icon] ]#title])
+    } +
       if(body != []){
         block(
           inset: 1pt, 
           width: 100%, 
-          block(fill: body_background_color, width: 100%, inset: 8pt, body))
+          block(fill: body_background_color, width: 100%, inset: 8pt,
+            // without a title bar, the icon goes next to the content
+            if title == none and icon != none {
+              grid(columns: (auto, 1fr), column-gutter: 0.5em,
+                text(icon_color, weight: 900)[#icon], body)
+            } else {
+              body
+            }))
       }
     )
 }
@@ -532,6 +538,12 @@ fa-exclamation-triangle()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"warning"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -558,6 +570,12 @@ fa-exclamation()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"important"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -584,6 +602,12 @@ fa-info()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"note"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -610,6 +634,12 @@ fa-lightbulb()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"tip"
+, 
+appearance: 
+"default"
 )
 ]
 = Callout with markup
@@ -638,6 +668,12 @@ fa-lightbulb()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"tip"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -664,6 +700,12 @@ fa-fire()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -690,6 +732,12 @@ none
 , 
 body_background_color: 
 white
+, 
+kind: 
+"none"
+, 
+appearance: 
+"simple"
 )
 ]
 = Callout Appearance
@@ -703,9 +751,7 @@ A simple callout with no title
 ]
 , 
 title: 
-[
-Caution
-]
+none
 , 
 background_color: 
 rgb("#ffe5d0")
@@ -718,6 +764,12 @@ fa-fire()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"simple"
 )
 ]
 #block[
@@ -744,6 +796,12 @@ fa-fire()
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -770,6 +828,12 @@ none
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"default"
 )
 ]
 #block[
@@ -781,9 +845,7 @@ A simple callout with no title or icon
 ]
 , 
 title: 
-[
-Caution
-]
+none
 , 
 background_color: 
 rgb("#ffe5d0")
@@ -796,6 +858,12 @@ none
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"simple"
 )
 ]
 = Minimal
@@ -809,9 +877,7 @@ A minimal callout with no title
 ]
 , 
 title: 
-[
-Caution
-]
+none
 , 
 background_color: 
 rgb("#ffe5d0")
@@ -824,6 +890,12 @@ none
 , 
 body_background_color: 
 white
+, 
+kind: 
+"caution"
+, 
+appearance: 
+"minimal"
 )
 ]
 

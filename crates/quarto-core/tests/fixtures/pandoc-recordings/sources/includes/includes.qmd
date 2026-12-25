@@ -1,0 +1,11 @@
+---
+title: Body includes
+include-before-body:
+  text: "\\newcommand{\\fixturebefore}{before}"
+include-after-body:
+  text: "% after body marker"
+---
+
+## Slide
+
+Body.

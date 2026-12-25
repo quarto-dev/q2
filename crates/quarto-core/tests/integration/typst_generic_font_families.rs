@@ -14,7 +14,7 @@ use std::process::Command;
 
 fn typst_css_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../resources/pandoc-filters/filters/modules/typst_css.lua")
+        .join("../../resources/pandoc-resources/filters/modules/typst_css.lua")
 }
 
 /// Runs `body` with `resolve(families, available)` in scope, where

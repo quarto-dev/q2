@@ -1,7 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { vfsReadFile } from '@quarto/preview-runtime';
-import { DEFAULT_CSS_ARTIFACT_PATH } from '@quarto/preview-renderer/types/artifactPaths';
+import { readThemeCss } from '@quarto/preview-renderer/utils/themeCss';
 import type { Q2PreviewIframeHandle } from '@quarto/preview-renderer/iframe/Q2PreviewIframe';
 import { isBinaryPath } from '../../../../quarto-hub-sandboxed-preview/src/assetPolicy';
 import { buildProxyAssetManifest } from './proxyAssetManifest';
@@ -319,13 +318,7 @@ export function Q2SandboxedPreviewIframe({
     if (themeFingerprint === undefined) return;
     if (lastSentThemeFingerprintRef.current === themeFingerprint) return;
 
-    let cssText: string | null = null;
-    if (themeFingerprint !== null) {
-      const result = vfsReadFile(DEFAULT_CSS_ARTIFACT_PATH);
-      if (result.success && result.content) {
-        cssText = result.content;
-      }
-    }
+    const cssText = themeFingerprint === null ? null : readThemeCss();
 
     iframeRef.current.contentWindow.postMessage(
       { type: 'UPDATE_THEME', cssText, fingerprint: themeFingerprint },

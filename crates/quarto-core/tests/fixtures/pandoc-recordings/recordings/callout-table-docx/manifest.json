@@ -1,0 +1,52 @@
+[
+  {
+    "path": "argv.json",
+    "size": 302,
+    "sha256": "ff0f043d98bdaa214099e1c79b38c6034456299412ed02fdb3fdead02c4a467e"
+  },
+  {
+    "path": "capture/callout-table.docx",
+    "size": 13066,
+    "sha256": "2199284cb0182173954d0c043229c9d0b9ae0177aa0955bef9a8855dde0044e8"
+  },
+  {
+    "path": "env.json",
+    "size": 9911,
+    "sha256": "a9dc3162242fe3993ac8343ede7a01698a41b940b7457555c39b6536c55539ba"
+  },
+  {
+    "path": "fs/__q2_doc__/callout-table.qmd",
+    "size": 304,
+    "sha256": "ffd76037ad3a388ca14b810b5515d28ebd3fbb73338afb7c9c29ae4504ce321d"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 27504,
+    "sha256": "8dace6c6f83f3926af9bcda46a40018d740405e8d26144c811592104e1e8ec8e"
+  },
+  {
+    "path": "meta.json",
+    "size": 197,
+    "sha256": "22a30e2328b969d3c8dc4ae9abe2b5785bc076807e4f6a4458d433ef37596d4a"
+  },
+  {
+    "path": "reference/callout-table.docx",
+    "size": 13037,
+    "sha256": "f09069b7a6114ce1ad7b67007887bab0519b12d3ce0f87f0588f7d9c3274b7c9"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

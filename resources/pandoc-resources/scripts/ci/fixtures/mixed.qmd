@@ -1,0 +1,31 @@
+---
+title: "Mixed features"
+author: "A. Author"
+date: 2026-01-01
+bibliography: refs.bib
+---
+
+# Intro {#sec-intro}
+
+Text with a citation [@knuth84], a footnote.[^1] See @fig-a, @tbl-a and @eq-a.
+
+![A figure](img.png){#fig-a fig-alt="alt text"}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table {#tbl-a}
+
+$$ x^2 = y $$ {#eq-a}
+
+::: {.callout-note}
+## A note
+Body.
+:::
+
+```{=html}
+<p>raw</p>
+```
+
+[^1]: The note.

@@ -1,0 +1,9 @@
+---
+title: "Setting Text Without Regret"
+subtitle: "tide: sans-serif, for reference and software documentation"
+author: "A. Placeholder"
+date: 2026-12-24
+toc-location: left
+---
+
+{{< include ../_article-body.qmd >}}

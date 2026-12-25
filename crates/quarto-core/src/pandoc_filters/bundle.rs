@@ -27,36 +27,24 @@
 use std::path::Path;
 
 use super::{
-    BEAMER_TEMPLATE_DIR, DATADIR_DIR, FILTERS_DIR, FORMATS_DIR, FORMATS_DOCX_DIR,
-    LATEX_TEMPLATE_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
+    BEAMER_TEMPLATE_DIR, FORMATS_DIR, LATEX_TEMPLATE_DIR, TYPST_PACKAGES_DIR, TYPST_TEMPLATE_DIR,
+    template_files,
 };
+use crate::pandoc_request::share_tree_entries;
 use crate::resources::ResourceError;
 
-/// Extracts the embedded Q1 filter trees into `dest`, creating
-/// `dest/filters/`, `dest/pandoc/datadir/`, and `dest/formats/docx/`.
-/// `dest` must already exist.
+/// Writes the share tree into `dest`: `dest/filters/`, `dest/pandoc/datadir/`
+/// and `dest/formats/docx/`. `dest` must already exist. The files are the
+/// entries of [`share_tree_entries`], so native and WASM cannot disagree.
 pub fn extract_share_tree(dest: &Path) -> Result<(), ResourceError> {
-    let filters_dest = dest.join("filters");
-    let datadir_dest = dest.join("pandoc").join("datadir");
-    let formats_docx_dest = dest.join("formats").join("docx");
-
-    // `Dir::extract` requires its destination to already exist (it only
-    // creates directories for nested entries, not the base path itself).
-    std::fs::create_dir_all(&filters_dest).map_err(|e| ResourceError::Extract(e.to_string()))?;
-    std::fs::create_dir_all(&datadir_dest).map_err(|e| ResourceError::Extract(e.to_string()))?;
-    std::fs::create_dir_all(&formats_docx_dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))?;
-
-    FILTERS_DIR
-        .extract(&filters_dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))?;
-    DATADIR_DIR
-        .extract(&datadir_dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))?;
-    FORMATS_DOCX_DIR
-        .extract(&formats_docx_dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))?;
-
+    let extract_error = |e: std::io::Error| ResourceError::Extract(e.to_string());
+    for entry in share_tree_entries() {
+        let path = dest.join(&entry.rel_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(extract_error)?;
+        }
+        std::fs::write(&path, entry.bytes).map_err(extract_error)?;
+    }
     Ok(())
 }
 
@@ -76,38 +64,36 @@ pub fn extract_formats_tree(dest: &Path) -> Result<(), ResourceError> {
     Ok(())
 }
 
-/// Extracts the 8 vendored typst doctemplate partials into `dest`, flat
-/// (no subdirectory) — Pandoc's `--template` flag takes the orchestrator
-/// (`template.typ`) and resolves each `$partial.typ()$` call relative to
-/// that file's own directory, so every partial must be a sibling of it.
-/// Independent of [`extract_share_tree`]'s `<share>/filters/` +
-/// `<share>/pandoc/datadir/` layout (verified against `pandoc_write.rs`'s
-/// invocation: `--template` and `--data-dir`/`-L` are unrelated pandoc
-/// mechanisms with no positional constraint between them) — callers may
-/// stage this anywhere, e.g. a sibling temp directory.
-///
-/// `dest` must already exist.
+/// Extracts the typst doctemplate partials into `dest`, flat (no
+/// subdirectory): Pandoc's `--template` flag takes the orchestrator
+/// (`template.typ`) and resolves each `$partial.typ()$` call relative to that
+/// file's own directory, so every partial must be a sibling of it. Independent
+/// of [`extract_share_tree`]'s layout (`--template` and `--data-dir`/`-L` are
+/// unrelated pandoc mechanisms). `dest` must already exist.
 pub fn extract_typst_template(dest: &Path) -> Result<(), ResourceError> {
     TYPST_TEMPLATE_DIR
         .extract(dest)
         .map_err(|e| ResourceError::Extract(e.to_string()))
 }
 
-/// Extracts the 23 vendored latex template files into `dest`, flat, for the
-/// same reason as [`extract_typst_template`]: `$partial()$` resolves
-/// relative to the main template's own directory. `dest` must already exist.
-pub fn extract_latex_template(dest: &Path) -> Result<(), ResourceError> {
-    LATEX_TEMPLATE_DIR
-        .extract(dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))
+fn extract_templates(dir: &include_dir::Dir<'static>, dest: &Path) -> Result<(), ResourceError> {
+    for file in template_files(dir) {
+        std::fs::write(dest.join(file.path()), file.contents())
+            .map_err(|e| ResourceError::Extract(e.to_string()))?;
+    }
+    Ok(())
 }
 
-/// Extracts the 22 vendored beamer template files into `dest`, flat, for the
-/// same reason as [`extract_latex_template`]. `dest` must already exist.
+/// Extracts the latex template files into `dest`, flat, for the same reason as
+/// [`extract_typst_template`]. `dest` must already exist.
+pub fn extract_latex_template(dest: &Path) -> Result<(), ResourceError> {
+    extract_templates(LATEX_TEMPLATE_DIR, dest)
+}
+
+/// Extracts the beamer template files into `dest`, flat, for the same reason as
+/// [`extract_latex_template`]. `dest` must already exist.
 pub fn extract_beamer_template(dest: &Path) -> Result<(), ResourceError> {
-    BEAMER_TEMPLATE_DIR
-        .extract(dest)
-        .map_err(|e| ResourceError::Extract(e.to_string()))
+    extract_templates(BEAMER_TEMPLATE_DIR, dest)
 }
 
 /// Extracts the vendored typst packages + fonts into `dest`, producing

@@ -1,6 +1,7 @@
-# Staleness alarm for the Quarto 1 resources q2 vendors (quarto-pandoc-resources
-# plan 02b). Warns when quarto-cli's `main` has more than 10 commits, touching
-# the vendored paths, since the recorded commit. A warning opens or updates one
+# Staleness alarm for the Quarto 1 resources q2 vendors. Warns when quarto-cli's
+# `main` has more than 10 commits, touching
+# the vendored paths, since the commit recorded in
+# resources/pandoc-resources/PINS.toml. A warning opens or updates one
 # issue labeled `pandoc-resources-lag`; it does not fail the run. The logic is
 # `cargo xtask pandoc-resources-lag`.
 #
@@ -21,9 +22,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The quarto-cli commit the lag is counted from: tag v1.12.4, the baseline of
-  # quarto-pandoc-resources. It can be newer than the copy vendored here.
-  Q1_RECORDED_COMMIT: "4550edb47a9e666dfdb4cfa4e19ce96706a04899"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
@@ -50,7 +48,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Measure the lag behind quarto-cli
         id: lag
-        run: cargo xtask pandoc-resources-lag check --recorded "$Q1_RECORDED_COMMIT"
+        run: cargo xtask pandoc-resources-lag check
 
   # A separate job, so that only it can write issues.
   file-issue:

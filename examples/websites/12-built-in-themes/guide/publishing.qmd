@@ -1,0 +1,11 @@
+---
+title: "Publishing"
+---
+
+## Before you publish
+
+Check the page at a narrow width.
+
+## Afterwards
+
+Check it again.

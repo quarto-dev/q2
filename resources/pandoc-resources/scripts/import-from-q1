@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Import quarto-cli's changes to the six trees, as patches.
+
+Takes the commits of `<from>..<to>` that touch the trees, rewrites their paths
+(`src/resources/` removed) and messages (scripts/replace-message.txt, plus a
+`Quarto-CLI-Commit:` trailer), applies them with one `git am --3way` and
+advances the pin in PINS.toml. Patches are applied, never mirrored, so files
+that only this repository has survive.
+
+Exit codes: 0 clean; 1 a patch does not apply; 2 refused; 3 infrastructure
+failure.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+from qpr import git  # noqa: E402
+
+Q1_URL = "https://github.com/quarto-dev/quarto-cli"
+BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
+
+
+class Stop(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+def refuse(reason, how):
+    return Stop(2, f"refused: {reason}; {how}")
+
+
+def committer_env():
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return {}
+    return {"GIT_COMMITTER_NAME": BOT[0], "GIT_COMMITTER_EMAIL": BOT[1]}
+
+
+def q1_checkout(repo, spec):
+    """A quarto-cli repository with commits and tags: `spec` if it is a
+    directory, else a blobless cache clone at .cache/q1."""
+    if spec and Path(spec).is_dir():
+        return Path(spec)
+    if spec and "://" not in spec:
+        raise Stop(3, f"infrastructure failure; rerun (no quarto-cli at {spec})")
+    cache = repo / ".cache" / "q1"
+    if cache.exists():
+        git(cache, "fetch", "-q", "--tags", "origin", "+refs/heads/*:refs/heads/*")
+    else:
+        cache.parent.mkdir(exist_ok=True)
+        git(repo, "clone", "-q", "--bare", "--filter=blob:none", spec or Q1_URL, str(cache))
+    return cache
+
+
+def latest_release(q1):
+    main = "main" if qpr.status(q1, "rev-parse", "-q", "--verify", "main") == 0 else "origin/main"
+    for tag in git(q1, "tag", "--merged", main, "--list", "v*", "--sort=-v:refname").split():
+        if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            return tag
+    raise Stop(3, f"infrastructure failure; rerun (no release tag on {main})")
+
+
+def check_merges(q1, old, new):
+    """Refuse a merge with changes of its own: --no-merges would lose them."""
+    merges = git(q1, "rev-list", "--merges", "--full-history", f"{old}..{new}",
+                 "--", *qpr.Q1_PATHS).split()
+    for merge in merges:
+        own = git(q1, "diff-tree", "-c", "--no-commit-id", "--name-only", "-r",
+                  merge, "--", *qpr.Q1_PATHS)
+        if own:
+            raise refuse(f"merge {merge} has changes of its own in {own.split()}",
+                         "import up to the commit before it, then apply its resolution by hand")
+
+
+def rewrite_paths(diff):
+    """Rename src/resources/ away in the header lines of a diff, never in hunks."""
+    out, header = [], False
+    for line in diff.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            header = True
+        elif line.startswith(b"@@") or line.startswith(b"GIT binary patch"):
+            header = False
+        if header:
+            if line.startswith(b"diff --git "):
+                line = re.sub(rb'( "?[ab]/)src/resources/', rb"\1", line)
+            else:
+                line = re.sub(rb'^((?:---|\+\+\+) "?[ab]/|(?:rename|copy) (?:from|to) "?)'
+                              rb"src/resources/", rb"\1", line)
+        out.append(line)
+    return b"\n".join(out)
+
+
+def patch(q1, sha):
+    """One mbox entry, its final message, and the files the import drops."""
+    meta = git(q1, "show", "-s", "--format=%an%x00%ae%x00%at%x00%aD%x00%s", sha)
+    name, email, stamp, date, subject = meta.split("\0")
+    body = git(q1, "cat-file", "commit", sha, raw=True).split(b"\n\n", 1)[1]
+    message = qpr.rewrite_message(body)
+    if not message.endswith(b"\n"):
+        message += b"\n"
+    message += f"\n{qpr.COMMIT_KEY} quarto-dev/quarto-cli@{sha}\n".encode()
+    diff = git(q1, "diff-tree", "--no-commit-id", "-r", "-p", "-M", "--binary", "--full-index",
+               "--root", sha, "--", *qpr.Q1_PATHS, raw=True)
+    head = (f"From {sha} Mon Sep 17 00:00:00 2001\nFrom: {name} <{email}>\nDate: {date}\n"
+            f"Subject: [PATCH] {subject}\nMIME-Version: 1.0\n"
+            "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n---\n\n")
+    changed = git(q1, "diff-tree", "--no-commit-id", "-r", "--name-only", "--root", sha).split("\n")
+    dropped = [f for f in changed if f and not f.startswith(tuple(p + "/" for p in qpr.Q1_PATHS))]
+    entry = {"sha": sha, "subject": subject, "key": [email, int(stamp)],
+             "message": message.decode("utf-8", "surrogateescape"), "dropped": dropped}
+    return head.encode() + rewrite_paths(diff) + b"\n-- \n\n", entry
+
+
+def state_file(repo):
+    return Path(git(repo, "rev-parse", "--absolute-git-dir")) / "import-from-q1.json"
+
+
+def am_in_progress(repo):
+    return (Path(git(repo, "rev-parse", "--absolute-git-dir")) / "rebase-apply").exists()
+
+
+def failing(work, state):
+    """The entry `git am` stopped at."""
+    gitdir = Path(git(work, "rev-parse", "--absolute-git-dir"))
+    number = int((gitdir / "rebase-apply" / "next").read_text())
+    return state["entries"][number - 1]
+
+
+def conflict(entry):
+    return Stop(1, f"FAILING: {entry['sha']} {entry['subject']}\n"
+                   f"patch for {entry['sha']} does not apply; see the rolling issue\n"
+                   "resolve it and `git add`, then --continue (or --abort)")
+
+
+def run_am(work, state, *args, mbox=None):
+    env = committer_env()
+    try:
+        git(work, "am", "--3way", "--keep-non-patch", "--whitespace=nowarn", *args,
+            input=mbox, env=env)
+    except qpr.GitError as error:
+        if am_in_progress(work):
+            raise conflict(failing(work, state))
+        raise Stop(3, f"infrastructure failure; rerun ({error})")
+
+
+def restore_messages(work, state):
+    """Give each applied commit its full rewritten message. `git am` sees only
+    the subject, because a `---` line in a body would end the message."""
+    commits = git(work, "rev-list", "--reverse", f"{state['start']}..HEAD").split()
+    entries = iter(state["entries"])
+    parent = state["start"]
+    for commit in commits:
+        email, stamp, tree, name, date = git(
+            work, "show", "-s", "--format=%ae%x00%at%x00%T%x00%an%x00%aD", commit).split("\0")
+        for entry in entries:
+            if entry["key"] == [email, int(stamp)]:
+                break
+        else:
+            raise Stop(3, f"infrastructure failure; rerun (commit {commit} matches no patch)")
+        env = dict(committer_env(), GIT_AUTHOR_NAME=name, GIT_AUTHOR_EMAIL=email,
+                   GIT_AUTHOR_DATE=date)
+        parent = git(work, "commit-tree", tree, "-p", parent, env=env,
+                     input=entry["message"].encode("utf-8", "surrogateescape"))
+    git(work, "reset", "-q", "--soft", parent)
+
+
+def advance_pin(work, state):
+    pins = work / "PINS.toml"
+    text = pins.read_text()
+    new, describe = state["new"], state["describe"]
+    text = re.sub(r'(?m)^(commit\s*=\s*)"[0-9a-f]{40}"', rf'\g<1>"{new}"', text)
+    text = re.sub(r'(?m)^(describe\s*=\s*)"[^"]*"', rf'\g<1>"{describe}"', text)
+    pins.write_text(text)
+    git(work, "add", "PINS.toml")
+    git(work, "commit", "-q", "-m",
+        f"Advance the quarto-cli pin to {describe}\n\n"
+        f"{qpr.IMPORT_TO_KEY} quarto-dev/quarto-cli@{new}", env=committer_env())
+
+
+def report(q1, state):
+    old, new, entries = state["old"], state["new"], state["entries"]
+    print(f"CLEAN: {len(entries)} commits, {old[:9]}..{new[:9]} ({state['describe']})")
+    for e in entries:
+        print(f"  {e['sha'][:9]} {e['subject']}")
+        for path in e["dropped"]:
+            print(f"      dropped: {path}")
+    if "configuration" in (f for e in entries for f in e["dropped"]):
+        pin = [l for l in git(q1, "diff", old, new, "--", "configuration").split("\n")
+               if re.match(r"[-+]export PANDOC=", l)]
+        if pin:
+            print(f"WARNING: quarto-cli's pandoc pin changed ({' '.join(pin)}); "
+                  "PINS.toml pandoc.targets is not advanced by an import")
+    diff = qpr.key_diff(qpr.host_keys(q1, old, qpr.Q1_PATHS), qpr.host_keys(q1, new, qpr.Q1_PATHS))
+    if diff:
+        print("Host-side keys changed (a new param() needs recaptured params blobs):")
+        print("\n".join(f"  {d}" for d in diff))
+
+
+def finish(work, q1, state):
+    restore_messages(work, state)
+    advance_pin(work, state)
+    report(q1, state)
+
+
+def run(args):
+    repo = args.repo.resolve()
+    state_path = state_file(repo)
+    if args.abort or args.cont:
+        if not state_path.exists():
+            raise refuse("no import is in progress", "start one without --continue or --abort")
+        state = json.loads(state_path.read_text())
+        if args.abort:
+            if am_in_progress(repo):
+                git(repo, "am", "--abort")
+            git(repo, "reset", "-q", "--keep", state["start"])
+            if state["created"]:
+                git(repo, "switch", "-q", state["from_branch"])
+                git(repo, "branch", "-q", "-D", state["created"])
+            state_path.unlink()
+            print("aborted")
+            return
+        q1 = Path(state["q1"])
+        if am_in_progress(repo):
+            run_am(repo, state, "--continue")
+        finish(repo, q1, state)
+        state_path.unlink()
+        return
+
+    q1 = q1_checkout(repo, args.q1)
+    branch = git(repo, "branch", "--show-current")
+    if not args.dry_run:
+        if am_in_progress(repo):
+            raise refuse("a `git am` is in progress", "finish it with --continue or --abort")
+        if git(repo, "status", "--porcelain"):
+            raise refuse("the tree has uncommitted changes", "commit or remove them")
+        if branch != "main" and not branch.startswith("import/"):
+            raise refuse(f"branch {branch or '(detached)'} is not main or import/*",
+                         "switch to main or an import/* branch")
+
+    old = args.old or qpr.pins_commit(git(repo, "show", "HEAD:PINS.toml"))
+    to = args.to or latest_release(q1)
+    old, new = (git(q1, "rev-parse", f"{r}^{{commit}}") for r in (old, to))
+    if not qpr.is_ancestor(q1, old, new):
+        raise refuse(f"{to} does not descend from the pin {old[:9]}", "pass a later --to")
+    check_merges(q1, old, new)
+    commits = qpr.selected_commits(q1, old, new)
+    if old == new:
+        print(f"nothing to import: the pin is already {to}")
+        return
+
+    made = [patch(q1, sha) for sha in commits]
+    mbox = b"".join(m for m, _ in made)
+    state = {"old": old, "new": new, "q1": str(q1.resolve()), "from_branch": branch,
+             "describe": git(q1, "describe", "--tags", new, ok=(0, 128)) or new[:9],
+             "entries": [e for _, e in made], "created": None}
+
+    if args.dry_run:
+        scratch = args.keep_worktree or Path(tempfile.mkdtemp()) / "dry-run"
+        git(repo, "worktree", "add", "-q", "--detach", str(scratch), "HEAD")
+        try:
+            state["start"] = git(scratch, "rev-parse", "HEAD")
+            if mbox:
+                run_am(scratch, state, mbox=mbox)
+                restore_messages(Path(scratch), state)
+            report(q1, state)
+            print("dry run: applies cleanly")
+        finally:
+            if not args.keep_worktree:
+                if am_in_progress(scratch):
+                    git(scratch, "am", "--abort")
+                git(repo, "worktree", "remove", "--force", str(scratch))
+                shutil.rmtree(Path(scratch).parent, ignore_errors=True)
+        return
+
+    if branch == "main":
+        state["created"] = f"import/{git(q1, 'rev-parse', '--short=9', new)}"
+        git(repo, "switch", "-q", "-c", state["created"])
+    state["start"] = git(repo, "rev-parse", "HEAD")
+    state_path.write_text(json.dumps(state))
+    if mbox:
+        run_am(repo, state, mbox=mbox)
+    finish(repo, q1, state)
+    state_path.unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--from", dest="old", help="default: the pin in PINS.toml")
+    parser.add_argument("--to", help="default: the latest release tag reachable from main")
+    parser.add_argument("--q1", help="quarto-cli directory or URL (default: clone to .cache/q1)")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--keep-worktree", type=Path, help="with --dry-run: leave the result here")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--continue", dest="cont", action="store_true")
+    mode.add_argument("--abort", action="store_true")
+    args = parser.parse_args()
+    if args.keep_worktree:
+        args.keep_worktree = args.keep_worktree.resolve()
+    try:
+        run(args)
+    except Stop as stop:
+        print(stop)
+        sys.exit(stop.code)
+    except qpr.GitError as error:
+        print(f"infrastructure failure; rerun ({error})")
+        sys.exit(3)
+
+
+if __name__ == "__main__":
+    main()

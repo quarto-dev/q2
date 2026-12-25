@@ -45,6 +45,38 @@ pub fn run_main_lua(
     run_pandoc(ast_json, to_format, params_blob_json, out, true)
 }
 
+/// Extracts the share tree into a new temporary directory, for a test that
+/// changes a file before it runs [`run_main_lua_in_share`].
+pub fn extract_share() -> tempfile::TempDir {
+    let share = tempfile::Builder::new()
+        .prefix("quarto-pandoc-share-")
+        .tempdir()
+        .expect("failed to create temp share dir");
+    extract_share_tree(share.path()).expect("failed to extract Q1 filter tree");
+    share
+}
+
+/// [`run_main_lua`] against an already extracted share tree, with extra
+/// environment variables. This is how a test sets `QUARTO_HOST_DUMP`.
+pub fn run_main_lua_in_share(
+    share: &Path,
+    ast_json: &str,
+    to_format: &str,
+    params_blob_json: &str,
+    out: &Path,
+    envs: &[(&str, &Path)],
+) -> PandocRunOutcome {
+    run_pandoc_in(
+        share,
+        ast_json,
+        to_format,
+        params_blob_json,
+        out,
+        true,
+        envs,
+    )
+}
+
 /// Same as [`run_main_lua`], but never sets `QUARTO_SHARE_PATH` on the child
 /// process, regardless of whether `run_main_lua` itself does. Documents the
 /// failure shape (T2.3) when the runtime-environment contract is not
@@ -65,13 +97,27 @@ fn run_pandoc(
     out: &Path,
     set_share_path: bool,
 ) -> PandocRunOutcome {
-    let share_dir = tempfile::Builder::new()
-        .prefix("quarto-pandoc-share-")
-        .tempdir()
-        .expect("failed to create temp share dir");
-    extract_share_tree(share_dir.path()).expect("failed to extract Q1 filter tree");
-    let share = share_dir.path();
+    let share = extract_share();
+    run_pandoc_in(
+        share.path(),
+        ast_json,
+        to_format,
+        params_blob_json,
+        out,
+        set_share_path,
+        &[],
+    )
+}
 
+fn run_pandoc_in(
+    share: &Path,
+    ast_json: &str,
+    to_format: &str,
+    params_blob_json: &str,
+    out: &Path,
+    set_share_path: bool,
+    envs: &[(&str, &Path)],
+) -> PandocRunOutcome {
     let mut ast_file = tempfile::Builder::new()
         .prefix("quarto-pandoc-ast-")
         .suffix(".json")
@@ -104,7 +150,12 @@ fn run_pandoc(
         .arg(out)
         .arg(ast_file.path())
         .env("QUARTO_FILTER_PARAMS", params_b64)
-        .env("QUARTO_FILTER_DEPENDENCY_FILE", deps_file.path());
+        .env("QUARTO_FILTER_DEPENDENCY_FILE", deps_file.path())
+        // an exported variable must not make a run write a dump
+        .env_remove("QUARTO_HOST_DUMP");
+    for (key, value) in envs {
+        cmd.env(key, value);
+    }
 
     if set_share_path {
         cmd.env("QUARTO_SHARE_PATH", share);

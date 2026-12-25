@@ -1,0 +1,16 @@
+---
+title: Table with header and footer
+---
+
+::: {.list-table header-rows=1 footer-rows=1}
+
+- - Name
+  - Count
+
+- - alpha
+  - 1
+
+- - Total
+  - 1
+
+:::

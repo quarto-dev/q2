@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9821,
-    "sha256": "9aa12df11d508942340b22b54cfdfabaf12ffd6705dbbd31b0890cc214ba8f28"
+    "size": 9527,
+    "sha256": "c0520be075b097c0f051e6e3c96a143706c815c953f367b2a2cb5b4d6ecd3a5b"
   },
   {
     "path": "fs/__q2_doc__/shortcodes.qmd",
@@ -26,17 +26,22 @@
   },
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
-    "size": 24142,
-    "sha256": "2e50814ecfcc5bd09bf5017f5c94749f4a54d381b3b69466b3ba58114ca3ad18"
+    "size": 24087,
+    "sha256": "daa273a61d97bf8adb5cba147fe22a628d01befed9be127adc83449513971be4"
   },
   {
     "path": "meta.json",
     "size": 188,
-    "sha256": "a414211ef9d739db7df881e079d3650dc6e0a24dd11302b411616a106225c9db"
+    "sha256": "6a6582b869abdffb2b492325caea80640e100a60264089d726e9e9d5ffac0b33"
   },
   {
     "path": "reference/shortcodes.pptx",
     "size": 28788,
     "sha256": "9d058018c193341c412a2ff8f24827388e1d90c8ed721b2b6ddbc91407133946"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 ]

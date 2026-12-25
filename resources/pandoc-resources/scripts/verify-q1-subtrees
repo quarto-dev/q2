@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Check that quarto-cli's six subtrees all come from one release.
+
+For each prefix in the quarto-cli checkout: the tree is the release's tree, the
+last squashed subtree records the release's split, and that split descends from
+the one recorded before it. Run it from the checkout after a pull; the split
+tags must have been fetched.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+from qpr import git  # noqa: E402
+
+
+def manifest(args):
+    if args.manifest:
+        return json.loads(Path(args.manifest).read_text())
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run(["gh", "release", "download", args.release, "-R", args.gh_repo,
+                            "-p", "manifest.json", "-D", d], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"gh release download failed: {r.stderr}")
+        return json.loads((Path(d) / "manifest.json").read_text())
+
+
+def recorded(q1, prefix):
+    """The split ids quarto-cli recorded for a prefix, newest first."""
+    log = git(q1, "log", "--topo-order", "--format=%x01%(trailers:only,unfold)",
+              f"--grep=^git-subtree-dir: {prefix}/*$", "HEAD")
+    found = []
+    for message in log.split("\x01"):
+        split = re.search(r"^git-subtree-split: ([0-9a-f]{40})$", message, re.M)
+        if split and re.search(rf"^git-subtree-dir: {re.escape(prefix)}/*$", message, re.M):
+            found.append(split[1])
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("release", nargs="?", help="a release tag; its manifest is downloaded")
+    which.add_argument("--manifest", help="a local manifest.json instead")
+    parser.add_argument("--q1", type=Path, default=Path.cwd())
+    parser.add_argument("--gh-repo", default="quarto-dev/quarto-pandoc-resources")
+    args = parser.parse_args()
+    data = manifest(args)
+    if data.get("schema") != 1 or sorted(data["trees"]) != sorted(qpr.TREES):
+        sys.exit("manifest.json is not schema 1 with the six trees")
+    failures = []
+    for tree in qpr.TREES:
+        prefix, want = qpr.q1_path(tree), data["trees"][tree]
+        have = git(args.q1, "rev-parse", f"HEAD:{prefix}", ok=(0, 128))
+        if have != want["tree"]:
+            failures.append(f"{prefix}: tree is not {data['release']}'s")
+        splits = recorded(args.q1, prefix)
+        if not splits:
+            failures.append(f"{prefix}: no subtree record")
+            continue
+        if splits[0] != want["split"]:
+            failures.append(f"{prefix}: last pulled {splits[0][:9]}, not {data['release']}'s split")
+        if len(splits) > 1:
+            new, old = splits[0], splits[1]
+            if any(qpr.status(args.q1, "cat-file", "-e", f"{s}^{{commit}}") for s in (old, new)):
+                failures.append(f"{prefix}: split commits are not here; fetch the split tags")
+            elif not qpr.is_ancestor(args.q1, old, new):
+                failures.append(f"{prefix}: {new[:9]} does not descend from {old[:9]}")
+    for line in failures:
+        print(f"FAIL {line}")
+    if failures:
+        sys.exit(1)
+    print(f"all six subtrees are {data['release']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Refresh the pandoc-derived LaTeX and Beamer files from a pandoc release.
+
+Downloads pandoc's source archive and copies from data/templates into
+formats/pdf/pandoc and formats/beamer/pandoc. `common.latex` is this
+repository's tweaked copy and is not touched; compare it by hand with the
+refreshed `latex.common`.
+"""
+
+import argparse
+import io
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qpr  # noqa: E402
+
+SHARED = {f"{n}.latex": f"{n}.latex" for n in
+          ["after-header-includes", "hypersetup", "font-settings", "fonts", "passoptions"]}
+BLOCKS = {
+    "formats/pdf/pandoc": {"default.latex": "latex.template", "common.latex": "latex.common",
+                           "document-metadata.latex": "document-metadata.latex", **SHARED},
+    "formats/beamer/pandoc": {"default.beamer": "beamer.template", "common.latex": "latex.common",
+                              **SHARED},
+}
+
+
+def download(version):
+    url = f"https://github.com/jgm/pandoc/archive/refs/tags/{version}.zip"
+    with urllib.request.urlopen(url) as response:
+        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+    return lambda name: archive.read(f"pandoc-{version}/data/templates/{name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("version", help="a pandoc version, such as 3.13")
+    parser.add_argument("--repo", type=Path, default=qpr.ROOT)
+    parser.add_argument("--source", type=Path, help="a data/templates directory, not a download")
+    args = parser.parse_args()
+    read = ((lambda name: (args.source / name).read_bytes()) if args.source
+            else download(args.version))
+    for tree, files in BLOCKS.items():
+        (args.repo / tree).mkdir(parents=True, exist_ok=True)
+        for source, target in files.items():
+            (args.repo / tree / target).write_bytes(read(source))
+            print(f"{tree}/{target}")
+
+
+if __name__ == "__main__":
+    main()

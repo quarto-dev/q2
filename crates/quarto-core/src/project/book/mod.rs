@@ -38,7 +38,7 @@ pub use citeproc::{set_suppress_bibliography, strip_citeproc_from_filters};
 pub use core_types::{BookRenderHooks, BookRenderOptions, Cancelled, ChapterDiagnostics};
 pub use images::resolve_chapter_image_targets;
 pub use links::resolve_cross_chapter_links;
-pub use merge::merge_book_chapters;
+pub use merge::{merge_book_chapters, stamp_epub_appendix};
 pub use project_type::{BookProjectType, is_supported_format};
 pub use render_item::{
     BookRenderItem, BookRenderItemKind, book_chapter_files, book_render_items, chapter_is_numbered,

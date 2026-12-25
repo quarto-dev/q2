@@ -123,7 +123,7 @@ fn describe(outcome: PullOutcome) -> &'static str {
 /// `<main-repo>/.worktrees/`, wrong here — from a linked worktree it would
 /// subtree into the main checkout's dirty tree and fail with "working tree
 /// has modifications").
-fn subtree_root() -> Result<PathBuf> {
+pub(crate) fn subtree_root() -> Result<PathBuf> {
     if let Ok(root) = std::env::var("QUARTO_SUBTREE_ROOT") {
         return Ok(PathBuf::from(root));
     }

@@ -22,6 +22,7 @@ use quarto_pandoc_types::ConfigValue;
 use quarto_system_runtime::{PathKind, SystemRuntime};
 
 use crate::config_paths::{PathCtx, ResolvedConfigPath, resolve_config_path};
+use crate::pandoc_filters::template_files;
 use crate::stage::PipelineError;
 
 /// The metadata key that lists user partials.
@@ -69,7 +70,7 @@ pub fn stage_template(
     runtime: &dyn SystemRuntime,
 ) -> Result<StagedTemplate, PipelineError> {
     let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for file in vendored.files() {
+    for file in template_files(vendored) {
         entries.insert(
             file.path().to_string_lossy().replace('\\', "/"),
             file.contents().to_vec(),
@@ -259,5 +260,40 @@ mod tests {
         assert!(!has_custom_template(&meta_from_yaml(
             "template-partials: []\n"
         )));
+    }
+
+    #[test]
+    fn reference_copies_are_not_staged() {
+        let runtime = quarto_system_runtime::NativeRuntime::new();
+        let dir = tempfile::tempdir().unwrap();
+        for vendored in [
+            crate::pandoc_filters::LATEX_TEMPLATE_DIR,
+            crate::pandoc_filters::BEAMER_TEMPLATE_DIR,
+        ] {
+            let staged = stage_template(
+                "test",
+                vendored,
+                "template.tex",
+                "pandoc-tex-template",
+                dir.path(),
+                &PathCtx {
+                    source_context: None,
+                    project_dir: dir.path(),
+                    document_dir: dir.path(),
+                },
+                &meta_from_yaml("title: T\n"),
+                &runtime,
+            )
+            .unwrap();
+            let names: Vec<_> = staged
+                .files
+                .iter()
+                .filter_map(|(path, _)| path.file_name()?.to_str())
+                .collect();
+            assert!(names.contains(&"template.tex"));
+            for reference in crate::pandoc_filters::TEMPLATE_REFERENCE_COPIES {
+                assert!(!names.contains(reference), "{reference} staged");
+            }
+        }
     }
 }

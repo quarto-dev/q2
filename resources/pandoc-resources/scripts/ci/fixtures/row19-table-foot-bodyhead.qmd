@@ -1,0 +1,16 @@
+---
+title: "Row 19: styled foot and intermediate body-head cells"
+keep-typ: true
+---
+
+```{=html}
+<table>
+<thead><tr><th>h1</th><th>h2</th></tr></thead>
+<tbody>
+<tr><td>a</td><td>b</td></tr>
+<tr><th style="background-color: #eee;">mid1</th><th style="background-color: #eee;">mid2</th></tr>
+<tr><td>c</td><td>d</td></tr>
+</tbody>
+<tfoot><tr><td style="font-weight: bold; text-align: right;">f1</td><td style="background-color: #ddd;">f2</td></tr></tfoot>
+</table>
+```

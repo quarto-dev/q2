@@ -1,0 +1,4 @@
+regex:(?<!argument )(?<![\w/&#])#(\d+)\b==>quarto-cli#\1
+regex:(?<![\w/])[\w.-]+/([\w.-]+)#(\d+)==>\1#\2
+regex:https://github\.com/([\w.-]+/[\w.-]+/(?:issues|pull)/\d+)==>github.com/\1
+regex:(?<![\w@/`\\])@([A-Za-z0-9][A-Za-z0-9-]*)\b==>\1

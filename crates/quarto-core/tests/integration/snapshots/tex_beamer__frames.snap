@@ -1,5 +1,6 @@
 ---
 source: crates/quarto-core/tests/integration/tex_goldens/mod.rs
+assertion_line: 70
 expression: normalize_paths(text)
 ---
 % Options for packages loaded elsewhere
@@ -84,6 +85,8 @@ expression: normalize_paths(text)
 
 
 \usepackage{longtable,booktabs,array}
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
 \newcounter{none} % for unnumbered tables
 \usepackage{calc} % for calculating minipage widths
 \usepackage{caption}

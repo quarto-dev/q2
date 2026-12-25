@@ -23,6 +23,15 @@ WASM rebuild is needed for a changelog-only edit.
 
 -->
 
+### 2026-12-24
+
+- [`4776ecc25`](https://github.com/quarto-dev/q2/commits/4776ecc25): HTML documents that set no theme now use the new `clay` theme, and the preview loads its fonts. Use `theme: quarto-1-default` for the previous look
+
+### 2026-12-23
+
+- [`45b106d97`](https://github.com/quarto-dev/q2/commits/45b106d97): Update the pandoc loader test so only documents without Quarto 2 nodes are expected to render the same without the host profile
+- [`3f36b5c94`](https://github.com/quarto-dev/q2/commits/3f36b5c94): Downloading a `.typ` of a document with margin citations and `citeproc: true` no longer fails to find the bibliography
+
 ### 2026-12-22
 
 - [`336ac7a25`](https://github.com/quarto-dev/q2/commits/336ac7a25): Documents that use a journal or other format extension's Typst template now show a live PDF preview and download as a PDF with the extension's own styling.

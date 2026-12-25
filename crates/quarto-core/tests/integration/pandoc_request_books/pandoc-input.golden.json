@@ -1937,6 +1937,10 @@
       },
       "t": "MetaMap"
     },
+    "editorial-marks": {
+      "c": true,
+      "t": "MetaBool"
+    },
     "filters": {
       "c": [
         {

@@ -1,0 +1,139 @@
+## Callouts
+
+::: callout-note
+Notes are the most common callout, so they are the quietest: gray, with no accent color.
+:::
+
+::: callout-tip
+## Tip with a title
+A tip with some `inline code`, [a link](https://quarto.org), and enough text to wrap onto a second line of the panel, so that you can judge the line height too.
+:::
+
+::: callout-warning
+A warning callout.
+:::
+
+::: callout-caution
+A caution callout.
+:::
+
+::: callout-important
+An important callout.
+:::
+
+### Longer content
+
+::: callout-tip
+## Rendering one page
+You can render a single page:
+
+```bash
+q2 render article.qmd
+```
+
+- It is faster than rendering the whole site.
+- It does not update the other pages.
+:::
+
+### Collapsed
+
+::: {.callout-note collapse="true"}
+## Closed by default
+The body of a collapsed callout.
+:::
+
+::: {.callout-warning collapse="false"}
+## Open by default
+The body of an open, collapsible callout.
+:::
+
+### Other appearances
+
+::: {.callout-note appearance="simple"}
+## Simple
+An outline instead of a fill.
+:::
+
+::: {.callout-important appearance="minimal"}
+## Minimal
+The same, without an icon.
+:::
+
+::: {.callout-tip icon=false}
+## No icon
+The default panel without its icon.
+:::
+
+## Code
+
+``` {.yaml filename="_quarto.yml"}
+website:
+  title: "My Site"   # a comment
+  navbar: true
+```
+
+```python
+import numpy as np
+
+class Encoder:
+    """Turn a list of tokens into vectors."""
+
+    def __init__(self, size: int = 128, scale: float = 0.5):
+        self.size = size  # the embedding width
+        self.scale = scale
+
+    def encode(self, tokens):
+        if not tokens:
+            return None
+        return np.ones((len(tokens), self.size)) * self.scale
+```
+
+```r
+penguins |>
+  filter(!is.na(bill_length_mm)) |>
+  summarize(mean = mean(bill_length_mm), .by = species)
+```
+
+## Tabs
+
+::: panel-tabset
+### Python
+Content of the first tab.
+
+### R
+Content of the second tab.
+:::
+
+## Buttons
+
+[Primary](#buttons){.btn .btn-primary} [Secondary](#buttons){.btn .btn-secondary} [Outline](#buttons){.btn .btn-outline-primary}
+
+## Headings
+
+### Third level
+
+Text under a third-level heading.
+
+#### Fourth level
+
+Text under a fourth-level heading.
+
+## Rules and drop caps
+
+::: {.drop-cap}
+An enlarged first letter is something you ask for, with the `drop-cap` class. It suits the start of an essay, and needs a paragraph long enough to reach past the letter, like this one, which goes on until it has filled a third line.
+:::
+
+---
+
+The line above is a horizontal rule.
+
+## Margin content
+
+Quarto 1 places this figure in the right margin. Quarto 2's HTML output currently leaves it in the text column.
+
+::: column-margin
+![A margin figure and its caption.](/images/matrix-b.svg){fig-alt="Square grid of colored cells."}
+:::
+
+A paragraph after it.

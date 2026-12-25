@@ -1,0 +1,17 @@
+---
+title: "Shortcodes and folded code"
+---
+
+Title: {{< meta title >}}.
+
+{{< pagebreak >}}
+
+`{{{< meta title >}}}` stays literal.
+
+```{.r .cell-code code-fold="true" code-summary="Show {{< meta title >}}"}
+x <- 1
+```
+
+:::: {.content-visible when-format="llms-txt"}
+Only for llms: {{< meta title >}}.
+::::

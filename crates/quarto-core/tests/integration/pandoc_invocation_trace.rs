@@ -81,4 +81,23 @@ fn traced_docx_render_records_pandoc_invocation() {
         .collect();
     assert!(argv.windows(2).any(|w| w == ["-f", "json"]));
     assert!(argv.contains(&"-L"));
+
+    // QPR 4a: the request manifest names the input JSON by hash, not bytes.
+    let manifest = &data["request_manifest"];
+    let files = manifest["files"].as_array().expect("manifest files");
+    assert!(
+        files.iter().any(|f| f["path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("pandoc-input.json"))
+            && f["sha256"].as_str().is_some_and(|h| h.len() == 64)
+            && f["size"].as_u64().is_some_and(|n| n > 0)),
+        "manifest should list the input JSON: {manifest}"
+    );
+    assert!(
+        manifest["share_tree_version"]
+            .as_str()
+            .is_some_and(|v| v.len() == 64)
+    );
+    assert!(manifest["env"]["QUARTO_SHARE_PATH"].is_string());
+    assert!(manifest["pandoc_version"].is_string());
 }

@@ -1,0 +1,202 @@
+{
+  "*-align": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "adaptive-text-highlighting": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "cites-index-file": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "clear-cell-options": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "clear-hidden-classes": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "code-fold": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "crossref-input-type": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "crossref-resolve-refs": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "custom-writer": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "dashboard": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "draft-mode": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "drafts": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "fig-align": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "fig-responsive": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "has-bootstrap": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "has-resource-path": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "header-includes": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "html-math-method": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "html-pre-tag-processing": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "html-table-processing": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "include-after": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "include-after-body": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "include-before": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "include-before-body": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "include-in-header": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "ipynb-title-block": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "is-shiny-python": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "keep-hidden": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "listings": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "llms-txt": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "lua-profiler-output": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "manuscript-url": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "notebook-context": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "notebook-links": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "ojs": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "output-location": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "produce-source-notebook": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "project-offset": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "quarto-custom-format": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "quarto-source": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "quarto-version": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "quarto_profile": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "refs-target-identifier": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "remove-hidden": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "shiny-python-exec": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "shortcodes": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "tbl-colwidths": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "unroll-markdown-cells": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "use-asciidoc-native-cites": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  },
+  "user-defined-from": {
+    "owner": "gordon",
+    "reason": "not set by q2 when the list was seeded, so the filters use their default; not reviewed key by key"
+  }
+}

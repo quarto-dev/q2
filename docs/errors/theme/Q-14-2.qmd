@@ -1,6 +1,6 @@
 ---
 title: "Unknown theme name"
-description: "A theme name is not a built-in Bootswatch theme and is not a path to a `.scss` or `.css` file."
+description: "A theme name is not a built-in theme and is not a path to a `.scss` or `.css` file."
 code: Q-14-2
 subsystem: theme
 status: stub
@@ -11,16 +11,16 @@ categories:
 
 # `Q-14-2` — Unknown Theme Name
 
-> A theme name is not a built-in Bootswatch theme and is not a
+> A theme name is not a built-in theme and is not a
 > path to a `.scss` or `.css` file.
 
 ## What this means
 
 The `theme:` key (under `format.html` or a similar HTML-like
 format) accepts these values: the name of a built-in
-Bootswatch theme (`cosmo`, `darkly`, `flatly`, ...), `default`
-for plain Bootstrap, a path to a `.scss` or `.css` file in the
-project, or `none` to suppress the Bootstrap-derived default. This error fires when the value
+theme (`clay`, `cosmo`, `darkly`, ...), `default`
+for the default theme, `quarto-1-default` for plain Bootstrap, a
+path to a `.scss` or `.css` file in the project, or `none` to suppress the Bootstrap-derived default. This error fires when the value
 matches none of those — it is not a built-in name, and Quarto
 cannot find a file at the path.
 
@@ -28,7 +28,7 @@ cannot find a file at the path.
 
 Common causes:
 
-- **A typo in a Bootswatch theme name** (`darkly` is correct;
+- **A typo in a theme name** (`darkly` is correct;
   `darly` is not).
 - **A custom SCSS file referenced by relative path** but the
   path is wrong, or the file lives outside the project root.
@@ -40,9 +40,10 @@ Common causes:
 
 Pick a value Quarto can resolve:
 
-- A built-in Bootswatch name — the full list is in the
-  Bootswatch documentation.
-- `theme: default` for plain Bootstrap.
+- A built-in theme name: one of
+  [Quarto's own](/guides/formats/html/themes.qmd#quarto-themes), or
+  one listed in the Bootswatch documentation.
+- `theme: quarto-1-default` for plain Bootstrap.
 - A path to a `.scss` or `.css` file inside the project.
 - `theme: none` to suppress Bootstrap entirely.
 

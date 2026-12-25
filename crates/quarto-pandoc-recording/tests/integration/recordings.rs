@@ -21,7 +21,14 @@ fn recordings() -> Vec<PathBuf> {
 #[test]
 fn every_recording_has_a_complete_manifest() {
     let all = recordings();
-    assert_eq!(all.len(), 24, "6 fixtures x 4 formats");
+    let manifest = quarto_pandoc_recording::corpus::read(&set_root()).unwrap();
+    let mut names: Vec<String> = all
+        .iter()
+        .map(|r| r.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let listed: Vec<String> = manifest.into_iter().map(|r| r.recording).collect();
+    assert_eq!(names, listed, "corpus-manifest.json is stale");
     for rec in all {
         let listed: Vec<ManifestEntry> =
             serde_json::from_slice(&std::fs::read(rec.join("manifest.json")).unwrap()).unwrap();
@@ -73,6 +80,54 @@ fn recordings_name_no_machine_paths() {
             assert!(!argv.contains(bad), "{} argv names {bad}", rec.display());
         }
     }
+}
+
+/// No committed file of a recording holds a machine path. The scrub rules of
+/// `rewrite` keep a recapture on another machine from changing any file.
+#[test]
+fn recordings_hold_no_machine_paths_anywhere() {
+    for rec in recordings() {
+        for entry in list_files(&rec, &[]).unwrap() {
+            let path = rec.join(&entry.path);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue; // binary (docx, pptx, epub)
+            };
+            for bad in ["/var/folders", "/Users/", "/home/", "/private/"] {
+                assert!(
+                    !text.contains(bad),
+                    "{} holds the machine path {bad}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+/// Every recording stores the capture's pandoc stderr, the baseline that replay
+/// compares against.
+#[test]
+fn every_recording_has_a_stderr_baseline() {
+    for rec in recordings() {
+        assert!(
+            rec.join("stderr.txt").is_file(),
+            "{} has no stderr.txt",
+            rec.display()
+        );
+    }
+}
+
+/// `tables-pptx` is the one recording whose capture warns: the
+/// `floatreftarget` FloatRefTarget warning, with the share root as a
+/// placeholder and no ANSI codes.
+#[test]
+fn tables_pptx_stderr_is_the_normalized_floatreftarget_warning() {
+    let text = std::fs::read_to_string(set_root().join("tables-pptx/stderr.txt")).unwrap();
+    assert!(text.contains("/__q2_share__/filters/"), "{text}");
+    assert!(
+        text.contains("PowerPoint output for FloatRefTargets"),
+        "{text}"
+    );
+    assert!(!text.contains('\u{1b}'), "ANSI codes stripped");
 }
 
 /// The pinned pandoc, from `resources/pandoc-wasm.json`'s `version`.
@@ -172,9 +227,18 @@ fn capture_output_matches_reference_semantically() {
     for rec in recordings() {
         let meta: quarto_pandoc_recording::rewrite::Meta =
             serde_json::from_slice(&std::fs::read(rec.join("meta.json")).unwrap()).unwrap();
-        let (capture, reference) = (meta.capture_output.unwrap(), meta.reference.unwrap());
-        if capture.ends_with(".typ") {
-            continue; // typst source is compared verbatim elsewhere
+        // A synthetic recording has no capture output: its input was edited.
+        let Some(capture) = meta.capture_output else {
+            continue;
+        };
+        let reference = meta.reference.unwrap();
+        // typst, TeX and gfm text is compared verbatim elsewhere; there is
+        // no odt extractor.
+        if [".typ", ".tex", ".md", ".odt"]
+            .iter()
+            .any(|e| capture.ends_with(e))
+        {
+            continue;
         }
         let a = std::fs::read(rec.join(&capture)).unwrap();
         let b = std::fs::read(rec.join(&reference)).unwrap();
@@ -225,19 +289,76 @@ byte_equal_replays! {
     callouts_docx => "callouts-docx",
     callouts_pptx => "callouts-pptx",
     callouts_typst => "callouts-typst",
+    callouts_latex => "callouts-latex",
+    callouts_beamer => "callouts-beamer",
     citations_docx => "citations-docx",
     citations_pptx => "citations-pptx",
     citations_typst => "citations-typst",
+    citations_latex => "citations-latex",
+    citations_beamer => "citations-beamer",
     crossrefs_docx => "crossrefs-docx",
     crossrefs_pptx => "crossrefs-pptx",
     crossrefs_typst => "crossrefs-typst",
+    crossrefs_latex => "crossrefs-latex",
+    crossrefs_beamer => "crossrefs-beamer",
     images_docx => "images-docx",
     images_pptx => "images-pptx",
     images_typst => "images-typst",
+    images_latex => "images-latex",
+    images_beamer => "images-beamer",
     shortcodes_docx => "shortcodes-docx",
     shortcodes_pptx => "shortcodes-pptx",
     shortcodes_typst => "shortcodes-typst",
+    shortcodes_latex => "shortcodes-latex",
+    shortcodes_beamer => "shortcodes-beamer",
     tables_docx => "tables-docx",
     tables_pptx => "tables-pptx",
     tables_typst => "tables-typst",
+    tables_latex => "tables-latex",
+    tables_beamer => "tables-beamer",
+}
+
+/// The replay CLI's identity options: `--stderr-out` writes pandoc's stderr,
+/// `--param` rewrites a key of the decoded filter params, and
+/// `--share-dir` swaps the recorded share tree.
+#[cfg(unix)]
+#[test]
+fn replay_cli_takes_share_dir_param_and_stderr_out() {
+    require_pinned_pandoc();
+    let root = set_root();
+    let name = "callouts-typst";
+    let scratch = tempfile::tempdir().unwrap();
+    let stderr_file = scratch.path().join("stderr.txt");
+    // The recorded share tree, copied out, is a valid `--share-dir`.
+    let recorded = quarto_pandoc_recording::rewrite::list_recordings(&root).unwrap();
+    assert!(!recorded.is_empty());
+    let meta: quarto_pandoc_recording::rewrite::Meta =
+        serde_json::from_slice(&std::fs::read(root.join(name).join("meta.json")).unwrap()).unwrap();
+    let share = root.join("share").join(&meta.share_tree);
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pandoc-recording"))
+            .args(["replay"])
+            .arg(&root)
+            .arg(name)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[
+        "--share-dir",
+        share.to_str().unwrap(),
+        "--param",
+        "quarto-cli-path=/nonexistent/q2",
+        "--stderr-out",
+        stderr_file.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stderr_file.is_file(), "--stderr-out writes the file");
+    // A malformed option is refused, not ignored.
+    let bad = run(&["--param", "no-equals-sign"]);
+    assert!(!bad.status.success());
 }

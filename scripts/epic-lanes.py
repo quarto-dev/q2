@@ -48,7 +48,11 @@ worker takes the lowest-level ready plan. `[[workers]]` in epic.toml only names 
                          epic.toml), it redraws the views into the plan's last commit and
                          fast-forwards; otherwise it rebases and exits 6 so the agent reruns the
                          gate and lands again. The lock is held only inside this one call.
+  rebase                  rebase the plan branch onto the integration branch, keeping `git subtree` merges under
+                         their prefix (never use a plain `git rebase` on a branch that holds one)
   land --abort           abandon a rebase left by a conflict (exit 5)
+  land-note              fast-forward the integration branch with a `note/` branch that changes only the
+                         epic directory (owner-action evidence after a plan has landed)
   views [--out DIR]      redraw the dag drawing and status page (<short>-dag.svg, <short>-status.md; what `land` commits)
 
 Exit codes: 0 ok; 1 error or invalid state; 2 nothing to do or not claimable; 3 busy (claimed
@@ -64,6 +68,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -337,6 +342,17 @@ def md_files(ref):
     return res
 
 
+def owner_actions(text):
+    """The unchecked `- [ ]` items of a plan's "Deferred to the owner" section (first line of each)."""
+    found, inside = [], False
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## Deferred to the owner"
+        elif inside and line.startswith("- [ ] "):
+            found.append(line[len("- [ ] "):].strip())
+    return found
+
+
 def read_plans(ref):
     """{id: plan dict} for every file under the epic directory whose front matter has an id."""
     names = md_files(ref)
@@ -357,6 +373,7 @@ def read_plans(ref):
             size=max(1, int(fm["size"])) if str(fm.get("size", "")).isdigit() else 1,
             group=str(fm["group"]) if fm.get("group") else (pid.split(".")[0] if "." in pid else ""),
             gate=[str(x) for x in fm.get("gate", [])] if isinstance(fm.get("gate", []), list) else [],
+            owner_actions=owner_actions(texts[n]),
         )
     allids = set(plans)
     peers = {p for p, v in plans.items() if v["deps"] == "all"}
@@ -1108,10 +1125,89 @@ def unview(top, mb):
         git("commit", "--amend", "--no-edit", "-q", cwd=top)
 
 
-def refresh_views(top, pid):
-    """Redraw the views with this plan counted done; fold them into the plan's last commit."""
+def subtree_dir(commit, top):
+    """The `git-subtree-dir` trailer of a `git subtree` squash commit, or ""."""
+    m = re.search(r"^git-subtree-dir: (.+?)\s*$", git("log", "-1", "--format=%B", commit, cwd=top), re.M)
+    return m.group(1) if m else ""
+
+
+def rebase_plan(top, integ):
+    """Rebase the plan branch onto `integ`. Returns (CompletedProcess, the subtree dirs the branch merged).
+
+    A plain rebase, with or without --rebase-merges, replays a subtree merge without its prefix: files land at
+    the repository root, often with exit 0. So a branch with merges gets an explicit todo list that picks the
+    ordinary commits and merges each subtree again under its prefix. Other merges are refused."""
+    if git_ok("merge-base", "--is-ancestor", integ, "HEAD", cwd=top):
+        return subprocess.CompletedProcess([], 0, "", ""), []
+    base = git("merge-base", integ, "HEAD", cwd=top).strip()
+    if not git("rev-list", "--merges", "%s..HEAD" % base, cwd=top).strip():
+        return subprocess.run(["git", "rebase", integ], capture_output=True, text=True, cwd=top), []
+    todo, dirs = [], []
+    for line in git("rev-list", "--reverse", "--first-parent", "--parents", "%s..HEAD" % base, cwd=top).splitlines():
+        commit, *parents = line.split()
+        if len(parents) < 2:
+            todo.append("pick " + commit)
+            continue
+        d = subtree_dir(parents[1], top) if len(parents) == 2 else ""
+        if not d:
+            raise Fail("%s is a merge that is not a subtree merge; a rebase would drop its conflict resolution, so "
+                       "linearize it first" % commit[:9])
+        dirs.append(d)
+        subject = shlex.quote(git("log", "-1", "--format=%s", commit, cwd=top).strip())
+        if len(git("rev-list", "--parents", "-n1", parents[1], cwd=top).split()) > 1:   # a pull
+            how = "git merge --no-ff -X %s -m %s" % (shlex.quote("subtree=" + d), subject)
+        else:                                                                          # the first add
+            how = "git subtree add --prefix=%s -m %s" % (shlex.quote(d), subject)
+        todo.append("exec %s %s" % (how, parents[1]))
+    path = os.path.join(top, git("rev-parse", "--git-path", "epic-lanes-todo", cwd=top).strip())
+    with open(path, "w", newline="\n") as f:
+        f.write("\n".join(todo) + "\n")
+    env = dict(os.environ, GIT_SEQUENCE_EDITOR="cp " + shlex.quote(path.replace(os.sep, "/")))
+    p = subprocess.run(["git", "-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false",
+                        "-c", "rebase.missingCommitsCheck=ignore", "rebase", "-i", "--onto", integ, base],
+                       capture_output=True, text=True, cwd=top, env=env)
+    return p, sorted(set(dirs))
+
+
+def pulled_twice(top, base, integ, dirs):
+    """A note when the incoming commits changed a subtree this plan also pulled, else ""."""
+    both = [d for d in dirs if git("diff", "--name-only", base, integ, "--", d, cwd=top).strip()]
+    if not both:
+        return ""
+    return ("Both this plan and the incoming commits changed %s: the merged tree matches neither pull, so pull a "
+            "source tip that holds both, then rerun the gate." % ", ".join(both))
+
+
+CONFLICT = ("rebase conflict. Resolve it, commit if the conflict was in a subtree merge (`git status` says), "
+            "`git rebase --continue`, rerun the gate")
+
+
+def cmd_rebase(args):
+    top = toplevel()
+    br = current_branch()
+    if rebase_in_progress(top):
+        raise Fail("a rebase is in progress: resolve it, then `git rebase --continue`", 4)
+    if not br.startswith(CFG["prefix"]):
+        raise Fail("not on a plan branch (%s)" % (br or "detached HEAD"))
+    if not clean(top):
+        raise Fail("uncommitted changes: commit them first")
+    integ = CFG["integration"]
+    base = git("merge-base", integ, "HEAD", cwd=top).strip()
+    p, dirs = rebase_plan(top, integ)
+    if p.returncode != 0:
+        raise Fail("%s.\n%s" % (CONFLICT, (p.stdout + p.stderr).strip()[-600:]), 5)
+    note = pulled_twice(top, base, integ, dirs)
+    if note:
+        print("REBASED %s onto %s. %s" % (br, integ, note))
+        return 6
+    print("REBASED %s onto %s" % (br, integ))
+    return 0
+
+
+def refresh_views(top, what):
+    """Redraw the views from HEAD; fold them into the last commit."""
     st = State("HEAD")
-    write_views(st, os.path.join(top, os.path.dirname(view_files()[0]) or "."), note="as of the landing of plan %s" % pid)
+    write_views(st, os.path.join(top, os.path.dirname(view_files()[0]) or "."), note="as of the landing of %s" % what)
     files = [f for f in view_files() if os.path.exists(os.path.join(top, f))]   # dag.svg is missing if `dot` never ran
     git("add", "--", *files, cwd=top)
     if git("diff", "--cached", "--name-only", cwd=top).strip():
@@ -1165,13 +1261,18 @@ def cmd_land(args):
                       "affects the gate)", file=sys.stderr)
             hit = overlap(groups_of(mine_paths, graph), groups_of(their_paths, graph), graph)
             notices = notice_for(mine_paths)
-            p = subprocess.run(["git", "rebase", integ], capture_output=True, text=True, cwd=top)
+            p, dirs = rebase_plan(top, integ)
             if p.returncode != 0:
-                raise Fail("rebase conflict (the lock is released). Resolve it, `git rebase --continue`, rerun the "
-                           "gate, then run `land` again; or `land --abort`.\n%s" % p.stdout.strip()[-600:], 5)
+                raise Fail("%s, then run `land` again; or `land --abort`. The lock is released.\n%s"
+                           % (CONFLICT, (p.stdout + p.stderr).strip()[-600:]), 5)
+            twice = pulled_twice(top, mb, integ, dirs)
             tip = git("rev-parse", "--short", integ, cwd=top).strip()
             listing = "\n  " + "\n  ".join(incoming[:20])
             head = "REBASED %s onto %s: %d integration commits came in:%s" % (pid, tip, len(incoming), listing)
+            if twice:
+                print(head)
+                print("RETRY: %s Then run `land` again. Nothing is locked." % twice)
+                return 6
             if hit:
                 print(head)
                 print("RETRY: the incoming commits touch %s, which this plan's gate may cover. Rerun the gate "
@@ -1186,7 +1287,7 @@ def cmd_land(args):
                 return 6
             note = " (%d independent integration commits came in; the gate is still valid)" % len(incoming)
         try:  # the views are a convenience: never let them fail a landing
-            note += "; views redrawn into the last commit" if refresh_views(top, pid) else "; views unchanged"
+            note += "; views redrawn into the last commit" if refresh_views(top, "plan %s" % pid) else "; views unchanged"
         except Exception as e:  # noqa: BLE001
             print("note: could not redraw the views (%s)" % e, file=sys.stderr)
         p = subprocess.run(["git", "merge", "--ff-only", br], capture_output=True, text=True, cwd=iw)
@@ -1203,6 +1304,45 @@ def cmd_land(args):
         release_lock()
     print("LANDED %s at %s%s; this worktree is now %s at the integration tip"
           % (pid, sha, note, ("parked on " + park) if park else "detached"))
+    return 0
+
+
+def cmd_land_note(args):
+    """Land a `note/` branch that changes only the epic directory: evidence and checklist follow-ups, no gate."""
+    top, br, integ = toplevel(), current_branch(), CFG["integration"]
+    if not br.startswith("note/"):
+        raise Fail("not on a note/ branch (%s)" % (br or "detached HEAD"))
+    if not clean(top):
+        raise Fail("uncommitted changes: commit them first")
+    iw = integration_worktree()
+    if not clean(iw):
+        raise Fail("the integration worktree %s has uncommitted changes; do not edit there" % iw)
+    acquire_lock(br)
+    try:
+        mb = git("merge-base", integ, "HEAD", cwd=top).strip()
+        root = epic_rel().rstrip("/") + "/"
+        outside = [f for f in git("diff", "--name-only", "%s..HEAD" % mb, cwd=top).splitlines() if not f.startswith(root)]
+        if outside:
+            raise Fail("land-note takes only files under %s; these need a plan: %s" % (root, ", ".join(outside)))
+        unview(top, mb)
+        p = subprocess.run(["git", "rebase", "-q", integ], capture_output=True, text=True, cwd=top)
+        if p.returncode != 0:
+            raise Fail("%s, then run `land-note` again. The lock is released.\n%s"
+                       % (CONFLICT, (p.stdout + p.stderr).strip()[-600:]), 5)
+        refresh_views(top, "a note")
+        p = subprocess.run(["git", "merge", "--ff-only", br], capture_output=True, text=True, cwd=iw)
+        if p.returncode != 0:
+            raise Fail("could not fast-forward %s: %s" % (integ, (p.stderr or p.stdout).strip()))
+        sha = git("rev-parse", "--short", integ, cwd=top).strip()
+        park = park_branch(top)
+        if park:
+            git("switch", "-C", park, "--no-track", integ, cwd=top)
+        else:
+            git("switch", "--detach", integ, cwd=top)
+        git("branch", "-d", br, cwd=top)
+    finally:
+        release_lock()
+    print("LANDED note at %s" % sha)
     return 0
 
 
@@ -1325,6 +1465,13 @@ def status_md(st, note=""):
             wait = "in " + os.path.basename(st.checked_out[CFG["prefix"] + pid])
         title = st.plans[pid]["title"].replace("|", "\\|").replace("$", "\\$")
         L.append("| %s | %s | %d | %s | %s |" % (pid, title, st.lvl[pid], k, wait))
+    pending = [(p, a) for p in sorted(st.plans, key=natural) for a in st.plans[p]["owner_actions"]]
+    L += ["", "## Owner actions pending", ""]
+    if pending:
+        L += ["| Plan | Action |", "|---|---|"]
+        L += ["| %s | %s |" % (p, a.replace("|", "\\|").replace("$", "\\$")) for p, a in pending]
+    else:
+        L.append("None.")
     L += ["", "```text", "# graph (plan -> plans it unblocks)"]
     succ = {}
     for p, ds in st.deps.items():
@@ -1509,14 +1656,16 @@ def main(argv=None):
     c = sub.add_parser("claim")
     c.add_argument("id")
     c.add_argument("--resume", action="store_true")
+    sub.add_parser("rebase")
     la = sub.add_parser("land")
     la.add_argument("--abort", action="store_true")
+    sub.add_parser("land-note")
     args = ap.parse_args(argv)
     if args.dir:
         EPIC_DIR = os.path.abspath(args.dir)
     try:
         load_config()
-        return {"check": cmd_check, "status": cmd_status, "next": cmd_next, "claim": cmd_claim, "land": cmd_land,
+        return {"check": cmd_check, "status": cmd_status, "next": cmd_next, "claim": cmd_claim, "rebase": cmd_rebase, "land": cmd_land, "land-note": cmd_land_note,
                 "views": cmd_views, "intake": cmd_intake, "chains": cmd_chains, "observed": cmd_observed, "schedule": cmd_schedule,
                 "protocol": cmd_protocol, "prompts": cmd_prompts, "doctor": cmd_doctor,
                 "gate": cmd_gate}[args.cmd](args)

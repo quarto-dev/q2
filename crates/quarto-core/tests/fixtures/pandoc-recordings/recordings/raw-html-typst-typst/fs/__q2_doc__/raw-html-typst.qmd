@@ -1,0 +1,12 @@
+---
+title: Raw HTML table
+---
+
+```{=html}
+<style>td.hot { color: red; font-weight: bold; }</style>
+<table>
+<thead><tr><th>name</th><th>value</th></tr></thead>
+<tbody><tr><td class="hot">alpha</td><td>1</td></tr></tbody>
+<tfoot><tr><td>total</td><td>1</td></tr></tfoot>
+</table>
+```

@@ -610,7 +610,7 @@ fn docx_to_plain(docx_path: &Path) -> String {
 /// placeholder shim file: `import` is `dofile`-based, so a missing file at
 /// the patched import path is a load-time failure affecting every render.
 ///
-/// Revert hunk: deleting `resources/pandoc-filters/filters/quarto2-shim.lua`
+/// Revert hunk: deleting `filter-host/filters/quarto2-shim.lua`
 /// makes this RED with exit 83 (`import`'s `dofile` on a missing file).
 #[test]
 fn test_patched_main_lua_still_runs() {

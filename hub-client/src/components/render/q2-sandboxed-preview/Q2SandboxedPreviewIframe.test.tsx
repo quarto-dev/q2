@@ -11,8 +11,14 @@ import { Q2SandboxedPreviewIframe } from './Q2SandboxedPreviewIframe';
 vi.mock('@quarto/preview-runtime', () => ({
   vfsReadFile: vi.fn((path: string) => ({
     success: true,
-    content: `/* css for ${path} */`,
+    content: `/* css for ${path} */ a{src:url(fonts/a.woff2)}`,
   })),
+  // Where a website keeps the fonts of its theme.
+  vfsReadBinaryFile: vi.fn((path: string) =>
+    path === '/.quarto/project-artifacts/quarto/fonts/a.woff2'
+      ? { success: true, content: 'QUJD' }
+      : { success: false },
+  ),
 }));
 
 // The service-worker asset proxy resolves through the parent's WASM VFS.
@@ -209,6 +215,7 @@ describe('Q2SandboxedPreviewIframe', () => {
       expect(updateTheme).toBeDefined();
       const msg = updateTheme![0] as { cssText: string | null; fingerprint: string | null };
       expect(msg.cssText).toContain('/* css for ');
+      expect(msg.cssText).toContain('url(data:font/woff2;base64,QUJD)');
       expect(msg.fingerprint).toBe('fp-1');
     });
   });

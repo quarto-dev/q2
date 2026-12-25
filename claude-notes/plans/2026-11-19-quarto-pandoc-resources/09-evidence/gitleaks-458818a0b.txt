@@ -1,0 +1,13 @@
+# gitleaks 8.30.1 over the history to be pushed (main 458818a0b4bd86c6d9956498e351d25a5a2576f5, tag q1/base 8762a612aa572a1cbca986ce78915f689c2ee450)
+
+$ gitleaks git --log-opts="main q1/base" --no-banner .
+7:52PM INF 2368 commits scanned.
+7:52PM INF scanned ~3408467 bytes (3.41 MB) in 1.32s
+7:52PM INF no leaks found
+exit 0
+
+$ gitleaks git --log-opts="-m main q1/base" --no-banner .
+7:52PM INF 2765 commits scanned.
+7:52PM INF scanned ~7308580 bytes (7.31 MB) in 2.27s
+7:52PM INF no leaks found
+exit 0

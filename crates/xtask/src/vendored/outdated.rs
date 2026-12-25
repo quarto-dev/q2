@@ -151,6 +151,21 @@ pub fn run(args: Args) -> Result<()> {
     Ok(())
 }
 
+/// A line when Quarto 1 is past the resources' recorded commit by more than the
+/// staleness alarm's threshold.
+fn q1_lag_detail(root: &Path) -> Result<Option<String>> {
+    use crate::pandoc_resources_lag as lag;
+    let recorded = lag::recorded_commit(root)?;
+    let report = lag::check("https://github.com/quarto-dev/quarto-cli", &recorded)?;
+    Ok(report.warn.then(|| {
+        format!(
+            "quarto-cli is {} commits past {recorded} on the vendored paths (threshold {})",
+            report.lag,
+            lag::THRESHOLD
+        )
+    }))
+}
+
 /// Assets that `follow` (directly or transitively) each leader.
 fn followers_by_leader(registry: &Registry) -> HashMap<&str, Vec<String>> {
     let mut map: HashMap<&str, Vec<String>> = HashMap::new();
@@ -310,6 +325,12 @@ fn survey_into(root: &Path, cache_dir: &Path, asset: &Asset, report: &mut Report
                 "no git-subtree-split trailer found for {prefix} (shallow clone?)"
             )),
         }
+    }
+
+    // The subtree records the Quarto 1 commit its trees came from, so also
+    // report when Quarto 1 has moved past it.
+    if asset.id == "pandoc-resources" {
+        report.detail.extend(q1_lag_detail(root)?);
     }
 
     match upstream {

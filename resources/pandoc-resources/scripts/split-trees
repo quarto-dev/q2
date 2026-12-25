@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Split the six trees into one branch each, `split/<tree>`.
+
+Writes a bare repository at --out holding the branches and prints one
+`<branch> <commit>` line per tree. The source repository is only read. Split
+commit ids depend on the git-filter-repo build, so only the pinned one is used.
+"""
+
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+TREES = [
+    "filters",
+    "pandoc/datadir",
+    "formats/typst/pandoc/quarto",
+    "formats/pdf/pandoc",
+    "formats/beamer/pandoc",
+    "tests/unit-lua",
+]
+
+# `git filter-repo --version` of the PyPI git-filter-repo==2.47.0.
+BUILD_ID = "a40bce548d2c"
+
+
+def git(cwd, *args):
+    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"git {' '.join(args)} failed: {r.stderr}")
+    return r.stdout.strip()
+
+
+def check_build():
+    r = subprocess.run(["git", "filter-repo", "--version"], capture_output=True, text=True)
+    found = r.stdout.strip()
+    if found != BUILD_ID:
+        sys.exit(f"git filter-repo build {found or '(none)'}, need {BUILD_ID} "
+                 "(pip install git-filter-repo==2.47.0)")
+
+
+def split(repo, commit, tree, out, scratch):
+    """Split `tree` as of `commit` into `out`'s split/<tree> branch."""
+    work = Path(scratch) / tree.replace("/", "-")
+    git(scratch, "clone", "-q", "--bare", "--no-local", str(repo), str(work))
+    git(work, "update-ref", "refs/heads/__split", commit)
+    for ref in git(work, "for-each-ref", "--format=%(refname)").splitlines():
+        if ref != "refs/heads/__split":
+            git(work, "update-ref", "-d", ref)
+    git(work, "symbolic-ref", "HEAD", "refs/heads/__split")
+    git(work, "filter-repo", "--refs", "__split", "--subdirectory-filter", tree)
+    branch = f"split/{tree}"
+    git(out, "fetch", "-q", str(work), f"refs/heads/__split:refs/heads/{branch}")
+    tip = git(out, "rev-parse", f"refs/heads/{branch}")
+
+    if git(out, "rev-parse", f"{tip}^{{tree}}") != git(repo, "rev-parse", f"{commit}:{tree}"):
+        sys.exit(f"{branch}: tip tree differs from {commit}:{tree}")
+    if len(git(out, "rev-list", "--max-parents=0", tip).split()) != 1:
+        sys.exit(f"{branch}: history has more than one root")
+    if len(git(out, "rev-list", "--parents", "-n", "1", tip).split()) < 2:
+        sys.exit(f"{branch}: tip has no parent")
+    return branch, tip
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--out", type=Path, required=True, help="new or empty directory")
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    parser.add_argument("--rev", default="HEAD")
+    args = parser.parse_args()
+
+    check_build()
+    if args.out.exists() and any(args.out.iterdir()):
+        sys.exit(f"{args.out} is not empty")
+    repo = args.repo.resolve()
+    commit = git(repo, "rev-parse", f"{args.rev}^{{commit}}")
+    args.out.mkdir(parents=True, exist_ok=True)
+    out = args.out.resolve()
+    git(out, "init", "-q", "--bare")
+    with tempfile.TemporaryDirectory() as scratch:
+        for tree in TREES:
+            print(*split(repo, commit, tree, out, scratch))
+
+
+if __name__ == "__main__":
+    main()

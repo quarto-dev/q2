@@ -1,0 +1,14 @@
+project:
+  type: book
+
+book:
+  title: "Fixture book"
+  author: "A. Author"
+  chapters:
+    - index.qmd
+    - part: "Part one"
+      chapters:
+        - chapters/one.qmd
+        - chapters/deep/two.qmd
+  appendices:
+    - chapters/app.qmd

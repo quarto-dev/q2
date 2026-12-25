@@ -111,20 +111,16 @@ title = "Vendored or forked Rust crates"
 # ===========================================================================
 
 [[asset]]
-id = "pandoc-filters"
-title = "Quarto 1 Lua filter stack, pandoc datadir, Typst template partials and latex template tree"
-paths = ["resources/pandoc-filters"]
+id = "pandoc-resources"
+title = "Quarto 1 Lua filter stack, pandoc datadir and Typst, LaTeX and Beamer template partials (quarto-pandoc-resources)"
+paths = ["resources/pandoc-resources"]
 policy = "track"
 group = "quarto-cli"
-version = "v1.11.6"
-version_sources = [{ kind = "file-contains", file = "resources/pandoc-filters/README.md" }]
-upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = [
-  "src/resources/filters",
-  "src/resources/pandoc/datadir",
-  "src/resources/formats/typst/pandoc/quarto",
-  "src/resources/formats/pdf/pandoc",
-  "src/resources/formats/beamer/pandoc",
-] }
+# A release tag of quarto-pandoc-resources; before v0.1.0 exists, the pulled
+# commit. Written by `cargo xtask pull-pandoc-resources`.
+version = "v0.1.1"
+version_sources = [{ kind = "subtree-split" }]
+upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-pandoc-resources", track = "tags", tag_prefix = "v" }
 guards = [
   "xtask lint::vendored_pandoc_filters",
   "quarto-core test(latex_template_manifest)",
@@ -132,36 +128,22 @@ guards = [
   "xtask lint::pandoc_pin",
   "quarto-core pandoc_transport / pandoc_typst_writer integration tests",
 ]
-procedure = "resources/pandoc-filters/README.md#updating"
-license = "GPL-2.0"
-last_reviewed = "2026-10-21"
+procedure = "dev-docs/pandoc-resources-pull.md"
+license = "MIT"
+last_reviewed = "2026-12-22"
 notes = '''
-The README's "Ours vs. pinned" section lists q2-only files and patches
-(quarto2-shim.lua, crossref patches, …) that a delete-and-recopy would lose;
-the vendored-pandoc-filters lint checks they exist. The filters are pinned
+A git subtree of quarto-pandoc-resources; never edit it in q2. The repo's
+PINS.toml records the Quarto 1 commit its trees came from (v1.12.4 at the
+4550edb47 baseline) and the pandoc versions they target. The filters are pinned
 together with a pandoc version (PANDOC_PIN in
-crates/quarto-core/src/pandoc_filters/mod.rs, checked by the pandoc-pin
-lint); a quarto-cli bump that requires a newer pandoc also moves
-`pandoc-wasm`. callout.lua and theorem.lua emit `@preview/...` Typst imports:
-if a re-copy changes those versions, `typst-packages` must move too (the
-typst hermeticity test in quarto-core fails until it does).
-
-latex-template/ (plus the sibling latex-template.sha256 manifest) is the 23-file
-pdf template tree from src/resources/formats/pdf/pandoc (template.tex, 15
-Quarto-division .tex partials, 7 Pandoc-division .latex partials; the
-reference copies latex.template and latex.common are skipped). The seven
-.latex partials track Pandoc's own template, so refresh them whenever
-PANDOC_PIN moves (dev-docs/pandoc-wasm-bump.md), not only on a quarto-cli
-bump. Rewrite the manifest after any refresh; the latex_template_manifest
-test fails until it agrees with the embedded tree.
-
-beamer-template/ (plus beamer-template.sha256) is the 22-file beamer tree from
-src/resources/formats/beamer/pandoc: the same partials as the pdf tree minus
-document-metadata (the reference copies beamer.template and latex.common are
-skipped). Its six .latex partials (after-header-includes, common,
-font-settings, fonts, hypersetup, passoptions) also track Pandoc's own
-template, so refresh them with the pdf tree's whenever PANDOC_PIN moves, and
-rewrite the manifest (beamer_template_manifest test).
+crates/quarto-core/src/pandoc_filters/mod.rs); a bump that requires a newer
+pandoc also moves `pandoc-wasm`. The seven pdf and six beamer `.latex` partials
+also track Pandoc's own templates, so they change whenever PANDOC_PIN moves
+(dev-docs/pandoc-wasm-bump.md). callout.lua and theorem.lua emit `@preview/...`
+Typst imports: if a pull changes those versions, `typst-packages` must move too
+(the typst hermeticity test in quarto-core fails until it does). The pdf and
+beamer trees also hold reference copies of Pandoc's templates, which q2 does not
+stage.
 '''
 
 [[asset]]
@@ -196,8 +178,8 @@ packages.typst.org is not by itself a reason to update. Only the import
 working set is vendored (typst.toml, the .typ closure, LICENSE/README);
 `template/` and `thumbnail.png` exist only for `typst init` and stay out.
 Directory names carry the version (`preview/<name>/<version>/`), so a bump is
-a rename plus the `@preview/<name>:<version>` imports in pandoc-filters'
-Lua and typst-template, which must change in the same commit.
+a rename plus the `@preview/<name>:<version>` imports in pandoc-resources'
+Lua and Typst partials, which must change in the same commit.
 '''
 
 [[asset]]
@@ -218,7 +200,7 @@ license = "MIT"
 notes = '''
 No bytes are copied: the README records the ported TypeScript and its ref so a
 pin bump cannot change one half of a marker pair silently (the Lua markers are
-in `pandoc-filters`, the text pass that resolves them is ported from these
+in `pandoc-resources`, the text pass that resolves them is ported from these
 files). A newer ref is a reason to look only when `outdated` reports these
 upstream paths changed.
 '''
@@ -234,7 +216,7 @@ version_sources = [{ kind = "file-contains", file = "resources/language/README.m
 upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = ["src/resources/language"] }
 guards = ["quarto-core test(language_catalog)"]
 procedure = "resources/language/README.md"
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 Carries q2-only keys in _language.yml (listed in the README's "Quarto 2
@@ -270,7 +252,7 @@ upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", tr
   "src/resources/formats/docx",
 ] }
 procedure = "resources/formats/README.md"
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 `epub/styles.html` is adapted from quarto-cli's
@@ -523,7 +505,7 @@ version = "v1.11.6"
 group = "quarto-cli"
 upstream = { kind = "git", repo = "https://github.com/quarto-dev/quarto-cli", track = "tags", tag_prefix = "v", paths = ["src/resources/rmd"] }
 guards = ["quarto-core engine::knitr"]
-license = "GPL-2.0"
+license = "MIT"
 last_reviewed = "2026-10-21"
 notes = '''
 All six scripts are byte-identical to quarto-cli v1.11.6 (2026-10-21
@@ -613,6 +595,130 @@ query string. Like Bootstrap SCSS, this follows what Quarto 1 ships
 (formats/html/bootstrap/dist/bootstrap-icons.css), so an npm `outdated` is
 informational. 2026-10-21: Quarto 1 v1.11.6 still ships 1.13.1 — no action.
 '''
+
+# ===========================================================================
+# Fonts of Quarto's own themes (clay, moss, tide, plum)
+# ===========================================================================
+
+[[asset]]
+id = "theme-fonts-index"
+title = "Theme fonts README"
+paths = ["resources/theme-fonts/README.md"]
+policy = "native"
+
+[[asset]]
+id = "font-newsreader"
+title = "Newsreader web fonts"
+paths = [
+  "resources/theme-fonts/newsreader",
+  "resources/scss/quarto-themes/fonts/_newsreader.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_newsreader.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/newsreader" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-literata"
+title = "Literata web fonts"
+paths = [
+  "resources/theme-fonts/literata",
+  "resources/scss/quarto-themes/fonts/_literata.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_literata.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/literata" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-source-serif-4"
+title = "Source Serif 4 web fonts"
+paths = [
+  "resources/theme-fonts/source-serif-4",
+  "resources/scss/quarto-themes/fonts/_source-serif-4.scss",
+]
+policy = "track"
+version = "5.3.2"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_source-serif-4.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/source-serif-4" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-fraunces"
+title = "Fraunces web fonts"
+paths = [
+  "resources/theme-fonts/fraunces",
+  "resources/scss/quarto-themes/fonts/_fraunces.scss",
+]
+policy = "track"
+version = "5.3.2"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_fraunces.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/fraunces" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-libre-franklin"
+title = "Libre Franklin web fonts"
+paths = [
+  "resources/theme-fonts/libre-franklin",
+  "resources/scss/quarto-themes/fonts/_libre-franklin.scss",
+]
+policy = "track"
+version = "5.3.1"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_libre-franklin.scss" }]
+upstream = { kind = "npm", package = "@fontsource-variable/libre-franklin" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+
+[[asset]]
+id = "font-ibm-plex-mono"
+title = "IBM Plex Mono web fonts"
+paths = [
+  "resources/theme-fonts/ibm-plex-mono",
+  "resources/scss/quarto-themes/fonts/_ibm-plex-mono.scss",
+]
+policy = "track"
+version = "2.5.0"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_ibm-plex-mono.scss" }]
+upstream = { kind = "npm", package = "@ibm/plex-mono" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+notes = 'IBM reserves the font name "Plex": ship IBM’s own files, never a converted or subset copy.'
+
+[[asset]]
+id = "font-ibm-plex-sans"
+title = "IBM Plex Sans web fonts"
+paths = [
+  "resources/theme-fonts/ibm-plex-sans",
+  "resources/scss/quarto-themes/fonts/_ibm-plex-sans.scss",
+]
+policy = "track"
+version = "2.0.0"
+version_sources = [{ kind = "file-contains", file = "resources/scss/quarto-themes/fonts/_ibm-plex-sans.scss" }]
+upstream = { kind = "npm", package = "@ibm/plex-sans" }
+guards = ["quarto-sass every_font_a_theme_refers_to_ships_with_it"]
+procedure = "resources/theme-fonts/README.md"
+license = "OFL-1.1"
+last_reviewed = "2026-12-24"
+notes = 'IBM reserves the font name "Plex": ship IBM’s own files, never a converted or subset copy.'
 
 # ===========================================================================
 # Standalone JS libraries
@@ -922,7 +1028,7 @@ version_sources = [
 upstream = { kind = "git", repo = "https://github.com/jgm/pandoc", track = "tags" }
 guards = ["quarto-core pandoc_wasm_constants", "xtask lint::pandoc_pin"]
 procedure = "dev-docs/pandoc-wasm-bump.md"
-license = "GPL-2.0"
+license = "GPL-2.0-or-later"
 last_reviewed = "2026-11-09"
 notes = '''
 Pandoc releases publish the wasm zip as a release asset. A bump moves the
@@ -939,7 +1045,7 @@ group = "pandoc"
 version = "3.8"
 upstream = { kind = "git", repo = "https://github.com/jgm/pandoc", track = "tags", paths = ["data/templates/default.html5", "data/templates/styles.html"] }
 guards = ["pampa template snapshot tests"]
-license = "GPL-2.0 (template), MIT (Quarto partials)"
+license = "GPL-2.0-or-later OR BSD-3-Clause (pandoc template, dual-licensed, John MacFarlane); MIT (Quarto partials)"
 last_reviewed = "2026-10-21"
 notes = '''
 Adapted from pandoc 3.8's data/templates/default.html5 and styles.html
@@ -1208,6 +1314,7 @@ paths = [
   "resources/extension-build",
   # The quarto-resources crate, whose package root is this directory.
   "resources/Cargo.toml",
+  "resources/build.rs",
   "resources/src",
 ]
 policy = "native"
@@ -1239,6 +1346,18 @@ paths = [
   "resources/scss/html/templates/highlight-default.scss",
   "resources/scss/html/templates/highlight.scss",
   "resources/scss/html/templates/link-external.scss",
+  "resources/scss/quarto-themes/README.md",
+  "resources/scss/quarto-themes/_base.scss",
+  "resources/scss/quarto-themes/_code.scss",
+  "resources/scss/quarto-themes/_dark.scss",
+  "resources/scss/quarto-themes/clay.scss",
+  "resources/scss/quarto-themes/clay-dark.scss",
+  "resources/scss/quarto-themes/moss.scss",
+  "resources/scss/quarto-themes/moss-dark.scss",
+  "resources/scss/quarto-themes/plum.scss",
+  "resources/scss/quarto-themes/plum-dark.scss",
+  "resources/scss/quarto-themes/tide.scss",
+  "resources/scss/quarto-themes/tide-dark.scss",
   "resources/scss/revealjs/README.md",
   "resources/scss/revealjs/quarto-revealjs.scss",
 ]

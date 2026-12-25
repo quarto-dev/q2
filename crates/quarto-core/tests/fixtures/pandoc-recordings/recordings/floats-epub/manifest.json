@@ -1,0 +1,62 @@
+[
+  {
+    "path": "argv.json",
+    "size": 478,
+    "sha256": "65a75e72258e459354fbf0ac4c93d810e22677ca6205dadef98ed836af9b6ee8"
+  },
+  {
+    "path": "capture/floats.epub",
+    "size": 25889,
+    "sha256": "0ef365243a7b17a83620ee464023d2587bf65eada91d051cdecd1e232e309d29"
+  },
+  {
+    "path": "env.json",
+    "size": 9479,
+    "sha256": "2ed9167141a2f30376d3b608ecd42eb387f69e9fbc30b561e49454bb8c1ceee7"
+  },
+  {
+    "path": "fs/__q2_doc__/floats.qmd",
+    "size": 597,
+    "sha256": "f10c84cc3ea71ede8dde895153beddfb0e9e7ba34b2f34bf3f2a42586041dd4d"
+  },
+  {
+    "path": "fs/__q2_doc__/img/square.png",
+    "size": 79,
+    "sha256": "204f864f62153665a75f20ece9f0fd4ece67de16f87a63690a96898ebb1eef9c"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-formats/formats/epub/styles.html",
+    "size": 1793,
+    "sha256": "cf44a9dd4baa3452eeb23fb5d66dadcc1e1f37e1ac45183637d12c83fe890811"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-formats/formats/html/styles-callout.html",
+    "size": 11355,
+    "sha256": "9fad1f7e8c5146aa4031f92df4a99825a5273276985a2a6a83ce5c7a0ac70afc"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 37359,
+    "sha256": "c8bb75987a0463d729cebd6b25cb2759f100183ac2bb92cd5a4b757a517aae59"
+  },
+  {
+    "path": "meta.json",
+    "size": 176,
+    "sha256": "59f6b8acb46077622f4f650febb757ad58bb824f2c9816db3a8189cce5220040"
+  },
+  {
+    "path": "reference/floats.epub",
+    "size": 25891,
+    "sha256": "9cb41a6bfa3e664d7a4fc6f7dcb7cab47862a77fd4c6408100ee468e8a703e02"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

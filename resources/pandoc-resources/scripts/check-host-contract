@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""The host contract and its direction-2 guards (CONTRACT.md).
+
+    scripts/check-host-contract [--q1 DIR] [--q1-ref REF]
+
+Fails when
+- the schema changed without a lock edit, or its param table is stale
+  (scripts/gen-host-lock fixes both);
+- CONTRACT.md and the schema do not name the same things;
+- a function or name the contract promises to hosts is gone, or takes another
+  number of parameters;
+- shared code reads a mode or a service by a name the schema does not have, or
+  by a name that is not a literal;
+- a Lua file does not carry the import markers quarto-cli's bundler expects:
+  exactly one pair in a file that imports, none or one pair elsewhere;
+- the schema's construction order is not the order of the group tables in
+  quarto-cli's own main.lua at REF (default: the pin of PINS.toml).
+
+--q1 is a quarto-cli clone (default: a blobless bare clone in .cache/q1).
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import contract  # noqa: E402
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+
+Q1_URL = "https://github.com/quarto-dev/quarto-cli"
+OPEN, CLOSE = "-- [import]", "-- [/import]"
+
+
+def load_generator():
+    loader = importlib.machinery.SourceFileLoader("gen_host_lock", str(HERE / "gen-host-lock"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def lock_failures(root):
+    path = root / contract.SCHEMA
+    lock = json.loads((root / contract.LOCK).read_text())
+    if lock != {"api_version": contract.load(root)["api_version"], "schema_sha256": contract.digest(path)}:
+        yield "host schema changed without a lock edit; run scripts/gen-host-lock and commit the lock file"
+    if load_generator().table(root) not in contract.normalized(path).decode():
+        yield "param table is stale; run scripts/gen-host-lock"
+
+
+def documented(text, heading):
+    """The backticked names in the first column of the table under `heading`."""
+    section = re.search(rf"^#+ {re.escape(heading)}\n(.*?)(?=^#+ |\Z)", text, re.M | re.S)
+    if not section:
+        return set()
+    return set(re.findall(r"^\| `([^`]+)` \|", section[1], re.M))
+
+
+def document_failures(root, schema):
+    text = (root / "CONTRACT.md").read_text()
+    markers = [p["marker"] for p in schema["running_order"] if isinstance(p, dict)]
+    segments = [p for p in schema["running_order"] if isinstance(p, str)]
+    for heading, noun, names in [
+            ("The profile", "profile key", schema["profile_keys"]),
+            ("Excluded rows", "excluded field", schema["excluded_keys"]),
+            ("Modes", "mode", schema["modes"]),
+            ("Services", "service", schema["services"]),
+            ("Required entries", "required entry", schema["required"]),
+            ("Segments", "segment", segments),
+            ("Entry points", "entry point", markers),
+            ("Functions", "function", schema["internals"]["functions"]),
+            ("Names", "name", schema["internals"]["names"])]:
+        written = documented(text, heading)
+        for name in sorted(set(names) - written):
+            yield f"CONTRACT.md does not name the {noun} '{name}' under '{heading}'"
+        for name in sorted(written - set(names)):
+            yield f"CONTRACT.md lists the {noun} '{name}', which the schema does not have"
+
+
+def lua_files(root):
+    for directory in ["filters", "pandoc"]:
+        yield from sorted((root / directory).rglob("*.lua"))
+
+
+def internal_failures(root, schema):
+    definitions = {}
+    for f in lua_files(root):
+        for m in re.finditer(r"^\s*(?:local\s+)?function\s+(\w+)\s*\(([^)]*)\)", f.read_text(), re.M):
+            params = [p for p in m[2].split(",") if p.strip() and p.strip() != "..."]
+            definitions.setdefault(m[1], []).append(len(params))
+    for name, arity in sorted(schema["internals"]["functions"].items()):
+        found = definitions.get(name)
+        if not found:
+            yield f"the contract promises the function {name}, which no Lua file defines"
+        elif arity not in found:
+            yield f"{name} takes {found[0]} parameters, the contract says {arity}"
+    for name, path in sorted(schema["internals"]["names"].items()):
+        last = name.rsplit(".", 1)[-1]
+        f = root / path
+        if not f.is_file() or not re.search(rf"\b{last}\s*=|\bfunction\s+{last}\b", f.read_text()):
+            yield f"the contract promises {name}, which {path} no longer defines"
+
+
+def accessor_failures(root, schema):
+    allowed = {"mode": schema["modes"], "service": schema["services"]}
+    for f in lua_files(root):
+        rel = f.relative_to(root).as_posix()
+        for m in re.finditer(r"_quarto\.host\.(mode|service)\(([^()]*)\)", f.read_text()):
+            literal = re.fullmatch(r"""(["'])(\w+)\1""", m[2].strip())
+            if not literal or literal[2] not in allowed[m[1]]:
+                yield f"{rel}: {m[0]} does not name a {m[1]} of the schema as a literal"
+
+
+def marker_failures(root):
+    for f in lua_files(root):
+        text = f.read_text()
+        opens, closes = text.count(OPEN), text.count(CLOSE)
+        imports = re.search(r"^import\(", text, re.M)
+        paired = opens == 1 and closes == 1 and text.index(OPEN) < text.index(CLOSE)
+        if not paired and (opens or closes or imports):
+            yield (f"{f.relative_to(root).as_posix()}: {opens} '{OPEN}' and {closes} '{CLOSE}'; "
+                   "quarto-cli's bundler deletes everything from the first to the last, "
+                   "so a file holds exactly one pair or neither")
+
+
+def q1_main(q1, ref):
+    """quarto-cli's main.lua at REF."""
+    if q1 is None:
+        q1 = HERE.parent / ".cache/q1"
+        if not q1.exists():
+            subprocess.run(["git", "clone", "--bare", "--filter=blob:none", Q1_URL, str(q1)], check=True)
+    r = subprocess.run(["git", "-C", str(q1), "show", f"{ref}:src/resources/filters/main.lua"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"FAIL cannot read main.lua at {ref} in {q1}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def order_failures(schema, main):
+    found = re.findall(r"^local quarto_(\w+)_filters\s*=", main, re.M)
+    if found != schema["construction_order"]:
+        yield (f"construction_order is {schema['construction_order']}, "
+               f"but quarto-cli's main.lua constructs {found}")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--q1", type=Path)
+    p.add_argument("--q1-ref", help="default: the quarto-cli commit of PINS.toml")
+    a = p.parse_args()
+    root = HERE.parent
+    ref = a.q1_ref or tomllib.loads((root / "PINS.toml").read_text())["quarto-cli"]["commit"]
+    schema = contract.load(root)
+    failures = [
+        *lock_failures(root),
+        *document_failures(root, schema),
+        *internal_failures(root, schema),
+        *accessor_failures(root, schema),
+        *marker_failures(root),
+        *order_failures(schema, q1_main(a.q1, ref)),
+    ]
+    print("\n".join("FAIL " + f for f in failures) or "host contract: ok")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

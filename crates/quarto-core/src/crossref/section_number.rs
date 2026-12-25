@@ -6,7 +6,7 @@
  */
 
 //! Port of Q1's `sectionNumber` / `formatChapterIndex`
-//! (`resources/pandoc-filters/filters/crossref/format.lua`).
+//! (`resources/pandoc-resources/filters/crossref/format.lua`).
 //!
 //! The semantics, pinned empirically against Q1 on 2026-09-23
 //! (book-projects P0, Amendment A):

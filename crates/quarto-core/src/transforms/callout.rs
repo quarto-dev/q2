@@ -267,7 +267,8 @@ fn convert_div_to_callout(
     // matching TS Quarto's `nameForCalloutStyle` (src/resources/filters/customnodes/callout.lua).
     // Doing it here means the resolver only ever sees the canonical
     // `default` or `simple` appearance string.
-    let (appearance, icon) = if appearance_raw == "minimal" {
+    let requested_minimal = appearance_raw == "minimal";
+    let (appearance, icon) = if requested_minimal {
         ("simple".to_string(), false)
     } else {
         (appearance_raw, icon_raw)
@@ -281,6 +282,14 @@ fn convert_div_to_callout(
         "collapse_starts_collapsed": collapse_starts_collapsed,
         "icon": icon
     });
+
+    // Quarto 1 passes the appearance the author asked for to the Typst
+    // `callout()` function (#15415), and `minimal` is the one value the
+    // normalization above erases. Carry it separately; the pandoc shim hands
+    // it to Quarto 1's `requested_appearance`.
+    if requested_minimal && let Some(obj) = plain_data.as_object_mut() {
+        obj.insert("requested_appearance".into(), json!("minimal"));
+    }
 
     // If the callout has a crossref-eligible id, inject the standard
     // crossref triple so the indexer and resolver pick it up (plan 2.2).

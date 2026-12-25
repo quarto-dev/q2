@@ -1,0 +1,22 @@
+[
+  "pandoc",
+  "-f",
+  "json",
+  "-t",
+  "beamer",
+  "--data-dir",
+  "/__q2_share__/pandoc/datadir",
+  "-L",
+  "/__q2_share__/filters/main.lua",
+  "--syntax-highlighting=/__q2_tmp__/pandoc-highlight/q2-highlight.theme",
+  "--standalone",
+  "--resource-path",
+  "/__q2_doc__",
+  "--template",
+  "/__q2_tmp__/pandoc-beamer-template/template.tex",
+  "-o",
+  "/__q2_doc__/all-docx.tex",
+  "--default-image-extension",
+  "pdf",
+  "/__q2_tmp__/pandoc-input.json"
+]

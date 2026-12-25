@@ -3,6 +3,7 @@
 //! normalizes it into a committed, machine-independent recording; and
 //! [`replay::replay`] re-runs it with a native pandoc.
 
+pub mod corpus;
 pub mod mapping;
 pub mod replay;
 pub mod rewrite;

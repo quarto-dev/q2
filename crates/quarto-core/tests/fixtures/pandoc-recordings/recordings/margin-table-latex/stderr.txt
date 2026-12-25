@@ -1,0 +1,1 @@
+WARNING (/__q2_share__/filters/./layout/columns.lua:311) FloatRefTarget elements should not be the only content in a div with column classes. This will not render as expected. Consider moving the floatref targets to their own divs and using the `offset` attribute.

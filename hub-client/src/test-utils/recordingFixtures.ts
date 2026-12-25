@@ -36,14 +36,25 @@ function walk(dir: string, rel = ''): string[] {
   });
 }
 
+/**
+ * The recordings a single-document Rust request can reproduce. A `synthetic` recording
+ * holds an AST no qmd produces, and a project recording (a book) is a whole-project
+ * render; `downloadBook.wasm.test.ts` covers books.
+ */
 export function recordedDocs(): RecordedDoc[] {
   const docs: RecordedDoc[] = [];
+  const synthetic = new Set(
+    (JSON.parse(readFileSync(path.join(RECORDINGS, 'corpus-manifest.json'), 'utf8')) as { recording: string; class: string }[])
+      .filter((row) => row.class === 'synthetic')
+      .map((row) => row.recording),
+  );
   for (const name of readdirSync(RECORDINGS).sort()) {
     const m = /^(.+)-(typst|pptx|epub)$/.exec(name);
     if (!m) continue;
     const dir = path.join(RECORDINGS, name);
     const docDir = path.join(dir, 'fs/__q2_doc__');
     const rels = walk(docDir);
+    if (synthetic.has(name) || rels.includes('_quarto.yml')) continue;
     const qmds = rels.filter((r) => r.endsWith('.qmd') && !r.includes('/'));
     if (qmds.length !== 1) throw new Error(`${name}: expected exactly one top-level .qmd, found ${qmds.join(',')}`);
     const meta = JSON.parse(readFileSync(path.join(dir, 'meta.json'), 'utf8'));

@@ -1,0 +1,11 @@
+---
+title: Named highlight style
+syntax-highlighting: tango
+---
+
+## Slide
+
+```python
+def f(x):
+    return x + 1
+```

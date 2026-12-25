@@ -1,0 +1,154 @@
+name: ci
+
+# Pushes to main and release tags run this through publish-splits.yml.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main, "split/**"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lua:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install pandoc and Lua
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4
+          scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+          dirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"
+      - name: luaunit
+        run: scripts/run-luaunit
+      - name: luac -p
+        run: git ls-files -z '*.lua' | xargs -0 -n1 luac -p
+      - name: Bundle chunks
+        run: scripts/check-bundle-chunks
+      - name: Pandoc-pin copies
+        run: |
+          args=()
+          while read -r line; do args+=(--pandoc "$line"); done < "$RUNNER_TEMP/pandoc.list"
+          scripts/check-pandoc-pin "${args[@]}"
+      - name: Tree rules
+        run: scripts/check-trees
+      # A gated entry must not pass on a stale blob; not expected red.
+      - name: Params blobs cover every param() read
+        run: python3 -I scripts/check-param-keys
+
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with: { python-version: "3.13" }
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4
+          pip install git-filter-repo==2.47.0
+          scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+          dirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"
+      - name: Unit tests (notices included)
+        run: python3 -m unittest discover -s scripts/tests
+
+  history:
+    runs-on: ubuntu-24.04
+    # A pinned image pins git: `rev-list --topo-order` breaks ties differently
+    # across versions, and check-history --imports compares orders.
+    container: python:3.13-bookworm@sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Clone quarto-cli
+        run: git clone --bare --filter=blob:none https://github.com/quarto-dev/quarto-cli .cache/q1
+      - name: Seeded history
+        run: python3 -I scripts/check-history
+      - name: Imports since q1/base
+        run: python3 -I scripts/check-history --imports
+      - name: Typst partials
+        run: python3 -I scripts/check-typst-partials
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install pandoc
+        shell: bash
+        run: |
+          v=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')
+          curl -fsSL -o "$RUNNER_TEMP/pandoc.zip" "https://github.com/jgm/pandoc/releases/download/$v/pandoc-$v-windows-x86_64.zip"
+          python -m zipfile -e "$RUNNER_TEMP/pandoc.zip" "$RUNNER_TEMP/pandoc"
+          cygpath -w "$RUNNER_TEMP/pandoc/pandoc-$v" >> "$GITHUB_PATH"
+      - name: Lua syntax
+        shell: bash
+        run: |
+          git ls-files '*.lua' > lua-files.txt
+          pandoc lua scripts/ci/check-lua-syntax.lua lua-files.txt
+
+  # The identity job compares the resolved list with no profile against the list
+  # Quarto 1's own main.lua builds at the pin.
+  identity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install pandoc
+        run: |
+          scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+          dirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"
+      - name: Default filter list identity
+        run: python3 -I scripts/check-identity
+
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install pandoc
+        run: |
+          scripts/ci/install-pandoc "$RUNNER_TEMP/pandoc" > "$RUNNER_TEMP/pandoc.list"
+          dirname "$(head -1 "$RUNNER_TEMP/pandoc.list" | cut -d= -f2)" >> "$GITHUB_PATH"
+      - name: Host contract and direction-2 guards
+        run: python3 -I scripts/check-host-contract
+
+  # The loader builds paths from PANDOC_SCRIPT_FILE, and nothing else runs it
+  # on Windows.
+  windows-loader:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install pandoc
+        shell: bash
+        run: |
+          v=$(python -c 'import tomllib; print(tomllib.load(open("PINS.toml","rb"))["pandoc"]["targets"][0])')
+          curl -fsSL -o "$RUNNER_TEMP/pandoc.zip" "https://github.com/jgm/pandoc/releases/download/$v/pandoc-$v-windows-x86_64.zip"
+          python -m zipfile -e "$RUNNER_TEMP/pandoc.zip" "$RUNNER_TEMP/pandoc"
+          cygpath -w "$RUNNER_TEMP/pandoc/pandoc-$v" >> "$GITHUB_PATH"
+      - name: Loader tests
+        shell: bash
+        run: python -I scripts/run-luaunit --only filter-loader --only host-profile
+      - name: Silent without a profile
+        shell: bash
+        run: python -I scripts/check-loader-silent
+
+  required:
+    if: always()
+    needs: [lua, scripts, history, windows, identity, contract, windows-loader]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job not expected red succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EXPECTED_RED: ""
+        run: |
+          echo "$NEEDS" | jq -e --arg red "$EXPECTED_RED" \
+            '[to_entries[] | select(.key as $k | ($red | split(" ") | index($k)) | not)
+              | select(.value.result != "success")] | length == 0'

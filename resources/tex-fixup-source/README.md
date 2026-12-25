@@ -5,7 +5,7 @@ This directory holds no vendored bytes. It records the Quarto 1 TypeScript that
 one half of a marker pair (the Lua that emits a marker, or the text pass that resolves it)
 without the other showing up in `cargo xtask vendored outdated`.
 
-Ported at quarto-cli ref `v1.11.6` (the same ref as `resources/pandoc-filters`).
+Ported at quarto-cli ref `v1.11.6` (the same ref as `resources/pandoc-resources`).
 
 ## Ported files
 

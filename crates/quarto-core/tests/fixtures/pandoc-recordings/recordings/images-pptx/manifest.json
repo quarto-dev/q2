@@ -11,8 +11,8 @@
   },
   {
     "path": "env.json",
-    "size": 9813,
-    "sha256": "9c22e4598db034d1ecaa4d3381c71890dc95174bad82b9328d1ff877a15fac05"
+    "size": 9523,
+    "sha256": "9fff3fabbd02a1d974cedcef3e7b02614243ee5baf5a64497ede28de6dbb876e"
   },
   {
     "path": "fs/__q2_doc__/images.qmd",
@@ -32,16 +32,21 @@
   {
     "path": "fs/__q2_tmp__/pandoc-input.json",
     "size": 24286,
-    "sha256": "9cea945b6811867feddfb9c165fcb332d16ffbe070c4a274afc38254544be3ac"
+    "sha256": "3606e86322f3c77b75e652df5f8cf4440cd7ebffcca4a938e0a74cbeb5fe518c"
   },
   {
     "path": "meta.json",
     "size": 176,
-    "sha256": "dc01870010e698f52838900d42c10a1f1c370a845da13356b20f5a732b8d7e7c"
+    "sha256": "4d18cbe23e0253d89849b26a2874a56be952db958d267d81744fcbc4c9e9ed1e"
   },
   {
     "path": "reference/images.pptx",
     "size": 29961,
     "sha256": "2d94df154bdbf21b2039e9679bf984df5807513f8821f43b982cbae651132843"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 ]

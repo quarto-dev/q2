@@ -1,0 +1,9 @@
+# Second chapter
+
+![Marker figure](inner.png){#fig-two width=1in}
+
+```{=html}
+<img src="inner.png" alt="raw block image">
+```
+
+Inline raw `<img src="inner.png">`{=html} here. See @fig-two.

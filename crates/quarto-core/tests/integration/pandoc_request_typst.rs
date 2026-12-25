@@ -371,3 +371,31 @@ fn docx_still_mounts_its_images() {
     let docx = render_with(&doc, "docx", None).request.unwrap();
     assert_eq!(docx.resource_refs.len(), 1);
 }
+
+/// Under `citeproc: true`, pandoc's citeproc and the margin-citation filter read
+/// `bibliography:` and `csl:` while they write the `.typ`, so the request mounts
+/// them. Without it typst reads them itself, at compile time.
+#[test]
+fn a_typ_request_mounts_the_bibliography_and_csl() {
+    let (_guard, root) = scratch();
+    write(
+        &root.join("refs.bib"),
+        b"@book{k, title={T}, year={1984}}\n",
+    );
+    write(&root.join("style.csl"), b"<style/>\n");
+    let out = render_typst(
+        &root,
+        "---\ntitle: T\nbibliography: refs.bib\ncsl: style.csl\nciteproc: true\n\
+         citation-location: margin\n---\n\nA claim [@k].\n",
+    );
+    let request = out.request.expect("request");
+    let mounted: Vec<&str> = request
+        .resource_refs
+        .iter()
+        .map(|r| r.path.rsplit('/').next().unwrap())
+        .collect();
+    assert_eq!(mounted, ["refs.bib", "style.csl"]);
+
+    let native = render_typst(&root, "---\nbibliography: refs.bib\n---\n\nA claim [@k].\n");
+    assert!(native.request.unwrap().resource_refs.is_empty());
+}

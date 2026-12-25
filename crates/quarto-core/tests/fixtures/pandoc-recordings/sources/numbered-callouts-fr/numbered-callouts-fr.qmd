@@ -1,0 +1,16 @@
+---
+title: Numbered callouts
+lang: fr
+---
+
+::: {#nte-first .callout-note}
+## Titled note
+
+Body.
+:::
+
+::: {#tip-second .callout-tip}
+Untitled tip.
+:::
+
+See @nte-first and @tip-second.

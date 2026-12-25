@@ -317,3 +317,64 @@ return {
     assert!(html.contains("FILTER-example"), "{html}");
     assert!(html.contains("SHORTCODE-example"), "{html}");
 }
+
+/// GH #1696: in a Pandoc-written format, `post-render` filters run inside
+/// pandoc (vendored `init.lua`), not in pampa. They must see the same
+/// project paths as the `pre-ast` filters pampa runs.
+#[test]
+fn epub_book_filters_see_project_paths_at_both_stages() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let log = root.join("probe.log");
+    for stage in ["pre-ast", "post-render"] {
+        write(
+            root,
+            &format!("{stage}.lua"),
+            &format!(
+                r#"
+function Pandoc(doc)
+  local f = assert(io.open(os.getenv("Q2_TEST_PROBE_LOG"), "a"))
+  f:write("{stage}", "\t", tostring(quarto.project.directory), "\t",
+    tostring(quarto.project.output_directory), "\n")
+  f:close()
+  return doc
+end
+"#
+            ),
+        );
+    }
+    write(
+        root,
+        "_quarto.yml",
+        "project:\n  type: book\nbook:\n  title: Test\n  chapters: [index.qmd]\n\
+         filters:\n  - path: pre-ast.lua\n    at: pre-ast\n  - path: post-render.lua\n    at: post-render\n",
+    );
+    write(root, "index.qmd", "# One\n\nHello.\n");
+
+    let out = Command::new(Q2_BIN)
+        .current_dir(root)
+        .args(["render", "--to", "epub"])
+        .env("Q2_TEST_PROBE_LOG", &log)
+        .output()
+        .expect("q2 runs");
+    assert!(
+        out.status.success(),
+        "render failed:\n{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let log = std::fs::read_to_string(&log).unwrap();
+    let paths_at = |stage: &str| -> (&str, &str) {
+        log.lines()
+            .find_map(|l| l.strip_prefix(stage)?.strip_prefix('\t')?.split_once('\t'))
+            .unwrap_or_else(|| panic!("no {stage} line in:\n{log}"))
+    };
+    let (directory, output_directory) = paths_at("post-render");
+    assert!(Path::new(directory).is_absolute(), "{log}");
+    assert_eq!(
+        Path::new(output_directory),
+        Path::new(directory).join("_book")
+    );
+    assert_eq!(paths_at("pre-ast"), (directory, output_directory));
+}

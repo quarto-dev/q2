@@ -1,0 +1,11 @@
+# First chapter {#sec-one}
+
+![Chapter one figure](../img/square.png){#fig-one width=1in}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: Chapter one table {#tbl-one}
+
+See @fig-one and @tbl-one.

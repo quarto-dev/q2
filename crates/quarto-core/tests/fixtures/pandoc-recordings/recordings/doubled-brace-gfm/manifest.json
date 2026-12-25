@@ -1,0 +1,47 @@
+[
+  {
+    "path": "argv.json",
+    "size": 299,
+    "sha256": "c9678c8008403b9aac5525345935f5aa33f6b970d02fb8f2e37b3e6a15b9af73"
+  },
+  {
+    "path": "capture/doubled-brace.md",
+    "size": 115,
+    "sha256": "ab6c53943ca784bd9221369ebfc0904b97f6cb6e800e91f1f2f2429d7880690f"
+  },
+  {
+    "path": "env.json",
+    "size": 9527,
+    "sha256": "6bd6c032a3d7e8101be3160167b86287953ea4ee306c2b58816e495a6805d490"
+  },
+  {
+    "path": "fs/__q2_doc__/doubled-brace.qmd",
+    "size": 149,
+    "sha256": "824cb595cfb66d909337b98ac3ee63e0bff1bf8cfdae2169f1128343ae1b1892"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-filter-deps.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "fs/__q2_tmp__/pandoc-input.json",
+    "size": 22479,
+    "sha256": "a34032c1376548b1579dd1be0daced82aff5c7e50471b1008d26cbafa481843a"
+  },
+  {
+    "path": "meta.json",
+    "size": 191,
+    "sha256": "f01fd669a4b9be97e0a5c96b764c2d2e68605c9bb06f838b12b16e8fddd7a454"
+  },
+  {
+    "path": "reference/doubled-brace.md",
+    "size": 115,
+    "sha256": "ab6c53943ca784bd9221369ebfc0904b97f6cb6e800e91f1f2f2429d7880690f"
+  },
+  {
+    "path": "stderr.txt",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

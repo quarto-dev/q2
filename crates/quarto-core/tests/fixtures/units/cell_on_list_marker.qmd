@@ -1,0 +1,9 @@
+- ```{python}
+  in_list = 1
+  ```
+
+Between `{python} a`.
+
+```{python}
+after = 1
+```

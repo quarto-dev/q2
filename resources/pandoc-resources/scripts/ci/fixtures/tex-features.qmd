@@ -1,0 +1,21 @@
+---
+title: "TeX features"
+author:
+  - name: Ada Lovelace
+    affiliation: Analytical Engine
+abstract: An abstract.
+toc: true
+number-sections: true
+---
+
+# One
+
+Math $a^2$ and a [link](https://example.com).
+
+```python
+print("hi")
+```
+
+::: {.callout-warning}
+Careful.
+:::

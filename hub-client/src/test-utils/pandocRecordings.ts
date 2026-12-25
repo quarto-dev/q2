@@ -29,7 +29,16 @@ export function pandocWasmAvailable(): boolean {
 
 /** Relocate recording paths into the request layout. */
 export function relocate(s: string): string {
-  return s.replaceAll(SHARE, '\u0000S').replaceAll('/__q2_tmp__', SHARE).replaceAll('\u0000S', TREE);
+  return underShare(s.replaceAll(SHARE, '\u0000S').replaceAll('/__q2_tmp__', SHARE)).replaceAll('\u0000S', TREE);
+}
+
+/**
+ * The other roots a recording may hold (the output directory of a project render, an
+ * extension cache, a second input directory) and the CLI stub `/call`: the host accepts
+ * paths under the share or project root only, so they move under the share root.
+ */
+function underShare(s: string): string {
+  return s.replace(/\/__q2_(?:out|in\d+|cache_[A-Za-z0-9_-]+)__/g, (root) => `${SHARE}${root}`);
 }
 
 /** The text a native reference run embedded (it ran at /tmp/q2-pandoc-replay/<name>/), in request layout. */
@@ -39,7 +48,7 @@ export function relocateReferenceText(text: string, name: string): string {
     .replaceAll(`${base}__q2_share__`, TREE)
     .replaceAll(`${base}__q2_tmp__`, SHARE)
     .replaceAll(`${base}__q2_doc__`, '/__q2_doc__')
-    .replaceAll(`${base}__q2_out__`, '/__q2_out__');
+    .replaceAll(`${base}__q2_out__`, `${SHARE}/__q2_out__`);
 }
 
 export function recordingNames(): string[] {
@@ -80,8 +89,10 @@ export function loadRecording(name: string): LoadedRecording {
   for (const m of readJson(path.join(dir, 'manifest.json')) as { path: string }[]) {
     if (!m.path.startsWith('fs/')) continue;
     const mount = '/' + m.path.slice('fs/'.length);
+    // the CLI stub the filters name in `quarto-cli-path`; the wasm host runs no subprocess
+    if (mount === '/call') continue;
     let data = readFileSync(path.join(dir, m.path));
-    if (mount.startsWith('/__q2_tmp__/')) {
+    if (!mount.startsWith('/__q2_doc__/')) {
       if (TEXT_EXT.test(mount)) data = Buffer.from(relocate(data.toString('utf8')), 'utf8');
       files.push({ path: relocate(mount), bytes: u8(data) });
     } else resourceRefs.push({ path: mount, bytes: u8(data) });
@@ -126,6 +137,33 @@ export function loadRecording(name: string): LoadedRecording {
     referencePath: path.join(dir, meta.reference),
     outputName: path.basename(meta.output),
   };
+}
+
+// ---- the live share tree ------------------------------------------------------------------------------
+
+/**
+ * The share tree as the current sources have it, walked from disk the way Rust's
+ * `share_tree_entries()` collects it. The recordings' stored trees are the baseline
+ * before the filter loader, so a test of the loader uses this one.
+ */
+export function liveShareTree(): ShareTree {
+  const roots: [string, string][] = [
+    ['resources/pandoc-resources/filters', 'filters'],
+    ['resources/pandoc-resources/pandoc/datadir', 'pandoc/datadir'],
+    ['resources/formats/docx', 'formats/docx'],
+    ['crates/quarto-core/filter-host/filters', 'filters'],
+  ];
+  const files = roots.flatMap(([from, to]) => {
+    const dir = path.join(REPO, from);
+    return readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => {
+        const file = path.join(e.parentPath, e.name);
+        const rel = path.relative(dir, file).split(path.sep).join('/');
+        return { path: `${to}/${rel}`, bytes: u8(readFileSync(file)) };
+      });
+  });
+  return { share_tree_version: 'live', files };
 }
 
 // ---- document-import recordings (crates/quarto-core/tests/fixtures/import-recordings/) ----------------

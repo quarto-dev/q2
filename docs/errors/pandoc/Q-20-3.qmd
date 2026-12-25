@@ -38,6 +38,11 @@ line, which usually identifies the cause directly. If the traceback points
 into Quarto's own vendored filter tree rather than your document, this is
 likely a Quarto bug; please file an issue with the full diagnostic text.
 
+A message that starts with `quarto-host-profile:` means that the build of
+Quarto is inconsistent, so report it with the full stderr text. In a development
+build, run `cargo xtask build-all`. If the message persists, pull the filters
+again with `cargo xtask pull-pandoc-resources pull`.
+
 ## Related errors
 
 - [`Q-20-4`](Q-20-4.qmd) — a specific cause of a nonzero pandoc exit: the

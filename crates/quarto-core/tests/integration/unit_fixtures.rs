@@ -116,12 +116,20 @@ fn collect_cell_langs(blocks: &[Block], out: &mut Vec<String>) {
 
 /// Expected differences between the AST walker (`engine_cell_lang`) and the
 /// text scanner, each with a reason. Everything else must agree exactly.
-const EXPECTED_DIVERGENCES: &[(&str, &str)] = &[(
-    "cell_unclosed",
-    "CommonMark (pampa) runs an unclosed fence to the end of the document, so the AST has a \
-     cell; the scanner yields no cell for a fence that never closes, as the legacy executor \
-     did not match it either",
-)];
+const EXPECTED_DIVERGENCES: &[(&str, &str)] = &[
+    (
+        "cell_unclosed",
+        "CommonMark (pampa) runs an unclosed fence to the end of the document, so the AST has a \
+         cell; the scanner yields no cell for a fence that never closes, as the legacy executor \
+         did not match it either",
+    ),
+    (
+        "cell_on_list_marker",
+        "the AST has a cell for a braced fence opened on a list marker line; the scanner treats \
+         that fence as literal, because knitr's chunk pattern and the jupyter engine do not open \
+         a cell there either",
+    ),
+];
 
 #[test]
 fn ast_walker_and_text_scanner_agree_on_cell_languages() {

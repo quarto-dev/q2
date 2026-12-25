@@ -1,0 +1,5 @@
+---
+title: "Row 17: implicit figure with fig-alt"
+---
+
+![A caption](img.png){fig-alt="Alternative text"}

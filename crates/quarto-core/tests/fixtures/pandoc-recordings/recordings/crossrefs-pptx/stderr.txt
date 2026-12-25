@@ -1,0 +1,1 @@
+WARNING (/__q2_share__/filters/./customnodes/floatreftarget.lua:1272) PowerPoint output for FloatRefTargets require a single image as content

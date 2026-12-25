@@ -65,7 +65,7 @@ prefix, landing `packages/` and `fonts/` directly under this directory.
 ## Why Local Copy?
 
 Same reasoning as `resources/scss/README.md` and
-`resources/pandoc-filters/README.md`: build reproducibility (no
+`dev-docs/pandoc-resources-pull.md`: build reproducibility (no
 `external-sources/` checkout required), embedding at compile time via
 `include_dir!`, version control, and CI/CD compatibility without a
 `quarto-cli` checkout. See the `external-sources-in-macro` lint rule

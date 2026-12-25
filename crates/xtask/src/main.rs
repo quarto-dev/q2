@@ -46,18 +46,21 @@ mod capture_extension_facts;
 mod capture_import_recordings;
 mod capture_pandoc_goldens;
 mod capture_pandoc_recordings;
+mod capture_smoke;
 mod check_feature_sets;
 mod check_noop_rebuild;
 mod check_skip_ledger;
 mod create_worktree;
 mod dev_setup;
 mod docs_offline_check;
+mod gen_excluded;
 mod gen_math_spec;
 mod lint;
 mod node_version;
 mod pandoc_check;
 mod pandoc_resources_lag;
 mod pull_extension_subtree;
+mod pull_pandoc_resources;
 mod render_corpus_diff;
 mod seed_target;
 mod setup_tex_install;
@@ -123,6 +126,14 @@ enum Command {
     /// Regenerate crates/quarto-math/spec/commands.json from mitex's spec
     /// dump plus spec/overrides.json (or verify it is current with --check).
     GenMathSpec {
+        /// Only compare; exit non-zero when the committed file is stale.
+        #[arg(long)]
+        check: bool,
+    },
+
+    /// Regenerate the host profile's `excluded` table from the pruning ledger
+    /// (or verify it is current with --check). See dev-docs/filter-host.md.
+    GenExcluded {
         /// Only compare; exit non-zero when the committed file is stale.
         #[arg(long)]
         check: bool,
@@ -412,7 +423,20 @@ enum Command {
     /// `crates/quarto-core/tests/fixtures/pandoc-recordings/recordings/`.
     /// Needs the pinned native pandoc on `PATH`. Unix only; never invoked
     /// from `cargo xtask verify` or CI.
-    CapturePandocRecordings {},
+    CapturePandocRecordings {
+        /// Write the recordings under this directory instead of the committed
+        /// recordings directory (a scratch capture for comparison).
+        #[arg(long)]
+        out_dir: Option<std::path::PathBuf>,
+        /// Capture only the fixture with this name (all of its formats).
+        #[arg(long)]
+        only: Option<String>,
+        /// Instead of the fixtures, capture Quarto 1's engine-free non-HTML
+        /// smoke documents under this directory into `--out-dir`, a cache
+        /// outside git.
+        #[arg(long, requires = "out_dir", conflicts_with = "only")]
+        smoke: Option<std::path::PathBuf>,
+    },
 
     /// Dev-only capture of native pandoc *reader* runs for document import
     /// (plan P1 T2): runs the pinned pandoc over each checked-in
@@ -580,6 +604,18 @@ enum Command {
         table: Option<std::path::PathBuf>,
     },
 
+    /// Sync the quarto-pandoc-resources subtree at resources/pandoc-resources.
+    ///
+    /// A sibling of pull-extension-subtree with its own source policies. See
+    /// dev-docs/pandoc-resources-pull.md.
+    PullPandocResources {
+        /// Print what would happen and change nothing.
+        #[arg(long, global = true)]
+        dry_run: bool,
+        #[command(subcommand)]
+        mode: pull_pandoc_resources::Mode,
+    },
+
     /// Stage the rendered docs site for `q2 docs llms` / `q2 docs serve`.
     ///
     /// Renders `docs/` and copies the whole site (HTML, assets, and the
@@ -717,6 +753,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Command::DevSetup {} => dev_setup::run(),
+        Command::GenExcluded { check } => gen_excluded::run(check),
         Command::GenMathSpec { check } => gen_math_spec::run(check),
         Command::Lint { verbose, quiet } => {
             let config = lint::LintConfig { verbose, quiet };
@@ -807,7 +844,14 @@ fn main() -> Result<()> {
         Command::CaptureExtensionFacts { quarto, fixtures } => {
             capture_extension_facts::run(&capture_extension_facts::Options { quarto, fixtures })
         }
-        Command::CapturePandocRecordings {} => capture_pandoc_recordings::run(),
+        Command::CapturePandocRecordings {
+            out_dir,
+            only,
+            smoke,
+        } => match (smoke, out_dir) {
+            (Some(smoke), Some(out)) => capture_smoke::run(&smoke, &out),
+            (_, out_dir) => capture_pandoc_recordings::run(out_dir, only),
+        },
         Command::CaptureImportRecordings { action } => {
             capture_import_recordings::run(matches!(action, Some(CaptureImportAction::Generate)))
         }
@@ -848,6 +892,7 @@ fn main() -> Result<()> {
         Command::PullExtensionSubtree { name, table } => {
             pull_extension_subtree::run(pull_extension_subtree::Args { name, table })
         }
+        Command::PullPandocResources { dry_run, mode } => pull_pandoc_resources::run(mode, dry_run),
         Command::BuildQ2PreviewSpa {} => build_q2_preview_spa::run(),
         Command::BuildHubClientEmbed {} => build_hub_client_embed::run(),
         Command::BuildHubMcpBundle {} => build_hub_mcp_bundle::run(),

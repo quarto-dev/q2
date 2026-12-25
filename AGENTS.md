@@ -565,6 +565,14 @@ commit. Design: `claude-notes/plans/2026-08-24-agents-info-command.md`
 (bd-hwop1zii), `claude-notes/plans/2026-10-26-q2-docs-serve.md`
 (bd-x248xpyh).
 
+## Refreshing embedded filters after a pandoc-resources pull
+
+A pull changes the embedded filters and templates, and no plain `cargo build`
+refreshes every embed. Run the chain the xtask prints: `npm run build:wasm` (from
+`hub-client/`), `cargo xtask build-q2-preview-spa`, `cargo xtask
+build-hub-mcp-bundle`, `cargo xtask build-agents-docs`, then `cargo build --bin
+q2`.
+
 ## Build Commands
 
 - WASM build: `npm run build:all` (NOT `cargo build --target wasm32-unknown-unknown`)
@@ -686,9 +694,16 @@ do when authoring code:
   `hub-client-e2e.yml` — or add it to `EXCUSED` in
   `crates/xtask/src/lint/ci_test_wiring.rs` with a reason and a tracking
   strand — in the same commit.
-- **vendored-pandoc-filters / pandoc-pin-agreement**: keep the vendored
-  filters' "Ours vs. pinned" section and the pandoc version pin in sync
-  across CI / dev-setup / README.
+- **vendored-pandoc-filters / pandoc-pin-agreement**: never edit
+  `resources/pandoc-resources/` (a git subtree of quarto-pandoc-resources): the
+  lint compares its hash with `dev-docs/pandoc-resources-pins.toml`. Change it in
+  that repository, then `cargo xtask pull-pandoc-resources` (see
+  `dev-docs/pandoc-resources-pull.md`). A file added to
+  `crates/quarto-core/filter-host/` needs a line in the pins file's
+  `[filter-host]` table, and the pandoc version pin must agree across CI,
+  dev-setup and the pins file. Two blind spots: a `subtree-split` version source
+  is not checked by the offline lint, and `vendored outdated` skips it on a
+  shallow CI clone. See **Git subtrees**.
 - **committed-render-output**: never commit rendered HTML (q2's
   generator stamp, or `X.html` beside a tracked `X.qmd`/`X.md`). Output
   that should stay current is generated and gitignored (`cargo xtask
@@ -746,6 +761,29 @@ This repository has Claude Code hooks configured in `.claude/settings.json`.
 - **The docs/ website is rendered with Quarto 2, NOT Quarto 1.** Always use `cargo run --bin q2 -- render docs/` (or `cargo run --bin q2 -- preview docs/`), never `quarto render` / `quarto preview`. The user's system `quarto` binary may be symlinked to a quarto-cli dev checkout and is *not* what builds this site. Verifying changes with Q1 produces misleading results: Q1 may reject Q2-specific YAML schema entries that Q2 accepts, and vice versa.
 - **CRITICALLY IMPORTANT**. IF YOU EVER FIND YOURSELF WANTING TO WRITE A HACKY SOLUTION (OR A "TODO" THAT UNDOES EXISTING WORK), STOP AND ASK THE USER. THAT MEANS YOUR PLAN IS NOT GOOD ENOUGH
 
+## Git subtrees
+
+Some directories are copies of other repositories, added with `git subtree`.
+**Don't edit them in q2.** Change the source repository, then pull.
+
+| Directory | Source | Pull command |
+|---|---|---|
+| `resources/pandoc-resources/` | `quarto-dev/quarto-pandoc-resources`, release tags | `cargo xtask pull-pandoc-resources pull --from <url> --ref <tag>` |
+| `resources/extension-subtrees/julia-engine/` | `gordonwoodhull/quarto-julia-engine`, branch `q2/node-port` | `cargo xtask pull-extension-subtree julia-engine` |
+| `resources/extension-subtrees/orange-book/` | `quarto-ext/orange-book`, branch `main` | `cargo xtask pull-extension-subtree orange-book` |
+
+A lint rejects edits to `pandoc-resources/`. Nothing checks the other two.
+
+To keep a subtree working:
+
+- Merge a pull request that contains a subtree pull with a **merge commit** or a
+  fast-forward. Don't squash it or use GitHub's "Rebase and merge".
+- Don't run `git rebase` across a subtree merge.
+- Don't `git revert` a subtree merge. To go back, pull an older release.
+
+Details: `dev-docs/pandoc-resources-pull.md` for the filters and templates, and
+`claude-notes/instructions/extension-subtrees.md` for extensions.
+
 ## External Sources Policy
 
 **NEVER reference `external-sources/` directly in compiled code, build scripts, or embedded resources.**
@@ -768,6 +806,9 @@ Every vendored third-party asset — whether copied from `external-sources/quart
 - **Checking for upstream updates**: `cargo xtask vendored outdated`, or the `/upgrade-vendored-deps` skill for a full survey that files strands.
 
 ### Updating Local Resources
+
+These steps are for copied files. For subtrees, including the Quarto 1 filters
+and templates, see **Git subtrees**.
 
 When TypeScript Quarto updates resources (e.g., Bootstrap version bump):
 1. Copy updated files from `external-sources/` to the appropriate local directory

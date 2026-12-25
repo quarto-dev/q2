@@ -1,0 +1,55 @@
+# Keys that the Lua reads with param() and a Quarto 1 params blob legitimately lacks.
+# key<TAB>formats<TAB>reason. Whoever imports a Quarto 1 commit that adds a read recaptures the blobs
+# (scripts/capture-q1-params <format> --q1-root <q1 checkout>) before adding a row here.
+adaptive-text-highlighting	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+brand	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+brand-mode	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+citation-location	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+cites-index-file	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+clear-cell-options	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+clear-hidden-classes	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+code-annotations	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+code-line-numbers	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+crossref-index-file	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+crossref-input-type	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+crossref-resolve-refs	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+css-property-processing	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+custom-writer	*	a debugging or internal switch Quarto 1 sets only on request
+dashboard	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+draft-mode	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+drafts	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+enable-crossref	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+fig-env	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+fig-pos	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+fig-responsive	typst,docx,latex	an HTML-only option, read under isHtmlOutput; set only for html
+html-math-method	typst,docx,latex	set for html output only
+html-pre-tag-processing	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+html-table-processing	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+icon-*	typst,html,latex	the callout icon keys; set per format by the callout configuration, present only in the docx blob
+ipynb-title-block	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+keep-hidden	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+listings	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+llms-txt	*	a debugging or internal switch Quarto 1 sets only on request
+logo	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+lua-profiler-output	*	a debugging or internal switch Quarto 1 sets only on request
+manuscript-url	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+notebook-links	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+number-depth	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+number-offset	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+number-sections	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+ojs	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+output-location	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+page-width	typst,html,latex	a docx-only option (the page width of the reference document)
+produce-source-notebook	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+project-output-dir	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+quarto-custom-format	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+reference-location	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+refs-target-identifier	*	a debugging or internal switch Quarto 1 sets only on request
+remove-hidden	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+shiny-python-exec	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+single-file-book	*	a project key: the one-line document renders outside a project, so Quarto 1 sets no value
+typst-root-dir	*	a host that compiles Typst with a root other than "/" supplies it; Quarto 1 never sets it
+typst-available-fonts	html,docx,latex	the typst font list, set only when the format is typst
+unroll-markdown-cells	*	an execution-engine or notebook key: the one-line document runs no engine and no notebook
+use-asciidoc-native-cites	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies
+user-defined-from	*	an option the one-line document does not set; Quarto 1 emits it only when set, and the Lua default applies

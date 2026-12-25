@@ -43,6 +43,12 @@ static SASS_UTILS_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_DIST_SA
 /// Contains 25 Bootswatch theme files that customize Bootstrap's appearance.
 static THEMES_DIR: &Dir<'static> = &quarto_resources::SCSS_BOOTSTRAP_THEMES_DIR;
 
+/// Quarto's own themes (clay, moss, tide, plum) embedded at compile time.
+///
+/// Read as text by [`crate::quarto_themes`], never through a load path, so
+/// this directory stays out of [`all_resources`].
+static QUARTO_THEMES_DIR: &Dir<'static> = &quarto_resources::SCSS_QUARTO_THEMES_DIR;
+
 /// Quarto Bootstrap customization files embedded at compile time.
 ///
 /// Contains Quarto's Bootstrap customization layer and additional functions.
@@ -298,6 +304,10 @@ pub static SASS_UTILS_RESOURCES: EmbeddedResources =
 /// that customize Bootstrap's appearance.
 pub static THEMES_RESOURCES: EmbeddedResources =
     EmbeddedResources::new(THEMES_DIR, "bootstrap/themes");
+
+/// The SCSS of Quarto's own themes.
+pub static QUARTO_THEMES_RESOURCES: EmbeddedResources =
+    EmbeddedResources::new(QUARTO_THEMES_DIR, "quarto-themes");
 
 /// Quarto Bootstrap customization resources.
 ///

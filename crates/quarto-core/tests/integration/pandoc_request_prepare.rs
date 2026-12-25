@@ -42,20 +42,31 @@ fn prepare_format_at(
     format_key: &str,
     opts: Option<PrepareOptions>,
 ) -> PandocRequest {
-    let input = project_dir.join("doc.qmd");
     let project = ProjectContext {
         dir: project_dir.to_path_buf(),
         is_single_file: true,
-        files: vec![DocumentInfo::from_path(&input)],
+        files: vec![DocumentInfo::from_path(project_dir.join("doc.qmd"))],
         output_dir: project_dir.to_path_buf(),
         ..Default::default()
     };
+    prepare_in_project(&project, qmd, format_key, opts)
+}
+
+/// Prepare `doc.qmd` at the root of `project`.
+fn prepare_in_project(
+    project: &ProjectContext,
+    qmd: &[u8],
+    format_key: &str,
+    opts: Option<PrepareOptions>,
+) -> PandocRequest {
+    let project_dir = &project.dir;
+    let input = project_dir.join("doc.qmd");
     let format =
         Format::resolve(format_key, &quarto_core::early::EarlySettings::default()).unwrap();
     let doc = DocumentInfo::from_path(&input)
         .with_output(project_dir.join(format!("doc.{}", format.output_extension)));
     let binaries = BinaryDependencies::new();
-    let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+    let mut ctx = RenderContext::new(project, &doc, &format, &binaries);
     ctx.prepare_options = opts;
     let mut stages = build_pandoc_pipeline_stages(format.identifier);
     stages.pop();
@@ -178,6 +189,25 @@ fn argv_paths_are_absolute_slash_normalized_and_env_is_an_allowlist() {
     for p in request.files.iter().map(|f| &f.path).chain(&request.dirs) {
         assert!(is_abs(p) && !p.contains('\\'), "{p}");
     }
+}
+
+/// GH #1696: the vendored `init.lua` reads `quarto.project.directory` from
+/// `QUARTO_PROJECT_DIR`.
+#[test]
+fn project_render_passes_the_project_directory() {
+    let project_dir = Path::new("/nonexistent/proj");
+    let project = ProjectContext {
+        dir: project_dir.to_path_buf(),
+        is_single_file: false,
+        files: vec![DocumentInfo::from_path(project_dir.join("doc.qmd"))],
+        output_dir: project_dir.join("_book"),
+        ..Default::default()
+    };
+    let request = prepare_in_project(&project, DOC, "epub", Some(wasm_opts()));
+    assert_eq!(
+        request.env.get("QUARTO_PROJECT_DIR"),
+        Some(&request.project_root)
+    );
 }
 
 #[test]
@@ -650,6 +680,17 @@ fn typst_request_matches_the_recorded_native_run() {
         "typst",
         || build_pandoc_request_stages(Vec::new().into()),
         |name, req, rec| {
+            // The template prints q2's editorial-mark partial only when the
+            // request sets this, so every Typst request does.
+            let input = req
+                .files
+                .iter()
+                .find(|f| f.path.ends_with("/pandoc-input.json"))
+                .unwrap_or_else(|| panic!("{name}: pandoc-input.json is a request file"));
+            let input: Value = serde_json::from_slice(&input.bytes).unwrap();
+            let flag = &input["meta"]["editorial-marks"];
+            assert_eq!(flag["t"], "MetaBool", "{name}: editorial-marks");
+            assert_eq!(flag["c"], true, "{name}: editorial-marks");
             let tmp = rec.join("fs/__q2_tmp__");
             let mut checked = 0;
             for entry in walk(&tmp.join("pandoc-typst-template")) {
@@ -664,7 +705,12 @@ fn typst_request_matches_the_recorded_native_run() {
                     .iter()
                     .find(|f| f.path == want_path)
                     .unwrap_or_else(|| panic!("{name}: no request file {want_path}"));
-                assert_eq!(file.bytes, std::fs::read(&entry).unwrap(), "{name}: {rel}");
+                let recorded = std::fs::read_to_string(&entry).unwrap();
+                assert_eq!(
+                    String::from_utf8_lossy(&file.bytes),
+                    recorded,
+                    "{name}: {rel}"
+                );
                 checked += 1;
             }
             assert!(checked >= 8, "{name}: template files checked: {checked}");

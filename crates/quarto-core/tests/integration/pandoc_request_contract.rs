@@ -41,6 +41,13 @@ fn golden_job_id_is_the_computed_one() {
     assert_eq!(request.job_id, request.compute_job_id());
 }
 
+/// The dump variable is a test hook: no request sets it.
+#[test]
+fn golden_env_has_no_dump_variable() {
+    let request: PandocRequest = serde_json::from_str(GOLDEN).unwrap();
+    assert!(!request.env.contains_key("QUARTO_HOST_DUMP"));
+}
+
 #[test]
 fn golden_pins_the_shared_constants() {
     let constants: Value = serde_json::from_str(CONSTANTS).unwrap();

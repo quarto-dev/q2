@@ -1,0 +1,33 @@
+---
+title: Alt
+format: latex
+keep-tex: true
+---
+
+Caption only:
+
+![Caption A](fig.png)
+
+fig-alt with caption:
+
+![Caption B](fig.png){fig-alt="Fig alt B"}
+
+alt attribute with caption:
+
+![Caption C](fig.png){alt="Alt C"}
+
+alt attribute, empty caption:
+
+![](fig.png){alt="Alt D"}
+
+fig-alt, empty caption:
+
+![](fig.png){fig-alt="Fig alt E"}
+
+Alt equal to caption:
+
+![Same F](fig.png){alt="Same F"}
+
+Both:
+
+![Caption G](fig.png){alt="Alt G" fig-alt="Fig alt G"}

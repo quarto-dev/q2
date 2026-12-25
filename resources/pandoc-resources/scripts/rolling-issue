@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Keep one issue in step with the weekly import dry run.
+
+Exit code of the dry run: 0 closes the issue; 1 or 2 opens it, or comments when
+the report's first line changed; 3 (infrastructure) does nothing; 4 (a param()
+read the recorded params blobs lack) says to recapture.
+"""
+
+import argparse
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+LABEL = "import-dry-run"
+TITLE = "Importing from quarto-cli needs attention"
+
+
+def gh(*args):
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def first_line(text):
+    return text.strip().split("\n", 1)[0].strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--code", type=int, required=True)
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    if args.code == 3:
+        return
+    issues = json.loads(gh("issue", "list", "--label", LABEL, "--state", "open",
+                           "--json", "number,body,comments"))
+    if args.code == 0:
+        for issue in issues:
+            gh("issue", "close", str(issue["number"]), "--comment", "The dry run is clean again.")
+        return
+    report = args.report.read_text()
+    if args.code == 4:
+        report = f"recapture: a param() read is missing from the params blobs\n{report}"
+    body = Path(tempfile.mkstemp(suffix=".md")[1])
+    # The report quotes commit subjects: a code block keeps them from linking.
+    head, _, rest = report.partition("\n")
+    body.write_text(f"{head}\n\n```text\n{rest[:60000]}\n```\n")
+    if not issues:
+        gh("label", "create", LABEL, "--force")
+        gh("issue", "create", "--title", TITLE, "--label", LABEL, "--body-file", str(body))
+        return
+    issue = issues[0]
+    latest = issue["comments"][-1]["body"] if issue["comments"] else issue["body"]
+    if first_line(latest) != first_line(head):
+        gh("issue", "comment", str(issue["number"]), "--body-file", str(body))
+
+
+if __name__ == "__main__":
+    main()

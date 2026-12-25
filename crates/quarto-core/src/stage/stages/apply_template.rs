@@ -15,12 +15,14 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 use quarto_doctemplate::{ChainedResolver, MemoryResolver, Template};
 
+use crate::artifact::Artifact;
+use crate::dependency::is_html_dependency;
 use crate::resource_resolver::ResourceResolverContext;
 use crate::stage::{
     EventLevel, PipelineData, PipelineDataKind, PipelineError, PipelineStage, StageContext,
 };
 use crate::template;
-use crate::template::RuntimeResolver;
+use crate::template::{LinkedResource, RuntimeResolver};
 use crate::trace_event;
 
 /// Configuration for the ApplyTemplateStage.
@@ -306,22 +308,38 @@ impl PipelineStage for ApplyTemplateStage {
                 // sequence of `<section>` slides from RevealSlidesTransform.
                 // bd-jij5gge2: the deck's vendored assets are LINKED, not
                 // inlined — `RevealAssetsStage` registered them as
-                // `css:revealjs:*` / `js:revealjs:*` artifacts; we collect just
-                // those (a reveal deck never wants the Bootstrap `css:theme:*`)
-                // and the resolver gives the right per-context URLs.
-                let mut reveal_css: Vec<String> =
-                    collect_artifact_urls(ctx, "css:revealjs:", self.config.resolver.as_ref())
-                        .into_iter()
-                        .map(|r| r.url)
-                        .collect();
+                // `css:revealjs:*` / `js:revealjs:*` artifacts. Besides those
+                // we collect only the HTML dependencies registered by filters,
+                // shortcodes and engines (GH #1703); a reveal deck never wants
+                // the Bootstrap `css:theme:*` and its scripts. The resolver
+                // gives the right per-context URLs.
+                let resolver = self.config.resolver.as_ref();
+                let is_deck_asset = |a: &Artifact| !is_html_dependency(a);
+
+                // Dependencies come before the deck's own sheets, as in
+                // Quarto 1, so the deck theme wins the cascade over them.
+                let mut reveal_css =
+                    collect_artifact_urls_where(ctx, "css:", resolver, is_html_dependency);
+                reveal_css.extend(collect_artifact_urls_where(
+                    ctx,
+                    "css:revealjs:",
+                    resolver,
+                    is_deck_asset,
+                ));
                 // User-declared `css:` entries, already resolved to
                 // per-page hrefs by `FormatCssTransform`. Linked after
                 // the vendored deck assets so user rules win the
                 // cascade — previously they were dropped entirely
                 // (bd-format-css-not-copied-crn3bjdz).
-                reveal_css.extend(crate::transforms::user_css_urls(&metadata));
+                reveal_css.extend(
+                    crate::transforms::user_css_urls(&metadata)
+                        .into_iter()
+                        .map(LinkedResource::plain),
+                );
+                let dependency_js =
+                    collect_artifact_urls_where(ctx, "js:", resolver, is_html_dependency);
                 let reveal_js: Vec<String> =
-                    collect_artifact_urls(ctx, "js:revealjs:", self.config.resolver.as_ref())
+                    collect_artifact_urls_where(ctx, "js:revealjs:", resolver, is_deck_asset)
                         .into_iter()
                         .map(|r| r.url)
                         .collect();
@@ -329,6 +347,7 @@ impl PipelineStage for ApplyTemplateStage {
                     &rendered.content,
                     &metadata,
                     &reveal_css,
+                    &dependency_js,
                     &reveal_js,
                 );
                 (html, Vec::new())
@@ -393,8 +412,19 @@ fn collect_artifact_urls(
     ctx: &StageContext,
     prefix: &str,
     resolver: Option<&ResourceResolverContext>,
-) -> Vec<crate::template::LinkedResource> {
-    let mut entries: Vec<(&str, &crate::artifact::Artifact)> = ctx.artifacts.get_by_prefix(prefix);
+) -> Vec<LinkedResource> {
+    collect_artifact_urls_where(ctx, prefix, resolver, |_| true)
+}
+
+/// [`collect_artifact_urls`], restricted to the artifacts `keep` accepts.
+fn collect_artifact_urls_where(
+    ctx: &StageContext,
+    prefix: &str,
+    resolver: Option<&ResourceResolverContext>,
+    keep: impl Fn(&Artifact) -> bool,
+) -> Vec<LinkedResource> {
+    let mut entries: Vec<(&str, &Artifact)> = ctx.artifacts.get_by_prefix(prefix);
+    entries.retain(|(_, artifact)| keep(artifact));
     // Sort by (link_order, key): all artifacts default to order 0, so
     // the pre-existing lexicographic-key order is preserved exactly;
     // the light/dark theme sheets use positive orders to pin their
@@ -408,7 +438,7 @@ fn collect_artifact_urls(
             Some(r) => r.versioned_url_for(artifact.scope, path, &artifact.content),
             None => path.to_string_lossy().replace('\\', "/"),
         };
-        urls.push(crate::template::LinkedResource {
+        urls.push(LinkedResource {
             url,
             attribs: artifact.link_attribs.clone(),
         });

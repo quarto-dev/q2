@@ -27,6 +27,10 @@
 # (mid-edit, conflict markers) is left alone. If rustfmt itself can't run
 # (not on PATH, component missing), it tells the agent so instead of
 # skipping silently, since then nothing gets formatted at all.
+#
+# Without jq the hook can't read which file or worktree the tool call
+# touched, so it only formats the project's own checkout. It says so when
+# the input mentions a .rs file (not on every `ls`).
 
 input=$(cat)
 tool_name=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null)
@@ -161,7 +165,14 @@ case "$tool_name" in
         ;;
 esac
 
-if [[ -n "$rustfmt_broken" ]]; then
+if ! command -v jq >/dev/null 2>&1; then
+    # Printed as literal JSON, since jq isn't there to build it.
+    if [[ "$input" == *.rs* ]]; then
+        cat <<'EOF'
+{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "format-rust hook: `jq` is not on PATH, so Rust files you change in a worktree are NOT auto-formatted. CI runs `cargo fmt --all -- --check`. Install jq, or run `cargo fmt --all` yourself before pushing."}}
+EOF
+    fi
+elif [[ -n "$rustfmt_broken" ]]; then
     jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext:
         "format-rust hook: `rustfmt --version` fails in this environment, so the Rust files you changed were NOT auto-formatted. CI runs `cargo fmt --all -- --check`. Fix PATH/toolchain (rustup component add rustfmt), or run `cargo fmt --all` yourself before pushing."}}'
 fi

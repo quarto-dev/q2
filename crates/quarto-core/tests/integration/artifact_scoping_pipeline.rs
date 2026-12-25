@@ -97,7 +97,10 @@ fn single_doc_render_unchanged_under_scope_refactor() {
     let qmd_path = temp.path().join("doc.qmd");
     let baseline_dir =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/phase5-single-doc-baseline");
-    let baseline_qmd = read(&baseline_dir.join("doc.qmd"));
+    // The baseline predates the `clay` default, so it also pins that
+    // `quarto-1-default` is exactly what the default used to be.
+    let baseline_qmd =
+        read(&baseline_dir.join("doc.qmd")).replacen("---\n", "---\ntheme: quarto-1-default\n", 1);
     write_file(&qmd_path, &baseline_qmd);
 
     let runtime = runtime_arc();

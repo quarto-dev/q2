@@ -8,7 +8,10 @@ _quarto:
         -
           - 'A sentence with a footnote\.\\footnote\{FOOTNOTE\\_TEXT for the first note\.\}'
           - 'inline note\.\\footnote\{INLINE\\_NOTE\\_TEXT here\.\}'
-          - '\\usepackage\{footnotehyper\}|footnotehyper\.sty'
+          # Pandoc 3.13 writes table notes as a mark in the cell and the text
+          # after the table, so no footnote package is loaded.
+          - 'cell with note\.\\footnotemark\{\}'
+          - '\\footnotetext\{TABLE\\_NOTE\\_TEXT\}'
         -
           - '\\sidenote'
 ---

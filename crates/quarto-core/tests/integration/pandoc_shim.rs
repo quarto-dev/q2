@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use quarto_core::crossref::RefTypeRegistry;
 use quarto_core::format::Format;
 use quarto_core::language::{LanguageTerms, resolve_language};
-use quarto_core::pandoc_filters::FILTERS_DIR;
+use quarto_core::pandoc_filters::FILTER_HOST_DIR;
 use quarto_core::pandoc_filters::QUARTO_CLI_PIN;
 use quarto_core::pandoc_filters::bundle::extract_share_tree;
 use quarto_core::pandoc_filters::diagnostics::classify_pandoc_stderr;
@@ -388,32 +388,27 @@ fn test_capture_harness_observes_post_filter_ast() {
     );
 }
 
-/// T1.6: `pandoc_filters::FILTERS_DIR` (P4's `include_dir!`) has the probe
-/// file compiled in, and the README's `## Ours vs. pinned` list names it --
-/// same shape as `pandoc_filters::test_real_tree_is_clean` (T1.5), applied
-/// to the new probe file.
-///
-/// Revert hunk: deleting the probe's `## Ours vs. pinned` README entry
-/// (while leaving the file itself in place) makes the README assertion RED.
+/// T1.6: the probe is compiled into the share tree from q2's filter-host
+/// directory, and the `[filter-host]` table of the pins file names it.
 #[test]
 fn test_probe_file_is_embedded_and_documented() {
     assert!(
-        FILTERS_DIR.get_file("quarto2-shim-probe.lua").is_some(),
-        "quarto2-shim-probe.lua not found in FILTERS_DIR"
+        FILTER_HOST_DIR.get_file("quarto2-shim-probe.lua").is_some(),
+        "quarto2-shim-probe.lua not found in FILTER_HOST_DIR"
     );
 
-    let readme_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let pins_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap()
-        .join("resources/pandoc-filters/README.md");
-    let readme = std::fs::read_to_string(&readme_path)
-        .unwrap_or_else(|_| panic!("could not read README at {readme_path:?}"));
+        .join("dev-docs/pandoc-resources-pins.toml");
+    let pins = std::fs::read_to_string(&pins_path)
+        .unwrap_or_else(|_| panic!("could not read {pins_path:?}"));
 
     assert!(
-        readme.contains("- `resources/pandoc-filters/filters/quarto2-shim-probe.lua`"),
-        "README's ## Ours vs. pinned list does not name quarto2-shim-probe.lua"
+        pins.contains("\"filters/quarto2-shim-probe.lua\""),
+        "the [filter-host] table does not name quarto2-shim-probe.lua"
     );
 }
 
@@ -1479,7 +1474,9 @@ fn test_unresolved_ref_degrades_like_q1() {
 /// `run_with_patched_shim` (T2.5) -- this variant patches the *splice
 /// position* in `main.lua` rather than the shim's own route bodies, which
 /// only T4.6 needs.
-fn run_with_patched_main(
+/// Runs a `pandoc` render with one file under `filters/` patched.
+fn run_with_patched_file(
+    file: &str,
     ast_json: &str,
     to_format: &str,
     params_blob_json: &str,
@@ -1490,10 +1487,11 @@ fn run_with_patched_main(
     extract_share_tree(share_dir.path()).expect("failed to extract Q1 filter tree");
     let share = share_dir.path();
 
-    let main_path = share.join("filters").join("main.lua");
-    let original =
-        std::fs::read_to_string(&main_path).expect("failed to read extracted main.lua source");
-    std::fs::write(&main_path, patch(&original)).expect("failed to write patched main.lua source");
+    let target = share.join("filters").join(file);
+    let original = std::fs::read_to_string(&target).expect("failed to read the extracted source");
+    let patched = patch(&original);
+    assert_ne!(patched, original, "the patch of {file} did not apply");
+    std::fs::write(&target, patched).expect("failed to write the patched source");
 
     let ast_file_path = share.join("input.json");
     std::fs::write(&ast_file_path, ast_json).expect("failed to write AST input");
@@ -1547,18 +1545,18 @@ fn run_with_patched_main(
 ///
 /// Revert hunk: this test *is* the revert of the splice position (moving
 /// `quarto_pandoc_shim_filters` before `quarto_init_filters` in
-/// `main.lua`), applied via `run_with_patched_main` rather than committed
+/// `main.lua`), applied via `run_with_patched_file` rather than committed
 /// to the shipped file, since it must never ship.
 #[test]
 fn test_route_n_requires_post_init_position() {
     assert_pandoc_available();
 
+    // the schema's segment order, because a profile cannot place the shim
+    // anywhere but between `init` and `normalize`
     let patch = |src: &str| {
-        let without_init =
-            src.replacen("tappend(quarto_filter_list, quarto_init_filters)\n", "", 1);
-        without_init.replacen(
-            "tappend(quarto_filter_list, quarto_pandoc_shim_filters)\n",
-            "tappend(quarto_filter_list, quarto_pandoc_shim_filters)\ntappend(quarto_filter_list, quarto_init_filters)\n",
+        src.replacen(
+            "    \"init\",\n    \"shim\",\n",
+            "    \"shim\",\n    \"init\",\n",
             1,
         )
     };
@@ -1567,7 +1565,14 @@ fn test_route_n_requires_post_init_position() {
     let out_dir = tempfile::tempdir().expect("failed to create temp output dir");
     let out_path = out_dir.path().join("out.docx");
 
-    let outcome = run_with_patched_main(&ast_json, "docx", &params_json, &out_path, patch);
+    let outcome = run_with_patched_file(
+        "modules/profile_contract.lua",
+        &ast_json,
+        "docx",
+        &params_json,
+        &out_path,
+        patch,
+    );
 
     assert!(
         !outcome.status.success(),
@@ -2277,7 +2282,7 @@ fn remove_proof_type_field(doc: &mut quarto_pandoc_types::pandoc::Pandoc) -> boo
 
 /// T6.8: P4 Task 10's channel, exercised by P5's own fixture.
 /// `proof-missing-type.qmd` -- asserts the returned error's payload
-/// contains `proof.lua:81` **and** `attempt to index a nil value`, and
+/// contains `proof.lua:110` **and** `attempt to index a nil value`, and
 /// that the temp JSON named in the message still exists.
 ///
 /// **Fixture note (per the plan's own instruction):** Proof's
@@ -2362,8 +2367,8 @@ fn test_proof_missing_type_surfaces_lua_traceback() {
     let err = result.expect_err("expected the missing-type Proof to fail the render");
     let rendered = err.to_string();
     assert!(
-        rendered.contains("proof.lua:81"),
-        "expected the error to name proof.lua:81, got: {rendered}"
+        rendered.contains("proof.lua:110"),
+        "expected the error to name proof.lua:110, got: {rendered}"
     );
     assert!(
         rendered.contains("attempt to index a nil value"),
@@ -2405,7 +2410,7 @@ const Q1_SLOT_MAPPING: &[(&str, Option<&[&str]>)] = &[
 ];
 
 /// Route-N global arity, read from the `v1.11.3` sources cited in Task 4
-/// (re-verified for `v1.11.6`: `crossref/format.lua` and the cited
+/// (re-verified for `v1.12.4`, 4550edb47a9e666dfdb4cfa4e19ce96706a04899: `crossref/format.lua` and the cited
 /// customnode files are unchanged between the two tags, bd-jsfg1494)
 /// (`crossref/format.lua:51-121`, `crossref/options.lua:16-19`,
 /// `common/pandoc.lua:125-127`).
@@ -2417,6 +2422,8 @@ const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
     ("refDelim", 0),
     ("crossrefOption", 2),
     ("nbspString", 0),
+    ("renderEquation", 4),
+    ("indexAddEntry", 5),
 ];
 
 /// The `QUARTO_CLI_PIN` `ROUTE_N_GLOBAL_ARITY` was last verified against --
@@ -2424,7 +2431,7 @@ const ROUTE_N_GLOBAL_ARITY: &[(&str, i64)] = &[
 /// `test_arity_table_is_pinned` goes RED the moment the real pin is bumped
 /// by a re-vendor, forcing the arity table to be re-verified against the
 /// new sources before this constant is updated to match.
-const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "v1.11.6";
+const ROUTE_N_ARITY_RECORDED_AGAINST_PIN: &str = "4550edb47a9e666dfdb4cfa4e19ce96706a04899";
 
 /// L-TIER
 ///
@@ -2611,12 +2618,11 @@ fn test_route_n_globals_have_expected_arity() {
 /// is exactly the regression this row exists to catch.
 #[test]
 fn test_arity_table_is_pinned() {
-    assert_eq!(ROUTE_N_GLOBAL_ARITY.len(), 7);
+    assert_eq!(ROUTE_N_GLOBAL_ARITY.len(), 9);
     assert_eq!(
         ROUTE_N_ARITY_RECORDED_AGAINST_PIN, QUARTO_CLI_PIN,
-        "the recorded Route-N arity table (ROUTE_N_GLOBAL_ARITY) was last verified \
-         against a different QUARTO_CLI_PIN -- re-verify it against the new pin's \
-         crossref/format.lua sources before updating this constant"
+        "QUARTO_CLI_PIN changed: update ROUTE_N_ARITY_RECORDED_AGAINST_PIN and re-check the nine \
+         arity rows; see dev-docs/pandoc-resources-pull.md"
     );
 }
 

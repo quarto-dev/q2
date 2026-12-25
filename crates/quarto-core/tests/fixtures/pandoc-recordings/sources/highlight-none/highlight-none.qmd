@@ -1,0 +1,11 @@
+---
+title: No highlighting
+syntax-highlighting: none
+---
+
+## Slide
+
+```python
+def f(x):
+    return x + 1
+```

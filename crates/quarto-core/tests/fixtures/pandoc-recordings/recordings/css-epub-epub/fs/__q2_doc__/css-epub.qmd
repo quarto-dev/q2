@@ -1,0 +1,8 @@
+---
+title: Styled epub
+css: style.css
+---
+
+## Heading
+
+Text.

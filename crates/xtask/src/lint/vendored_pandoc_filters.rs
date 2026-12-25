@@ -1,84 +1,110 @@
-//! Lint rule: vendored pandoc filters' "Ours vs. pinned" section lists all Q2-only customizations.
+//! Lint rule: the `quarto-pandoc-resources` subtree is unedited and q2's
+//! filter-host directory is inventoried.
 //!
-//! The pandoc filters are vendored at v1.11.3 from quarto-cli and embedded at compile time.
-//! A re-vendor (delete-and-recopy) would remove any Q2 customizations (Task 8 shim, P3
-//! crossref patches, etc.) unless they are explicitly listed in the README's
-//! `## Ours vs. pinned` section. This rule checks that every listed file exists.
-//!
-//! The rule operates on the README file, anchoring violations at the section heading
-//! and at individual list entries when files are missing.
+//! The pins file records a hash of the subtree; a hand edit changes it, with no
+//! git needed to tell. The subtree changes only through
+//! `cargo xtask pull-pandoc-resources`. The files q2 adds to the share tree
+//! live in the filter-host directory, and each is described in the pins file's
+//! `[filter-host]` table.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use serde::Deserialize;
 
 use super::Violation;
+use crate::pull_pandoc_resources::{PINS_REL, PREFIX, tree_hash};
 
 /// The name of this lint rule.
 const RULE_NAME: &str = "vendored-pandoc-filters";
 
-/// Path to the pandoc filters README, relative to workspace root.
-const README_REL: &str = "resources/pandoc-filters/README.md";
+/// q2's own share-tree files, relative to the workspace root.
+const HOST_REL: &str = "crates/quarto-core/filter-host";
 
-/// Run the repo-level vendored pandoc filters check.
-///
-/// `workspace_root` anchors the README and the files it lists, so tests can
-/// point the check at a synthetic tree instead of the real one.
+#[derive(Deserialize)]
+struct Pins {
+    subtree: Subtree,
+    #[serde(rename = "filter-host", default)]
+    filter_host: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Subtree {
+    sha256: String,
+}
+
+/// Run the check against the tree at `workspace_root`.
 pub fn check(workspace_root: &Path) -> Result<Vec<Violation>> {
-    let readme_path = workspace_root.join(README_REL);
+    let pins_path = workspace_root.join(PINS_REL);
+    let violation = |file: PathBuf, message: String| Violation {
+        file,
+        line: 1,
+        column: 1,
+        rule: RULE_NAME,
+        message,
+        suggestion: None,
+    };
 
-    if !readme_path.exists() {
-        // If README doesn't exist yet, no violations (will be caught by other rules)
-        return Ok(Vec::new());
-    }
-
-    let content = std::fs::read_to_string(&readme_path)?;
+    let pins: Pins = match std::fs::read_to_string(&pins_path)
+        .map_err(anyhow::Error::from)
+        .and_then(|text| toml::from_str(&text).map_err(Into::into))
+    {
+        Ok(pins) => pins,
+        Err(e) => {
+            return Ok(vec![violation(
+                pins_path,
+                format!("cannot read {PINS_REL}: {e}"),
+            )]);
+        }
+    };
 
     let mut violations = Vec::new();
-    let mut in_ours_section = false;
-
-    for (line_idx, line) in content.lines().enumerate() {
-        let line_num = line_idx + 1;
-
-        if line.trim() == "## Ours vs. pinned" {
-            in_ours_section = true;
-            continue;
+    let prefix = workspace_root.join(PREFIX);
+    if !prefix.is_dir() {
+        violations.push(violation(prefix, format!("{PREFIX} is missing")));
+    } else {
+        let hash = tree_hash(&prefix)?;
+        if hash != pins.subtree.sha256 {
+            violations.push(violation(
+                pins_path.clone(),
+                format!(
+                    "{PREFIX} was edited by hand (hash {hash}, manifest {}); never edit the \
+                     subtree; run cargo xtask pull-pandoc-resources pull, or git checkout the \
+                     prefix",
+                    pins.subtree.sha256
+                ),
+            ));
         }
+    }
 
-        // Stop at the next section heading or end of content
-        if in_ours_section && line.starts_with("## ") {
-            in_ours_section = false;
-            continue;
-        }
-
-        if in_ours_section
-            && line.trim().starts_with("- `")
-            && let Some(path_start) = line.find('`').map(|i| i + 1)
-            && let Some(path_end) = line[path_start..].find('`')
-        {
-            // Extract path from list item: - `path/to/file` — description
-            let file_path = &line[path_start..path_start + path_end];
-            let full_path = workspace_root.join(file_path);
-
-            if !full_path.exists() {
-                violations.push(Violation {
-                    file: readme_path.clone(),
-                    line: line_num,
-                    column: 3,
-                    rule: RULE_NAME,
-                    message: format!(
-                        "File listed in '## Ours vs. pinned' does not exist: {}",
-                        file_path
-                    ),
-                    suggestion: Some(
-                        "Either create the file or remove this entry from the README".to_string(),
-                    ),
-                });
+    let host = workspace_root.join(HOST_REL);
+    let mut present = BTreeSet::new();
+    if host.is_dir() {
+        for entry in walkdir::WalkDir::new(&host) {
+            let entry = entry.with_context(|| format!("walking {}", host.display()))?;
+            if entry.file_type().is_file() {
+                let rel = entry.path().strip_prefix(&host)?.to_string_lossy();
+                present.insert(rel.replace('\\', "/"));
             }
         }
     }
-
-    violations.sort_by(|a, b| (a.line, &a.message).cmp(&(b.line, &b.message)));
+    for rel in &present {
+        if !pins.filter_host.contains_key(rel) {
+            violations.push(violation(
+                host.join(rel),
+                format!("{HOST_REL}/{rel} is not listed in the [filter-host] table of {PINS_REL}"),
+            ));
+        }
+    }
+    for rel in pins.filter_host.keys() {
+        if !present.contains(rel) {
+            violations.push(violation(
+                pins_path.clone(),
+                format!("[filter-host] lists {rel}, which is not in {HOST_REL}"),
+            ));
+        }
+    }
     Ok(violations)
 }
 
@@ -87,60 +113,110 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    #[test]
-    fn test_missing_ours_file_is_flagged() {
-        let temp_dir = TempDir::new().unwrap();
-        let temp_path = temp_dir.path();
+    fn write(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
 
-        // Create directory structure
-        std::fs::create_dir_all(temp_path.join("resources/pandoc-filters")).unwrap();
-
-        // Create README with a missing file
-        let readme_content = r#"# Pandoc Filters
-
-## Ours vs. pinned
-
-The following files are *not* from `v1.11.3`:
-- `resources/pandoc-filters/filters/shim.lua` — custom Q2 shim file
-
-"#;
-        std::fs::write(
-            temp_path.join("resources/pandoc-filters/README.md"),
-            readme_content,
-        )
-        .unwrap();
-
-        // Run check - should find 1 violation
-        let violations = check(temp_path).unwrap();
-        assert_eq!(
-            violations.len(),
-            1,
-            "Expected 1 violation for missing file, got {}",
-            violations.len()
+    /// A tree with a subtree, one filter-host file and a matching pins file.
+    fn tree() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        write(
+            dir.path(),
+            &format!("{PREFIX}/filters/main.lua"),
+            "return 1\n",
         );
-        assert_eq!(
-            violations[0].rule, RULE_NAME,
-            "Violation should be from our rule"
+        write(
+            dir.path(),
+            &format!("{HOST_REL}/filters/shim.lua"),
+            "return 2\n",
+        );
+        let hash = tree_hash(&dir.path().join(PREFIX)).unwrap();
+        write(
+            dir.path(),
+            PINS_REL,
+            &format!(
+                "[subtree]\ncommit = \"abc\"\nsha256 = \"{hash}\"\n\n\
+                 [filter-host]\n\"filters/shim.lua\" = \"the shim\"\n"
+            ),
+        );
+        dir
+    }
+
+    fn messages(dir: &TempDir) -> Vec<String> {
+        check(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|v| {
+                assert_eq!(v.rule, RULE_NAME);
+                v.message
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_matching_tree_is_clean() {
+        assert_eq!(messages(&tree()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_missing_pins_file_is_flagged() {
+        let dir = tree();
+        std::fs::remove_file(dir.path().join(PINS_REL)).unwrap();
+        let found = messages(&dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("cannot read"), "{found:?}");
+    }
+
+    #[test]
+    fn a_hand_edit_of_the_subtree_is_flagged() {
+        let dir = tree();
+        write(
+            dir.path(),
+            &format!("{PREFIX}/filters/main.lua"),
+            "edited\n",
+        );
+        let found = messages(&dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("resources/pandoc-resources was edited by hand (hash "),
+            "{found:?}"
         );
         assert!(
-            violations[0]
-                .message
-                .contains("resources/pandoc-filters/filters/shim.lua"),
-            "Violation should mention the missing file"
+            found[0].ends_with(
+                "never edit the subtree; run cargo xtask pull-pandoc-resources pull, or git \
+                 checkout the prefix"
+            ),
+            "{found:?}"
         );
     }
 
     #[test]
-    fn test_real_tree_is_clean() {
-        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
-
-        // Run against real tree - should have no violations (all "ours" files should exist)
-        let violations = check(workspace_root).unwrap();
+    fn an_unlisted_host_file_and_a_listed_missing_one_are_flagged() {
+        let dir = tree();
+        write(dir.path(), &format!("{HOST_REL}/filters/new.lua"), "\n");
+        std::fs::remove_file(dir.path().join(HOST_REL).join("filters/shim.lua")).unwrap();
+        let found = messages(&dir);
+        assert_eq!(found.len(), 2, "{found:?}");
         assert!(
-            violations.is_empty(),
-            "Real tree should have no violations, but got: {:?}",
-            violations
+            found.iter().any(|m| m.contains("filters/new.lua")),
+            "{found:?}"
         );
+        assert!(
+            found.iter().any(|m| m.contains("filters/shim.lua")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn the_real_tree_is_clean() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let found = check(root).unwrap();
+        assert!(found.is_empty(), "{found:?}");
     }
 }
