@@ -147,6 +147,14 @@ const ANNOTATIONS: &[(&[&str], Interpretation)] = &[
         &["format", "*", "pdf-engine-opt"],
         Interpretation::PlainString,
     ),
+    // `canonical-url` is a URL. Read as markdown, `a--b` became `a–b` and
+    // `/_x_/` lost its underscores, so the page named an address that does
+    // not exist (GH #1728).
+    (&["canonical-url"], Interpretation::PlainString),
+    (
+        &["format", "*", "canonical-url"],
+        Interpretation::PlainString,
+    ),
 ];
 
 /// Interpretation annotated for the value at `path`, if any.
@@ -346,5 +354,19 @@ mod tests {
             annotated_interpretation(&path(&["link-external-icon"])),
             None
         );
+    }
+
+    #[test]
+    fn canonical_url_is_plain_string_top_level_and_per_format() {
+        for p in [
+            path(&["canonical-url"]),
+            path(&["format", "html", "canonical-url"]),
+        ] {
+            assert_eq!(
+                annotated_interpretation(&p),
+                Some(Interpretation::PlainString),
+                "{p:?}"
+            );
+        }
     }
 }
