@@ -367,6 +367,25 @@ fn decode_cache_value(bytes: &[u8]) -> Option<(Vec<ManifestEntry>, &[u8])> {
     Some((manifest, &rest[json_end + 1..]))
 }
 
+/// The compiled CSS of the default theme ([`quarto_sass::DEFAULT_THEME`])
+/// with its cache key, kept for the life of the process. The hub renders on
+/// every keystroke, and its persistent cache can be missing (no IndexedDB).
+/// Plain Bootstrap has the same in `quarto_sass::compile_default_css`.
+static DEFAULT_THEME_CSS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+
+/// Whether a variant is the default theme with nothing added, the one bundle
+/// that [`DEFAULT_THEME_CSS`] holds.
+fn is_default_theme_bundle(config: &ThemeConfig, doc_vars: &SassLayer) -> bool {
+    matches!(
+        config.themes.as_slice(),
+        [quarto_sass::ThemeSpec::BuiltIn(theme)] if *theme == quarto_sass::DEFAULT_THEME
+    ) && doc_vars.is_empty()
+        && config.title_block_layer
+        && config.highlight_style.is_none()
+        && !config.dashboard_layer
+        && config.listing_layer
+}
+
 /// Why a cache lookup did not produce CSS.
 enum CacheMiss {
     /// No entry under the key, an undecodable entry, or a cache error.
@@ -1144,6 +1163,20 @@ async fn variant_css(
         }
     }
 
+    let default_bundle = !key.is_empty() && is_default_theme_bundle(variant_config, doc_vars);
+    if default_bundle
+        && let Some((cached_key, css)) = DEFAULT_THEME_CSS.get()
+        && *cached_key == key
+    {
+        trace_event!(ctx, EventLevel::Debug, "reusing the default theme's CSS");
+        sass_perf::HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if cache_ok {
+            // The bundle has no user files, so its manifest is empty.
+            cache_store_css(ctx.runtime.as_ref(), &key, css, &[]).await;
+        }
+        return Ok(css.clone());
+    }
+
     trace_event!(
         ctx,
         EventLevel::Debug,
@@ -1163,6 +1196,9 @@ async fn variant_css(
             // unavailable), with the import closure this compile loaded.
             if cache_ok && !key.is_empty() {
                 cache_store_css(ctx.runtime.as_ref(), &key, &out.css, &out.loaded_files).await;
+            }
+            if default_bundle {
+                let _ = DEFAULT_THEME_CSS.set((key, out.css.clone()));
             }
             Ok(out.css)
         }
@@ -2147,6 +2183,29 @@ mod tests {
         let second_css = get_css_artifact(&ctx2);
 
         assert_eq!(first_css, second_css);
+    }
+
+    #[tokio::test]
+    async fn default_theme_compiles_once_without_a_runtime_cache() {
+        // The hub renders on every keystroke, and a browser may have no
+        // persistent cache, as here.
+        let stage = CompileThemeCssStage::new();
+        let mut css = Vec::new();
+        let before = sass_perf_counters();
+        for meta in [empty_meta(), meta_with_theme("clay")] {
+            let mut ctx = make_stage_context(Arc::new(quarto_system_runtime::NativeRuntime::new()));
+            stage.run(make_doc_ast(meta), &mut ctx).await.unwrap();
+            css.push(get_css_artifact(&ctx));
+        }
+        assert_eq!(sass_perf_counters().compiles - before.compiles, 1);
+        assert!(css[0].contains("Newsreader"));
+        assert_eq!(css[0], css[1]);
+
+        // Another theme is not served from it.
+        let mut ctx = make_stage_context(Arc::new(quarto_system_runtime::NativeRuntime::new()));
+        let meta = meta_with_theme("moss");
+        stage.run(make_doc_ast(meta), &mut ctx).await.unwrap();
+        assert_ne!(get_css_artifact(&ctx), css[0]);
     }
 
     #[tokio::test]
