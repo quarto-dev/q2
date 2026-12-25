@@ -542,6 +542,65 @@ fn create_appendix_container(sections: Blocks, style_class: &str) -> Block {
     }))
 }
 
+/// The Creative Commons license named by a `license` string, as its versioned
+/// name and the URL of its text.
+///
+/// Ports Quarto 1's `creativeCommonsLicense` and `creativeCommonsUrl`
+/// (`format-html-appendix.ts`): an optional version follows the name (4.0 by
+/// default, 1.0 for CC0), and a `lang` other than `en` selects the translated
+/// deed. Unlike Quarto 1, the whole string must name the license: Quarto 1
+/// also matches inside a longer string and drops the rest of it.
+fn creative_commons_license(license: &str, lang: Option<&str>) -> Option<(String, String)> {
+    let license = license.to_uppercase();
+    let mut words = license.split_whitespace();
+    let name = words.next()?;
+    let elements = match name {
+        "CC0" => None,
+        "CC" => Some(words.next().filter(|elements| {
+            matches!(
+                *elements,
+                "BY" | "BY-SA" | "BY-ND" | "BY-NC" | "BY-NC-SA" | "BY-NC-ND"
+            )
+        })?),
+        _ => return None,
+    };
+    let version = match words.next() {
+        Some(version) => {
+            let (major, minor) = version.split_once('.')?;
+            let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            if !is_number(major) || !is_number(minor) {
+                return None;
+            }
+            version
+        }
+        None if elements.is_some() => "4.0",
+        None => "1.0",
+    };
+    if words.next().is_some() {
+        return None;
+    }
+
+    let Some(elements) = elements else {
+        return Some((
+            format!("CC0 {version}"),
+            format!("https://creativecommons.org/publicdomain/zero/{version}/"),
+        ));
+    };
+    let deed = match lang {
+        Some(lang) if !lang.is_empty() && lang != "en" => {
+            format!("deed.{}", lang.to_lowercase().replace('-', "_"))
+        }
+        _ => String::new(),
+    };
+    Some((
+        format!("CC {elements} {version}"),
+        format!(
+            "https://creativecommons.org/licenses/{}/{version}/{deed}",
+            elements.to_lowercase()
+        ),
+    ))
+}
+
 /// Create license section from metadata.
 fn create_license_section(meta: &ConfigValue) -> Option<Block> {
     let license = meta.get("license")?;
@@ -550,25 +609,47 @@ fn create_license_section(meta: &ConfigValue) -> Option<Block> {
     // `as_plain_text` (not `as_str`): bare front-matter strings are stored as
     // `ConfigValueKind::PandocInlines`, for which `as_str` returns `None`,
     // silently dropping the section. (bd-y89ihf0i)
-    let license_text = if let Some(s) = license.as_plain_text() {
-        s
+    let (license_text, license_url) = if let Some(s) = license.as_plain_text() {
+        let lang = meta.get("lang").and_then(|v| v.as_plain_text());
+        match creative_commons_license(&s, lang.as_deref()) {
+            Some((text, url)) => (text, Some(url)),
+            None => (s, None),
+        }
     } else {
         // Try to get "text" or "type" field
-        license
+        let text = license
             .get("text")
             .or_else(|| license.get("type"))
-            .and_then(|v| v.as_plain_text())?
+            .and_then(|v| v.as_plain_text())?;
+        (text, None)
     };
 
     let source_info = SourceInfo::generated(By::appendix());
 
     let header = appendix_heading(meta, "section-title-reuse", "Reuse");
 
-    let content = Block::Paragraph(Paragraph {
-        content: vec![Inline::Str(Str {
-            text: license_text,
+    let text = Inline::Str(Str {
+        text: license_text,
+        source_info: source_info.clone(),
+    });
+    let inline = match license_url {
+        Some(url) => Inline::Link(Box::new(Link {
+            attr: (
+                String::new(),
+                Vec::new(),
+                LinkedHashMap::from_iter([("rel".to_string(), "license".to_string())]),
+            )
+                .into(),
+            content: vec![text],
+            target: (url, String::new()),
             source_info: source_info.clone(),
-        })],
+            attr_source: AttrSourceInfo::empty(),
+            target_source: quarto_pandoc_types::attr::TargetSourceInfo::empty(),
+        })),
+        None => text,
+    };
+    let content = Block::Paragraph(Paragraph {
+        content: vec![inline],
         source_info: source_info.clone(),
     });
 
@@ -1260,6 +1341,94 @@ mod tests {
             assert_eq!(div.attr.0, "footnotes");
         } else {
             panic!("Footnotes should remain in place");
+        }
+    }
+
+    /// The inlines of the Reuse section's paragraph for a string `license`.
+    async fn reuse_inlines(license: &str, lang: Option<&str>) -> Vec<Inline> {
+        let mut entries = vec![("license", license)];
+        entries.extend(lang.map(|lang| ("lang", lang)));
+        let mut ast = Pandoc {
+            meta: string_meta(&entries),
+            blocks: vec![main_paragraph()],
+        };
+        run_transform(&mut ast).await;
+        let Block::Div(section) = &appendix_sections(&ast)[0] else {
+            panic!("Expected license section");
+        };
+        assert_eq!(section.attr.0, "quarto-reuse");
+        let Block::Paragraph(paragraph) = &section.content[1] else {
+            panic!("Expected a paragraph after the heading");
+        };
+        paragraph.content.clone()
+    }
+
+    /// Creative Commons short names link to the license text (GH #1725).
+    #[tokio::test]
+    async fn test_creative_commons_license_links() {
+        const CC: &str = "https://creativecommons.org";
+        for (license, lang, text, path) in [
+            ("CC BY", None, "CC BY 4.0", "licenses/by/4.0/"),
+            ("cc by-sa", None, "CC BY-SA 4.0", "licenses/by-sa/4.0/"),
+            ("CC BY-ND", None, "CC BY-ND 4.0", "licenses/by-nd/4.0/"),
+            ("CC BY-NC", None, "CC BY-NC 4.0", "licenses/by-nc/4.0/"),
+            (
+                "CC BY-NC-SA",
+                None,
+                "CC BY-NC-SA 4.0",
+                "licenses/by-nc-sa/4.0/",
+            ),
+            (
+                "CC BY-NC-ND 3.0",
+                None,
+                "CC BY-NC-ND 3.0",
+                "licenses/by-nc-nd/3.0/",
+            ),
+            ("CC0", None, "CC0 1.0", "publicdomain/zero/1.0/"),
+            ("CC BY", Some("en"), "CC BY 4.0", "licenses/by/4.0/"),
+            ("CC BY", Some("fr"), "CC BY 4.0", "licenses/by/4.0/deed.fr"),
+            (
+                "CC BY",
+                Some("pt-BR"),
+                "CC BY 4.0",
+                "licenses/by/4.0/deed.pt_br",
+            ),
+            ("CC0", Some("fr"), "CC0 1.0", "publicdomain/zero/1.0/"),
+        ] {
+            let inlines = reuse_inlines(license, lang).await;
+            let [Inline::Link(link)] = inlines.as_slice() else {
+                panic!("{license} ({lang:?}): expected one link, got {inlines:?}");
+            };
+            assert_eq!(link.target.0, format!("{CC}/{path}"), "{license} {lang:?}");
+            assert_eq!(
+                link.attr.2.get("rel").map(String::as_str),
+                Some("license"),
+                "{license} {lang:?}"
+            );
+            let [Inline::Str(label)] = link.content.as_slice() else {
+                panic!("{license}: unexpected label {:?}", link.content);
+            };
+            assert_eq!(label.text, text, "{license} {lang:?}");
+        }
+    }
+
+    /// Anything else stays plain text, including a string that only mentions
+    /// a Creative Commons license: a link would drop the rest of it.
+    #[tokio::test]
+    async fn test_other_license_strings_stay_plain_text() {
+        for license in [
+            "MIT",
+            "All rights reserved",
+            "CC BY-XX",
+            "CC BY and MIT",
+            "CC BY 4.0 except images",
+            "Text under CC BY",
+        ] {
+            let inlines = reuse_inlines(license, None).await;
+            let [Inline::Str(text)] = inlines.as_slice() else {
+                panic!("{license}: expected plain text, got {inlines:?}");
+            };
+            assert_eq!(text.text, license);
         }
     }
 
