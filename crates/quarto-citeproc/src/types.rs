@@ -1035,9 +1035,8 @@ impl Processor {
     ) -> Result<Vec<crate::output::Output>> {
         use crate::disambiguation::{
             apply_global_name_disambiguation, assign_year_suffixes, extract_disamb_data,
-            extract_disamb_data_with_processor, find_ambiguities,
-            find_year_suffix_with_full_author_match, merge_ambiguity_groups,
-            set_disambiguate_condition, try_add_given_names_with_rule, try_add_names,
+            extract_disamb_data_with_processor, find_ambiguities, set_disambiguate_condition,
+            try_add_given_names_with_rule, try_add_names,
         };
         use quarto_csl::GivenNameDisambiguationRule;
 
@@ -1092,11 +1091,34 @@ impl Processor {
             })
             .collect();
 
+        // Like Pandoc's citeproc, detect ambiguities on plain citations, without
+        // locators, affixes or author modes: "(Smith 2020, 3)" and "Smith (2020)"
+        // are ambiguous if they cite different works.
+        let plain_citations: Vec<Citation> = citations_with_positions
+            .iter()
+            .map(|citation| Citation {
+                items: citation
+                    .items
+                    .iter()
+                    .map(|item| CitationItem {
+                        locator: None,
+                        label: None,
+                        prefix: None,
+                        suffix: None,
+                        suppress_author: None,
+                        author_only: None,
+                        ..item.clone()
+                    })
+                    .collect(),
+                ..citation.clone()
+            })
+            .collect();
+
         // First pass: render all citations WITHOUT collapsing for disambiguation detection
         // Pandoc's citeproc runs disambiguation before collapsing, so we need to see
         // each item's full rendered form (without name suppression from collapsing)
         // to correctly detect ambiguities.
-        let mut outputs: Vec<crate::output::Output> = citations_with_positions
+        let mut outputs: Vec<crate::output::Output> = plain_citations
             .iter()
             .map(|c| self.process_citation_to_output_no_collapse(c))
             .collect::<Result<Vec<_>>>()?;
@@ -1113,7 +1135,7 @@ impl Processor {
         {
             apply_global_name_disambiguation(self, &disamb_data, rule);
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = plain_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1125,7 +1147,7 @@ impl Processor {
         if add_names && !ambiguities.is_empty() {
             try_add_names(self, &ambiguities, add_givenname);
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = plain_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1146,7 +1168,7 @@ impl Processor {
                 GivenNameDisambiguationRule::ByCite,
             );
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = plain_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1154,46 +1176,19 @@ impl Processor {
             ambiguities = find_ambiguities(disamb_data.clone());
         }
 
-        // 4. Add year suffixes if enabled
-        // We need to handle two cases:
-        // a) Items that render identically (same author-rendered + same year)
-        //    These are detected by rendered-text ambiguities (now working correctly
-        //    since disambiguation runs before collapsing)
-        // b) Items with same author + same year but different non-disambiguating parts
-        //    (e.g., different accessed dates) - these need author+year grouping
-        //
-        // We merge both approaches to cover all cases.
-        if add_year_suffix {
-            // Get rendered-text ambiguities (handles case a)
-            let rendered_ambiguities = &ambiguities;
-
-            // Get author+year ambiguities (handles case b)
-            let author_year_ambiguities =
-                find_year_suffix_with_full_author_match(disamb_data.clone(), self);
-
-            // Merge both sets of ambiguity groups
-            let year_suffix_groups =
-                if !rendered_ambiguities.is_empty() && !author_year_ambiguities.is_empty() {
-                    merge_ambiguity_groups(rendered_ambiguities, &author_year_ambiguities)
-                } else if !rendered_ambiguities.is_empty() {
-                    rendered_ambiguities.clone()
-                } else {
-                    author_year_ambiguities
-                };
-
-            if !year_suffix_groups.is_empty() {
-                let suffixes = assign_year_suffixes(self, &year_suffix_groups);
-                for (item_id, suffix) in suffixes {
-                    self.set_year_suffix(&item_id, suffix);
-                }
-                // Re-render (without collapse) and refresh ambiguities
-                outputs = citations_with_positions
-                    .iter()
-                    .map(|c| self.process_citation_to_output_no_collapse(c))
-                    .collect::<Result<Vec<_>>>()?;
-                disamb_data = extract_disamb_data(&outputs);
-                ambiguities = find_ambiguities(disamb_data);
+        // 4. Add year suffixes if enabled and still ambiguous
+        if add_year_suffix && !ambiguities.is_empty() {
+            let suffixes = assign_year_suffixes(self, &ambiguities);
+            for (item_id, suffix) in suffixes {
+                self.set_year_suffix(&item_id, suffix);
             }
+            // Re-render (without collapse) and refresh ambiguities
+            outputs = plain_citations
+                .iter()
+                .map(|c| self.process_citation_to_output_no_collapse(c))
+                .collect::<Result<Vec<_>>>()?;
+            disamb_data = extract_disamb_data(&outputs);
+            ambiguities = find_ambiguities(disamb_data);
         }
 
         // 5. Set disambiguate condition for any remaining ambiguities
