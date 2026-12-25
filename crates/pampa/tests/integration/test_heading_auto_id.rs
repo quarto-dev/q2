@@ -238,6 +238,43 @@ fn test_auto_id_keeps_interior_punctuation() {
 }
 
 // ============================================================================
+// Slug filter: hyphens and Unicode categories, measured against pandoc 3.15
+// ============================================================================
+
+#[test]
+fn test_auto_id_keeps_hyphens_of_the_heading_text() {
+    // Only whitespace collapses; a literal hyphen stays (#1756).
+    for (heading, id) in [
+        ("# Wet- en regelgeving", "wet--en-regelgeving"),
+        ("# *Vor-* und Nachteile", "vor--und-nachteile"),
+        ("# A - B", "a---b"),
+        ("# End hyphen-", "end-hyphen-"),
+        ("# The `--flag` option", "the---flag-option"),
+        // Smart dashes are punctuation, so they are dropped.
+        ("# A -- B", "a-b"),
+        ("# A --- B", "a-b"),
+        ("# foo / bar", "foo-bar"),
+    ] {
+        assert_eq!(heading_id(heading), id, "{heading}");
+    }
+}
+
+#[test]
+fn test_auto_id_uses_pandoc_character_classes() {
+    for (heading, id) in [
+        // Combining marks are not alphanumeric for Pandoc.
+        ("# हिन्दी भाषा", "हनद-भष"),
+        // Lowercasing ignores context: no final sigma.
+        ("# ΟΔΟΣ", "οδοσ"),
+        // A letter number is kept, but an id can't start with one.
+        ("# Part Ⅳ", "part-ⅳ"),
+        ("# Ⅳ Four", "four"),
+    ] {
+        assert_eq!(heading_id(heading), id, "{heading}");
+    }
+}
+
+// ============================================================================
 // Empty-id fallback (Pandoc's `section` / `section-1` / ...)
 // ============================================================================
 
