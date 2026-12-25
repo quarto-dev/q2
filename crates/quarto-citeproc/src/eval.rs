@@ -67,34 +67,23 @@ impl NameRenderingContext {
         let et_al_use_first = effective_options.et_al_use_first;
         let et_al_use_last = effective_options.et_al_use_last.unwrap_or(false);
 
-        // Check for disambiguation override of et-al-use-first
+        // Number of names needed to tell this reference's citations apart
         let disamb_et_al_names = ctx
             .reference
             .disambiguation
             .as_ref()
-            .and_then(|d| d.et_al_names);
+            .and_then(|d| d.et_al_names)
+            .unwrap_or(0);
 
-        let use_et_al = match (et_al_min, et_al_use_first) {
-            (Some(min), Some(_)) => names.len() as u32 >= min,
-            _ => false,
+        // Like Pandoc's citeproc, disambiguation only raises et-al-use-first; it never
+        // shortens a list that et-al-min leaves whole (e.g. in the bibliography).
+        let names_to_show = match (et_al_min, et_al_use_first) {
+            (Some(min), Some(use_first)) if names.len() as u32 >= min => {
+                (use_first.max(disamb_et_al_names) as usize).min(names.len())
+            }
+            _ => names.len(),
         };
-
-        let names_to_show = if let Some(disamb_count) = disamb_et_al_names {
-            // Disambiguation override - show this many names (but use et-al if still truncating)
-            (disamb_count as usize).min(names.len())
-        } else if use_et_al {
-            (et_al_use_first.unwrap_or(1) as usize).min(names.len())
-        } else {
-            names.len()
-        };
-
-        // Determine if we still need et-al after disambiguation override
-        let show_et_al = if disamb_et_al_names.is_some() {
-            // With disambiguation override, still show et-al if we're not showing all names
-            names_to_show < names.len()
-        } else {
-            use_et_al
-        };
+        let show_et_al = names_to_show < names.len();
 
         Self {
             effective_options,
