@@ -701,6 +701,11 @@ impl PipelineProfile {
 ///   `FORMAT == "html"` (`is_format("dashboard")` answers from the base
 ///   format, [`Format::base_format`]).
 ///
+/// - `pdf` and extension-style `*-pdf` → `latex`: Pandoc sets `FORMAT` to the
+///   writer's name, and the `latex` writer makes a PDF document (GH #1721).
+///   A target format string cannot say that `pdf-engine: context` selects the
+///   `context` writer; [`Format::lua_format`] can.
+///
 /// Any other non-pseudo `target_format` (`html`, `revealjs`, `latex`, …)
 /// passes through unchanged.
 pub fn lua_format_for(target_format: &str) -> &str {
@@ -717,14 +722,15 @@ pub fn lua_format_for(target_format: &str) -> &str {
         // base (bd-an083eqw).
         other => {
             let desc = parse_format_descriptor(other);
-            match desc.extension_name {
+            let base = match desc.extension_name {
                 // Layout is `<extension>-<base><suffix>`.
                 Some(ext) => {
                     let start = ext.len() + 1;
                     &other[start..start + desc.base_format.len()]
                 }
                 None => crate::extension::discover::without_format_tokens(other),
-            }
+            };
+            if base == "pdf" { "latex" } else { base }
         }
     }
 }
@@ -1011,8 +1017,9 @@ impl Format {
     ///   `"html"` (bd-5b21rbaq).
     /// - a TeX target written by the `context` writer → `"context"` (plan 7.3), also for a
     ///   `pdf` document with `pdf-engine: context`
-    /// - everything else → the identifier base (`html`, `pdf`, …), which
-    ///   already canonicalizes extension formats (`acm-pdf` → `pdf`) and the
+    /// - any other `pdf` (also `acm-pdf`) → `"latex"`, the writer that makes it (GH #1721)
+    /// - everything else → the identifier base (`html`, `typst`, …), which
+    ///   already canonicalizes extension formats (`acm-html` → `html`) and the
     ///   HTML preview pseudo-formats (`q2-preview`/`q2-debug`/`q2-sandboxed-preview`/`q2-html-render` → `html`).
     ///
     /// This is the [`Format`]-aware companion to the string-only
@@ -1034,6 +1041,8 @@ impl Format {
             // written by the `context` writer (plan 7.3), and the vendored Lua's
             // `isLatexOutput` must not take it for LaTeX.
             "context"
+        } else if self.identifier == FormatIdentifier::Pdf {
+            "latex"
         } else {
             self.identifier.as_str()
         }
@@ -1045,7 +1054,8 @@ impl Format {
     /// `html`, `acme-dashboard` → `dashboard`), and the emulated format for
     /// preview pseudo-formats (`q2-slides` → `revealjs`). It differs from
     /// [`Self::lua_format`] only where the writer differs from the format:
-    /// a dashboard's writer is `html`, its base format `dashboard`.
+    /// a dashboard's writer is `html`, its base format `dashboard`; a `pdf`
+    /// document's writer is `latex` (or `context`), its base format `pdf`.
     pub fn base_format(&self) -> &str {
         if is_revealjs_target(&self.target_format) {
             "revealjs"
@@ -1679,7 +1689,7 @@ mod tests {
     #[test]
     fn test_lua_format_for_passes_through_real_formats() {
         for f in [
-            "html", "revealjs", "latex", "pdf", "gfm", "typst", "docx", "pptx", "beamer",
+            "html", "revealjs", "latex", "gfm", "typst", "docx", "pptx", "beamer",
         ] {
             assert_eq!(lua_format_for(f), f, "real format {f} must pass through");
         }
@@ -1696,12 +1706,14 @@ mod tests {
             Format::from_format_string("revealjs").unwrap().lua_format(),
             "revealjs"
         );
-        // Extension formats canonicalize to their base (the bug `identifier`
-        // already handled; `lua_format` must preserve it).
-        assert_eq!(
-            Format::from_format_string("acm-pdf").unwrap().lua_format(),
-            "pdf"
-        );
+        // `pdf` is written by the `latex` writer (GH #1721), and extension
+        // formats canonicalize to their base first.
+        for name in ["pdf", "acm-pdf"] {
+            let f = Format::from_format_string(name).unwrap();
+            assert_eq!(f.lua_format(), "latex", "{name}");
+            // The base format still says `pdf`.
+            assert_eq!(f.base_format(), "pdf", "{name}");
+        }
         // HTML preview pseudo-formats → html.
         assert_eq!(
             Format::from_format_string("q2-preview")
@@ -1743,6 +1755,8 @@ mod tests {
             "q2-html-render",
             "dashboard",
             "q2-dashboard",
+            "pdf",
+            "acm-pdf",
         ] {
             let f = Format::from_format_string(fmt).unwrap();
             assert_eq!(
@@ -2050,7 +2064,7 @@ mod tests {
     /// Plan 7.3: the filters' `FORMAT` is Pandoc's writer name. A `pdf` document built with
     /// `pdf-engine: context` is written by the `context` writer, so its filters must see
     /// `context` (not `pdf`, which the vendored Lua's `isLatexOutput` takes for LaTeX and would
-    /// emit `{=latex}` raw blocks the ConTeXt writer drops). A LaTeX-engine `pdf` keeps `pdf`.
+    /// emit `{=latex}` raw blocks the ConTeXt writer drops). A LaTeX-engine `pdf` is `latex`.
     #[test]
     fn test_lua_format_follows_the_context_writer() {
         use crate::early::EarlySettings;
@@ -2063,7 +2077,7 @@ mod tests {
         let source = Format::resolve("context", &EarlySettings::default()).unwrap();
         assert_eq!(source.lua_format(), "context");
         let latex_engine = Format::resolve("pdf", &EarlySettings::default()).unwrap();
-        assert_eq!(latex_engine.lua_format(), "pdf");
+        assert_eq!(latex_engine.lua_format(), "latex");
     }
 
     /// Plan 3.2: `Format::resolve` fills the `Tex` target for `latex` from the dispatch: route
@@ -2222,19 +2236,22 @@ mod tests {
     }
 
     /// bd-an083eqw: Quarto 1's `FORMAT` is the pandoc writer name, so an extension
-    /// format (`foo-typst`, `acm-pdf+smart`) reports its base format to Lua.
+    /// format (`foo-typst`, `acm-pdf+smart`) reports its base format's writer to Lua,
+    /// which for `pdf` is `latex` (GH #1721).
     #[test]
     fn test_extension_formats_use_base_writer_for_lua_format() {
-        for (name, base) in [
+        for (name, writer) in [
             ("foo-typst", "typst"),
             ("acm-typst+smart", "typst"),
-            ("acm-pdf", "pdf"),
-            ("acm-pdf+smart", "pdf"),
+            ("pdf", "latex"),
+            ("pdf+smart", "latex"),
+            ("acm-pdf", "latex"),
+            ("acm-pdf+smart", "latex"),
             ("acm-latex", "latex"),
             ("demo-revealjs+smart", "revealjs"),
             ("acm-html", "html"),
         ] {
-            assert_eq!(lua_format_for(name), base, "{name}");
+            assert_eq!(lua_format_for(name), writer, "{name}");
         }
     }
 
