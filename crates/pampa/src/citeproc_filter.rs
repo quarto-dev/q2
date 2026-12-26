@@ -2614,8 +2614,14 @@ fn extract_date(
 
     let entry = entries.iter().find(|e| e.key == key)?;
 
-    let ConfigValueKind::Map(date_entries) = &entry.value.value else {
-        return None;
+    let date_entries = match &entry.value.value {
+        ConfigValueKind::Map(date_entries) => date_entries,
+        // A date written as one value: `issued: 2020`, `issued: 2020-03-05`.
+        ConfigValueKind::Scalar {
+            yaml: yaml_rust2::Yaml::Integer(year),
+            ..
+        } => return parse_edtf_date(&year.to_string()),
+        _ => return parse_edtf_date(&entry.value.as_plain_text()?),
     };
 
     // Look for date-parts
@@ -2668,6 +2674,44 @@ fn extract_date(
             circa: None,
         })
     }
+}
+
+/// Parse a date written as text, in the EDTF subset Pandoc accepts for a
+/// reference's date (issue #1740): `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` (a time
+/// after `T` is dropped), or two of those as a `start/end` range, where an
+/// empty end leaves the range open. A trailing `~` marks the date as
+/// approximate; a trailing `?` is accepted and ignored. Any other text is no
+/// date, so the reference renders as undated, as in Pandoc.
+fn parse_edtf_date(text: &str) -> Option<quarto_citeproc::reference::DateVariable> {
+    fn number(digits: &str, len: usize) -> Option<i32> {
+        (digits.len() == len && digits.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| digits.parse().ok())?
+    }
+    fn parts(date: &str) -> Option<Vec<i32>> {
+        let date = date.trim_end_matches(['~', '?']);
+        let date = date.split_once('T').map_or(date, |(day, _time)| day);
+        let mut fields = date.split('-');
+        let mut parts = vec![number(fields.next()?, 4)?];
+        for field in fields {
+            parts.push(number(field, 2)?);
+        }
+        (parts.len() <= 3).then_some(parts)
+    }
+
+    let text = text.trim();
+    let date_parts = match text.split_once('/') {
+        None => vec![parts(text)?],
+        // The processor reads an end year of 0 as an open range.
+        Some((start, "")) => vec![parts(start)?, vec![0]],
+        Some((start, end)) => vec![parts(start)?, parts(end)?],
+    };
+    Some(quarto_citeproc::reference::DateVariable {
+        date_parts: Some(date_parts),
+        literal: None,
+        raw: None,
+        season: None,
+        circa: text.contains('~').then_some(true),
+    })
 }
 
 /// Convert inlines to plain text (for metadata extraction).
@@ -3387,6 +3431,54 @@ mod tests {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0], vec![2020, 1]);
         assert_eq!(parts[1], vec![2020, 12]);
+    }
+
+    /// A date written as one value rather than a `date-parts` map, as
+    /// Pandoc 3.13 reads it (issue #1740).
+    #[test]
+    fn test_extract_date_from_scalar() {
+        let issued = |value: ConfigValue| {
+            let entries = vec![ConfigMapEntry {
+                key: "issued".to_string(),
+                key_source: quarto_source_map::SourceInfo::for_test(),
+                value,
+            }];
+            extract_date(&entries, "issued").map(|d| (d.date_parts.unwrap(), d.circa))
+        };
+        assert_eq!(issued(meta_int(2020)), Some((vec![vec![2020]], None)));
+
+        let cases: Vec<(&str, Vec<Vec<i32>>, Option<bool>)> = vec![
+            ("2020", vec![vec![2020]], None),
+            (" 2020 ", vec![vec![2020]], None),
+            ("2020-03", vec![vec![2020, 3]], None),
+            ("2020-03-05", vec![vec![2020, 3, 5]], None),
+            ("2020-03-05T10:00:00", vec![vec![2020, 3, 5]], None),
+            ("2020/2021", vec![vec![2020], vec![2021]], None),
+            ("2020-03/2021-04", vec![vec![2020, 3], vec![2021, 4]], None),
+            ("2020/", vec![vec![2020], vec![0]], None),
+            ("2020~", vec![vec![2020]], Some(true)),
+            ("2020?", vec![vec![2020]], None),
+        ];
+        for (text, parts, circa) in cases {
+            assert_eq!(issued(meta_string(text)), Some((parts, circa)), "{text:?}");
+        }
+
+        for text in [
+            "",
+            "forthcoming",
+            "March 2020",
+            "20",
+            "12020",
+            "2020-3-5",
+            "2020-03-05-07",
+            "/2020",
+            "2020/2021/2022",
+        ] {
+            assert_eq!(issued(meta_string(text)), None, "{text:?}");
+        }
+        assert_eq!(issued(meta_int(20)), None);
+        assert_eq!(issued(meta_int(-50)), None);
+        assert_eq!(issued(meta_bool(true)), None);
     }
 
     // Tests for collect_citations
