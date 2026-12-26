@@ -90,6 +90,29 @@ fn user_lua_sees_the_latex_writer_for_pdf() {
     assert!(tex.contains("SHORTCODE-latex"), "{tex}");
 }
 
+/// GH #1714: with no `pdf-engine`, a user filter and a Lua shortcode see the engine that builds
+/// the PDF, `lualatex`, as in Quarto 1; a `pdf-engine` the document sets still wins.
+#[test]
+fn user_lua_sees_the_engine_that_builds_the_pdf() {
+    let filter = "function Pandoc(doc)\n  \
+        doc.blocks:insert(pandoc.Para{pandoc.Str('FILTER-' .. quarto.doc.pdf_engine() .. '.')})\n  \
+        return doc\nend\n";
+    let shortcode = "return { probe = function() \
+        return pandoc.Str('SHORTCODE-' .. quarto.doc.pdf_engine() .. '.') end }\n";
+    for (setting, engine) in [("", "lualatex"), ("pdf-engine: xelatex\n", "xelatex")] {
+        let qmd = format!(
+            "---\n{setting}filters:\n  - probe.lua\nshortcodes:\n  - short.lua\n---\n\n{{{{< probe >}}}}\n"
+        );
+        let (tex, _) = render_to_tex_with_diagnostics(
+            &qmd,
+            "pdf",
+            &[("probe.lua", filter), ("short.lua", shortcode)],
+        );
+        assert!(tex.contains(&format!("FILTER-{engine}.")), "{tex}");
+        assert!(tex.contains(&format!("SHORTCODE-{engine}.")), "{tex}");
+    }
+}
+
 /// An engine's header includes reach the preamble, between `\documentclass` and
 /// `\begin{document}`, exactly once.
 #[test]

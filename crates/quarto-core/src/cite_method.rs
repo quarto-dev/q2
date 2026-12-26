@@ -19,6 +19,7 @@ use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_pandoc_types::ConfigValue;
 
 use crate::format::{Format, FormatIdentifier};
+use crate::tex_dispatch::DEFAULT_PDF_ENGINE;
 
 /// A citation method, in Quarto 1's spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +43,8 @@ impl CiteMethod {
     }
 }
 
-/// The `pdf-engine` Quarto 1 reports when none is set (`pdfEngine()` in
-/// `filters.ts`).
+/// The `pdf-engine` Quarto 1 reports when neither the document nor the format
+/// sets one (`pdfEngine()` in `filters.ts`).
 pub const FALLBACK_PDF_ENGINE: &str = "pdflatex";
 
 /// The writer's own default for `citeproc`, which merged metadata lacks:
@@ -92,11 +93,23 @@ pub fn cite_method(
     Ok((citeproc != Some(false)).then_some(CiteMethod::Citeproc))
 }
 
-/// The `pdf-engine` in effect: the merged metadata's, else `pdflatex`.
-pub fn pdf_engine(meta: &ConfigValue) -> String {
+/// The `pdf-engine` in effect: the merged metadata's, else the format's default.
+///
+/// The LaTeX formats build with [`DEFAULT_PDF_ENGINE`], but that default joins the
+/// metadata only after user filters run, so it is applied here (GH #1714). Every
+/// other format gets [`FALLBACK_PDF_ENGINE`].
+pub fn pdf_engine(meta: &ConfigValue, format: &Format) -> String {
     meta.get("pdf-engine")
         .and_then(|v| v.as_plain_text())
-        .unwrap_or_else(|| FALLBACK_PDF_ENGINE.to_string())
+        .unwrap_or_else(|| {
+            match format.identifier {
+                FormatIdentifier::Pdf | FormatIdentifier::Latex | FormatIdentifier::Beamer => {
+                    DEFAULT_PDF_ENGINE
+                }
+                _ => FALLBACK_PDF_ENGINE,
+            }
+            .to_string()
+        })
 }
 
 /// Quarto 1's validation error: `citeproc: true` together with an explicit
@@ -216,11 +229,21 @@ mod tests {
     }
 
     #[test]
-    fn pdf_engine_is_the_metadata_value_or_pdflatex() {
-        assert_eq!(pdf_engine(&meta(json!({}))), "pdflatex");
-        assert_eq!(
-            pdf_engine(&meta(json!({"pdf-engine": "lualatex"}))),
-            "lualatex"
-        );
+    fn pdf_engine_is_the_metadata_value_or_the_format_default() {
+        for (name, default) in [
+            ("pdf", "lualatex"),
+            ("latex", "lualatex"),
+            ("beamer", "lualatex"),
+            ("html", "pdflatex"),
+            ("typst", "pdflatex"),
+        ] {
+            let format = Format::from_format_string(name).unwrap();
+            assert_eq!(pdf_engine(&meta(json!({})), &format), default, "{name}");
+            assert_eq!(
+                pdf_engine(&meta(json!({"pdf-engine": "xelatex"})), &format),
+                "xelatex",
+                "{name}"
+            );
+        }
     }
 }
