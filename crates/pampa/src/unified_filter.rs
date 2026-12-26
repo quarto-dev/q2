@@ -25,7 +25,7 @@ use crate::pandoc::Pandoc;
 use crate::pandoc::ast_context::ASTContext;
 
 #[cfg(feature = "lua-filter")]
-use crate::lua::{HtmlDependency, TextInclude};
+use crate::lua::{DependencyAttachment, HtmlDependency, TextInclude};
 
 /// Output from applying filters to a document.
 ///
@@ -39,6 +39,11 @@ pub struct FilterOutput {
     /// Only populated by Lua filters.
     #[cfg(feature = "lua-filter")]
     pub html_dependencies: Vec<HtmlDependency>,
+    /// Files passed to `quarto.doc.attach_to_dependency()`, already merged
+    /// into `html_dependencies` where the dependency is known.
+    /// Only populated by Lua filters.
+    #[cfg(feature = "lua-filter")]
+    pub dependency_attachments: Vec<DependencyAttachment>,
     /// Text includes registered via `quarto.doc.include_text()`.
     /// Only populated by Lua filters.
     #[cfg(feature = "lua-filter")]
@@ -294,6 +299,8 @@ pub async fn apply_filter_with(
                 #[cfg(feature = "lua-filter")]
                 html_dependencies: Vec::new(),
                 #[cfg(feature = "lua-filter")]
+                dependency_attachments: Vec::new(),
+                #[cfg(feature = "lua-filter")]
                 text_includes: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 resources: Vec::new(),
@@ -322,6 +329,7 @@ pub async fn apply_filter_with(
                 context: lua_output.context,
                 diagnostics: lua_output.diagnostics,
                 html_dependencies: lua_output.html_dependencies,
+                dependency_attachments: lua_output.dependency_attachments,
                 text_includes: lua_output.text_includes,
                 resources: lua_output.resources,
                 format_resources: lua_output.format_resources,
@@ -346,6 +354,8 @@ pub async fn apply_filter_with(
                 diagnostics,
                 #[cfg(feature = "lua-filter")]
                 html_dependencies: Vec::new(),
+                #[cfg(feature = "lua-filter")]
+                dependency_attachments: Vec::new(),
                 #[cfg(feature = "lua-filter")]
                 text_includes: Vec::new(),
                 #[cfg(feature = "lua-filter")]
@@ -417,6 +427,8 @@ pub async fn apply_filters_with(
     #[cfg(feature = "lua-filter")]
     let mut all_html_dependencies = Vec::new();
     #[cfg(feature = "lua-filter")]
+    let mut all_dependency_attachments = Vec::new();
+    #[cfg(feature = "lua-filter")]
     let mut all_text_includes = Vec::new();
     #[cfg(feature = "lua-filter")]
     let mut all_resources = Vec::new();
@@ -444,6 +456,8 @@ pub async fn apply_filters_with(
         #[cfg(feature = "lua-filter")]
         all_html_dependencies.extend(output.html_dependencies);
         #[cfg(feature = "lua-filter")]
+        all_dependency_attachments.extend(output.dependency_attachments);
+        #[cfg(feature = "lua-filter")]
         all_text_includes.extend(output.text_includes);
         #[cfg(feature = "lua-filter")]
         all_resources.extend(output.resources);
@@ -455,6 +469,13 @@ pub async fn apply_filters_with(
             citation_manifest = output.citation_manifest;
         }
     }
+    // Each filter runs in its own Lua state, so a file attached to another
+    // filter's dependency is matched only now, whatever their order (GH #1720).
+    #[cfg(feature = "lua-filter")]
+    crate::lua::merge_dependency_attachments(
+        &mut all_html_dependencies,
+        &all_dependency_attachments,
+    );
 
     Ok(FilterOutput {
         pandoc: current_pandoc,
@@ -462,6 +483,8 @@ pub async fn apply_filters_with(
         diagnostics: all_diagnostics,
         #[cfg(feature = "lua-filter")]
         html_dependencies: all_html_dependencies,
+        #[cfg(feature = "lua-filter")]
+        dependency_attachments: all_dependency_attachments,
         #[cfg(feature = "lua-filter")]
         text_includes: all_text_includes,
         #[cfg(feature = "lua-filter")]
