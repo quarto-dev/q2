@@ -151,6 +151,23 @@ pub fn auto_generated_id(inlines: &Inlines) -> String {
     }
 }
 
+/// Pandoc's `uniqueIdent` probe: take `base` if it is free, otherwise the
+/// first free `base-1`, `base-2`, …, and record the result in `used`.
+///
+/// Set membership, not a per-base counter: an id counts as used whether it
+/// was written by the author, derived from a heading's text, or generated
+/// here with a suffix.
+pub(crate) fn claim_unique_id(base: String, used: &mut HashSet<String>) -> String {
+    let mut id = base.clone();
+    let mut n = 1usize;
+    while used.contains(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    used.insert(id.clone());
+    id
+}
+
 /// Re-derive and disambiguate the auto-generated ids of a *subset* of a
 /// document's headers, using Pandoc's `uniqueIdent` probe.
 ///
@@ -163,10 +180,9 @@ pub fn auto_generated_id(inlines: &Inlines) -> String {
 /// out-of-scope headers), so a renameable header collides with — and
 /// probes past — ids it must coexist with, wherever they live.
 ///
-/// The probe matches Pandoc's `uniqueIdent`: recompute the base with
-/// [`auto_generated_id`], take it if free, otherwise the first free
-/// `base-1`, `base-2`, …. Set membership, not a per-base counter — an
-/// explicit `{#base-1}` elsewhere pushes the probe to `base-2`.
+/// Each renameable header's base is recomputed with [`auto_generated_id`]
+/// and probed with `claim_unique_id`, so an explicit `{#base-1}`
+/// elsewhere pushes the probe to `base-2`.
 ///
 /// Scoping is the caller's policy. `IncludeExpansionStage` passes
 /// "headers spliced in from an included file" so that a fragment
@@ -207,20 +223,7 @@ where
     let mut filter = Filter::new().with_header(|mut header, _ctx| {
         if header.attr_source.id.is_none() && in_scope(&header) {
             let base = auto_generated_id(&header.content);
-            let unique = if seen.contains(&base) {
-                let mut n = 1usize;
-                loop {
-                    let candidate = format!("{base}-{n}");
-                    if !seen.contains(&candidate) {
-                        break candidate;
-                    }
-                    n += 1;
-                }
-            } else {
-                base
-            };
-            seen.insert(unique.clone());
-            header.attr.0 = unique;
+            header.attr.0 = claim_unique_id(base, &mut seen);
         }
         Unchanged(header)
     });
