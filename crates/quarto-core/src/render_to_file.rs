@@ -1372,6 +1372,35 @@ mod tests {
         );
     }
 
+    /// A license object's `url:` becomes a link after its text (GH #1727).
+    #[test]
+    fn test_render_to_file_links_license_url() {
+        let temp = TempDir::new().unwrap();
+        let input_path = temp.path().join("license_url.qmd");
+        fs::write(
+            &input_path,
+            "---\nformat: html\nlicense:\n  text: \"Custom licence\"\n  url: https://example.org/licence\n---\nBody.\n",
+        )
+        .unwrap();
+
+        let runtime = Arc::new(NativeRuntime::new());
+        let result = render_to_file(
+            &input_path,
+            "html",
+            &RenderToFileOptions::default(),
+            runtime,
+        )
+        .unwrap();
+        let html = fs::read_to_string(&result.output_path).unwrap();
+
+        assert!(
+            html.contains(
+                r#"Custom licence<a href="https://example.org/licence" rel="license">(View License)</a>"#
+            ),
+            "expected a link to license.url in output; got:\n{html}"
+        );
+    }
+
     /// `copyright: <string>` (bare) must produce the appendix "Copyright" section.
     #[test]
     fn test_render_to_file_honors_copyright_string() {
