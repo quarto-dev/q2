@@ -110,17 +110,14 @@ impl PipelineStage for LanguageResolveStage {
                     layers.push(structured_layer_from_config(value, &mut collector));
                 }
                 _ => {
-                    if let Some(path_str) = value.as_plain_text()
-                        && let Some(layer) = load_language_file(
-                            ctx,
-                            &doc.source_context,
-                            &doc.path,
-                            &path_str,
-                            &value.source_info,
-                            &lang,
-                            &mut collector,
-                        )
-                    {
+                    if let Some(layer) = load_language_file(
+                        ctx,
+                        &doc.source_context,
+                        &doc.path,
+                        value,
+                        &lang,
+                        &mut collector,
+                    ) {
                         layers.push(layer);
                     }
                 }
@@ -265,25 +262,28 @@ fn add_sibling_sublayers(
 /// Loads a user-specified `language: <file>.yml`, resolving the path against
 /// the file that declared it (`crate::config_paths`; the document directory
 /// when the value has no usable span), plus its `<stem>-<prefix>.yml`
-/// siblings (see [`add_sibling_sublayers`]). A missing or malformed file is an
-/// **error** diagnostic (the config asked for a file that cannot be
-/// honored); resolution continues with the shipped terms.
+/// siblings (see [`add_sibling_sublayers`]). Takes the value rather than its
+/// string: an extension format's `language:` is a `Path` the metadata merge
+/// has already rebased (GH #1716). A value that carries no string is ignored.
+/// A missing or malformed file is an **error** diagnostic (the config asked
+/// for a file that cannot be honored); resolution continues with the shipped
+/// terms.
 fn load_language_file(
     ctx: &StageContext,
     source_context: &quarto_source_map::SourceContext,
     doc_path: &std::path::Path,
-    path_str: &str,
-    declared_at: &SourceInfo,
+    value: &ConfigValue,
     lang: &str,
     collector: &mut DiagnosticCollector,
 ) -> Option<StructuredTermLayer> {
+    let path_str = value.as_plain_text()?;
+    let declared_at = &value.source_info;
     let path_ctx = crate::config_paths::PathCtx::for_document(
         Some(source_context),
         &ctx.project.dir,
         doc_path,
     );
-    let path =
-        crate::config_paths::resolve_config_path_str(path_str, declared_at, &path_ctx).file();
+    let path = crate::config_paths::resolve_config_path(value, &path_ctx)?.file();
     let Some(path) = path.filter(|p| ctx.runtime.is_file(p).unwrap_or(false)) else {
         collector.add(
             DiagnosticMessageBuilder::error(format!(

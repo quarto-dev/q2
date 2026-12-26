@@ -33,6 +33,7 @@ _quarto:
             "<section id=\"small-caps-here\"",
             "<section id=\"use-emphasis-and-strong-and-code-here\"",
             "<section id=\"leading-digit\"",
+            "<section id=\"wet--en-regelgeving\"",
             "<section id=\"section\"",
             "<section id=\"section-1\"",
           ]
@@ -62,6 +63,8 @@ _quarto:
 ## Use *emphasis* and **strong** and `code` here
 
 ## 1 leading digit
+
+## Wet- en regelgeving
 
 ## ![](img.png)
 

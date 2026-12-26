@@ -83,6 +83,18 @@ pub fn execute_qmd_with(
     let owns = |lang: &str| owned.iter().any(|o| o.eq_ignore_ascii_case(lang));
     let view = view_for_engine(&units, &owns);
 
+    // GH #1731: with `execute: enabled: false` nothing runs, so no kernel is chosen
+    // or started. Every owned cell presents as an `eval: false` cell does; spans stay
+    // as written.
+    if execution_disabled(ctx) {
+        let cells: Vec<Unit> = owned_cells(&view).cloned().map(Unit::Cell).collect();
+        if cells.is_empty() {
+            return empty_record_passthrough(input, ctx, hash_definition);
+        }
+        return execute_blocks_async(input, &cells, &[], ctx, hash_definition)
+            .map_err(|e| ExecutionError::execution_failed("jupyter", e.to_string()));
+    }
+
     let explicit = explicit_kernel(&ctx.metadata, ctx.engine_config.as_ref());
     // The kernelspec list is only read when there is no explicit kernel to
     // take every owned cell.
@@ -271,7 +283,7 @@ fn push_unit_result(
     stage_units: &[Unit],
     unit: &Unit,
     result: &CellResult,
-    kernel: &str,
+    kernel: Option<&str>,
 ) -> JupyterResult<()> {
     let Some(index) = stage_index(stage_units, unit) else {
         return Ok(());
@@ -282,12 +294,12 @@ fn push_unit_result(
 }
 
 /// A unit's kernel result as the record keeps it: raw nbformat outputs, the count the
-/// kernel reported and the kernel that ran it.
-fn unit_result(result: &CellResult, kernel: &str) -> UnitResult {
+/// kernel reported and the kernel that ran it (`None` when execution is off).
+fn unit_result(result: &CellResult, kernel: Option<&str>) -> UnitResult {
     UnitResult {
         outputs: result.nbformat_outputs(),
         execution_count: result.execution_count.map(u64::from),
-        kernel: Some(kernel.to_string()),
+        kernel: kernel.map(str::to_string),
     }
 }
 
@@ -367,6 +379,13 @@ fn owned_cells<'a>(view: &'a [EngineUnit<'_>]) -> impl Iterator<Item = &'a CellU
 
 fn has_owned_cell(view: &[EngineUnit<'_>]) -> bool {
     owned_cells(view).next().is_some()
+}
+
+/// Whether the document turns execution off with `execute: enabled: false`. It is a
+/// document setting, so no cell option (`eval: true` included) overrides it, as in the
+/// knitr engine's hooks.
+fn execution_disabled(ctx: &ExecutionContext) -> bool {
+    !resolved_flag(ctx.execute_scope.as_ref(), "enabled", true)
 }
 
 /// Whether the cell's resolved `eval` option is `false` (a cell that never
@@ -529,6 +548,9 @@ type Leases = std::collections::HashMap<KernelName, SessionLease>;
 /// and a replayed record present through the one driver. Execution semantics stay
 /// here: the `error:` abort policy for cells, and a span that raised or produced no
 /// value, fail the render before anything is presented.
+///
+/// `plan` names a kernel for every unit, or is empty when execution is off: then no
+/// kernel starts and every cell presents with no output.
 async fn execute_blocks_inner(
     input: &str,
     units: &[Unit],
@@ -636,13 +658,21 @@ async fn execute_blocks_inner(
         }
     }
 
-    for (position, ((_, kernel), unit)) in plan.iter().zip(units).enumerate() {
-        let session = leases
-            .get_mut(kernel)
-            .expect("a lease for every kernel the plan names");
+    for (position, unit) in units.iter().enumerate() {
+        let kernel = plan.get(position).map(|(_, kernel)| kernel);
+        let session = kernel.map(|kernel| {
+            let lease = leases
+                .get_mut(kernel)
+                .expect("a lease for every kernel the plan names");
+            (lease, &languages[kernel])
+        });
         let result = match unit {
             Unit::Inline(span) => {
-                let result = run_span(session, &languages[kernel], span).await?;
+                // Without a kernel the span has no value and stays as written.
+                let Some((session, language)) = session else {
+                    continue;
+                };
+                let result = run_span(session, language, span).await?;
                 span_fatal(&result, span, ctx)?;
                 result
             }
@@ -677,14 +707,10 @@ async fn execute_blocks_inner(
 
                 // GH #1247: `eval: false` keeps the cell but never sends it
                 // to the kernel; it presents as its code with no output (Q1's
-                // `cell_execute` in notebook.py skips it the same way).
-                if !resolved_flag(resolved.as_ref(), "eval", true) {
-                    CellResult {
-                        status: ExecuteStatus::Ok,
-                        outputs: Vec::new(),
-                        execution_count: None,
-                    }
-                } else {
+                // `cell_execute` in notebook.py skips it the same way). There is
+                // no session when execution is off (GH #1731).
+                let eval = resolved_flag(resolved.as_ref(), "eval", true);
+                if let Some((session, _)) = session.filter(|_| eval) {
                     let exec_result = session.execute(&cell.code).await?;
 
                     // Error policy (bd-ohvl879u, knitr/Q1 parity): a raising cell
@@ -703,17 +729,24 @@ async fn execute_blocks_inner(
                         });
                     }
                     exec_result
+                } else {
+                    CellResult {
+                        status: ExecuteStatus::Ok,
+                        outputs: Vec::new(),
+                        execution_count: None,
+                    }
                 }
             }
         };
 
         // Both records keep every executed unit, hidden ones included, with its raw
         // outputs; visibility is resolved at present time.
+        let kernel = kernel.map(KernelName::as_str);
         if let Some(builder) = record.as_mut() {
-            push_unit_result(builder, &ctx.units, unit, &result, kernel.as_str())?;
+            push_unit_result(builder, &ctx.units, unit, &result, kernel)?;
         }
         presentation
-            .push(position, unit_result(&result, kernel.as_str()))
+            .push(position, unit_result(&result, kernel))
             .map_err(record_failed)?;
     }
 
@@ -2207,6 +2240,7 @@ mod record_tests {
     use crate::record::{
         AuthorText, AuthorTexts, EngineRecord, UnitKind, content_hash, fill_ids, span_content_hash,
     };
+    use quarto_pandoc_types::config_value::{ConfigMapEntry, ConfigValue};
     use serde_json::json;
 
     pub(super) fn py(expr: &str) -> String {
@@ -2485,6 +2519,68 @@ mod record_tests {
         assert!(!result.markdown.contains("A\n"), "{}", result.markdown);
         assert!(result.markdown.contains("B\n"), "{}", result.markdown);
         assert!(!result.markdown.contains("C\n"), "{}", result.markdown);
+    }
+
+    /// The document scope of `execute: enabled: false`.
+    fn execution_off() -> Option<ConfigValue> {
+        let at = SourceInfo::for_test();
+        Some(ConfigValue::new_map(
+            vec![ConfigMapEntry {
+                key: "enabled".to_string(),
+                key_source: at.clone(),
+                value: ConfigValue::new_bool(false, at.clone()),
+            }],
+            at,
+        ))
+    }
+
+    /// GH #1731: `execute: enabled: false` runs nothing, a cell with `eval: true`
+    /// included. The document names a kernel that does not exist, so a run that so much
+    /// as looked for one would fail. Cells present as `eval: false` cells do, and spans
+    /// stay as written.
+    #[test]
+    fn execute_enabled_false_shows_cells_and_starts_no_kernel() {
+        let text = "```{python}\nplain\n```\n\nv `{python} e`\n\n\
+                    ```{python}\n#| eval: true\nforced\n```\n\n\
+                    ```{python}\n#| echo: false\nunechoed\n```\n\n\
+                    ```{python}\n#| include: false\nhidden\n```\n";
+        let (_keep, mut ctx) = staged(text, &Script::new());
+        ctx.metadata = jupyter_meta("q2-no-such-kernel-1731");
+        ctx.execute_scope = execution_off();
+        let result = execute_qmd(text, &ctx).expect("nothing runs, so no kernel is needed");
+        let out = &result.markdown;
+
+        assert_eq!(out.matches("plain").count(), 1, "{out}");
+        assert_eq!(out.matches("forced").count(), 1, "{out}");
+        assert!(out.contains("::: {.cell"), "{out}");
+        assert!(!out.contains("cell-output"), "{out}");
+        assert!(!out.contains("```{python}"), "{out}");
+        assert!(out.contains("v `{python} e`"), "{out}");
+        assert!(!out.contains("unechoed"), "{out}");
+        assert!(!out.contains("hidden"), "{out}");
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+
+        let record = result.record.expect("a record is still built");
+        assert_eq!(record.cells.len(), 4, "the cells, not the span");
+        assert!(record.cells.iter().all(|c| c.outputs.is_empty()));
+    }
+
+    /// GH #1731: with execution off, a language no installed kernel declares is no
+    /// problem either: its cell is shown like any other, with no `Q-18-5`.
+    #[test]
+    fn execute_enabled_false_needs_no_kernelspec_for_the_language() {
+        let text = "```{zzlang1731}\nx\n```\n";
+        let mut ctx = ctx_for(text)
+            .with_owned_languages(vec!["zzlang1731".to_string()])
+            .with_execute_scope(execution_off());
+        ctx.multi_engine = true;
+        let result = execute_qmd(text, &ctx).expect("a cell that never runs needs no kernel");
+        assert!(
+            result.markdown.contains("::: {.cell"),
+            "{}",
+            result.markdown
+        );
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
     }
 
     /// Outputs are nbformat-shaped and lossless: the raw mime bundle, not the text the

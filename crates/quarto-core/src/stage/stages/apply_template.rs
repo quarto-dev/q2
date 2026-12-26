@@ -449,13 +449,17 @@ fn collect_artifact_urls_where(
 /// Build a `MemoryResolver` from already-resolved partial paths, reading
 /// content via runtime.
 ///
-/// Partials are keyed by file stem (e.g., `title-block.html` → `"title-block"`).
+/// Each partial is registered under its file stem (`title-block`) and its
+/// full file name (`title-block.html`, the form Quarto 1 templates use), like
+/// the built-ins in [`template::builtin_html_partials`]. A full file name wins
+/// over another partial's stem, whatever the listing order.
 fn build_partial_resolver(
     partial_paths: &[PathBuf],
     runtime: &dyn quarto_system_runtime::SystemRuntime,
     stage_name: &str,
 ) -> Result<MemoryResolver, PipelineError> {
     let mut resolver = MemoryResolver::new();
+    let mut by_file_name = Vec::with_capacity(partial_paths.len());
     for abs_path in partial_paths {
         let content = runtime.file_read_string(abs_path).map_err(|e| {
             PipelineError::stage_error(
@@ -471,7 +475,14 @@ fn build_partial_resolver(
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
+        if let Some(file_name) = abs_path.file_name().and_then(|s| s.to_str()) {
+            by_file_name.push((file_name, content.clone()));
+        }
         resolver.add(name, content);
+    }
+    // Added last, so they replace any stem of the same name.
+    for (file_name, content) in by_file_name {
+        resolver.add(file_name, content);
     }
     Ok(resolver)
 }
@@ -931,6 +942,31 @@ mod tests {
             "diagnostic should attribute to custom.html, got path = {}",
             file.path
         );
+    }
+
+    /// Partials resolve by stem and by full file name, and a full name wins
+    /// over another partial's stem in either listing order (GH #1713).
+    #[test]
+    fn test_partial_resolver_registers_stem_and_file_name() {
+        use quarto_doctemplate::PartialResolver;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let plain = tmp.path().join("inner.html");
+        let nested = tmp.path().join("inner.html.txt");
+        std::fs::write(&plain, "PLAIN").unwrap();
+        std::fs::write(&nested, "NESTED").unwrap();
+
+        let runtime = quarto_system_runtime::NativeRuntime::new();
+        for paths in [
+            [plain.clone(), nested.clone()],
+            [nested.clone(), plain.clone()],
+        ] {
+            let resolver = build_partial_resolver(&paths, &runtime, "test").unwrap();
+            let get = |name: &str| resolver.get_partial(name, std::path::Path::new("t.html"));
+            assert_eq!(get("inner").as_deref(), Some("PLAIN"));
+            assert_eq!(get("inner.html").as_deref(), Some("PLAIN"));
+            assert_eq!(get("inner.html.txt").as_deref(), Some("NESTED"));
+        }
     }
 
     #[tokio::test]
