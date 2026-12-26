@@ -263,6 +263,45 @@ fn pipeline_canonical_url_per_page() {
     );
 }
 
+/// A page's own `canonical-url` wins over the composed one: a URL is
+/// used exactly as written, `false` removes the link, and `true` keeps
+/// the composed link (GH #1728).
+#[test]
+fn pipeline_canonical_url_set_by_page() {
+    let page = |value: &str| format!("---\ntitle: T\ncanonical-url: {value}\n---\n\nText.\n");
+    let (_dir, summary) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\n\
+             website:\n  site-url: \"https://example.com\"\n",
+        );
+        // `--` and `_x_` would change if the URL were read as markdown.
+        write(
+            &project_dir.join("own.qmd"),
+            &page("https://other.example/a--b/_x_/own"),
+        );
+        write(&project_dir.join("off.qmd"), &page("false"));
+        write(&project_dir.join("on.qmd"), &page("true"));
+    });
+
+    let canonical_links = |stem: &str| -> Vec<String> {
+        html_for_stem(&summary, stem)
+            .lines()
+            .filter(|l| l.contains(r#"rel="canonical""#))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    assert_eq!(
+        canonical_links("own"),
+        [r#"<link rel="canonical" href="https://other.example/a--b/_x_/own">"#]
+    );
+    assert_eq!(canonical_links("off"), [""; 0]);
+    assert_eq!(
+        canonical_links("on"),
+        [r#"<link rel="canonical" href="https://example.com/on.html">"#]
+    );
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // Test 34 — sitemap emitted with site-url
 // ═══════════════════════════════════════════════════════════════════
