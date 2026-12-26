@@ -501,6 +501,27 @@ fn mathml_method_reaches_math_in_every_container() {
     assert!(!html.contains(MATHJAX_CONFIG_SENTINEL));
 }
 
+/// Punctuation right after inline math shares a no-break span with it, so
+/// a line cannot start with the comma, period or parenthesis (GH #1777).
+#[test]
+fn mathml_method_keeps_closing_punctuation_with_inline_math() {
+    let (html, _) = render_mathml(
+        "The cost is $c$, a change of $2 - c$, and ($n$) ends *at $k$.*\n\nPlain $p$ here.",
+    );
+    let open = r#"<span style="white-space: nowrap"><span class="math inline"><math"#;
+    assert_eq!(html.matches(open).count(), 4, "got:\n{html}");
+    for (tex, after) in [("c", ","), ("2 - c", ","), ("n", ")"), ("k", ".")] {
+        let close = format!(
+            r#"<annotation encoding="application/x-tex">{tex}</annotation></semantics></math></span>{after}</span>"#
+        );
+        assert!(html.contains(&close), "missing {close}; got:\n{html}");
+    }
+    assert!(
+        html.contains(r#"Plain <span class="math inline"><math"#),
+        "math before a space needs no wrapper; got:\n{html}"
+    );
+}
+
 /// Two-page site: the mathml page gets `<math>` and no loader; the
 /// math-free page gets neither.
 #[test]
