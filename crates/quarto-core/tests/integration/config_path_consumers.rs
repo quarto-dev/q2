@@ -174,6 +174,52 @@ fn rooted_template_partial_anchors_at_project_root() {
     assert!(html.contains("PARTIAL-945-SKIP-LINK"));
 }
 
+/// A listed partial calls another listed partial by stem or by full file
+/// name (GH #1713). Only the full name works in Quarto 1.
+#[test]
+fn template_partial_calls_a_listed_partial_by_stem_or_file_name() {
+    for call in ["$inner()$", "$inner.html()$"] {
+        let (project_dir, _) = render_project(|p| {
+            two_page_site(
+                "format:\n  html:\n    template-partials:\n      - partials/skip-link.html\n      - partials/inner.html\n",
+            )(p);
+            write(
+                &p.join("partials/skip-link.html"),
+                &format!("<!-- OUTER-1713 -->\n{call}\n"),
+            );
+            write(&p.join("partials/inner.html"), "<!-- INNER-1713 -->\n");
+        });
+        let html = read(&project_dir.join("_site/index.html"));
+        let outer = html.find("<!-- OUTER-1713 -->");
+        let inner = html.find("<!-- INNER-1713 -->");
+        assert!(
+            outer.is_some() && outer < inner,
+            "{call}: expected the outer partial, then the inner one; got {outer:?}, {inner:?}"
+        );
+    }
+}
+
+/// `$title-block.html()$` in a custom template picks up a listed override,
+/// not the built-in partial of the same name (GH #1713).
+#[test]
+fn listed_partial_shadows_the_built_in_when_called_by_file_name() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site(
+            "format:\n  html:\n    template: custom.html\n    template-partials:\n      - partials/title-block.html\n",
+        )(p);
+        write(
+            &p.join("custom.html"),
+            "<html><body>\n$title-block.html()$\n$body$\n</body></html>\n",
+        );
+        write(
+            &p.join("partials/title-block.html"),
+            "<!-- TITLE-BLOCK-1713 -->\n",
+        );
+    });
+    let html = read(&project_dir.join("_site/index.html"));
+    assert!(html.contains("<!-- TITLE-BLOCK-1713 -->"), "got:\n{html}");
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // shortcodes
 // ═══════════════════════════════════════════════════════════════════
