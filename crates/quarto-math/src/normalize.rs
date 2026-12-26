@@ -656,10 +656,11 @@ impl<'a> Normalizer<'a> {
                 let text = argument_text(arg);
                 if name.starts_with("operatorname") {
                     // `\operatorname{argmax}`: an operator named by its
-                    // argument (upright, function spacing); the starred and
-                    // `withlimits` forms put limits under and over.
+                    // argument (upright, function spacing) with its scripts
+                    // beside it; the starred and `withlimits` forms put
+                    // limits under and over.
                     let limits = if name == "operatorname" {
-                        LimLoc::Auto
+                        LimLoc::SubSup
                     } else {
                         LimLoc::UndOvr
                     };

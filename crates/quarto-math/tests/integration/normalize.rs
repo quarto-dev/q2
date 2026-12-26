@@ -563,7 +563,8 @@ fn text_styles_and_functions() {
     let n = norm(r"\operatorname{argmax}_x f(x)");
     let mut saw = false;
     n.root.walk(&mut |node| {
-        if matches!(&node.kind, NodeKind::Func { name, limits: LimLoc::Auto } if name == "argmax") {
+        if matches!(&node.kind, NodeKind::Func { name, limits: LimLoc::SubSup } if name == "argmax")
+        {
             saw = true;
         }
     });

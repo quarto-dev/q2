@@ -3,7 +3,7 @@ source: crates/quarto-math/tests/integration/normalize.rs
 expression: rendered(&n)
 ---
 row @0..111
-  func "log" Auto @0..4
+  func "log" SubSup @0..4
   run "(" @4..5
   scripts Auto @5..10
     sym "μ" @5..8

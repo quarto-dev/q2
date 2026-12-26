@@ -253,6 +253,22 @@ fn functions_are_upright_names_with_an_empty_body() {
     );
 }
 
+/// GH #1747: only TeX's limit-taking functions stack their scripts.
+#[test]
+fn ordinary_functions_keep_side_scripts_in_display_math() {
+    for tex in [r"\log_2 n", r"\operatorname{argmax}_x f"] {
+        let xml = omml_display(tex);
+        assert_contains(&xml, "<m:fName><m:sSub>");
+        assert!(!xml.contains("<m:limLow>"), "{xml}");
+    }
+    assert_contains(&omml_display(r"\sin^2 x"), "<m:fName><m:sSup>");
+    // `\Pr`, `\det` and `\gcd` take limits in display math only.
+    for tex in [r"\Pr_x", r"\det_x", r"\gcd_x"] {
+        assert_contains(&omml_display(tex), "<m:fName><m:limLow>");
+        assert_contains(&omml(tex), "<m:fName><m:sSub>");
+    }
+}
+
 #[test]
 fn delimiters() {
     let xml = omml(r"\left( \frac{a}{b} \right)");

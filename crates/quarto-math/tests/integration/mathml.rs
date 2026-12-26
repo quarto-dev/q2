@@ -395,7 +395,7 @@ fn functions_get_function_application() {
         "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mi>f</mi></mrow>"
     );
     // The spec pins `\lim` to under/over limits (`limits: und-ovr`), so
-    // inline math keeps them under too; `auto` functions follow the mode.
+    // inline math keeps them under too.
     assert_eq!(
         body(r"\lim_{x \to 0} f"),
         "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mi>f</mi></mrow>"
@@ -404,6 +404,40 @@ fn functions_get_function_application() {
         body(r"\operatorname{argmax}_x f"),
         "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mi>f</mi></mrow>"
     );
+}
+
+/// GH #1747: only TeX's limit-taking functions stack their scripts.
+#[test]
+fn ordinary_functions_keep_side_scripts_in_display_math() {
+    assert_eq!(
+        body_display(r"\log_2 n"),
+        "<mrow><msub><mi>log</mi><mn>2</mn></msub><mo>\u{2061}</mo><mi>n</mi></mrow>"
+    );
+    assert_eq!(
+        body_display(r"\sin^2 x"),
+        "<mrow><msup><mi>sin</mi><mn>2</mn></msup><mo>\u{2061}</mo><mi>x</mi></mrow>"
+    );
+    assert_eq!(
+        body_display(r"\operatorname{argmax}_x f"),
+        "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mi>f</mi></mrow>"
+    );
+    // `\limits` still stacks them.
+    assert_eq!(
+        body_display(r"\log\limits_2 n"),
+        "<mrow><munder><mi>log</mi><mn>2</mn></munder><mo>\u{2061}</mo><mi>n</mi></mrow>"
+    );
+    // `\Pr`, `\det` and `\gcd` take limits in display math only.
+    for name in ["Pr", "det", "gcd"] {
+        let tex = format!(r"\{name}_x");
+        assert_eq!(
+            body_display(&tex),
+            format!("<mrow><munder><mi>{name}</mi><mi>x</mi></munder><mo>\u{2061}</mo></mrow>")
+        );
+        assert_eq!(
+            body(&tex),
+            format!("<mrow><msub><mi>{name}</mi><mi>x</mi></msub><mo>\u{2061}</mo></mrow>")
+        );
+    }
 }
 
 #[test]
