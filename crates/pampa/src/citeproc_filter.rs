@@ -6070,6 +6070,38 @@ mod tests {
         );
     }
 
+    #[test]
+    fn nocite_only_work_takes_part_in_year_suffixes() {
+        // Issue #1763; expected strings are Pandoc's.
+        const SAME_YEAR_BIB: &str = "@book{a,\n  author = {Smith, Jane},\n  title = {First Book},\n  year = {2026}\n}\n\n\
+@book{b,\n  author = {Smith, Jane},\n  title = {Second Book},\n  year = {2026}\n}\n";
+        for nocite in ["b", "*"] {
+            let out = render_citing(
+                &["a"],
+                vec![("nocite", meta_inlines(vec![make_cite(nocite)]))],
+                // Replaces `SCOPE_BIB`.
+                &[("/mem/refs.bib", SAME_YEAR_BIB)],
+            );
+            let [Inline::Cite(cite)] = first_paragraph(&out) else {
+                panic!("expected one Cite: {:?}", out.blocks[0]);
+            };
+            assert_eq!(inlines_to_text(&cite.content), "(Smith 2026a)");
+            assert_eq!(
+                bibliography_entries(&out),
+                vec![
+                    (
+                        "a".to_string(),
+                        "Smith, Jane. 2026a. First Book.".to_string()
+                    ),
+                    (
+                        "b".to_string(),
+                        "Smith, Jane. 2026b. Second Book.".to_string()
+                    ),
+                ]
+            );
+        }
+    }
+
     // ---- Unsorted styles list by citation number (bd-mumobar8) ----
     //
     // `NUMERIC_CSL` has no bibliography `<sort>`. Pandoc lists cited entries

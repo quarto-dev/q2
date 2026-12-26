@@ -1029,6 +1029,9 @@ impl Processor {
     /// 4. Re-render and refresh ambiguities
     /// 5. If still ambiguous, add year suffixes
     /// 6. Set disambiguate condition for any remaining ambiguities
+    ///
+    /// References that no citation cites take part in the detection, as in
+    /// Pandoc, but add nothing to the returned outputs.
     pub fn process_citations_with_disambiguation_to_outputs(
         &mut self,
         citations: &[Citation],
@@ -1040,6 +1043,7 @@ impl Processor {
             set_disambiguate_condition, try_add_given_names_with_rule, try_add_names,
         };
         use quarto_csl::GivenNameDisambiguationRule;
+        use std::collections::HashSet;
 
         let strategy = &self.style.citation.disambiguation;
         let add_names = strategy.add_names;
@@ -1092,11 +1096,33 @@ impl Processor {
             })
             .collect();
 
+        // Like Pandoc's citeproc, compare uncited (`nocite`) works too, since they
+        // share the bibliography with the cited ones: add a "ghost" citation for
+        // each. They go last, so cited works keep their citation order and
+        // numbers, and the final pass leaves them out.
+        let cited_ids: HashSet<&str> = citations
+            .iter()
+            .flat_map(|c| c.items.iter().map(|item| item.id.as_str()))
+            .collect();
+        let mut detection_citations = citations_with_positions.clone();
+        detection_citations.extend(
+            self.reference_ids()
+                .filter(|id| !cited_ids.contains(id))
+                .map(|id| Citation {
+                    items: vec![CitationItem {
+                        id: id.to_string(),
+                        position: Some(position_bitmask::FIRST),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+        );
+
         // First pass: render all citations WITHOUT collapsing for disambiguation detection
         // Pandoc's citeproc runs disambiguation before collapsing, so we need to see
         // each item's full rendered form (without name suppression from collapsing)
         // to correctly detect ambiguities.
-        let mut outputs: Vec<crate::output::Output> = citations_with_positions
+        let mut outputs: Vec<crate::output::Output> = detection_citations
             .iter()
             .map(|c| self.process_citation_to_output_no_collapse(c))
             .collect::<Result<Vec<_>>>()?;
@@ -1113,7 +1139,7 @@ impl Processor {
         {
             apply_global_name_disambiguation(self, &disamb_data, rule);
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = detection_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1125,7 +1151,7 @@ impl Processor {
         if add_names && !ambiguities.is_empty() {
             try_add_names(self, &ambiguities, add_givenname);
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = detection_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1146,7 +1172,7 @@ impl Processor {
                 GivenNameDisambiguationRule::ByCite,
             );
             // Re-render (without collapse) and refresh ambiguities
-            outputs = citations_with_positions
+            outputs = detection_citations
                 .iter()
                 .map(|c| self.process_citation_to_output_no_collapse(c))
                 .collect::<Result<Vec<_>>>()?;
@@ -1167,9 +1193,20 @@ impl Processor {
             // Get rendered-text ambiguities (handles case a)
             let rendered_ambiguities = &ambiguities;
 
-            // Get author+year ambiguities (handles case b)
+            // Get author+year ambiguities (handles case b). The author key only
+            // reads personal names, so works by different organisations, or by no
+            // one, all look alike to it (issue #1754). Leave such uncited works to
+            // the rendered-text comparison.
+            let author_year_data = disamb_data
+                .iter()
+                .filter(|d| {
+                    cited_ids.contains(d.item_id.as_str())
+                        || d.names.iter().any(|n| n.family.is_some())
+                })
+                .cloned()
+                .collect();
             let author_year_ambiguities =
-                find_year_suffix_with_full_author_match(disamb_data.clone(), self);
+                find_year_suffix_with_full_author_match(author_year_data, self);
 
             // Merge both sets of ambiguity groups
             let year_suffix_groups =
@@ -1187,7 +1224,7 @@ impl Processor {
                     self.set_year_suffix(&item_id, suffix);
                 }
                 // Re-render (without collapse) and refresh ambiguities
-                outputs = citations_with_positions
+                outputs = detection_citations
                     .iter()
                     .map(|c| self.process_citation_to_output_no_collapse(c))
                     .collect::<Result<Vec<_>>>()?;
