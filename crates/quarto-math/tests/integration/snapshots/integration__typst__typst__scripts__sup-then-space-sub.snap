@@ -2,4 +2,4 @@
 source: crates/quarto-math/tests/integration/typst.rs
 expression: to_typst(&n)
 ---
-E^(∘)_(c e l l)
+E_(c e l l)^(∘)

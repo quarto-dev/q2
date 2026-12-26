@@ -7,16 +7,14 @@ row @0..15
     run "a" @0..1
     sup:
       run "2" @2..3
-  scripts Auto @4..9
-    row @4..7
-      run "+" @4..5
-      run "b" @6..7
+  run "+" @4..5
+  scripts Auto @6..9
+    run "b" @6..7
     sup:
       run "2" @8..9
-  scripts Auto @10..15
-    row @10..13
-      run "=" @10..11
-      run "c" @12..13
+  run "=" @10..11
+  scripts Auto @12..15
+    run "c" @12..13
     sup:
       run "2" @14..15
 -- problems --
