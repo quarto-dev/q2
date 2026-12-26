@@ -3,6 +3,8 @@
  * Copyright (c) 2025 Posit, PBC
  */
 
+use once_cell::sync::Lazy;
+use regex::Regex;
 use std::collections::HashSet;
 
 use crate::filter_context::FilterContext;
@@ -16,6 +18,18 @@ use crate::pandoc::{Header, Inline, Inlines, Pandoc};
 /// an unlinkable heading — while the dedup counter hands `-1`, `-2` to the
 /// ones that follow.
 const EMPTY_ID_FALLBACK: &str = "section";
+
+/// Characters Pandoc removes from an identifier: everything but letters,
+/// numbers, whitespace, `.`, `_` and `-`.
+///
+/// These are Unicode general categories because `char::is_alphanumeric` also
+/// accepts combining marks, which Pandoc drops.
+static DISALLOWED_IN_ID: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"[^\p{L}\p{N}\p{Zs}\t-\r._-]").unwrap());
+
+/// The first letter of an identifier. `char::is_alphabetic` would also accept
+/// letter numbers such as `ⅳ`.
+static FIRST_LETTER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\p{L}").unwrap());
 
 /// Flatten inlines to the plain text an identifier is derived from.
 ///
@@ -112,31 +126,23 @@ pub fn auto_generated_id(inlines: &Inlines) -> String {
     let mut text = String::new();
     collect_text(inlines, &mut text);
 
-    // Match Pandoc's `inlineListToIdentifier`:
-    // - Keep alphanumeric (lowercased), periods, underscores, hyphens
-    // - Convert spaces to hyphens
-    // - Remove other characters
-    let ident = text
-        .to_lowercase()
-        .chars()
-        .filter_map(|c| {
-            if c.is_alphanumeric() || c == '.' || c == '_' || c == '-' {
-                Some(c)
-            } else if c.is_whitespace() {
-                Some('-')
-            } else {
-                None
-            }
-        })
-        .collect::<String>()
-        .split('-')
-        .filter(|s| !s.is_empty())
+    // Match Pandoc's `inlineListToIdentifier`: lowercase, drop disallowed
+    // characters, then join the remaining words with a hyphen. Only whitespace
+    // collapses: a hyphen in the text stays, so `Wet- en` becomes `wet--en`.
+    // Lowercasing per char skips `str::to_lowercase`'s final-sigma rule, which
+    // Pandoc doesn't apply.
+    let text: String = text.chars().flat_map(char::to_lowercase).collect();
+    let ident = DISALLOWED_IN_ID
+        .replace_all(&text, "")
+        .split_whitespace()
         .collect::<Vec<&str>>()
         .join("-");
 
     // Pandoc's `dropNonLetter`: an identifier starts at its first letter, so
     // `## 1 leading digit` becomes `leading-digit`, not `1-leading-digit`.
-    let ident = ident.trim_start_matches(|c: char| !c.is_alphabetic());
+    let ident = FIRST_LETTER
+        .find(&ident)
+        .map_or("", |letter| &ident[letter.start()..]);
 
     if ident.is_empty() {
         EMPTY_ID_FALLBACK.to_string()
