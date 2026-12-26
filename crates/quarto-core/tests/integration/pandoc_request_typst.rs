@@ -216,6 +216,35 @@ fn input_json(request: &PandocRequest) -> String {
     String::from_utf8(file(request, "/pandoc-input.json").to_vec()).unwrap()
 }
 
+/// GH #1718: Pandoc runs metadata strings through the Typst writer before the
+/// template prints them. The `quarto.language` strings travel as raw Typst, so
+/// they print as written; other `quarto.*` keys keep their ordinary form.
+#[test]
+fn language_strings_travel_as_raw_typst() {
+    let (_guard, root) = scratch();
+    let out = render_typst(
+        &root,
+        "---\ntitle: T\nquarto:\n  mine: kept\nlanguage:\n  toc-title-document: \"Total\\u00a0: l\\u2019heure\"\n---\n\n# Hi\n",
+    );
+    assert!(out.error.is_none(), "{:?}", out.error);
+    let json: Value = serde_json::from_str(&input_json(&out.request.expect("request"))).unwrap();
+    let quarto = &json["meta"]["quarto"]["c"];
+    let term = &quarto["language"]["c"]["toc-title-document"];
+    assert_eq!(term["t"], "MetaInlines");
+    let inlines = term["c"].as_array().unwrap();
+    assert_eq!(inlines.len(), 1, "{term}");
+    assert_eq!(inlines[0]["t"], "RawInline");
+    assert_eq!(
+        inlines[0]["c"],
+        serde_json::json!(["typst", "Total\u{a0}: l\u{2019}heure"])
+    );
+    assert!(quarto["mine"].to_string().contains("kept"), "{quarto}");
+    assert!(
+        !quarto["mine"].to_string().contains("RawInline"),
+        "{quarto}"
+    );
+}
+
 const STYLED_TABLE: &str = "```{=html}\n<style>td { text-align: right; color: red }</style>\n<table><tr><td>x</td></tr></table>\n```\n";
 
 /// PR #766's Lua `inline_css` needs `quarto.config.cli_path()`, which only the

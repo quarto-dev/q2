@@ -17,7 +17,7 @@
 //! 2. [`param_contributors`], in the order target-specific then the book
 //!    single-file flag, then the user-filter entry points (generic).
 //! 3. [`hide_for_wire`] before the JSON serialization and [`restore_after_wire`]
-//!    right after it (epub `css`).
+//!    right after it (epub `css`, typst `quarto.language`).
 //! 4. [`output_plan`], the request's directories, the dependency file, then
 //!    [`writer_suffix`].
 //! 5. [`pre_write_checks`] (the typst citation check, which mutates nothing
@@ -111,6 +111,13 @@ impl<'a> PrepareCx<'a> {
             document_dir: &self.doc_dir_abs,
         }
     }
+}
+
+/// A metadata value [`hide_for_wire`] took out or replaced, and where it goes back.
+#[derive(Debug, Clone)]
+pub struct HiddenMeta {
+    pub path: &'static [&'static str],
+    pub value: ConfigValue,
 }
 
 /// What [`prepare_ast`] decided.
@@ -252,23 +259,28 @@ pub fn param_contributors(
     out
 }
 
-/// Metadata the wire format must not carry; restored by
-/// [`restore_after_wire`]. Epub's `css` travels as absolute `--css=` flags.
-pub fn hide_for_wire(target: Option<PandocTarget>, doc: &mut DocumentAst) -> Option<ConfigValue> {
+/// Metadata the wire format must not carry as it is; restored by
+/// [`restore_after_wire`]. Epub's `css` travels as absolute `--css=` flags, and
+/// typst's `quarto.language` strings travel as raw typst.
+pub fn hide_for_wire(target: Option<PandocTarget>, doc: &mut DocumentAst) -> Option<HiddenMeta> {
     match kind(target) {
         Kind::Epub => {
-            let css = doc.ast.meta.get("css").cloned();
+            let value = doc.ast.meta.get("css").cloned();
             doc.ast.meta.remove("css");
-            css
+            value.map(|value| HiddenMeta {
+                path: &["css"],
+                value,
+            })
         }
-        Kind::Typst | Kind::Tex | Kind::Plain => None,
+        Kind::Typst => super::typst::raw_language_strings(&mut doc.ast.meta),
+        Kind::Tex | Kind::Plain => None,
     }
 }
 
 /// Put back what [`hide_for_wire`] took out.
-pub fn restore_after_wire(doc: &mut DocumentAst, hidden: Option<ConfigValue>) {
-    if let Some(css) = hidden {
-        doc.ast.meta.insert_path(&["css"], css);
+pub fn restore_after_wire(doc: &mut DocumentAst, hidden: Option<HiddenMeta>) {
+    if let Some(HiddenMeta { path, value }) = hidden {
+        doc.ast.meta.insert_path(path, value);
     }
 }
 
