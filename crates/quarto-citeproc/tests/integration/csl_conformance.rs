@@ -450,10 +450,10 @@ fn parse_citation_item(v: &serde_json::Value) -> Option<CitationItem> {
 
     Some(CitationItem {
         id,
-        locator: v
-            .get("locator")
-            .and_then(|l| l.as_str())
-            .map(|s| s.to_string()),
+        locator: v.get("locator").and_then(|l| match l {
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            _ => l.as_str().map(|s| s.to_string()),
+        }),
         label: v
             .get("label")
             .and_then(|l| l.as_str())
