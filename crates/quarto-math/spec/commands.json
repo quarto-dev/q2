@@ -3018,7 +3018,7 @@
       "sem": {
         "kind": "func",
         "name": "arccos",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -3037,7 +3037,7 @@
       "sem": {
         "kind": "func",
         "name": "arcctg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -3056,7 +3056,7 @@
       "sem": {
         "kind": "func",
         "name": "arcsin",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -3075,7 +3075,7 @@
       "sem": {
         "kind": "func",
         "name": "arctan",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -3094,7 +3094,7 @@
       "sem": {
         "kind": "func",
         "name": "arctg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -3113,7 +3113,7 @@
       "sem": {
         "kind": "func",
         "name": "arg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -4103,9 +4103,8 @@
         }
       },
       "sem": {
-        "kind": "func",
-        "name": "mod",
-        "limits": "auto"
+        "kind": "bin-op",
+        "name": "mod"
       },
       "typst": "mod"
     },
@@ -4647,7 +4646,7 @@
       "sem": {
         "kind": "func",
         "name": "ch",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5314,7 +5313,7 @@
       "sem": {
         "kind": "func",
         "name": "cos",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5333,7 +5332,7 @@
       "sem": {
         "kind": "func",
         "name": "cosec",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5352,7 +5351,7 @@
       "sem": {
         "kind": "func",
         "name": "cosh",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5371,7 +5370,7 @@
       "sem": {
         "kind": "func",
         "name": "cot",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5390,7 +5389,7 @@
       "sem": {
         "kind": "func",
         "name": "cotg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5409,7 +5408,7 @@
       "sem": {
         "kind": "func",
         "name": "coth",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5445,7 +5444,7 @@
       "sem": {
         "kind": "func",
         "name": "csc",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5464,7 +5463,7 @@
       "sem": {
         "kind": "func",
         "name": "ctg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": "ctg"
     },
@@ -5483,7 +5482,7 @@
       "sem": {
         "kind": "func",
         "name": "cth",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -5937,7 +5936,7 @@
       "sem": {
         "kind": "func",
         "name": "deg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -6138,7 +6137,7 @@
       "sem": {
         "kind": "func",
         "name": "dim",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -6987,7 +6986,7 @@
       "sem": {
         "kind": "func",
         "name": "exp",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -7784,7 +7783,7 @@
       "sem": {
         "kind": "func",
         "name": "hom",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -8748,7 +8747,7 @@
       "sem": {
         "kind": "func",
         "name": "ker",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -9488,7 +9487,7 @@
       "sem": {
         "kind": "func",
         "name": "lg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -9723,7 +9722,7 @@
       "sem": {
         "kind": "func",
         "name": "ln",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -9832,7 +9831,7 @@
       "sem": {
         "kind": "func",
         "name": "log",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -10875,7 +10874,7 @@
       "sem": {
         "kind": "func",
         "name": "mod",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": "mod"
     },
@@ -14199,7 +14198,7 @@
       "sem": {
         "kind": "func",
         "name": "sec",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -14310,7 +14309,7 @@
       "sem": {
         "kind": "func",
         "name": "sh",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -14455,7 +14454,7 @@
       "sem": {
         "kind": "func",
         "name": "sin",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -14474,7 +14473,7 @@
       "sem": {
         "kind": "func",
         "name": "sinh",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -15494,7 +15493,7 @@
       "sem": {
         "kind": "func",
         "name": "tan",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -15513,7 +15512,7 @@
       "sem": {
         "kind": "func",
         "name": "tanh",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },
@@ -16226,7 +16225,7 @@
       "sem": {
         "kind": "func",
         "name": "tg",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": "tg"
     },
@@ -16245,7 +16244,7 @@
       "sem": {
         "kind": "func",
         "name": "th",
-        "limits": "auto"
+        "limits": "sub-sup"
       },
       "typst": null
     },

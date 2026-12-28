@@ -96,3 +96,22 @@ async fn explicit_ids_inside_fragments_are_kept() {
     let html = render_html(qmd).await;
     assert_eq!(heading_ids(&html), vec!["pinned", "after"], "{html}");
 }
+
+/// The re-derivation pass keeps the ids the reader gave repeated headings:
+/// they match pandoc's, and no two sections share one (GH #1765).
+#[tokio::test]
+async fn repeated_headings_get_pandocs_unique_ids() {
+    let html = render_html("# Intro {#setup}\n\n# Setup\n\n# Setup\n").await;
+    assert_eq!(
+        heading_ids(&html),
+        vec!["setup", "setup-1", "setup-2"],
+        "{html}"
+    );
+
+    let html = render_html("# Step\n\n# Step\n\n# Step 1\n").await;
+    assert_eq!(
+        heading_ids(&html),
+        vec!["step", "step-1", "step-1-1"],
+        "{html}"
+    );
+}

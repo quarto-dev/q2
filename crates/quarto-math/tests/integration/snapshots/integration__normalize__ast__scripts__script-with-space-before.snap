@@ -4,12 +4,9 @@ expression: rendered(&n)
 ---
 row @0..7
   scripts Auto @0..7
-    row @0..5
-      scripts Auto @0..4
-        row @0..2
-          run "x" @0..1
-        sup:
-          run "2" @3..4
+    run "x" @0..1
     sub:
       run "i" @6..7
+    sup:
+      run "2" @3..4
 -- problems --

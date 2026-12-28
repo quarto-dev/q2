@@ -61,8 +61,9 @@ pub use filter::{
 pub use quarto_api::{register_quarto_include, set_module_roots};
 #[allow(unused_imports)]
 pub use quarto_doc::{
-    DependencyFile, HtmlDependency, IncludeLocation, TextInclude, extract_html_dependencies,
-    extract_text_includes, is_valid_dependency_attribute_name, is_valid_dependency_file_name,
+    DependencyAttachment, DependencyFile, HtmlDependency, IncludeLocation, TextInclude,
+    extract_html_dependencies, extract_text_includes, is_valid_dependency_attribute_name,
+    is_valid_dependency_file_name, merge_dependency_attachments,
 };
 #[allow(unused_imports)]
 pub use readwrite::{ReadSource, register_read_sources, take_read_sources};

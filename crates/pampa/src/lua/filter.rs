@@ -125,6 +125,10 @@ pub struct FilterOutput {
     pub context: ASTContext,
     pub diagnostics: Vec<DiagnosticMessage>,
     pub html_dependencies: Vec<super::quarto_doc::HtmlDependency>,
+    /// Files passed to `quarto.doc.attach_to_dependency()`. Already merged
+    /// into `html_dependencies`; kept for dependencies that a filter outside
+    /// this output registers (GH #1720).
+    pub dependency_attachments: Vec<super::quarto_doc::DependencyAttachment>,
     pub text_includes: Vec<super::quarto_doc::TextInclude>,
     /// Raw paths collected via `quarto.doc.add_resource(path)`
     /// (`bd-o8pr` Phase 3). The orchestrator resolves each path
@@ -422,6 +426,7 @@ async fn apply_lua_filter_inner(
     let mut diagnostics = unrecognized_handler_warnings(&filters, filter_path)?;
     diagnostics.extend(super::diagnostics::extract_lua_diagnostics(&lua)?);
     let html_dependencies = super::quarto_doc::extract_html_dependencies(&lua)?;
+    let dependency_attachments = super::quarto_doc::extract_dependency_attachments(&lua)?;
     let text_includes = super::quarto_doc::extract_text_includes(&lua)?;
     let resources = super::quarto_doc::extract_resources(&lua)?;
     let format_resources = super::quarto_doc::extract_format_resources(&lua)?;
@@ -434,6 +439,7 @@ async fn apply_lua_filter_inner(
         context,
         diagnostics,
         html_dependencies,
+        dependency_attachments,
         text_includes,
         resources,
         format_resources,
@@ -482,6 +488,7 @@ pub async fn apply_lua_filters_with(
     let mut current_context = context;
     let mut all_diagnostics = Vec::new();
     let mut all_html_dependencies = Vec::new();
+    let mut all_dependency_attachments = Vec::new();
     let mut all_text_includes = Vec::new();
     let mut all_resources = Vec::new();
     let mut all_format_resources = Vec::new();
@@ -502,17 +509,23 @@ pub async fn apply_lua_filters_with(
         current_context = output.context;
         all_diagnostics.extend(output.diagnostics);
         all_html_dependencies.extend(output.html_dependencies);
+        all_dependency_attachments.extend(output.dependency_attachments);
         all_text_includes.extend(output.text_includes);
         all_resources.extend(output.resources);
         all_format_resources.extend(output.format_resources);
         all_read_sources.extend(output.read_sources);
     }
+    super::quarto_doc::merge_dependency_attachments(
+        &mut all_html_dependencies,
+        &all_dependency_attachments,
+    );
 
     Ok(FilterOutput {
         pandoc: current_pandoc,
         context: current_context,
         diagnostics: all_diagnostics,
         html_dependencies: all_html_dependencies,
+        dependency_attachments: all_dependency_attachments,
         text_includes: all_text_includes,
         resources: all_resources,
         format_resources: all_format_resources,

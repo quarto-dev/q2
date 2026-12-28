@@ -11,11 +11,15 @@ use crate::pandoc::attr::empty_attr;
 use crate::pandoc::block::{Block, Plain};
 use crate::pandoc::caption::Caption;
 use crate::pandoc::inline::{Inline, InlineAttr, Inlines};
-use crate::pandoc::location::node_source_info_with_context;
+use crate::pandoc::location::{node_source_info_with_context, range_to_source_info_with_context};
 use crate::pandoc::table::{
     Alignment, Cell, ColSpec, ColWidth, Row, Table, TableBody, TableFoot, TableHead,
 };
+use crate::utils::diagnostic_collector::DiagnosticCollector;
 use hashlink::LinkedHashMap;
+use quarto_error_reporting::DiagnosticMessageBuilder;
+use quarto_source_map::SourceInfo;
+use std::ops::Range;
 
 use super::pandocnativeintermediate::PandocNativeIntermediate;
 use super::postprocess::trim_inlines;
@@ -381,4 +385,180 @@ pub fn process_pipe_table(
         source_info: table_source_info,
         attr_source,
     })))
+}
+
+/// Error code for a pipe table whose header and delimiter rows have different
+/// numbers of cells.
+const CELL_COUNT_MISMATCH: &str = "Q-2-68";
+
+/// Report a paragraph that is really a badly-formed pipe table: its first line
+/// is a header row and its second a delimiter row with a different number of
+/// cells.
+///
+/// The scanner starts a table only when the two counts agree
+/// (`pipe_table_header_ahead` in `scanner.c`), and the grammar can't compare
+/// them, so the block reaches us as an ordinary paragraph (GH #1464).
+pub fn check_pipe_table_cell_counts(
+    paragraph: &tree_sitter::Node,
+    input_bytes: &[u8],
+    context: &ASTContext,
+    error_collector: &mut DiagnosticCollector,
+) {
+    let Some((header, delimiter)) = first_two_lines(paragraph, input_bytes) else {
+        return;
+    };
+    let Ok(input) = std::str::from_utf8(input_bytes) else {
+        return;
+    };
+    let (Some(header_cells), Some(delimiter_cells)) = (
+        count_header_cells(&input[header.clone()]),
+        count_delimiter_cells(&input[delimiter.clone()]),
+    ) else {
+        return;
+    };
+    if header_cells == delimiter_cells {
+        return;
+    }
+
+    let source_info = |range: Range<usize>| {
+        let start = quarto_source_map::utils::offset_to_location(input, range.start)?;
+        let end = quarto_source_map::utils::offset_to_location(input, range.end)?;
+        Some(range_to_source_info_with_context(
+            &quarto_source_map::Range { start, end },
+            context,
+        ))
+    };
+    let (Some(header_info), Some(delimiter_info)) = (source_info(header), source_info(delimiter))
+    else {
+        return;
+    };
+
+    let cells = |count: usize| format!("{count} cell{}", if count == 1 { "" } else { "s" });
+    let mut builder =
+        DiagnosticMessageBuilder::error("Pipe table header and delimiter rows do not match")
+            .with_code(CELL_COUNT_MISMATCH)
+            .with_location(header_info)
+            .problem(format!(
+                "The header row has {}, but the delimiter row has {delimiter_cells}. \
+                 Both rows must have the same number of cells.",
+                cells(header_cells)
+            ))
+            .add_detail_at(
+                format!("This delimiter row has {}.", cells(delimiter_cells)),
+                delimiter_info,
+            );
+    if header_cells > delimiter_cells {
+        builder = builder.add_hint(
+            "Every `|` separates cells, even inside a code span. To write a literal `|` in text, escape it as `\\|`.",
+        );
+    }
+    error_collector.add(builder.build());
+}
+
+/// Whether `block` was reported by [`check_pipe_table_cell_counts`].
+pub fn has_cell_count_mismatch(block: &SourceInfo, error_collector: &DiagnosticCollector) -> bool {
+    let block = block.start_offset()..block.end_offset();
+    error_collector.diagnostics().iter().any(|diagnostic| {
+        diagnostic.code.as_deref() == Some(CELL_COUNT_MISMATCH)
+            && diagnostic
+                .location
+                .as_ref()
+                .is_some_and(|location| block.contains(&location.start_offset()))
+    })
+}
+
+/// The byte ranges of a paragraph's first two lines, without surrounding
+/// whitespace or container prefixes (which the line-break nodes absorb).
+///
+/// `None` if there is only one line, or if an inline such as a multi-line code
+/// span crosses the first line ending.
+fn first_two_lines(
+    paragraph: &tree_sitter::Node,
+    input_bytes: &[u8],
+) -> Option<(Range<usize>, Range<usize>)> {
+    let is_break = |node: &tree_sitter::Node| {
+        matches!(
+            node.kind(),
+            "pandoc_soft_break" | "pandoc_line_break" | "block_continuation"
+        )
+    };
+    let mut cursor = paragraph.walk();
+    let mut children = paragraph
+        .children(&mut cursor)
+        .skip_while(|node| node.kind() == "block_continuation");
+
+    let first_break = children.find(is_break)?;
+    let header = paragraph.start_byte()..first_break.start_byte();
+
+    let mut delimiter_start = first_break.end_byte();
+    let mut delimiter_end = paragraph.end_byte();
+    for node in children {
+        if !is_break(&node) {
+            continue;
+        }
+        if node.start_byte() > delimiter_start {
+            delimiter_end = node.start_byte();
+            break;
+        }
+        delimiter_start = node.end_byte();
+    }
+
+    let trim = |range: Range<usize>| {
+        let bytes = &input_bytes[range.clone()];
+        let start = range.start + (bytes.len() - bytes.trim_ascii_start().len());
+        start..start + bytes.trim_ascii().len()
+    };
+    Some((trim(header), trim(delimiter_start..delimiter_end)))
+}
+
+/// Count the cells of a header row as the scanner does: an unescaped `|`
+/// separates cells wherever it is, and the outer pipes are optional.
+///
+/// `None` if `line` spans several lines or has no unescaped `|`.
+fn count_header_cells(line: &str) -> Option<usize> {
+    if line.contains(['\n', '\r']) {
+        return None;
+    }
+    let mut pipes = 0;
+    let mut ends_with_pipe = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        ends_with_pipe = c == '|';
+        if c == '|' {
+            pipes += 1;
+        } else if c == '\\' {
+            chars.next_if(char::is_ascii_punctuation);
+        }
+    }
+    if pipes == 0 {
+        return None;
+    }
+    let outer = usize::from(line.starts_with('|')) + usize::from(ends_with_pipe);
+    Some((pipes + 1usize).saturating_sub(outer).max(1))
+}
+
+/// Count the cells of a delimiter row such as `|:--|--:|`.
+///
+/// `None` if `line` isn't one. A row without a `|` doesn't count: `---` alone
+/// is a thematic break.
+fn count_delimiter_cells(line: &str) -> Option<usize> {
+    if !line.contains('|') {
+        return None;
+    }
+    let inner = line.strip_prefix('|').unwrap_or(line);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    let is_delimiter_cell = |cell: &str| {
+        let cell = cell.trim();
+        let cell = cell.strip_prefix(':').unwrap_or(cell);
+        let cell = cell.strip_suffix(':').unwrap_or(cell);
+        !cell.is_empty() && cell.bytes().all(|b| b == b'-')
+    };
+    let mut count = 0;
+    for cell in inner.split('|') {
+        if !is_delimiter_cell(cell) {
+            return None;
+        }
+        count += 1;
+    }
+    Some(count)
 }

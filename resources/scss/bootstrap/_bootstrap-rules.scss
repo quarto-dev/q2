@@ -1992,7 +1992,8 @@ div.sourceCode {
 // (`load_copy_code_layer`), so the HTML and revealjs paths bundle one
 // source of truth. HTML-feature-specific overrides that build on those
 // rules remain here: the `#quarto-embedded-source-code-modal` always-on
-// variant (below) and the `.code-annotated .code-copy-button` offset.
+// variant (below) and the offset for annotated code (under "Code
+// Annotation").
 
 // improve treatment of blockquotes
 .blockquote {
@@ -3398,7 +3399,10 @@ textarea {
 
 // Code Annotation
 
-.code-annotated .code-copy-button {
+// The button is a sibling of the source code div, not a descendant of the
+// annotated `pre`, so the rule starts from their shared scaffold. Ported from
+// quarto-cli#15136 (GH #1724).
+.code-copy-outer-scaffold:has(pre.code-annotated) > .code-copy-button {
   margin-right: 1.25em;
   margin-top: 0;
   padding-bottom: 0;

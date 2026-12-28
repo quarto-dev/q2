@@ -6,11 +6,11 @@ row @0..40
   matrix Aligned - @0..40
     row 0:
       row @17..25
-        scripts Auto @17..25
-          row @17..23
-            run "E" @17..18
-            run "=" @19..20
-            run "mc" @21..23
+        run "E" @17..18
+        run "=" @19..20
+        run "m" @21..22
+        scripts Auto @22..25
+          run "c" @22..23
           sup:
             run "2" @24..25
 -- problems --
