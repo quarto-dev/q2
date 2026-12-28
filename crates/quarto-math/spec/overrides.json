@@ -206,7 +206,8 @@
     "Pr": {
       "sem": {
         "kind": "func",
-        "name": "Pr"
+        "name": "Pr",
+        "limits": "auto"
       }
     },
     "Re": {
@@ -966,7 +967,8 @@
     "det": {
       "sem": {
         "kind": "func",
-        "name": "det"
+        "name": "det",
+        "limits": "auto"
       }
     },
     "dfrac": {
@@ -1193,7 +1195,8 @@
     "gcd": {
       "sem": {
         "kind": "func",
-        "name": "gcd"
+        "name": "gcd",
+        "limits": "auto"
       }
     },
     "ge": {

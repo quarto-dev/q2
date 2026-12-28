@@ -3,13 +3,13 @@ source: crates/quarto-math/tests/integration/normalize.rs
 expression: rendered(&n)
 ---
 row @0..19
-  func "sin" Auto @0..4
+  func "sin" SubSup @0..4
   run "(" @4..5
   run "x" @5..6
   run ")" @6..7
   run "+" @8..9
-  scripts Auto @10..16
-    func "cos" Auto @10..14
+  scripts SubSup @10..16
+    func "cos" SubSup @10..14
     sup:
       run "2" @15..16
   run "(" @16..17
