@@ -20,6 +20,10 @@ _quarto:
           - "callout-empty-content"
           - "callout-collapse"
           - 'bs-toggle="collapse"'
+          # The collapse toggle is a keyboard-operable button, named by
+          # the callout's title (GH #1793).
+          - '<button type="button" class="callout-btn-toggle[^>]*aria-expanded="false"[^>]*aria-labelledby="callout-1-title"'
+          - 'id="callout-1-title"'
           - "callout-body-container"
           - "callout-body"
           - "callout-header"
