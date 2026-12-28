@@ -53,6 +53,28 @@ To handle an issue from outside the org otherwise, have a member restate
 it in a new issue, or fix it interactively with
 `/autonomously-fix-small-issue`.
 
+## Maintainer decisions
+
+When the gate rejects an issue because someone has to make a decision, a
+maintainer can answer in a comment on the issue, and the next run treats that
+answer as binding. The maintainers with this authority are listed in
+`DECIDERS` in `.claude/workflows/nightly-autofix.js`; `trust=` doesn't grant
+it.
+
+- Write a **new comment** in your own words. No special syntax is needed.
+  Editing an old comment doesn't make the issue eligible again.
+- You can also narrow the scope ("only X; Y is a separate issue"), or allow a
+  bigger fix by saying so explicitly ("OK to exceed the size limit"). Tests
+  and verification can't be waived.
+- The latest decision wins.
+- A comment doesn't count as a decision if someone else edited it, or if it
+  carries the `Authored by <model> 🤖` label. Claude can post from your
+  account, and its comments aren't your decisions.
+- Your posit-dev membership must be public, as for any trusted author.
+
+The fix PR quotes the decision, and repair passes keep to it. The rules the
+agents follow are in `autonomously-fix-small-issue` (§ Maintainer decisions).
+
 ## Markers (the "don't repeat" mechanism)
 
 - **On the issue**, a gate failure that is intrinsic to the issue:
