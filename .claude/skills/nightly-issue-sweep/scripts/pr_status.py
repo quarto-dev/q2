@@ -6,7 +6,8 @@ from its fork. Prints one JSON object:
 
     {"needs_repair": [{"number", "title", "url", "head", "state", "attempts",
                        "ignore_failures"}],
-     "blocked_shared": [...], "awaiting_approval": [...], "pending": [...],
+     "blocked_shared": [...], "awaiting_rerun": [...],
+     "awaiting_approval": [...], "pending": [...],
      "green": [...], "needs_human": [...],
      "shared_failures": [...], "ci_notes": [...]}
 
@@ -27,6 +28,13 @@ Only markers in comments written by the bot count, so nobody else can use
 up a PR's attempts. Open PRs still labelled `autofix` but not authored by
 the bot predate the bot account; they go to `needs_human` with a note, since
 the bot can't push to them.
+
+A red PR whose failed checks all finished before the bot's last repair
+marker goes to `awaiting_rerun`: that attempt already looked at these
+failures and pushed nothing, so another one would only repeat it (typically
+"please rerun this flaky job", which the bot can't do itself). A rerun or a
+push gives the checks later finish times, so the PR is repaired again if it
+is still red. `rerun` on the entry lists the failed runs' URLs.
 
 With --shared, CI failures are also compared across PRs and `main`
 (ci_failures.py). `shared_failures` lists the suspect failures. A red PR
@@ -51,6 +59,7 @@ import ci_failures  # noqa: E402
 REPO = "quarto-dev/q2"
 REPAIR_RE = re.compile(r"<!--\s*q2-autofix repair n=(\d+)")
 NEEDS_HUMAN_RE = re.compile(r"<!--\s*q2-autofix needs-human\b")
+RUN_URL_RE = re.compile(r"https://github\.com/[^/]+/[^/]+/actions/runs/\d+")
 FAIL = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"}
 FIELDS = ("number,title,url,headRefName,headRefOid,labels,mergeable,"
           "statusCheckRollup,comments,isDraft,author")
@@ -58,6 +67,15 @@ FIELDS = ("number,title,url,headRefName,headRefOid,labels,mergeable,"
 
 def run(cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+
+
+def check_outcome(c):
+    """ok / run / fail for one entry of statusCheckRollup."""
+    if c.get("__typename") == "StatusContext":
+        return {"SUCCESS": "ok", "PENDING": "run", "EXPECTED": "run"}.get(c.get("state"), "fail")
+    if c.get("status") != "COMPLETED":
+        return "run"
+    return "fail" if c.get("conclusion") in FAIL else "ok"  # ok: SUCCESS, NEUTRAL, SKIPPED
 
 
 def check_state(rollup):
@@ -68,17 +86,7 @@ def check_state(rollup):
         return "pending"
     if any(c.get("conclusion") == "ACTION_REQUIRED" for c in rollup):
         return "awaiting_approval"
-    states = []
-    for c in rollup:
-        if c.get("__typename") == "StatusContext":
-            states.append({"SUCCESS": "ok", "PENDING": "run", "EXPECTED": "run"}
-                          .get(c.get("state"), "fail"))
-        elif c.get("status") != "COMPLETED":
-            states.append("run")
-        elif c.get("conclusion") in FAIL:
-            states.append("fail")
-        else:
-            states.append("ok")  # SUCCESS, NEUTRAL, SKIPPED
+    states = [check_outcome(c) for c in rollup]
     # Wait for every check to finish before calling a PR red: repair needs
     # `gh run rerun --failed` and `--log-failed`, which only work on a
     # finished run, and a merge-and-push mid-run wastes an attempt.
@@ -95,12 +103,32 @@ def waiting_runs(sha):
                            "--jq", "{n: .total_count}"]))["n"]
 
 
+def bot_comments(pr, bot):
+    return [c for c in pr["comments"]
+            if ((c.get("author") or {}).get("login") or "").lower() == bot.lower()]
+
+
 def bot_markers(pr, bot):
     """(repair attempts, needs-human marker present), from the bot's comments only."""
-    mine = [c["body"] or "" for c in pr["comments"]
-            if ((c.get("author") or {}).get("login") or "").lower() == bot.lower()]
+    mine = [c["body"] or "" for c in bot_comments(pr, bot)]
     attempts = max([int(m) for b in mine for m in REPAIR_RE.findall(b)] or [0])
     return attempts, any(NEEDS_HUMAN_RE.search(b) for b in mine)
+
+
+def awaiting_rerun(pr, bot):
+    """True when every failed check finished before the bot's last repair attempt.
+    A failure with no time counts as new, so the PR is repaired, not left waiting."""
+    attempts = [c["createdAt"] for c in bot_comments(pr, bot) if REPAIR_RE.search(c["body"] or "")]
+    failed = [c.get("completedAt") or c.get("startedAt")
+              for c in pr["statusCheckRollup"] if check_outcome(c) == "fail"]
+    # GitHub's timestamps are all UTC in one ISO format, so they compare as strings.
+    return bool(attempts and failed) and all(t and t < max(attempts) for t in failed)
+
+
+def failed_runs(rollup):
+    """URLs of the workflow runs with a failed check, without duplicates."""
+    urls = [RUN_URL_RE.match(c.get("detailsUrl") or "") for c in rollup if check_outcome(c) == "fail"]
+    return sorted({m.group(0) for m in urls if m})
 
 
 def main():
@@ -118,7 +146,8 @@ def main():
         "gh", "pr", "list", "--repo", REPO, "--state", "open", "--label", "autofix",
         "--limit", "100", "--json", "number,title,url,headRefName,author"]))
         if (p["author"]["login"] or "").lower() != args.bot.lower()]
-    out = {"needs_repair": [], "blocked_shared": [], "awaiting_approval": [], "pending": [],
+    out = {"needs_repair": [], "blocked_shared": [], "awaiting_rerun": [],
+           "awaiting_approval": [], "pending": [],
            "green": [], "needs_human": [], "shared_failures": [], "ci_notes": []}
     for p in legacy:
         out["needs_human"].append({"number": p["number"], "title": p["title"], "url": p["url"],
@@ -158,6 +187,8 @@ def main():
                 out["blocked_shared"].append(entry)
             elif attempts >= args.max_attempts:
                 out["needs_human"].append({**entry, "note": "attempt cap reached"})
+            elif state == "red" and awaiting_rerun(pr, args.bot):
+                out["awaiting_rerun"].append({**entry, "rerun": failed_runs(pr["statusCheckRollup"])})
             else:
                 out["needs_repair"].append(entry)
         else:

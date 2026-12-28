@@ -23,6 +23,12 @@ pub enum LimLoc {
     SubSup,
 }
 
+/// The default for a function name: TeX's `\log` and most others are
+/// `\nolimits`. `\lim`, `\det` and the like name their limits in the spec.
+fn func_limits() -> LimLoc {
+    LimLoc::SubSup
+}
+
 /// Fraction drawing style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -105,12 +111,16 @@ pub enum Semantics {
         #[serde(default)]
         limits: LimLoc,
     },
-    /// A function name set upright (`\sin`, `\log`, `\lim`).
+    /// A function name set upright (`\sin`, `\log`, `\lim`). Its scripts
+    /// stay beside it, even in display math, unless the row says otherwise.
     Func {
         name: String,
-        #[serde(default)]
+        #[serde(default = "func_limits")]
         limits: LimLoc,
     },
+    /// A binary operator spelled as an upright word (`\bmod`), with TeX's
+    /// 5mu of space on each side.
+    BinOp { name: String },
     /// Two stacked arguments.
     Frac { style: FracStyle },
     /// `\sqrt` with an optional `[degree]`.

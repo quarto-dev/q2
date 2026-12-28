@@ -46,6 +46,7 @@ use quarto_pandoc_types::pandoc::Pandoc;
 use quarto_source_map::SourceInfo;
 
 use crate::Result;
+use crate::ast_walk::table_cells_mut;
 use crate::crossref::{
     CROSSREF_RESOLVED_REF, EQ_NUMBER_ATTR, EQUATION, FLOAT_REF_TARGET, PROOF, THEOREM,
     format_chapter_index, format_section_number,
@@ -227,6 +228,17 @@ fn render_block(block: &mut Block, terms: Option<&LanguageTerms>, fs: &mut Float
             }
             if let Some(short) = fig.caption.short.as_mut() {
                 render_inlines(short, terms, fs);
+            }
+        }
+        Block::Table(table) => {
+            if let Some(long) = table.caption.long.as_mut() {
+                render_blocks(long, terms, fs);
+            }
+            if let Some(short) = table.caption.short.as_mut() {
+                render_inlines(short, terms, fs);
+            }
+            for cell in table_cells_mut(table) {
+                render_blocks(&mut cell.content, terms, fs);
             }
         }
         Block::Div(div) => render_blocks(&mut div.content, terms, fs),

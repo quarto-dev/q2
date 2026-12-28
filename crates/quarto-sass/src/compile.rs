@@ -1406,6 +1406,19 @@ mod tests {
             "Should contain the .code-copy-outer-scaffold positioning context"
         );
 
+        // The copy button of an annotated block moves left of the annotation
+        // markers (GH #1724). `code-annotated` is on the `pre` and the button
+        // is a sibling of the source div, so the rule must start from the
+        // shared scaffold. Whitespace is dropped because the combinator's
+        // spacing depends on minification.
+        let compact: String = css.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                ".code-copy-outer-scaffold:has(pre.code-annotated)>.code-copy-button{margin-right:1.25em;"
+            ),
+            "Should offset the copy button of an annotated code block"
+        );
+
         // Should have the equation-number layout from the shared
         // equation-number.scss layer (bd-vlhi2zkj): the `Sibling` encoding
         // of `EquationNumberStage` (html-math-method: mathml) puts the
