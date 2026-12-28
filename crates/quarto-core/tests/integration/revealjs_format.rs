@@ -860,3 +860,68 @@ fn revealjs_extension_format_uses_reveal_theme_and_assets() {
         "the extension's theme.scss should be compiled into the reveal theme"
     );
 }
+
+/// Render `talk.qmd` next to a `title-slide.html` partial and a
+/// `custom.html` template. Returns the HTML and the Q-10-8 warnings.
+fn render_revealjs_with_partial(contents: &str) -> (String, Vec<String>) {
+    let temp = tempfile::TempDir::new().unwrap();
+    write_file(
+        &temp.path().join("title-slide.html"),
+        "<section id=\"title-slide\"><h1 class=\"from-partial\">$title$</h1></section>\n",
+    );
+    write_file(
+        &temp.path().join("custom.html"),
+        "<html><body class=\"custom\">$title-slide.html()$ $body$</body></html>\n",
+    );
+    let qmd_path = temp.path().join("talk.qmd");
+    write_file(&qmd_path, contents);
+    let options = RenderToFileOptions {
+        quiet: true,
+        ..Default::default()
+    };
+    let result = render_to_file(&qmd_path, "revealjs", &options, runtime_arc())
+        .expect("revealjs render failed");
+    let warnings = result
+        .render_output
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("Q-10-8"))
+        .map(|d| d.to_text(None))
+        .collect();
+    (read(&result.output_path), warnings)
+}
+
+/// GH #1717: a `template-partials` entry selected the built-in HTML page
+/// template, so the deck was lost without a warning.
+#[test]
+fn template_partials_keep_the_deck_and_warn() {
+    let (html, warnings) = render_revealjs_with_partial(
+        "---\ntitle: Deck\nformat:\n  revealjs:\n    template-partials:\n      - title-slide.html\n---\n\n## Slide\n\nBody.\n",
+    );
+    assert_eq!(html.matches("Reveal.initialize(").count(), 1, "{html}");
+    assert!(html.contains("<div class=\"reveal\">"), "{html}");
+    assert!(!html.contains("from-partial"), "{html}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("`title-slide.html`"), "{warnings:?}");
+}
+
+/// A custom `template:` still replaces the deck scaffold and can call the
+/// listed partials, so nothing is ignored and nothing warns.
+#[test]
+fn template_partials_apply_to_a_custom_revealjs_template() {
+    let (html, warnings) = render_revealjs_with_partial(
+        "---\ntitle: Deck\nformat:\n  revealjs:\n    template: custom.html\n    template-partials:\n      - title-slide.html\n---\n\n## Slide\n\nBody.\n",
+    );
+    assert!(html.contains("<body class=\"custom\">"), "{html}");
+    assert!(html.contains("from-partial"), "{html}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn no_template_partials_no_warning() {
+    let (html, warnings) = render_revealjs_with_partial(
+        "---\ntitle: Deck\nformat:\n  revealjs:\n    template-partials: []\n---\n\n## Slide\n",
+    );
+    assert!(html.contains("Reveal.initialize("), "{html}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}

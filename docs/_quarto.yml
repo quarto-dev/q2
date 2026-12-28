@@ -369,6 +369,7 @@ website:
             - errors/template/Q-10-5.qmd
             - errors/template/Q-10-6.qmd
             - errors/template/Q-10-7.qmd
+            - errors/template/Q-10-8.qmd
         - section: "project"
           contents:
             - errors/project/Q-5-1.qmd

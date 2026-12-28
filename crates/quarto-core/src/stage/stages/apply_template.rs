@@ -14,8 +14,11 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use quarto_doctemplate::{ChainedResolver, MemoryResolver, Template};
+use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
+use quarto_pandoc_types::ConfigValue;
 
 use crate::artifact::Artifact;
+use crate::config_paths::ConfigPath;
 use crate::dependency::is_html_dependency;
 use crate::resource_resolver::ResourceResolverContext;
 use crate::stage::{
@@ -277,31 +280,6 @@ impl PipelineStage for ApplyTemplateStage {
                 )
                 .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?
             }
-            None if !partial_paths.is_empty() => {
-                // No custom template, but explicit partials: compile built-in with partials.
-                // Built-in templates have no unguarded `$var$` references
-                // (verified pre-flight, bd-xdnk plan §Phase 0); we still
-                // thread the SourceContext so any future tweak that does
-                // emit diagnostics attributes correctly.
-                let memory =
-                    build_partial_resolver(&partial_paths, ctx.runtime.as_ref(), self.name())?;
-                let compiled = template::compile_builtin_template_with_partials(
-                    &metadata,
-                    &memory,
-                    &mut rendered.source_context,
-                    ctx.format.base_format() == "dashboard",
-                )
-                .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
-
-                template::render_with_compiled_template(
-                    &compiled,
-                    &rendered.content,
-                    &metadata,
-                    &css_paths,
-                    &script_paths,
-                )
-                .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?
-            }
             None if ctx.format.identifier == crate::format::FormatIdentifier::Revealjs => {
                 // revealjs uses its own scaffold (reveal.js + Reveal.initialize),
                 // bypassing the Bootstrap HTML templates. The body is already a
@@ -313,6 +291,12 @@ impl PipelineStage for ApplyTemplateStage {
                 // shortcodes and engines (GH #1703); a reveal deck never wants
                 // the Bootstrap `css:theme:*` and its scripts. The resolver
                 // gives the right per-context URLs.
+                //
+                // This arm comes before the partials arm: the scaffold takes
+                // no partials, and that arm would replace the deck with an
+                // HTML page (GH #1717).
+                ctx.diagnostics
+                    .extend(unapplied_reveal_partials_warning(&metadata));
                 let resolver = self.config.resolver.as_ref();
                 let is_deck_asset = |a: &Artifact| !is_html_dependency(a);
 
@@ -352,6 +336,31 @@ impl PipelineStage for ApplyTemplateStage {
                 );
                 (html, Vec::new())
             }
+            None if !partial_paths.is_empty() => {
+                // No custom template, but explicit partials: compile built-in with partials.
+                // Built-in templates have no unguarded `$var$` references
+                // (verified pre-flight, bd-xdnk plan §Phase 0); we still
+                // thread the SourceContext so any future tweak that does
+                // emit diagnostics attributes correctly.
+                let memory =
+                    build_partial_resolver(&partial_paths, ctx.runtime.as_ref(), self.name())?;
+                let compiled = template::compile_builtin_template_with_partials(
+                    &metadata,
+                    &memory,
+                    &mut rendered.source_context,
+                    ctx.format.base_format() == "dashboard",
+                )
+                .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?;
+
+                template::render_with_compiled_template(
+                    &compiled,
+                    &rendered.content,
+                    &metadata,
+                    &css_paths,
+                    &script_paths,
+                )
+                .map_err(|e| PipelineError::stage_error(self.name(), e.to_string()))?
+            }
             None => {
                 // No custom template, no partials: select built-in template based on format
                 let compiled = if ctx.format.base_format() == "dashboard" {
@@ -389,6 +398,33 @@ impl PipelineStage for ApplyTemplateStage {
 
         Ok(PipelineData::RenderedOutput(rendered))
     }
+}
+
+/// Q-10-8: a revealjs deck without a custom `template:` lists
+/// `template-partials`, which the deck scaffold cannot apply yet. One warning
+/// naming every listed partial, located at the first one.
+fn unapplied_reveal_partials_warning(metadata: &ConfigValue) -> Option<DiagnosticMessage> {
+    let items = metadata.get("template-partials")?.as_array()?;
+    let partials: Vec<(&ConfigValue, ConfigPath)> = items
+        .iter()
+        .filter_map(|item| Some((item, ConfigPath::from_value(item)?)))
+        .collect();
+    let (first, _) = partials.first()?;
+    let listed = partials
+        .iter()
+        .map(|(_, path)| format!("`{}`", path.as_written()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(
+        DiagnosticMessageBuilder::warning("Reveal.js template partials not applied")
+            .with_code("Q-10-8")
+            .with_location(first.source_info.clone())
+            .problem(format!(
+                "`template-partials` lists {listed}; Quarto 2 cannot apply template partials to \
+                 Reveal.js presentations yet, so they are ignored."
+            ))
+            .build(),
+    )
 }
 
 /// Collect HTML URLs for every artifact under a given key
