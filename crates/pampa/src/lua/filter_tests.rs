@@ -1993,6 +1993,58 @@ end
     assert!(diagnostics[1].title.contains("Error from filter 2"));
 }
 
+/// GH #1720: a file attached by one filter joins the dependency another
+/// filter of the list registered, before or after it, once.
+#[tokio::test]
+async fn test_dependency_attachments_merged_across_filters() {
+    let dir = TempDir::new().unwrap();
+    let write = |name: &str, code: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, code).unwrap();
+        path
+    };
+    let filters = [
+        write(
+            "before.lua",
+            r#"quarto.doc.attach_to_dependency("demo", "early.json")"#,
+        ),
+        write(
+            "register.lua",
+            r#"
+quarto.doc.add_html_dependency({name = "demo", scripts = {"demo.js"}})
+quarto.doc.attach_to_dependency("demo", "own.json")
+"#,
+        ),
+        write(
+            "after.lua",
+            r#"
+quarto.doc.attach_to_dependency("demo", "late.json")
+quarto.doc.attach_to_dependency("demo", "own.json")
+quarto.doc.attach_to_dependency("other", "lost.json")
+"#,
+        ),
+    ];
+
+    let output = apply_lua_filters(
+        Pandoc::default(),
+        ASTContext::new(),
+        &filters,
+        "html",
+        native_runtime(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(output.html_dependencies.len(), 1);
+    let names: Vec<_> = output.html_dependencies[0]
+        .resources
+        .iter()
+        .map(|file| file.path.file_name().unwrap().to_str().unwrap())
+        .collect();
+    assert_eq!(names, ["own.json", "early.json", "late.json"]);
+}
+
 // ========================================================================
 // Phase 1: Inline element get_field tests (types.rs coverage)
 // ========================================================================
