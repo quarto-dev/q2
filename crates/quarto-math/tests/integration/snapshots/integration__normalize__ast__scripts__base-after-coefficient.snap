@@ -1,0 +1,11 @@
+---
+source: crates/quarto-math/tests/integration/normalize.rs
+expression: rendered(&n)
+---
+row @0..4
+  run "3" @0..1
+  scripts Auto @1..4
+    run "n" @1..2
+    sup:
+      run "2" @3..4
+-- problems --

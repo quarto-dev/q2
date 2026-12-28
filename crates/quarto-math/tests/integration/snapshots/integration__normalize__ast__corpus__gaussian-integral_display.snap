@@ -16,8 +16,9 @@ row @0..48
     run "e" @24..25
     sup:
       row @26..32
-        scripts Auto @27..31
-          run "-x" @27..29
+        run "-" @27..28
+        scripts Auto @28..31
+          run "x" @28..29
           sup:
             run "2" @30..31
   run "dx" @33..35

@@ -789,3 +789,100 @@ fn primes_survive_inside_a_sequence() {
     };
     assert_eq!(primes, vec!["′", "″"]);
 }
+
+// ---------------------------------------------------------------------------
+// Script bases (GH #1745: a script took the whole preceding run)
+// ---------------------------------------------------------------------------
+
+/// The root's items one per entry: a run as its text, a script as
+/// `base_sub^sup`, anything else as its rendering.
+fn sketch(node: &Node) -> String {
+    match &node.kind {
+        NodeKind::Run(t) | NodeKind::Sym(t) => t.clone(),
+        NodeKind::Row(items) => {
+            let parts: Vec<String> = items.iter().map(sketch).collect();
+            format!("{{{}}}", parts.join(" "))
+        }
+        NodeKind::Scripts { base, sub, sup, .. } => {
+            let mut s = sketch(base);
+            if let Some(sub) = sub {
+                s += &format!("_{}", sketch(sub));
+            }
+            if let Some(sup) = sup {
+                s += &format!("^{}", sketch(sup));
+            }
+            s
+        }
+        _ => node.to_string().trim_end().to_string(),
+    }
+}
+
+fn root_sketch(text: &str) -> Vec<String> {
+    let n = norm(text);
+    assert!(n.problems.is_empty(), "{text}: {:?}", n.problems);
+    check_nesting(&n.root, None, text, text);
+    items(&n).iter().map(sketch).collect()
+}
+
+#[test]
+fn a_script_binds_to_the_last_symbol_of_a_run() {
+    for (text, expected) in [
+        ("x = c_1", vec!["x", "=", "c_1"]),
+        ("n=2^h", vec!["n=", "2^h"]),
+        ("3n^2", vec!["3", "n^2"]),
+        ("a^2 + c_1", vec!["a^2", "+", "c_1"]),
+        ("2ab_1", vec!["2a", "b_1"]),
+        ("a,b_1", vec!["a", ",", "b_1"]),
+        ("a*^2", vec!["a", "*^2"]),
+        // A number is one token, as in Pandoc.
+        ("x=10^3", vec!["x=", "10^3"]),
+        ("2.5^3", vec!["2.5^3"]),
+        // Inside a group the leading symbols stay in that group.
+        ("{x=c_1}", vec!["{x= c_1}"]),
+    ] {
+        assert_eq!(root_sketch(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn chained_scripts_and_primes_fold_onto_the_last_symbol() {
+    for (text, expected) in [
+        ("x = c_1^2", vec!["x", "=", "c_1^2"]),
+        ("x = c^2_1", vec!["x", "=", "c_1^2"]),
+        ("y = f''", vec!["y", "=", "f^″"]),
+        ("y=f'_a", vec!["y=", "f_a^′"]),
+        ("y=f'^2", vec!["y=", "f^{′ 2}"]),
+    ] {
+        assert_eq!(root_sketch(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_braced_base_is_kept_whole() {
+    assert_eq!(root_sketch("{a+b}^2"), vec!["{a+b}^2"]);
+    assert_eq!(root_sketch("x={a+b}^2"), vec!["x=", "{a+b}^2"]);
+}
+
+/// Unicode input may spell an accented letter with a combining mark; the
+/// mark has to stay with its letter.
+#[test]
+fn a_combining_mark_stays_with_its_base_letter() {
+    assert_eq!(root_sketch("y=x\u{302}_1"), vec!["y=", "x\u{302}_1"]);
+}
+
+#[test]
+fn a_split_base_and_its_scripts_have_exact_spans() {
+    let n = norm("x = c_1^2");
+    let node = items(&n).last().unwrap();
+    assert_eq!(node.span, Some(4..9));
+    let (base, _, _) = scripts(node);
+    assert_eq!(base.span, Some(4..5));
+}
+
+#[test]
+fn a_double_script_error_keeps_the_leading_symbols() {
+    let n = norm("x=c^2^3");
+    assert_eq!(run(&items(&n)[0]), "x=");
+    assert_eq!(n.problems.len(), 1);
+    assert_eq!(n.problems[0].kind, ProblemKind::DoubleScript);
+}
