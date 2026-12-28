@@ -15,12 +15,29 @@
 use quarto_pandoc_types::block::Block;
 use quarto_pandoc_types::custom::Slot;
 use quarto_pandoc_types::inline::{Inline, Inlines};
+use quarto_pandoc_types::table::{Cell, Table};
 
 /// Call `f` on every inline under `blocks`, in document order.
 pub fn for_each_inline_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut Inline)) {
     for block in blocks.iter_mut() {
         visit_block(block, f);
     }
+}
+
+/// Every cell of `table`, in document order: the head, then each body's
+/// intermediate head and rows, then the foot.
+pub(crate) fn table_cells_mut(table: &mut Table) -> impl Iterator<Item = &mut Cell> {
+    let bodies = table
+        .bodies
+        .iter_mut()
+        .flat_map(|body| body.head.iter_mut().chain(body.body.iter_mut()));
+    table
+        .head
+        .rows
+        .iter_mut()
+        .chain(bodies)
+        .chain(table.foot.rows.iter_mut())
+        .flat_map(|row| row.cells.iter_mut())
 }
 
 fn visit_block(block: &mut Block, f: &mut dyn FnMut(&mut Inline)) {
