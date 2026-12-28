@@ -63,7 +63,7 @@ use quarto_pandoc_types::table::{
 };
 use quarto_source_map::{By, FileId, SourceInfo};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// Result of validating a list-table div
 #[derive(Debug)]
@@ -1501,8 +1501,9 @@ pub fn postprocess(
         // Wrap error_collector in RefCell for interior mutability across multiple closures
         let error_collector_ref = RefCell::new(error_collector);
 
-        // Track seen header IDs to avoid duplicates
-        let mut seen_ids: HashMap<String, usize> = HashMap::new();
+        // Every header id in use so far, explicit or generated. Explicit ids
+        // further down are not anticipated; Pandoc doesn't either.
+        let mut used_ids: HashSet<String> = HashSet::new();
         // Track citation count for numbering
         let mut citation_counter: usize = 0;
 
@@ -1544,26 +1545,24 @@ pub fn postprocess(
                     if attr.0.is_empty() {
                         let base_id = autoid::auto_generated_id(&header.content);
 
-                        // Deduplicate the ID by appending -1, -2, etc. for duplicates
-                        let final_id = if let Some(count) = seen_ids.get_mut(&base_id) {
-                            *count += 1;
-                            format!("{}-{}", base_id, count)
-                        } else {
-                            seen_ids.insert(base_id.clone(), 0);
-                            base_id
-                        };
-
-                        attr.0 = final_id;
+                        attr.0 = autoid::claim_unique_id(base_id, &mut used_ids);
                         if !is_empty_attr(&attr) || trailing_lb_converted {
                             header.attr = attr;
                             FilterResult(vec![Block::Header(Box::new(header))], true)
                         } else {
                             Unchanged(header)
                         }
-                    } else if trailing_lb_converted {
-                        FilterResult(vec![Block::Header(Box::new(header))], true)
                     } else {
-                        Unchanged(header)
+                        // Record the explicit id. A header reaches this on its
+                        // second visit, after the branch below has moved its
+                        // `Inline::Attr` onto it. (So does one whose id was
+                        // generated above; recording that again is a no-op.)
+                        used_ids.insert(attr.0.clone());
+                        if trailing_lb_converted {
+                            FilterResult(vec![Block::Header(Box::new(header))], true)
+                        } else {
+                            Unchanged(header)
+                        }
                     }
                 } else {
                     let Some(Inline::Attr(inline_attr)) = header.content.pop() else {

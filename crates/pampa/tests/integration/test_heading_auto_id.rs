@@ -310,6 +310,43 @@ fn test_auto_id_headings_differing_only_inside_dropped_content_no_longer_collide
     assert_eq!(ids, vec!["x", "gone", "also-gone"]);
 }
 
+// The reader's dedup is pandoc's `uniqueIdent`: a set of every id in use so
+// far, explicit or generated, not a counter per base (GH #1765, bd-cjf31ps7).
+
+#[test]
+fn test_auto_id_probes_past_earlier_explicit_id() {
+    assert_eq!(
+        heading_ids("# Intro {#setup}\n\n# Setup\n\n# Setup\n"),
+        vec!["setup", "setup-1", "setup-2"]
+    );
+}
+
+#[test]
+fn test_auto_id_generated_suffix_is_in_use_for_later_headings() {
+    assert_eq!(
+        heading_ids("# Step\n\n# Step\n\n# Step 1\n"),
+        vec!["step", "step-1", "step-1-1"]
+    );
+}
+
+#[test]
+fn test_auto_id_generated_suffix_skips_earlier_literal() {
+    assert_eq!(
+        heading_ids("# Step\n\n# Step 1\n\n# Step\n"),
+        vec!["step", "step-1", "step-2"]
+    );
+}
+
+#[test]
+fn test_auto_id_later_explicit_id_is_not_anticipated() {
+    // Pandoc keeps the duplicate here too (and warns): ids are assigned in
+    // document order, and an explicit id is never renamed.
+    assert_eq!(
+        heading_ids("# Setup\n\n# Intro {#setup}\n\n# Setup\n"),
+        vec!["setup", "setup", "setup-1"]
+    );
+}
+
 #[test]
 fn test_auto_id_distinct_quoted_headings_do_not_collide() {
     let ids = heading_ids("## Using a \"raw\" volume\n\n## Using a \"cooked\" volume\n");
