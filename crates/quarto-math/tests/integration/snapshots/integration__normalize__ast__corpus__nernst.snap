@@ -8,17 +8,14 @@ row @0..99
     sub:
       row @2..8
         run "cell" @3..7
-  scripts Auto @9..26
-    row @9..19
-      scripts Auto @9..18
-        row @9..12
-          run "=" @9..10
-          run "E" @11..12
-        sup:
-          sym "∘" @13..18
+  run "=" @9..10
+  scripts Auto @11..26
+    run "E" @11..12
     sub:
       row @20..26
         run "cell" @21..25
+    sup:
+      sym "∘" @13..18
   run "-" @27..28
   frac Bar @29..49
     row @34..40
@@ -29,18 +26,15 @@ row @0..99
         run "n" @42..43
         sym "ℑ" @43..46
   func "ln" SubSup @49..52
-  scripts Auto @53..72
-    row @53..65
-      scripts Auto @53..64
-        row @53..58
-          run "Q" @53..54
-          run "=" @55..56
-          run "E" @57..58
-        sup:
-          sym "∘" @59..64
+  run "Q" @53..54
+  run "=" @55..56
+  scripts Auto @57..72
+    run "E" @57..58
     sub:
       row @66..72
         run "cell" @67..71
+    sup:
+      sym "∘" @59..64
   run "-" @73..74
   frac Bar @75..93
     row @80..90

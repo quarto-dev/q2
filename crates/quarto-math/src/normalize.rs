@@ -22,6 +22,7 @@ use rowan::NodeOrToken;
 use crate::ast::{Node, NodeKind};
 use crate::reader::{Parsed, parse};
 use crate::spec::{EnvLayout, LimLoc, ScriptsOp, Semantics, Spec, Variant};
+use crate::split::split_run;
 
 /// Space on each side of a [`Semantics::BinOp`]: TeX's 5mu, the width the
 /// spec gives `\;`.
@@ -281,6 +282,9 @@ impl<'a> Normalizer<'a> {
                     // A lexical grouping of words and spaces, not a scope.
                     self.items_into(n.children_with_tokens(), out);
                 }
+                NodeOrToken::Node(n) if n.kind() == SyntaxKind::ItemAttachComponent => {
+                    self.attach(&n, out);
+                }
                 NodeOrToken::Node(n) => {
                     if let Some(node) = self.node(&n) {
                         out.push(node);
@@ -444,7 +448,11 @@ impl<'a> Normalizer<'a> {
                 Some(Node::new(NodeKind::Row(items), span))
             }
             ItemCmd => Some(self.cmd(n)),
-            ItemAttachComponent => Some(self.attach(n)),
+            ItemAttachComponent => {
+                let mut items = Vec::new();
+                self.attach(n, &mut items);
+                Some(unwrap_single(items, self.node_span(n)))
+            }
             ItemLR => Some(self.left_right(n)),
             ItemEnv => Some(self.env(n)),
             ItemNewLine => Some(Node::new(NodeKind::Break, self.node_span(n))),
@@ -857,16 +865,41 @@ impl<'a> Normalizer<'a> {
     /// `ItemAttachComponent`: `[args(base)] (^|_) script`, nested to the
     /// left. Fold into one `Scripts`; a repeated `^` or `_` is an error that
     /// keeps the first.
-    fn attach(&mut self, n: &SyntaxNode) -> Node {
-        let span = self.node_span(n);
+    ///
+    /// mitex's base is everything since the last attachable item, usually a
+    /// whole run of text (`x = c` in `x = c_1`). A TeX script binds only to
+    /// the symbol before it, so the last one becomes the base and the
+    /// earlier ones go to `out` ahead of the `Scripts` node.
+    fn attach(&mut self, n: &SyntaxNode, out: &mut Vec<Node>) {
+        let mut span: Option<Range<usize>> = None;
         let mut base: Option<Node> = None;
         let mut op: Option<char> = None;
         let mut script_items: Vec<Node> = Vec::new();
         for child in n.children_with_tokens() {
+            if let NodeOrToken::Node(c) = &child
+                && c.kind() == SyntaxKind::ClauseArgument
+                && op.is_none()
+            {
+                let mut items = Vec::new();
+                self.items_into(c.children_with_tokens(), &mut items);
+                base = items.pop().map(|last| {
+                    let (rest, last) = split_last_symbol(last);
+                    items.extend(rest);
+                    last
+                });
+                out.append(&mut items);
+                span = join(span, base.as_ref().and_then(|b| b.span.clone()));
+                continue;
+            }
+            // The base's span is its last symbol's, not the clause's.
+            span = join(
+                span,
+                match &child {
+                    NodeOrToken::Node(c) => self.node_span(c),
+                    NodeOrToken::Token(t) => self.token_span(t),
+                },
+            );
             match &child {
-                NodeOrToken::Node(c) if c.kind() == SyntaxKind::ClauseArgument && op.is_none() => {
-                    base = Some(self.operand(c));
-                }
                 NodeOrToken::Token(t)
                     if matches!(
                         t.kind(),
@@ -904,7 +937,8 @@ impl<'a> Normalizer<'a> {
                 if primes == 0 || primes != script_items.len() {
                     let mut items = vec![base];
                     items.extend(script_items);
-                    return Node::new(NodeKind::Row(items), span);
+                    out.push(Node::new(NodeKind::Row(items), span));
+                    return;
                 }
                 (
                     '^',
@@ -960,7 +994,7 @@ impl<'a> Normalizer<'a> {
                 );
             }
         }
-        match rejected {
+        out.push(match rejected {
             None => target,
             Some(script) => {
                 let which = if op == '^' {
@@ -977,7 +1011,7 @@ impl<'a> Normalizer<'a> {
                 );
                 Node::new(NodeKind::Row(vec![target, err]), span)
             }
-        }
+        });
     }
 
     // -- \left … \right ------------------------------------------------------
@@ -1274,6 +1308,41 @@ fn unwrap_single(mut items: Vec<Node>, span: Option<Range<usize>>) -> Node {
     } else {
         Node::new(NodeKind::Row(items), span)
     }
+}
+
+/// Split a multi-symbol run into the symbols before the last one and the
+/// last one, which is what a following script binds to. A number counts as
+/// one symbol, and a combining mark belongs to the character before it. Any
+/// other node is returned whole.
+fn split_last_symbol(node: Node) -> (Option<Node>, Node) {
+    let NodeKind::Run(text) = &node.kind else {
+        return (None, node);
+    };
+    let at = split_run(text, None)
+        .iter()
+        .rev()
+        .scan(text.len(), |end, piece| {
+            *end -= piece.text.len();
+            Some((*end, piece))
+        })
+        .find(|(_, piece)| !piece.text.starts_with(is_combining_mark))
+        .map_or(0, |(start, _)| start);
+    if at == 0 {
+        return (None, node);
+    }
+    let (rest, last) = text.split_at(at);
+    let mid = node.span.as_ref().map(|s| s.start + at);
+    let rest_span = node.span.as_ref().zip(mid).map(|(s, m)| s.start..m);
+    let last_span = node.span.as_ref().zip(mid).map(|(s, m)| m..s.end);
+    (
+        Some(Node::new(NodeKind::Run(rest.to_string()), rest_span)),
+        Node::new(NodeKind::Run(last.to_string()), last_span),
+    )
+}
+
+/// Combining diacritics (general and for symbols) and variation selectors.
+fn is_combining_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}')
 }
 
 fn is_brace_token(c: &NodeOrToken<SyntaxNode, SyntaxToken>, kind: SyntaxKind) -> bool {

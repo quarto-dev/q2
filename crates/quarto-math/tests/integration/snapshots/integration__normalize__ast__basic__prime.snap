@@ -10,10 +10,9 @@ row @0..14
   run "(" @2..3
   run "x" @3..4
   run ")" @4..5
-  scripts Auto @6..11
-    row @6..9
-      run "=" @6..7
-      run "f" @8..9
+  run "=" @6..7
+  scripts Auto @8..11
+    run "f" @8..9
     sup:
       sym "″" @9..11
   run "(" @11..12

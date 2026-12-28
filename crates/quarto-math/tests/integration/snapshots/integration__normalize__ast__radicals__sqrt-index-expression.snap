@@ -12,8 +12,9 @@ row @0..19
         run "x" @11..12
         sup:
           run "2" @13..14
-      scripts Auto @14..18
-        run "+y" @14..16
+      run "+" @14..15
+      scripts Auto @15..18
+        run "y" @15..16
         sup:
           run "2" @17..18
 -- problems --
