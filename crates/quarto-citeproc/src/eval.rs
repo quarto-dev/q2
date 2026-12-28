@@ -67,34 +67,23 @@ impl NameRenderingContext {
         let et_al_use_first = effective_options.et_al_use_first;
         let et_al_use_last = effective_options.et_al_use_last.unwrap_or(false);
 
-        // Check for disambiguation override of et-al-use-first
+        // Number of names needed to tell this reference's citations apart
         let disamb_et_al_names = ctx
             .reference
             .disambiguation
             .as_ref()
-            .and_then(|d| d.et_al_names);
+            .and_then(|d| d.et_al_names)
+            .unwrap_or(0);
 
-        let use_et_al = match (et_al_min, et_al_use_first) {
-            (Some(min), Some(_)) => names.len() as u32 >= min,
-            _ => false,
+        // Like Pandoc's citeproc, disambiguation only raises et-al-use-first; it never
+        // shortens a list that et-al-min leaves whole (e.g. in the bibliography).
+        let names_to_show = match (et_al_min, et_al_use_first) {
+            (Some(min), Some(use_first)) if names.len() as u32 >= min => {
+                (use_first.max(disamb_et_al_names) as usize).min(names.len())
+            }
+            _ => names.len(),
         };
-
-        let names_to_show = if let Some(disamb_count) = disamb_et_al_names {
-            // Disambiguation override - show this many names (but use et-al if still truncating)
-            (disamb_count as usize).min(names.len())
-        } else if use_et_al {
-            (et_al_use_first.unwrap_or(1) as usize).min(names.len())
-        } else {
-            names.len()
-        };
-
-        // Determine if we still need et-al after disambiguation override
-        let show_et_al = if disamb_et_al_names.is_some() {
-            // With disambiguation override, still show et-al if we're not showing all names
-            names_to_show < names.len()
-        } else {
-            use_et_al
-        };
+        let show_et_al = names_to_show < names.len();
 
         Self {
             effective_options,
@@ -722,12 +711,10 @@ fn collapse_by_year(
         .cite_group_delimiter
         .clone()
         .unwrap_or_else(|| ", ".to_string());
-    // For year groups within an author group, use cite-group-delimiter if set,
-    // otherwise fall back to layout delimiter
-    let year_group_delimiter = layout
-        .cite_group_delimiter
-        .clone()
-        .unwrap_or_else(|| delimiter.clone());
+    let after_collapse_delimiter = layout
+        .after_collapse_delimiter
+        .as_deref()
+        .unwrap_or(&delimiter);
     // year-suffix-delimiter fallback chain (per Pandoc citeproc):
     // 1. year-suffix-delimiter attribute
     // 2. cite-group-delimiter attribute
@@ -742,9 +729,13 @@ fn collapse_by_year(
     let groups = group_by_names(item_outputs);
 
     // For each author group, suppress names and optionally collapse year suffixes
-    let group_outputs: Vec<Output> = groups
+    let group_outputs: Vec<(Output, bool)> = groups
         .into_iter()
         .map(|group| {
+            // With collapse="year", pandoc and the CSL test suite use the
+            // after-collapse-delimiter after every group, also single cites.
+            let collapsed = collapse_mode == Collapse::Year || group.len() > 1;
+
             // First, suppress names on all but the first item
             let items_with_suppressed_names: Vec<Output> = group
                 .into_iter()
@@ -759,27 +750,68 @@ fn collapse_by_year(
                 .collect();
 
             // For year-suffix modes, also collapse same-year items
-            match collapse_mode {
+            let output = match collapse_mode {
                 Collapse::YearSuffix | Collapse::YearSuffixRanged => {
                     let use_ranges = matches!(collapse_mode, Collapse::YearSuffixRanged);
                     collapse_year_suffixes(
                         items_with_suppressed_names,
                         &cite_group_delimiter,
-                        &year_group_delimiter,
+                        after_collapse_delimiter,
                         &year_suffix_delimiter,
                         use_ranges,
                     )
                 }
-                _ => Output::formatted_with_delimiter(
-                    Formatting::default(),
-                    items_with_suppressed_names,
-                    &cite_group_delimiter,
-                ),
-            }
+                _ => {
+                    // "Smith 1999, 2000", but "Smith 1999, 328; 2000, 475"
+                    let has_locator = items_with_suppressed_names
+                        .iter()
+                        .any(Output::has_locator_tag);
+                    Output::formatted_with_delimiter(
+                        Formatting::default(),
+                        items_with_suppressed_names,
+                        if has_locator {
+                            after_collapse_delimiter
+                        } else {
+                            &cite_group_delimiter
+                        },
+                    )
+                }
+            };
+            (output, collapsed)
         })
         .collect();
 
-    Output::formatted_with_delimiter(Formatting::default(), group_outputs, &delimiter)
+    join_collapsed(group_outputs, &delimiter, after_collapse_delimiter)
+}
+
+/// Join cites, using `after_collapse_delimiter` after those marked as
+/// collapsed and `delimiter` after the others.
+fn join_collapsed(
+    cites: Vec<(Output, bool)>,
+    delimiter: &str,
+    after_collapse_delimiter: &str,
+) -> Output {
+    let mut joined = Vec::new();
+    let mut joined_with = delimiter;
+    let mut next_delimiter = delimiter;
+    for (cite, collapsed) in cites {
+        // An `Output` has one delimiter, so nest what we have when it changes.
+        if next_delimiter != joined_with {
+            joined = vec![Output::formatted_with_delimiter(
+                Formatting::default(),
+                joined,
+                joined_with,
+            )];
+            joined_with = next_delimiter;
+        }
+        joined.push(cite);
+        next_delimiter = if collapsed {
+            after_collapse_delimiter
+        } else {
+            delimiter
+        };
+    }
+    Output::formatted_with_delimiter(Formatting::default(), joined, joined_with)
 }
 
 /// Collapse same-year items within an author group to show only year suffixes.
@@ -789,12 +821,12 @@ fn collapse_by_year(
 /// show only their year suffix.
 ///
 /// `cite_group_delimiter` - delimiter when no year-suffix collapse happens
-/// `year_group_delimiter` - delimiter between year groups when collapse happens
+/// `after_collapse_delimiter` - delimiter between year groups when collapse happens
 /// `year_suffix_delimiter` - delimiter between suffixes within same year (e.g., ",")
 fn collapse_year_suffixes(
     items: Vec<Output>,
     cite_group_delimiter: &str,
-    year_group_delimiter: &str,
+    after_collapse_delimiter: &str,
     year_suffix_delimiter: &str,
     use_ranges: bool,
 ) -> Output {
@@ -850,10 +882,10 @@ fn collapse_year_suffixes(
         })
         .collect();
 
-    // Per Pandoc: when year-suffix collapse happens, use year_group_delimiter (layout delimiter)
+    // Per Pandoc: when year-suffix collapse happens, use after_collapse_delimiter
     // When no collapse happens (all items have different years), use cite_group_delimiter
     let final_delimiter = if had_collapse {
-        year_group_delimiter
+        after_collapse_delimiter
     } else {
         cite_group_delimiter
     };
@@ -1065,8 +1097,8 @@ fn collapse_by_citation_number(item_outputs: Vec<Output>, layout: &quarto_csl::L
         }
     }
 
-    // Find consecutive ranges
-    let mut result_outputs: Vec<Output> = Vec::new();
+    // Find consecutive ranges; the flag marks an output as a collapsed range
+    let mut result_outputs: Vec<(Output, bool)> = Vec::new();
     let mut range_start: Option<(i32, Output)> = None;
     let mut range_end: Option<(i32, Output)> = None;
 
@@ -1077,17 +1109,17 @@ fn collapse_by_citation_number(item_outputs: Vec<Output>, layout: &quarto_csl::L
                 if let Some((end_num, end_output)) = range_end.take() {
                     if end_num - start_num >= 2 {
                         // Create a range output: render start–end
-                        result_outputs.push(create_range_output(start_output, end_output));
+                        result_outputs.push((create_range_output(start_output, end_output), true));
                     } else {
                         // Too short for range, add separately
-                        result_outputs.push(start_output);
-                        result_outputs.push(end_output);
+                        result_outputs.push((start_output, false));
+                        result_outputs.push((end_output, false));
                     }
                 } else {
-                    result_outputs.push(start_output);
+                    result_outputs.push((start_output, false));
                 }
             }
-            result_outputs.push(output);
+            result_outputs.push((output, false));
             continue;
         }
 
@@ -1104,7 +1136,7 @@ fn collapse_by_citation_number(item_outputs: Vec<Output>, layout: &quarto_csl::L
                 } else {
                     // Not consecutive, flush start and begin new range
                     let (_, start_output) = range_start.take().unwrap();
-                    result_outputs.push(start_output);
+                    result_outputs.push((start_output, false));
                     range_start = Some((num, output));
                 }
             }
@@ -1117,10 +1149,10 @@ fn collapse_by_citation_number(item_outputs: Vec<Output>, layout: &quarto_csl::L
                     let (start_num_val, start_output) = range_start.take().unwrap();
                     let (end_num_val, end_output) = range_end.take().unwrap();
                     if end_num_val - start_num_val >= 2 {
-                        result_outputs.push(create_range_output(start_output, end_output));
+                        result_outputs.push((create_range_output(start_output, end_output), true));
                     } else {
-                        result_outputs.push(start_output);
-                        result_outputs.push(end_output);
+                        result_outputs.push((start_output, false));
+                        result_outputs.push((end_output, false));
                     }
                     range_start = Some((num, output));
                 }
@@ -1132,17 +1164,21 @@ fn collapse_by_citation_number(item_outputs: Vec<Output>, layout: &quarto_csl::L
     if let Some((start_num, start_output)) = range_start {
         if let Some((end_num, end_output)) = range_end {
             if end_num - start_num >= 2 {
-                result_outputs.push(create_range_output(start_output, end_output));
+                result_outputs.push((create_range_output(start_output, end_output), true));
             } else {
-                result_outputs.push(start_output);
-                result_outputs.push(end_output);
+                result_outputs.push((start_output, false));
+                result_outputs.push((end_output, false));
             }
         } else {
-            result_outputs.push(start_output);
+            result_outputs.push((start_output, false));
         }
     }
 
-    Output::formatted_with_delimiter(Formatting::default(), result_outputs, &delimiter)
+    let after_collapse_delimiter = layout
+        .after_collapse_delimiter
+        .as_deref()
+        .unwrap_or(&delimiter);
+    join_collapsed(result_outputs, &delimiter, after_collapse_delimiter)
 }
 
 /// Create a range output from start and end outputs.

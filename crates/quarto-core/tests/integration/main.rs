@@ -4,6 +4,7 @@
 pub mod about_page_diagnostics;
 pub mod anchor_sections_pipeline;
 pub mod artifact_scoping_pipeline;
+pub mod attach_to_dependency;
 pub mod attribution_baseline_snapshot;
 pub mod attribution_chain_resolution;
 pub mod attribution_cli;

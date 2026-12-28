@@ -951,6 +951,18 @@ impl Output {
         }
     }
 
+    /// Check if this output contains a Tag::Locator tag anywhere in its tree.
+    pub fn has_locator_tag(&self) -> bool {
+        match self {
+            Output::Null | Output::Literal(_) => false,
+            Output::Formatted { children, .. } | Output::Linked { children, .. } => {
+                children.iter().any(|c| c.has_locator_tag())
+            }
+            Output::InNote(child) => child.has_locator_tag(),
+            Output::Tagged { tag, child } => matches!(tag, Tag::Locator) || child.has_locator_tag(),
+        }
+    }
+
     /// Extract the year-suffix value (Tag::YearSuffix) from this output.
     /// Returns None if no year suffix is found.
     pub fn extract_year_suffix(&self) -> Option<i32> {

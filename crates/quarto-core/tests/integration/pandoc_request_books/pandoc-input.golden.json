@@ -2044,484 +2044,1444 @@
         "language": {
           "c": {
             "announcement-close": {
-              "c": "Close announcement",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Close announcement"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "appendix-attribution-bibtex": {
-              "c": "BibTeX citation:",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "BibTeX citation:"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "appendix-attribution-cite-as": {
-              "c": "For attribution, please cite this work as:",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "For attribution, please cite this work as:"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "appendix-view-license": {
-              "c": "View License",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "View License"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "article-notebook-label": {
-              "c": "Article Notebook",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Article Notebook"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "back-to-top": {
-              "c": "Back to top",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Back to top"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "callout-caution-title": {
-              "c": "Caution",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Caution"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "callout-important-title": {
-              "c": "Important",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Important"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "callout-note-title": {
-              "c": "Note",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Note"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "callout-tip-title": {
-              "c": "Tip",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Tip"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "callout-warning-title": {
-              "c": "Warning",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Warning"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-line": {
-              "c": "Line",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Line"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-lines": {
-              "c": "Lines",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Lines"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-links-title": {
-              "c": "Code Links",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Code Links"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-summary": {
-              "c": "Code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-tools-hide-all-code": {
-              "c": "Hide All Code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Hide All Code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-tools-menu-caption": {
-              "c": "Code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-tools-show-all-code": {
-              "c": "Show All Code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Show All Code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-tools-source-code": {
-              "c": "Source Code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Source Code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "code-tools-view-source": {
-              "c": "View Source",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "View Source"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "copy-button-tooltip": {
-              "c": "Copy to Clipboard",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Copy to Clipboard"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "copy-button-tooltip-success": {
-              "c": "Copied!",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Copied!"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-apx-prefix": {
-              "c": "Appendix",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Appendix"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-ch-prefix": {
-              "c": "Chapter",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Chapter"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-cnj-title": {
-              "c": "Conjecture",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Conjecture"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-cor-title": {
-              "c": "Corollary",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Corollary"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-def-title": {
-              "c": "Definition",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Definition"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-eq-prefix": {
-              "c": "Equation",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Equation"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-exm-title": {
-              "c": "Example",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Example"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-exr-title": {
-              "c": "Exercise",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Exercise"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-fig-title": {
-              "c": "Figure",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Figure"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-lem-title": {
-              "c": "Lemma",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Lemma"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-lof-title": {
-              "c": "List of Figures",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "List of Figures"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-lol-title": {
-              "c": "List of Listings",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "List of Listings"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-lot-title": {
-              "c": "List of Tables",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "List of Tables"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-lst-title": {
-              "c": "Listing",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Listing"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-prp-title": {
-              "c": "Proposition",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Proposition"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-sec-prefix": {
-              "c": "Section",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Section"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-tbl-title": {
-              "c": "Table",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Table"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "crossref-thm-title": {
-              "c": "Theorem",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Theorem"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "draft": {
-              "c": "Draft",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Draft"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "environment-proof-title": {
-              "c": "Proof",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Proof"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "environment-remark-title": {
-              "c": "Remark",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Remark"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "environment-solution-title": {
-              "c": "Solution",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Solution"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "launch-binder-title": {
-              "c": "Launch Binder",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Launch Binder"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "launch-dev-container-title": {
-              "c": "Launch Dev Container",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Launch Dev Container"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-category-all": {
-              "c": "All",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "All"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-author": {
-              "c": "Author",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Author"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-categories": {
-              "c": "Categories",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Categories"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-date": {
-              "c": "Date",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Date"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-description": {
-              "c": "Description",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Description"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-filemodified": {
-              "c": "Modified",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Modified"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-filename": {
-              "c": "File Name",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "File Name"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-readingtime": {
-              "c": "Reading Time",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Reading Time"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-subtitle": {
-              "c": "Subtitle",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Subtitle"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-title": {
-              "c": "Title",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Title"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-field-wordcount": {
-              "c": "Word Count",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Word Count"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-filter": {
-              "c": "Filter",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Filter"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-minutes-compact": {
-              "c": "{0} min",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "{0} min"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-no-matches": {
-              "c": "No matching items",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "No matching items"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by": {
-              "c": "Order By",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Order By"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by-date-asc": {
-              "c": "Oldest",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Oldest"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by-date-desc": {
-              "c": "Newest",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Newest"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by-default": {
-              "c": "Default",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Default"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by-number-asc": {
-              "c": "Low to High",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Low to High"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-order-by-number-desc": {
-              "c": "High to Low",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "High to Low"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "listing-page-words": {
-              "c": "{0} words",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "{0} words"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "manuscript-meca-bundle": {
-              "c": "MECA Bundle",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "MECA Bundle"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "navigation-breadcrumbs-label": {
-              "c": "Breadcrumbs",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Breadcrumbs"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "navigation-page-label": {
-              "c": "Page",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Page"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "navigation-section-label": {
-              "c": "Section",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Section"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "navigation-site-label": {
-              "c": "Site",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Site"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "navigation-toolbar-label": {
-              "c": "Toolbar",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toolbar"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "notebook-preview-back": {
-              "c": "Back to Article",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Back to Article"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "notebook-preview-download": {
-              "c": "Download Notebook",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Download Notebook"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "notebook-preview-download-src": {
-              "c": "Download Source",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Download Source"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "other-links-title": {
-              "c": "Other Links",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Other Links"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "related-formats-title": {
-              "c": "Other Formats",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Other Formats"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "related-notebooks-title": {
-              "c": "Notebooks",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Notebooks"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "repo-action-links-edit": {
-              "c": "Edit this page",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Edit this page"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "repo-action-links-issue": {
-              "c": "Report an issue",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Report an issue"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "repo-action-links-source": {
-              "c": "View source",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "View source"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "scrollable-code-label": {
-              "c": "Scrollable code",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Scrollable code"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "scrollable-output-label": {
-              "c": "Scrollable output",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Scrollable output"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-clear-button-title": {
-              "c": "Clear",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Clear"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-copy-link-title": {
-              "c": "Copy link to search",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Copy link to search"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-detached-cancel-button-title": {
-              "c": "Cancel",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Cancel"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-hide-matches-text": {
-              "c": "Hide additional matches",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Hide additional matches"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-label": {
-              "c": "Search",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Search"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-matching-documents-text": {
-              "c": "matching documents",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "matching documents"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-more-match-text": {
-              "c": "more match in this document",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "more match in this document"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-more-matches-text": {
-              "c": "more matches in this document",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "more matches in this document"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-no-results-text": {
-              "c": "No results",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "No results"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-submit-button-title": {
-              "c": "Submit",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Submit"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "search-text-placeholder": {
-              "c": "",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    ""
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-abstract": {
-              "c": "Abstract",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Abstract"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-appendices": {
-              "c": "Appendices",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Appendices"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-citation": {
-              "c": "Citation",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Citation"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-copyright": {
-              "c": "Copyright",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Copyright"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-footnotes": {
-              "c": "Footnotes",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Footnotes"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-references": {
-              "c": "References",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "References"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "section-title-reuse": {
-              "c": "Reuse",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Reuse"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "skip-to-content": {
-              "c": "Skip to main content",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Skip to main content"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "source-notebooks-prefix": {
-              "c": "Source",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Source"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-affiliation-plural": {
-              "c": "Affiliations",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Affiliations"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-affiliation-single": {
-              "c": "Affiliation",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Affiliation"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-author-plural": {
-              "c": "Authors",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Authors"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-author-single": {
-              "c": "Author",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Author"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-keywords": {
-              "c": "Keywords",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Keywords"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-modified": {
-              "c": "Modified",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Modified"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "title-block-published": {
-              "c": "Published",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Published"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toc-title-document": {
-              "c": "Table of contents",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Table of contents"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toc-title-website": {
-              "c": "On this page",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "On this page"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toggle-dark-mode": {
-              "c": "Toggle dark mode",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toggle dark mode"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toggle-navigation": {
-              "c": "Toggle navigation",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toggle navigation"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toggle-reader-mode": {
-              "c": "Toggle reader mode",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toggle reader mode"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toggle-section": {
-              "c": "Toggle section",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toggle section"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "toggle-sidebar": {
-              "c": "Toggle sidebar navigation",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Toggle sidebar navigation"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "tools-download": {
-              "c": "Download",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Download"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             },
             "tools-share": {
-              "c": "Share",
-              "t": "MetaString"
+              "c": [
+                {
+                  "c": [
+                    "typst",
+                    "Share"
+                  ],
+                  "t": "RawInline"
+                }
+              ],
+              "t": "MetaInlines"
             }
           },
           "t": "MetaMap"

@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use quarto_error_reporting::DiagnosticMessage;
-use quarto_pandoc_types::{ConfigValue, ConfigValueKind};
+use quarto_pandoc_types::{ConfigValue, ConfigValueKind, Inline, RawInline};
 
-use super::hooks::{AstPrep, ExtraArgs, OutputPlan, PrepareCx, ResourceNeeds};
+use super::hooks::{AstPrep, ExtraArgs, HiddenMeta, OutputPlan, PrepareCx, ResourceNeeds};
 use super::includes::{fold_body_includes, fold_header_includes};
 use crate::pandoc_filters::params::FilterParamsContributor;
 use crate::pandoc_request::{PandocArg, RequestFile};
@@ -102,6 +102,39 @@ fn enable_editorial_marks(meta: &mut ConfigValue) {
             quarto_source_map::SourceInfo::generated(quarto_source_map::By::programmatic_config()),
         ),
     );
+}
+
+/// GH #1718: Pandoc runs metadata strings through the Typst writer before it
+/// fills the template, so a no-break space in a `quarto.language` string would
+/// print as `~` and a curly apostrophe as a straight one. Quarto 1 passes the
+/// strings as template variables, which are inserted as written; raw Typst
+/// inlines print the same way. (A `quarto` template variable would hide the
+/// user's other `quarto.*` metadata.) Returns the original table.
+pub(super) fn raw_language_strings(meta: &mut ConfigValue) -> Option<HiddenMeta> {
+    const PATH: &[&str] = &["quarto", "language"];
+    let table = meta.get_path_mut(PATH)?;
+    let original = table.clone();
+    let ConfigValueKind::Map(entries) = &mut table.value else {
+        return None;
+    };
+    for entry in entries {
+        let Some(text) = entry.value.as_plain_text() else {
+            continue;
+        };
+        let source_info = entry.value.source_info.clone();
+        entry.value = ConfigValue::new_inlines(
+            vec![Inline::RawInline(Box::new(RawInline {
+                format: "typst".to_string(),
+                text,
+                source_info: source_info.clone(),
+            }))],
+            source_info,
+        );
+    }
+    Some(HiddenMeta {
+        path: PATH,
+        value: original,
+    })
 }
 
 /// GH #1627: `format_paths` marks `bibliography`/`csl` files as

@@ -134,7 +134,7 @@ pub fn lua_options_for_document(
         .ok()
         .flatten()
         .map(|m| m.as_str().to_string()),
-        pdf_engine: Some(crate::cite_method::pdf_engine(meta)),
+        pdf_engine: Some(crate::cite_method::pdf_engine(meta, format)),
     };
     options
 }
