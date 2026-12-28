@@ -74,7 +74,7 @@ fn builtin_spec_is_the_committed_file() {
         spec.semantics("frac"),
         Some(Semantics::Frac { .. })
     ));
-    assert!(matches!(spec.semantics("alpha"), Some(Semantics::Sym { text }) if text == "α"));
+    assert!(matches!(spec.semantics("alpha"), Some(Semantics::Sym { text, .. }) if text == "α"));
     assert!(matches!(spec.semantics("sum"), Some(Semantics::Nary { text, .. }) if text == "∑"));
     assert!(matches!(
         spec.semantics("aligned"),

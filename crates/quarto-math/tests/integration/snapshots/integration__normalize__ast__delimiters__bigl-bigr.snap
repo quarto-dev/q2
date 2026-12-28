@@ -3,10 +3,14 @@ source: crates/quarto-math/tests/integration/normalize.rs
 expression: rendered(&n)
 ---
 row @0..31
-  run "(" @5..6
+  class Open @0..6
+    run "(" @5..6
   run "x" @7..8
-  run ")" @14..15
-  run "[" @21..22
+  class Close @9..15
+    run ")" @14..15
+  class Open @16..22
+    run "[" @21..22
   run "y" @23..24
-  run "]" @30..31
+  class Close @25..31
+    run "]" @30..31
 -- problems --

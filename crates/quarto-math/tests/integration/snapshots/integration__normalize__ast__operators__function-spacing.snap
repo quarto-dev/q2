@@ -1,0 +1,19 @@
+---
+source: crates/quarto-math/tests/integration/normalize.rs
+expression: rendered(&n)
+---
+row @0..31
+  run "O" @0..1
+  run "(" @1..2
+  run "n" @2..3
+  func "log" SubSup @4..8
+  run "n" @9..10
+  run ")" @10..11
+  run "=" @12..13
+  run "2" @14..15
+  func "sin" SubSup @16..20
+  run "x" @21..22
+  run "+" @23..24
+  func "ln" SubSup @25..28
+  run "|x|" @28..31
+-- problems --
