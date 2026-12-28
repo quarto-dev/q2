@@ -88,22 +88,12 @@ pub fn register_pandoc_path(
     path.set(
         "join",
         lua.create_function(|_, parts: Vec<String>| {
-            if parts.is_empty() {
-                return Ok(String::new());
-            }
-
             let mut result = PathBuf::new();
-            for (i, part) in parts.iter().enumerate() {
-                if i == 0 {
-                    result.push(part);
-                } else {
-                    // Remove leading separators from subsequent parts to avoid
-                    // PathBuf's behavior of treating absolute paths as roots
-                    let trimmed = part.trim_start_matches(['/', '\\']);
-                    if !trimmed.is_empty() {
-                        result.push(trimmed);
-                    }
-                }
+            // As in Pandoc, a part with a leading separator discards the parts
+            // before it, which is what `PathBuf::push` does. Skip empty parts:
+            // pushing one would add a trailing separator.
+            for part in parts.iter().filter(|part| !part.is_empty()) {
+                result.push(part);
             }
             Ok(result.to_string_lossy().to_string())
         })?,
@@ -607,32 +597,34 @@ mod tests {
         assert_eq!(result, "");
     }
 
-    #[test]
-    fn test_join_with_leading_slashes() {
+    /// Evaluate `pandoc.path.join` on a Lua table literal, with `/` separators
+    /// in the result so that expectations hold on every platform.
+    fn join(parts: &str) -> String {
         let (lua, _) = create_test_lua();
-
-        // Second part has leading slash - should be stripped
         let result: String = lua
-            .load("pandoc.path.join({'/base', '/subdir', 'file.txt'})")
+            .load(format!("pandoc.path.join({parts})"))
             .eval()
             .unwrap();
-        // Should have base/subdir/file.txt (slash stripped from /subdir)
-        assert!(result.contains("base"));
-        assert!(result.contains("subdir"));
-        assert!(result.contains("file.txt"));
+        quarto_util::to_forward_slashes(Path::new(&result))
+    }
+
+    // Expected values in the join tests below come from `pandoc lua`.
+
+    #[test]
+    fn test_join_with_leading_slashes() {
+        // A part with a leading slash discards everything before it (#1719)
+        assert_eq!(join("{'/a', '/b/c'}"), "/b/c");
+        assert_eq!(join("{'a', '/b'}"), "/b");
+        assert_eq!(join("{'/base', '/subdir', 'file.txt'}"), "/subdir/file.txt");
+        assert_eq!(join("{'base', '/', 'file.txt'}"), "/file.txt");
     }
 
     #[test]
     fn test_join_with_empty_part() {
-        let (lua, _) = create_test_lua();
-
-        // Empty part after stripping should be skipped
-        let result: String = lua
-            .load("pandoc.path.join({'base', '/', 'file.txt'})")
-            .eval()
-            .unwrap();
-        assert!(result.contains("base"));
-        assert!(result.contains("file.txt"));
+        // Empty parts are skipped, and don't add a trailing separator
+        assert_eq!(join("{'a', ''}"), "a");
+        assert_eq!(join("{'', 'a'}"), "a");
+        assert_eq!(join("{'base', '', 'file.txt'}"), "base/file.txt");
     }
 
     #[test]

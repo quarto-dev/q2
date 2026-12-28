@@ -48,6 +48,7 @@ use crate::filters::{
 };
 use crate::pandoc::desugar::{desugar_div, implicit_figure};
 use crate::pandoc::location::empty_source_info;
+use crate::pandoc::treesitter_utils::pipe_table::has_cell_count_mismatch;
 use crate::pandoc::{
     Attr, Block, Blocks, Caption, DefinitionList, Div, Inline, Inlines, Pandoc, Paragraph, Plain,
     Space, Span, Str, Superscript, is_empty_attr,
@@ -62,7 +63,7 @@ use quarto_pandoc_types::table::{
 };
 use quarto_source_map::{By, FileId, SourceInfo};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// Result of validating a list-table div
 #[derive(Debug)]
@@ -1500,8 +1501,9 @@ pub fn postprocess(
         // Wrap error_collector in RefCell for interior mutability across multiple closures
         let error_collector_ref = RefCell::new(error_collector);
 
-        // Track seen header IDs to avoid duplicates
-        let mut seen_ids: HashMap<String, usize> = HashMap::new();
+        // Every header id in use so far, explicit or generated. Explicit ids
+        // further down are not anticipated; Pandoc doesn't either.
+        let mut used_ids: HashSet<String> = HashSet::new();
         // Track citation count for numbering
         let mut citation_counter: usize = 0;
 
@@ -1543,26 +1545,24 @@ pub fn postprocess(
                     if attr.0.is_empty() {
                         let base_id = autoid::auto_generated_id(&header.content);
 
-                        // Deduplicate the ID by appending -1, -2, etc. for duplicates
-                        let final_id = if let Some(count) = seen_ids.get_mut(&base_id) {
-                            *count += 1;
-                            format!("{}-{}", base_id, count)
-                        } else {
-                            seen_ids.insert(base_id.clone(), 0);
-                            base_id
-                        };
-
-                        attr.0 = final_id;
+                        attr.0 = autoid::claim_unique_id(base_id, &mut used_ids);
                         if !is_empty_attr(&attr) || trailing_lb_converted {
                             header.attr = attr;
                             FilterResult(vec![Block::Header(Box::new(header))], true)
                         } else {
                             Unchanged(header)
                         }
-                    } else if trailing_lb_converted {
-                        FilterResult(vec![Block::Header(Box::new(header))], true)
                     } else {
-                        Unchanged(header)
+                        // Record the explicit id. A header reaches this on its
+                        // second visit, after the branch below has moved its
+                        // `Inline::Attr` onto it. (So does one whose id was
+                        // generated above; recording that again is a no-op.)
+                        used_ids.insert(attr.0.clone());
+                        if trailing_lb_converted {
+                            FilterResult(vec![Block::Header(Box::new(header))], true)
+                        } else {
+                            Unchanged(header)
+                        }
                     }
                 } else {
                     let Some(Inline::Attr(inline_attr)) = header.content.pop() else {
@@ -2318,7 +2318,17 @@ pub fn postprocess(
                                 text: line_text,
                                 source_info: source_info.clone(),
                             });
-                            if previous_was_definition_term {
+                            // A broken pipe table was already reported at its
+                            // header row, so its caption needs no warning.
+                            let previous_was_broken_table = result.last().is_some_and(|block| {
+                                has_cell_count_mismatch(
+                                    block.source_info(),
+                                    &error_collector_ref.borrow(),
+                                )
+                            });
+                            if previous_was_broken_table {
+                                // No warning
+                            } else if previous_was_definition_term {
                                 error_collector_ref.borrow_mut().add(
                                     DiagnosticMessageBuilder::warning(
                                         "Pandoc definition lists are not supported",

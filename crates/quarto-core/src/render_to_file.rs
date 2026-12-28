@@ -1340,8 +1340,10 @@ mod tests {
             "expected a quarto-reuse license section for bare `license:` string; got:\n{html}"
         );
         assert!(
-            html.contains("CC BY-SA 4.0"),
-            "expected the license text in output; got:\n{html}"
+            html.contains(
+                r#"<a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license">CC BY-SA 4.0</a>"#
+            ),
+            "expected a link to the license in output; got:\n{html}"
         );
     }
 
@@ -1369,6 +1371,35 @@ mod tests {
         assert!(
             html.contains("My Custom Reuse Terms"),
             "expected nested license.text in output; got:\n{html}"
+        );
+    }
+
+    /// A license object's `url:` becomes a link after its text (GH #1727).
+    #[test]
+    fn test_render_to_file_links_license_url() {
+        let temp = TempDir::new().unwrap();
+        let input_path = temp.path().join("license_url.qmd");
+        fs::write(
+            &input_path,
+            "---\nformat: html\nlicense:\n  text: \"Custom licence\"\n  url: https://example.org/licence\n---\nBody.\n",
+        )
+        .unwrap();
+
+        let runtime = Arc::new(NativeRuntime::new());
+        let result = render_to_file(
+            &input_path,
+            "html",
+            &RenderToFileOptions::default(),
+            runtime,
+        )
+        .unwrap();
+        let html = fs::read_to_string(&result.output_path).unwrap();
+
+        assert!(
+            html.contains(
+                r#"Custom licence<a href="https://example.org/licence" rel="license">(View License)</a>"#
+            ),
+            "expected a link to license.url in output; got:\n{html}"
         );
     }
 

@@ -630,6 +630,31 @@ fn accents_bars_and_stacks() {
 }
 
 #[test]
+fn bmod_becomes_spaced_upright_text() {
+    let n = norm(r"k \bmod 8");
+    let parts = items(&n)
+        .iter()
+        .find_map(|i| match &i.kind {
+            NodeKind::Row(parts) => Some(parts),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{}", n.root));
+    let is_5mu =
+        |node: &Node| matches!(node.kind, NodeKind::Space(em) if (em - 5.0 / 18.0).abs() < 1e-4);
+    assert_eq!(parts.len(), 3, "{}", n.root);
+    assert!(is_5mu(&parts[0]) && is_5mu(&parts[2]), "{}", n.root);
+    assert_eq!(
+        parts[1].kind,
+        NodeKind::Text {
+            variant: Variant::Roman,
+            text: "mod".to_string()
+        }
+    );
+    // Every part points at the command.
+    assert!(parts.iter().all(|p| p.span == Some(2..7)), "{}", n.root);
+}
+
+#[test]
 fn spacing_commands_become_space_nodes() {
     let n = norm(r"a\,b");
     assert!(

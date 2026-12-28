@@ -86,6 +86,9 @@ use quarto_pandoc_types::ConfigValue;
 use crate::Result;
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
+use crate::transforms::navigation_href::{
+    NavSurface, resolve_href_for_html, resolve_metadata_path,
+};
 use crate::transforms::{AppendixStyle, ReferenceLocation};
 
 /// Transform that consolidates appendix content into a single container.
@@ -235,7 +238,7 @@ impl AstTransform for AppendixStructureTransform {
         let meta = &ast.meta;
 
         // License section
-        if let Some(license_section) = create_license_section(meta) {
+        if let Some(license_section) = create_license_section(meta, ctx) {
             appendix_sections.push(license_section);
         }
 
@@ -542,33 +545,151 @@ fn create_appendix_container(sections: Blocks, style_class: &str) -> Block {
     }))
 }
 
+/// The Creative Commons license named by a `license` string, as its versioned
+/// name and the URL of its text.
+///
+/// Ports Quarto 1's `creativeCommonsLicense` and `creativeCommonsUrl`
+/// (`format-html-appendix.ts`): an optional version follows the name (4.0 by
+/// default, 1.0 for CC0), and a `lang` other than `en` selects the translated
+/// deed. Unlike Quarto 1, the whole string must name the license: Quarto 1
+/// also matches inside a longer string and drops the rest of it.
+fn creative_commons_license(license: &str, lang: Option<&str>) -> Option<(String, String)> {
+    let license = license.to_uppercase();
+    let mut words = license.split_whitespace();
+    let name = words.next()?;
+    let elements = match name {
+        "CC0" => None,
+        "CC" => Some(words.next().filter(|elements| {
+            matches!(
+                *elements,
+                "BY" | "BY-SA" | "BY-ND" | "BY-NC" | "BY-NC-SA" | "BY-NC-ND"
+            )
+        })?),
+        _ => return None,
+    };
+    let version = match words.next() {
+        Some(version) => {
+            let (major, minor) = version.split_once('.')?;
+            let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            if !is_number(major) || !is_number(minor) {
+                return None;
+            }
+            version
+        }
+        None if elements.is_some() => "4.0",
+        None => "1.0",
+    };
+    if words.next().is_some() {
+        return None;
+    }
+
+    let Some(elements) = elements else {
+        return Some((
+            format!("CC0 {version}"),
+            format!("https://creativecommons.org/publicdomain/zero/{version}/"),
+        ));
+    };
+    let deed = match lang {
+        Some(lang) if !lang.is_empty() && lang != "en" => {
+            format!("deed.{}", lang.to_lowercase().replace('-', "_"))
+        }
+        _ => String::new(),
+    };
+    Some((
+        format!("CC {elements} {version}"),
+        format!(
+            "https://creativecommons.org/licenses/{}/{version}/{deed}",
+            elements.to_lowercase()
+        ),
+    ))
+}
+
+/// The href for the `url` of a license object, relative to the current page.
+///
+/// `LinkRewriteTransform` has already run when the appendix is built, so a
+/// project-local `url` is resolved here, the way navigation links are:
+/// against the file that declares it, then to the output page of a `.qmd`.
+fn license_url_href(license: &ConfigValue, ctx: &mut RenderContext) -> Option<String> {
+    let value = license.get("url")?;
+    let raw = value.as_plain_text().filter(|url| !url.is_empty())?;
+    let url = match ctx.source_context {
+        Some(source_context) => {
+            resolve_metadata_path(&raw, &value.source_info, source_context, &ctx.project.dir)
+        }
+        None => raw,
+    };
+    Some(resolve_href_for_html(
+        &url,
+        ctx.resource_resolver.as_ref(),
+        ctx.project_index.as_deref(),
+        NavSurface::BodyLink,
+        Some(value.source_info.clone()),
+        &mut ctx.diagnostics,
+    ))
+}
+
 /// Create license section from metadata.
-fn create_license_section(meta: &ConfigValue) -> Option<Block> {
+///
+/// As in Quarto 1, a string naming a Creative Commons license becomes a link
+/// to it (GH #1725), and the `url` of a license object becomes a link after
+/// its text (GH #1727).
+fn create_license_section(meta: &ConfigValue, ctx: &mut RenderContext) -> Option<Block> {
     let license = meta.get("license")?;
 
     // License can be a string (e.g., "CC BY") or an object with more details.
     // `as_plain_text` (not `as_str`): bare front-matter strings are stored as
     // `ConfigValueKind::PandocInlines`, for which `as_str` returns `None`,
     // silently dropping the section. (bd-y89ihf0i)
-    let license_text = if let Some(s) = license.as_plain_text() {
-        s
+    let (license_text, creative_commons_url) = if let Some(s) = license.as_plain_text() {
+        let lang = meta.get("lang").and_then(|v| v.as_plain_text());
+        match creative_commons_license(&s, lang.as_deref()) {
+            Some((text, url)) => (text, Some(url)),
+            None => (s, None),
+        }
     } else {
         // Try to get "text" or "type" field
-        license
+        let text = license
             .get("text")
             .or_else(|| license.get("type"))
-            .and_then(|v| v.as_plain_text())?
+            .and_then(|v| v.as_plain_text())?;
+        (text, None)
     };
 
     let source_info = SourceInfo::generated(By::appendix());
 
     let header = appendix_heading(meta, "section-title-reuse", "Reuse");
 
-    let content = Block::Paragraph(Paragraph {
-        content: vec![Inline::Str(Str {
-            text: license_text,
+    let text = Inline::Str(Str {
+        text: license_text,
+        source_info: source_info.clone(),
+    });
+    let license_link = |content: Vec<Inline>, href: String| {
+        Inline::Link(Box::new(Link {
+            attr: (
+                String::new(),
+                Vec::new(),
+                LinkedHashMap::from_iter([("rel".to_string(), "license".to_string())]),
+            )
+                .into(),
+            content,
+            target: (href, String::new()),
             source_info: source_info.clone(),
-        })],
+            attr_source: AttrSourceInfo::empty(),
+            target_source: quarto_pandoc_types::attr::TargetSourceInfo::empty(),
+        }))
+    };
+    let inlines = if let Some(url) = creative_commons_url {
+        vec![license_link(vec![text], url)]
+    } else if let Some(href) = license_url_href(license, ctx) {
+        let label = appendix_title(meta, "appendix-view-license", "View License");
+        let label = title_inlines(&format!("({label})"), &source_info);
+        vec![text, license_link(label, href)]
+    } else {
+        vec![text]
+    };
+
+    let content = Block::Paragraph(Paragraph {
+        content: inlines,
         source_info: source_info.clone(),
     });
 
@@ -1260,6 +1381,157 @@ mod tests {
             assert_eq!(div.attr.0, "footnotes");
         } else {
             panic!("Footnotes should remain in place");
+        }
+    }
+
+    /// The inlines of the Reuse section's paragraph for this metadata.
+    async fn reuse_inlines(meta: ConfigValue) -> Vec<Inline> {
+        let mut ast = Pandoc {
+            meta,
+            blocks: vec![main_paragraph()],
+        };
+        run_transform(&mut ast).await;
+        let Block::Div(section) = &appendix_sections(&ast)[0] else {
+            panic!("Expected license section");
+        };
+        assert_eq!(section.attr.0, "quarto-reuse");
+        let Block::Paragraph(paragraph) = &section.content[1] else {
+            panic!("Expected a paragraph after the heading");
+        };
+        paragraph.content.clone()
+    }
+
+    /// The Reuse paragraph for a string `license`.
+    async fn license_string_inlines(license: &str, lang: Option<&str>) -> Vec<Inline> {
+        let mut entries = vec![("license", license)];
+        entries.extend(lang.map(|lang| ("lang", lang)));
+        reuse_inlines(string_meta(&entries)).await
+    }
+
+    /// The Reuse paragraph for a license object with these fields, with the
+    /// language terms of `lang` resolved.
+    async fn license_object_inlines(lang: &str, fields: &[(&str, &str)]) -> Vec<Inline> {
+        let ConfigValueKind::Map(mut entries) = make_meta_with_lang(lang).value else {
+            unreachable!("make_meta_with_lang builds a map");
+        };
+        entries.push(meta_entry("license", string_meta(fields)));
+        reuse_inlines(make_meta(entries)).await
+    }
+
+    /// Creative Commons short names link to the license text (GH #1725).
+    #[tokio::test]
+    async fn test_creative_commons_license_links() {
+        const CC: &str = "https://creativecommons.org";
+        for (license, lang, text, path) in [
+            ("CC BY", None, "CC BY 4.0", "licenses/by/4.0/"),
+            ("cc by-sa", None, "CC BY-SA 4.0", "licenses/by-sa/4.0/"),
+            ("CC BY-ND", None, "CC BY-ND 4.0", "licenses/by-nd/4.0/"),
+            ("CC BY-NC", None, "CC BY-NC 4.0", "licenses/by-nc/4.0/"),
+            (
+                "CC BY-NC-SA",
+                None,
+                "CC BY-NC-SA 4.0",
+                "licenses/by-nc-sa/4.0/",
+            ),
+            (
+                "CC BY-NC-ND 3.0",
+                None,
+                "CC BY-NC-ND 3.0",
+                "licenses/by-nc-nd/3.0/",
+            ),
+            ("CC0", None, "CC0 1.0", "publicdomain/zero/1.0/"),
+            ("CC BY", Some("en"), "CC BY 4.0", "licenses/by/4.0/"),
+            ("CC BY", Some("fr"), "CC BY 4.0", "licenses/by/4.0/deed.fr"),
+            (
+                "CC BY",
+                Some("pt-BR"),
+                "CC BY 4.0",
+                "licenses/by/4.0/deed.pt_br",
+            ),
+            ("CC0", Some("fr"), "CC0 1.0", "publicdomain/zero/1.0/"),
+        ] {
+            let inlines = license_string_inlines(license, lang).await;
+            let [Inline::Link(link)] = inlines.as_slice() else {
+                panic!("{license} ({lang:?}): expected one link, got {inlines:?}");
+            };
+            assert_eq!(link.target.0, format!("{CC}/{path}"), "{license} {lang:?}");
+            assert_eq!(
+                link.attr.2.get("rel").map(String::as_str),
+                Some("license"),
+                "{license} {lang:?}"
+            );
+            let [Inline::Str(label)] = link.content.as_slice() else {
+                panic!("{license}: unexpected label {:?}", link.content);
+            };
+            assert_eq!(label.text, text, "{license} {lang:?}");
+        }
+    }
+
+    /// Anything else stays plain text, including a string that only mentions
+    /// a Creative Commons license: a link would drop the rest of it.
+    #[tokio::test]
+    async fn test_other_license_strings_stay_plain_text() {
+        for license in [
+            "MIT",
+            "All rights reserved",
+            "CC BY-XX",
+            "CC BY and MIT",
+            "CC BY 4.0 except images",
+            "Text under CC BY",
+        ] {
+            let inlines = license_string_inlines(license, None).await;
+            let [Inline::Str(text)] = inlines.as_slice() else {
+                panic!("{license}: expected plain text, got {inlines:?}");
+            };
+            assert_eq!(text.text, license);
+        }
+    }
+
+    /// The `url` of a license object becomes a localized link after the text
+    /// (GH #1727).
+    #[tokio::test]
+    async fn test_license_object_url_adds_view_link() {
+        for (lang, field, label) in [
+            ("en", "text", "(View License)"),
+            ("en", "type", "(View License)"),
+            ("es", "text", "(Ver Licencia)"),
+        ] {
+            let inlines = license_object_inlines(
+                lang,
+                &[(field, "Custom"), ("url", "https://example.org/licence")],
+            )
+            .await;
+            let [Inline::Str(text), Inline::Link(link)] = inlines.as_slice() else {
+                panic!("{lang} {field}: expected text and a link, got {inlines:?}");
+            };
+            assert_eq!(text.text, "Custom");
+            assert_eq!(link.target.0, "https://example.org/licence");
+            assert_eq!(link.attr.2.get("rel").map(String::as_str), Some("license"));
+            let words: Vec<&str> = link
+                .content
+                .iter()
+                .map(|inline| match inline {
+                    Inline::Str(s) => s.text.as_str(),
+                    Inline::Space(_) => " ",
+                    other => panic!("unexpected inline in the label: {other:?}"),
+                })
+                .collect();
+            assert_eq!(words.concat(), label);
+        }
+    }
+
+    /// Without a usable `url` the section is the text alone.
+    #[tokio::test]
+    async fn test_license_object_without_url_has_no_link() {
+        for fields in [
+            &[("text", "Custom")][..],
+            &[("text", "Custom"), ("url", "")][..],
+        ] {
+            let inlines = license_object_inlines("en", fields).await;
+            assert!(
+                matches!(inlines.as_slice(), [Inline::Str(text)] if text.text == "Custom"),
+                "{fields:?}: got {inlines:?}"
+            );
         }
     }
 

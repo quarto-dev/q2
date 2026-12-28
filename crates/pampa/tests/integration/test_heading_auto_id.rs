@@ -238,6 +238,43 @@ fn test_auto_id_keeps_interior_punctuation() {
 }
 
 // ============================================================================
+// Slug filter: hyphens and Unicode categories, measured against pandoc 3.15
+// ============================================================================
+
+#[test]
+fn test_auto_id_keeps_hyphens_of_the_heading_text() {
+    // Only whitespace collapses; a literal hyphen stays (#1756).
+    for (heading, id) in [
+        ("# Wet- en regelgeving", "wet--en-regelgeving"),
+        ("# *Vor-* und Nachteile", "vor--und-nachteile"),
+        ("# A - B", "a---b"),
+        ("# End hyphen-", "end-hyphen-"),
+        ("# The `--flag` option", "the---flag-option"),
+        // Smart dashes are punctuation, so they are dropped.
+        ("# A -- B", "a-b"),
+        ("# A --- B", "a-b"),
+        ("# foo / bar", "foo-bar"),
+    ] {
+        assert_eq!(heading_id(heading), id, "{heading}");
+    }
+}
+
+#[test]
+fn test_auto_id_uses_pandoc_character_classes() {
+    for (heading, id) in [
+        // Combining marks are not alphanumeric for Pandoc.
+        ("# हिन्दी भाषा", "हनद-भष"),
+        // Lowercasing ignores context: no final sigma.
+        ("# ΟΔΟΣ", "οδοσ"),
+        // A letter number is kept, but an id can't start with one.
+        ("# Part Ⅳ", "part-ⅳ"),
+        ("# Ⅳ Four", "four"),
+    ] {
+        assert_eq!(heading_id(heading), id, "{heading}");
+    }
+}
+
+// ============================================================================
 // Empty-id fallback (Pandoc's `section` / `section-1` / ...)
 // ============================================================================
 
@@ -271,6 +308,43 @@ fn test_auto_id_headings_differing_only_inside_dropped_content_no_longer_collide
     // got ids unrelated to their text.
     let ids = heading_ids("## $x$\n\n## ~~gone~~\n\n## [also gone](https://example.com)\n");
     assert_eq!(ids, vec!["x", "gone", "also-gone"]);
+}
+
+// The reader's dedup is pandoc's `uniqueIdent`: a set of every id in use so
+// far, explicit or generated, not a counter per base (GH #1765, bd-cjf31ps7).
+
+#[test]
+fn test_auto_id_probes_past_earlier_explicit_id() {
+    assert_eq!(
+        heading_ids("# Intro {#setup}\n\n# Setup\n\n# Setup\n"),
+        vec!["setup", "setup-1", "setup-2"]
+    );
+}
+
+#[test]
+fn test_auto_id_generated_suffix_is_in_use_for_later_headings() {
+    assert_eq!(
+        heading_ids("# Step\n\n# Step\n\n# Step 1\n"),
+        vec!["step", "step-1", "step-1-1"]
+    );
+}
+
+#[test]
+fn test_auto_id_generated_suffix_skips_earlier_literal() {
+    assert_eq!(
+        heading_ids("# Step\n\n# Step 1\n\n# Step\n"),
+        vec!["step", "step-1", "step-2"]
+    );
+}
+
+#[test]
+fn test_auto_id_later_explicit_id_is_not_anticipated() {
+    // Pandoc keeps the duplicate here too (and warns): ids are assigned in
+    // document order, and an explicit id is never renamed.
+    assert_eq!(
+        heading_ids("# Setup\n\n# Intro {#setup}\n\n# Setup\n"),
+        vec!["setup", "setup", "setup-1"]
+    );
 }
 
 #[test]

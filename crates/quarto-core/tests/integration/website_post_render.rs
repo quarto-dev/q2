@@ -26,7 +26,7 @@ use tempfile::TempDir;
 use quarto_core::format::Format;
 use quarto_core::project::ProjectContext;
 use quarto_core::project::orchestrator::{ProjectPipeline, ProjectRenderSummary, project_type_for};
-use quarto_core::render_to_file::RenderToFileOptions;
+use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file};
 use quarto_system_runtime::{NativeRuntime, SystemRuntime};
 
 fn canonical(path: &Path) -> PathBuf {
@@ -260,6 +260,45 @@ fn pipeline_canonical_url_per_page() {
             .lines()
             .find(|l| l.contains("canonical"))
             .unwrap_or("")
+    );
+}
+
+/// A page's own `canonical-url` wins over the composed one: a URL is
+/// used exactly as written, `false` removes the link, and `true` keeps
+/// the composed link (GH #1728).
+#[test]
+fn pipeline_canonical_url_set_by_page() {
+    let page = |value: &str| format!("---\ntitle: T\ncanonical-url: {value}\n---\n\nText.\n");
+    let (_dir, summary) = render_project(|project_dir| {
+        write(
+            &project_dir.join("_quarto.yml"),
+            "quarto-required: \"^2\"\nproject:\n  type: website\n  output-dir: _site\n\
+             website:\n  site-url: \"https://example.com\"\n",
+        );
+        // `--` and `_x_` would change if the URL were read as markdown.
+        write(
+            &project_dir.join("own.qmd"),
+            &page("https://other.example/a--b/_x_/own"),
+        );
+        write(&project_dir.join("off.qmd"), &page("false"));
+        write(&project_dir.join("on.qmd"), &page("true"));
+    });
+
+    let canonical_links = |stem: &str| -> Vec<String> {
+        html_for_stem(&summary, stem)
+            .lines()
+            .filter(|l| l.contains(r#"rel="canonical""#))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    assert_eq!(
+        canonical_links("own"),
+        [r#"<link rel="canonical" href="https://other.example/a--b/_x_/own">"#]
+    );
+    assert_eq!(canonical_links("off"), [""; 0]);
+    assert_eq!(
+        canonical_links("on"),
+        [r#"<link rel="canonical" href="https://example.com/on.html">"#]
     );
 }
 
@@ -652,6 +691,41 @@ fn pipeline_default_project_no_phase_7_outputs() {
         "default project should not emit a canonical link"
     );
     assert!(summary.project_diagnostics.is_empty());
+}
+
+/// A single document has no `site-url`, so `canonical-url: true` emits no
+/// canonical link, while a URL is still used (GH #1729).
+#[test]
+fn single_document_canonical_url_without_site_url() {
+    let canonical_links = |value: &str| -> Vec<String> {
+        let temp = TempDir::new().unwrap();
+        let input = canonical(temp.path()).join("index.qmd");
+        write(
+            &input,
+            &format!("---\ntitle: T\ncanonical-url: {value}\n---\n\nText.\n"),
+        );
+        let result = render_document_to_file(
+            &input,
+            "html",
+            &RenderToFileOptions::default(),
+            None,
+            runtime_arc(),
+            None,
+            None,
+            None,
+        )
+        .expect("render");
+        read(&result.output_path)
+            .lines()
+            .filter(|l| l.contains(r#"rel="canonical""#))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    assert_eq!(canonical_links("true"), [""; 0]);
+    assert_eq!(
+        canonical_links("https://example.com/own"),
+        [r#"<link rel="canonical" href="https://example.com/own">"#]
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════

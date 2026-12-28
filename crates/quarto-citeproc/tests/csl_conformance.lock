@@ -3,8 +3,8 @@
 # To update: UPDATE_CSL_LOCKFILE=1 cargo nextest run -p quarto-citeproc csl_validate_manifest
 #
 # Suite total: 858
-# Enabled: 719
-# Disabled: 139
+# Enabled: 721
+# Disabled: 137
 #
 [enabled]
 affix_interveningempty
@@ -77,6 +77,7 @@ bugreports_yearsuffixlingers
 collapse_authorcollapse
 collapse_authorcollapsedifferentauthorsonewithetal
 collapse_authorcollapsenodate
+collapse_chicagoaftercollapse
 collapse_citationnumberrangesmixed
 collapse_citationnumberrangesmixed2
 collapse_citationnumberrangesmixed3
@@ -86,6 +87,7 @@ collapse_citationnumberrangeswithaffixesgrouped
 collapse_citationnumberrangeswithaffixesnocollapse
 collapse_numericduplicate
 collapse_numericduplicate2
+collapse_trailingdelimiter
 collapse_yearsuffixcollapse
 collapse_yearsuffixcollapsenorange
 collapse_yearsuffixcollapsenoyearsuffixdelimiter
