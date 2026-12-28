@@ -59,6 +59,103 @@ fn author_in_text_cite_takes_part_in_disambiguation() {
     assert!(bib[1].1.contains("1951b"), "{bib:?}");
 }
 
+/// Render one single-item citation per `(author JSON, title)`, all from 2026,
+/// each with its own locator.
+fn cite_2026(works: &[(&str, &str)]) -> Vec<String> {
+    let mut p = Processor::new(parse_csl(CHICAGO).unwrap());
+    let mut citations = Vec::new();
+    for (i, (author, title)) in works.iter().enumerate() {
+        let id = format!("ref{i}");
+        let reference = format!(
+            r#"{{"id":"{id}","type":"book","title":"{title}","author":{author},
+                "issued":{{"date-parts":[[2026]]}}}}"#
+        );
+        p.add_references([serde_json::from_str::<Reference>(&reference).unwrap()]);
+        citations.push(Citation {
+            items: vec![CitationItem {
+                locator: Some((i + 1).to_string()),
+                label: Some("page".to_string()),
+                ..item(&id)
+            }],
+            ..Default::default()
+        });
+    }
+    p.process_citations_with_disambiguation(&citations).unwrap()
+}
+
+const ARUP: &str = r#"[{"literal":"Arup"}]"#;
+const EC: &str = r#"[{"literal":"European Commission"}]"#;
+const SMITH: &str = r#"[{"family":"Smith","given":"Jane"}]"#;
+
+// Expected strings below are pandoc 3.15's (issue #1754).
+
+#[test]
+fn different_organisations_get_no_year_suffix() {
+    assert_eq!(
+        cite_2026(&[(ARUP, "One"), (EC, "Two"), (SMITH, "Three")]),
+        [
+            "(Arup 2026, 1)",
+            "(European Commission 2026, 2)",
+            "(Smith 2026, 3)"
+        ]
+    );
+}
+
+#[test]
+fn same_organisation_keeps_year_suffixes() {
+    assert_eq!(
+        cite_2026(&[(ARUP, "One"), (EC, "Two"), (EC, "Three")]),
+        [
+            "(Arup 2026, 1)",
+            // Suffixes follow bibliography order: "Three" sorts before "Two".
+            "(European Commission 2026b, 2)",
+            "(European Commission 2026a, 3)",
+        ]
+    );
+}
+
+#[test]
+fn organisations_with_the_same_coauthor_get_no_year_suffix() {
+    let arup_smith = r#"[{"literal":"Arup"},{"family":"Smith","given":"Jane"}]"#;
+    let ec_smith = r#"[{"literal":"European Commission"},{"family":"Smith","given":"Jane"}]"#;
+    assert_eq!(
+        cite_2026(&[(arup_smith, "One"), (ec_smith, "Two")]),
+        [
+            "(Arup and Smith 2026, 1)",
+            "(European Commission and Smith 2026, 2)",
+        ]
+    );
+}
+
+#[test]
+fn works_without_author_get_year_suffixes_only_for_the_same_title() {
+    assert_eq!(
+        cite_2026(&[("[]", "Alpha"), ("[]", "Beta"), ("[]", "Beta")]),
+        [
+            "(*Alpha* 2026, 1)",
+            "(*Beta* 2026a, 2)",
+            "(*Beta* 2026b, 3)"
+        ]
+    );
+}
+
+#[test]
+fn suppress_author_cites_take_part_in_disambiguation() {
+    let mut p = Processor::new(parse_csl(CHICAGO).unwrap());
+    p.add_references([reference("a"), reference("b")]);
+    let cite = |id: &str| Citation {
+        items: vec![CitationItem {
+            suppress_author: Some(true),
+            ..item(id)
+        }],
+        ..Default::default()
+    };
+    let out = p
+        .process_citations_with_disambiguation(&[cite("a"), cite("b")])
+        .unwrap();
+    assert_eq!(out, ["(1951a)", "(1951b)"]);
+}
+
 /// Cite `ref0` of `works` (`(author JSON, title)`, all from 2026) with
 /// `locator`; the other works are loaded but not cited, as `nocite` leaves
 /// them. Returns the citation and the sorted bibliography entries.
@@ -88,16 +185,12 @@ fn cite_first_of(works: &[(&str, &str)], locator: Option<&str>) -> (String, Vec<
     )
 }
 
-const JANE_SMITH: &str = r#"[{"family":"Smith","given":"Jane"}]"#;
-const ARUP: &str = r#"[{"literal":"Arup"}]"#;
-const EC: &str = r#"[{"literal":"European Commission"}]"#;
-
 // Uncited works take part in disambiguation (issue #1763). Expected strings
 // below are pandoc 3.13's.
 
 #[test]
 fn uncited_work_takes_part_in_disambiguation() {
-    let works = [(JANE_SMITH, "First"), (JANE_SMITH, "Second")];
+    let works = [(SMITH, "First"), (SMITH, "Second")];
     let bib = [
         "Smith, Jane. 2026a. *First*.",
         "Smith, Jane. 2026b. *Second*.",
@@ -112,7 +205,7 @@ fn uncited_work_takes_part_in_disambiguation() {
 /// Suffixes follow bibliography order, so the cited work can be the "b".
 #[test]
 fn uncited_work_sorting_first_gets_the_first_suffix() {
-    let (cite, _) = cite_first_of(&[(JANE_SMITH, "Second"), (JANE_SMITH, "First")], None);
+    let (cite, _) = cite_first_of(&[(SMITH, "Second"), (SMITH, "First")], None);
     assert_eq!(cite, "(Smith 2026b)");
 }
 
@@ -140,4 +233,25 @@ fn unrelated_uncited_works_add_no_year_suffix() {
     assert_eq!(cite, "(Arup 2026)");
     let (cite, _) = cite_first_of(&[("[]", "First"), ("[]", "Second")], None);
     assert_eq!(cite, "(*First* 2026)");
+}
+
+#[test]
+fn uncited_work_by_an_organisation_cited_with_a_locator_gets_a_year_suffix() {
+    let (cite, _) = cite_first_of(&[(ARUP, "First"), (ARUP, "Second")], Some("3"));
+    assert_eq!(cite, "(Arup 2026a, 3)");
+}
+
+#[test]
+fn uncited_work_is_compared_with_a_suppress_author_cite() {
+    let mut p = Processor::new(parse_csl(CHICAGO).unwrap());
+    p.add_references([reference("a"), reference("b")]);
+    let cite = Citation {
+        items: vec![CitationItem {
+            suppress_author: Some(true),
+            ..item("a")
+        }],
+        ..Default::default()
+    };
+    let out = p.process_citations_with_disambiguation(&[cite]).unwrap();
+    assert_eq!(out, ["(1951a)"]);
 }

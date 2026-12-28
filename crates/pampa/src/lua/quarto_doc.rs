@@ -54,6 +54,14 @@ pub struct HtmlDependency {
     pub base_dir: Option<PathBuf>,
 }
 
+/// A file added with `quarto.doc.attach_to_dependency`, for the `resources`
+/// of the dependency called `dependency`. See [`merge_dependency_attachments`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyAttachment {
+    pub dependency: String,
+    pub file: DependencyFile,
+}
+
 /// One file of an [`HtmlDependency`].
 ///
 /// Serialized as a plain path string when `name` is `None` and `attribs`
@@ -462,7 +470,7 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     // Internal storage tables
     doc.set("_dependencies", lua.create_table()?)?;
     // Files added with `attach_to_dependency`, as `{dep = name, file = {path, name}}`.
-    // Merged into the named dependency's `resources` at extraction time.
+    // Merged into the named dependency's `resources` after the filters run.
     doc.set("_attachments", lua.create_table()?)?;
     doc.set("_text_includes", lua.create_table()?)?;
     // bd-o8pr Phase 3: Lua-filter-declared resources. Filters call
@@ -617,9 +625,9 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
     // Add a file to the `resources` of the dependency called `name`. The file
     // is a path or a `{path = ..., name = ...}` table, resolved like the
     // entries of `add_html_dependency`. As in Quarto 1, attachments are matched
-    // to dependencies when the filter finishes, so the call may come before the
-    // dependency is registered. An attachment whose dependency is never
-    // registered by the same filter is dropped.
+    // to dependencies when the filters finish, so the call may come before the
+    // dependency is registered, and another filter of the same list may
+    // register it (GH #1720). An attachment is dropped when neither happens.
     doc.set(
         "attach_to_dependency",
         lua.create_function(|lua, (name, file): (String, Value)| {
@@ -809,12 +817,12 @@ pub fn set_doc_language(lua: &Lua, meta: &ConfigValue) -> Result<()> {
 // Extraction functions
 // =========================================================================
 
-/// Extract HTML dependencies collected during Lua execution.
+/// Extract HTML dependencies collected during Lua execution, with the files
+/// attached to them in the same Lua state.
 pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
     let quarto: Table = lua.globals().get("quarto")?;
     let doc: Table = quarto.get("doc")?;
     let deps: Table = doc.get("_dependencies")?;
-    let attachments: Table = doc.get("_attachments")?;
 
     let mut result = Vec::new();
     for i in 1..=deps.raw_len() {
@@ -824,31 +832,54 @@ pub fn extract_html_dependencies(lua: &Lua) -> Result<Vec<HtmlDependency>> {
 
         let base_dir: Option<String> = entry.get("base_dir")?;
 
-        // Extensions such as shinylive attach the same file once per code
-        // block, so skip files the dependency already has.
-        let mut resources = dep_files_from_lua(&entry, "resources")?;
-        for j in 1..=attachments.raw_len() {
-            let attachment: Table = attachments.get(j)?;
-            if attachment.get::<String>("dep")? != name {
-                continue;
-            }
-            let file = dep_file_from_lua(&attachment.get::<Table>("file")?)?;
-            if !resources.contains(&file) {
-                resources.push(file);
-            }
-        }
-
         result.push(HtmlDependency {
             name,
             version,
             stylesheets: dep_files_from_lua(&entry, "stylesheets")?,
             scripts: dep_files_from_lua(&entry, "scripts")?,
-            resources,
+            resources: dep_files_from_lua(&entry, "resources")?,
             base_dir: base_dir.map(PathBuf::from),
         });
     }
 
+    merge_dependency_attachments(&mut result, &extract_dependency_attachments(lua)?);
     Ok(result)
+}
+
+/// Extract the files passed to `quarto.doc.attach_to_dependency` during Lua
+/// execution, whether or not this Lua state registered their dependency.
+pub fn extract_dependency_attachments(lua: &Lua) -> Result<Vec<DependencyAttachment>> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let doc: Table = quarto.get("doc")?;
+    let attachments: Table = doc.get("_attachments")?;
+
+    let mut result = Vec::new();
+    for i in 1..=attachments.raw_len() {
+        let entry: Table = attachments.get(i)?;
+        result.push(DependencyAttachment {
+            dependency: entry.get("dep")?,
+            file: dep_file_from_lua(&entry.get::<Table>("file")?)?,
+        });
+    }
+    Ok(result)
+}
+
+/// Add each attachment to the `resources` of the dependencies with its name.
+///
+/// Files a dependency already has are skipped: extensions such as shinylive
+/// attach the same file once per code block, and the attachments of one filter
+/// are merged again with those of the other filters in its list.
+pub fn merge_dependency_attachments(
+    deps: &mut [HtmlDependency],
+    attachments: &[DependencyAttachment],
+) {
+    for dep in deps {
+        for attachment in attachments {
+            if attachment.dependency == dep.name && !dep.resources.contains(&attachment.file) {
+                dep.resources.push(attachment.file.clone());
+            }
+        }
+    }
 }
 
 /// Extract resource paths collected during Lua execution

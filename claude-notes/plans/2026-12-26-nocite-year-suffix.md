@@ -21,18 +21,10 @@ reference that no citation cites, after the real citations, as Pandoc's
 `disambiguateCitations` does. The final pass and the returned outputs cover only
 the real citations. Ghosts take part in name disambiguation too, as in Pandoc.
 
-The author+year grouping sees every organisation, and every work without an
-author, as the same author (#1754). Ghosts without a personal name skip that
-grouping, so `nocite` doesn't spread the bug. They are still compared by
-rendered text.
-
-## Not covered
-
-These need ambiguities to be detected without locators and author modes, which
-open PR #1760 does:
-
-- An organisation cited with a locator, whose other work is only in `nocite`.
-- A work cited only as `[-@key]`.
+PR #1760 landed first. It detects ambiguities on plain citations, without
+locators and author modes, and drops the author+year grouping. The ghosts are
+added to those plain citations, so an organisation cited with a locator and a
+work cited only as `[-@key]` are also compared with uncited works.
 
 ## Work items
 

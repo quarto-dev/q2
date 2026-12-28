@@ -21,7 +21,11 @@ use rowan::NodeOrToken;
 
 use crate::ast::{Node, NodeKind};
 use crate::reader::{Parsed, parse};
-use crate::spec::{EnvLayout, LimLoc, ScriptsOp, Semantics, Spec};
+use crate::spec::{EnvLayout, LimLoc, ScriptsOp, Semantics, Spec, Variant};
+
+/// Space on each side of a [`Semantics::BinOp`]: TeX's 5mu, the width the
+/// spec gives `\;`.
+const BIN_OP_SPACE_EM: f32 = 0.2778;
 
 /// Inline or display math. Normalization is mode-independent today (limit
 /// placement is resolved by the writers), but the seam always knows the
@@ -538,6 +542,20 @@ impl<'a> Normalizer<'a> {
                 },
                 name_span,
             ),
+            Semantics::BinOp { name: op } => {
+                // Explicit space, since the writers don't space a word the
+                // way they space an operator character.
+                let space = || Node::new(NodeKind::Space(BIN_OP_SPACE_EM), name_span.clone());
+                let word = Node::new(
+                    NodeKind::Text {
+                        variant: Variant::Roman,
+                        text: op,
+                    },
+                    name_span.clone(),
+                );
+                let parts = vec![space(), word, space()];
+                Node::new(NodeKind::Row(parts), name_span)
+            }
             Semantics::Frac { style } => {
                 let (Some(num), Some(den)) = (take_op(&mut operands, 0), take_op(&mut operands, 1))
                 else {

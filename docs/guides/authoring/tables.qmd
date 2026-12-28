@@ -177,4 +177,5 @@ Simple tables can also use Markdown's pipe syntax:
 ```
 
 Colons in the separator row set the column alignment.
+The header row and the separator row must have the same number of cells ([`Q-2-68`](../../errors/markdown/Q-2-68.qmd)).
 Pipe table cells hold only inline content, and they can't span rows or columns.

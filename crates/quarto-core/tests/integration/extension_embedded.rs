@@ -173,9 +173,72 @@ fn embedded_revealjs_plugin_name_is_accepted() {
     read(&acme).expect("embedded name resolves");
 }
 
+// (g) an embedded extension that contributes only revealjs-plugins (GH #1715).
+
+const OUTER_WITH_PLUGIN: &str = "contributes:\n  formats:\n    html:\n      toc: true\n      toc-title: Contents from the extension\n    revealjs:\n      revealjs-plugins:\n        - plug\n";
+
+/// `acme` lists the embedded extension `tester/plug`, which contributes only a plugin.
+fn fixture_with_plugin_only_embed() -> (TempDir, PathBuf) {
+    let (tmp, acme) = fixture_with_manifest(OUTER_WITH_PLUGIN);
+    let plug = acme.join("_extensions/tester/plug");
+    std::fs::create_dir_all(&plug).unwrap();
+    std::fs::write(
+        plug.join("_extension.yml"),
+        "title: Plug\ncontributes:\n  revealjs-plugins:\n    - name: Plug\n      script: plug.js\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plug.join("plug.js"),
+        "window.Plug = { id: 'Plug', init: function () {} };\n",
+    )
+    .unwrap();
+    (tmp, acme)
+}
+
+#[test]
+fn embedded_plugin_only_extension_resolves() {
+    let (_t, acme) = fixture_with_plugin_only_embed();
+    let ext = read(&acme).expect("outer extension loads");
+    assert!(ext.contributes.formats.contains_key("html"));
+
+    let plug = read(&acme.join("_extensions/tester/plug")).expect("plugin-only extension loads");
+    assert_eq!(plug.contributes.revealjs_plugins.len(), 1);
+}
+
+#[test]
+fn empty_revealjs_plugins_contributes_nothing() {
+    let (_t, acme) = fixture_with_manifest("contributes:\n  revealjs-plugins: []\n");
+    let err = read(&acme).unwrap_err().to_string();
+    assert!(err.contains("at least one of"), "{err}");
+    assert!(err.contains("revealjs-plugins"), "{err}");
+}
+
+#[test]
+fn render_formats_of_extension_embedding_plugin_only_extension() {
+    let (tmp, _acme) = fixture_with_plugin_only_embed();
+    let doc = "---\ntitle: T\n---\n\n## Section\n\nBody.\n";
+
+    let html = render(tmp.path(), doc, "acme-html");
+    let out = std::fs::read_to_string(&html.output_path).unwrap();
+    assert!(out.contains("Contents from the extension"), "{out}");
+
+    let reveal = render(tmp.path(), doc, "acme-revealjs");
+    let codes: Vec<_> = reveal
+        .render_output
+        .diagnostics
+        .iter()
+        .filter_map(|d| d.code.as_deref())
+        .collect();
+    assert_eq!(codes, vec!["Q-16-18"]);
+}
+
 // ---- render-level: (a) filter and shortcode applied, (c)/(f) `at:` ordering ----
 
 fn render_html(root: &Path, doc: &str) -> String {
+    std::fs::read_to_string(render(root, doc, "acme-html").output_path).unwrap()
+}
+
+fn render(root: &Path, doc: &str, target: &str) -> quarto_core::render_to_file::RenderToFileResult {
     use quarto_core::ProjectContext;
     use quarto_core::render_to_file::{RenderToFileOptions, render_document_to_file};
     use quarto_system_runtime::SystemRuntime;
@@ -185,9 +248,9 @@ fn render_html(root: &Path, doc: &str) -> String {
     std::fs::write(&input, doc).unwrap();
     let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
     let project = ProjectContext::discover(&input, runtime.as_ref()).unwrap();
-    let result = render_document_to_file(
+    render_document_to_file(
         &input,
-        "acme-html",
+        target,
         &RenderToFileOptions::default(),
         Some(&project),
         runtime,
@@ -195,8 +258,7 @@ fn render_html(root: &Path, doc: &str) -> String {
         None,
         None,
     )
-    .unwrap_or_else(|e| panic!("render must succeed: {e}"));
-    std::fs::read_to_string(result.output_path).unwrap()
+    .unwrap_or_else(|e| panic!("render must succeed: {e}"))
 }
 
 const USER_FILTER: &str = "function Pandoc(doc)\n  doc.blocks:insert(pandoc.Para({pandoc.Str('USER-FILTER-RAN')}))\n  return doc\nend\n";

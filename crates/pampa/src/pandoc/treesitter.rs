@@ -27,8 +27,9 @@ use crate::pandoc::treesitter_utils::note_definition_para::process_note_definiti
 use crate::pandoc::treesitter_utils::numeric_character_reference::process_numeric_character_reference;
 use crate::pandoc::treesitter_utils::paragraph::process_paragraph;
 use crate::pandoc::treesitter_utils::pipe_table::{
-    process_pipe_table, process_pipe_table_cell, process_pipe_table_delimiter_cell,
-    process_pipe_table_delimiter_row, process_pipe_table_header_or_row,
+    check_pipe_table_cell_counts, process_pipe_table, process_pipe_table_cell,
+    process_pipe_table_delimiter_cell, process_pipe_table_delimiter_row,
+    process_pipe_table_header_or_row,
 };
 use crate::pandoc::treesitter_utils::postprocess::{merge_strs, postprocess};
 use crate::pandoc::treesitter_utils::quote_helpers::process_quoted;
@@ -844,7 +845,10 @@ fn native_visitor<T: Write>(
             PandocNativeIntermediate::IntermediateMetadataString(text, range)
         }
         "section" => process_section(node, children, context),
-        "pandoc_paragraph" => process_paragraph(node, children, input_bytes, context),
+        "pandoc_paragraph" => {
+            check_pipe_table_cell_counts(node, input_bytes, context, error_collector);
+            process_paragraph(node, children, input_bytes, context)
+        }
         "atx_heading" => process_atx_heading(node, children, context),
         "atx_h1_marker" | "atx_h2_marker" | "atx_h3_marker" | "atx_h4_marker" | "atx_h5_marker"
         | "atx_h6_marker" => {
