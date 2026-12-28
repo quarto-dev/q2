@@ -290,6 +290,7 @@ pub mod shortcode_config_pipeline;
 pub mod shortcode_pandoc_escapes;
 pub mod shortcode_text_contexts;
 pub mod sidebar_pipeline;
+pub mod single_file_parent_refs;
 pub mod synth_engines_e2e;
 pub mod synth_extension_subtree_e2e;
 pub mod table_bootstrap_classes_preview;

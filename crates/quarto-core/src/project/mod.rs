@@ -2058,6 +2058,18 @@ impl ProjectContext {
         output_path.parent() == Some(self.output_dir.join(rel).as_path())
     }
 
+    /// Whether this is a single file (no `_quarto.yml`) whose output lands
+    /// in the source's own directory, so that every relative path means the
+    /// same from the output as from the source.
+    ///
+    /// `output_dir` is checked as well because `--output-dir` sets it, and
+    /// [`Self::output_in_place`] compares against the redirected directory.
+    pub fn is_single_file_beside_source(&self, input_path: &Path, output_path: &Path) -> bool {
+        self.is_single_file
+            && self.output_dir == self.dir
+            && self.output_in_place(input_path, output_path)
+    }
+
     /// Discover project context from a path.
     ///
     /// If the path is a file, looks for `_quarto.yml` in parent directories.

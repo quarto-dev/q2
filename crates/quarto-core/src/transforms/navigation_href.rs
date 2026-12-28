@@ -407,6 +407,9 @@ pub fn resolve_doc_relative_href(
 /// 2. Split off any `?query` / `#fragment` tail; re-append at the end.
 /// 3. Normalize `path_part` against `dirname(source_relative)` with
 ///    [`resolve_to_project_root`] (handles leading `/`, `..`, `.`).
+///    When the resolver [keeps parent refs](ResourceResolverContext::keeps_parent_refs)
+///    (a single file rendered next to its source), a relative path may
+///    climb above the root; otherwise it is clamped there.
 /// 4. With a resolver, return [`ResourceResolverContext::page_url_for`]
 ///    of the normalized path (page-relative in website mode; VFS-root
 ///    URL in the hub-client preview; verbatim in single-doc mode),
@@ -438,7 +441,8 @@ pub fn resolve_static_resource_href(
     }
     match resolver {
         Some(r) => {
-            let project_relative = resolve_to_project_root(source_relative, path_part);
+            let project_relative =
+                resolve_against_root(source_relative, path_part, r.keeps_parent_refs());
             let mut url = r.page_url_for(&project_relative);
             // `resolve_to_project_root` drops a trailing `/` (empty
             // final segment); put it back so a directory href keeps
@@ -876,6 +880,14 @@ pub fn resolve_metadata_path(
 /// Forward-slash on input and output. Used by
 /// [`resolve_doc_relative_href`].
 fn resolve_to_project_root(source_relative: &str, link_href: &str) -> String {
+    resolve_against_root(source_relative, link_href, false)
+}
+
+/// [`resolve_to_project_root`], optionally keeping the `..` components
+/// that climb above the root as a leading `../` run. A leading-`/` href
+/// names the root itself, so it is always clamped.
+fn resolve_against_root(source_relative: &str, link_href: &str, keep_parent_refs: bool) -> String {
+    let keep_parent_refs = keep_parent_refs && !link_href.starts_with('/');
     // Treat leading-`/` as project-root-absolute. Q1 parity.
     let (base_dir, rest): (&str, &str) = if let Some(stripped) = link_href.strip_prefix('/') {
         ("", stripped)
@@ -904,7 +916,13 @@ fn resolve_to_project_root(source_relative: &str, link_href: &str) -> String {
         match seg {
             "" | "." => continue,
             ".." => {
-                stack.pop();
+                if matches!(stack.last(), None | Some(&"..")) {
+                    if keep_parent_refs {
+                        stack.push("..");
+                    }
+                } else {
+                    stack.pop();
+                }
             }
             _ => stack.push(seg),
         }
@@ -1538,6 +1556,34 @@ mod tests {
             resolve_to_project_root("a/b.qmd", "../../../foo.qmd"),
             "foo.qmd"
         );
+    }
+
+    /// GH #1757: a single file rendered next to its source keeps the `..`
+    /// that climbs above its own folder; every other resolver clamps.
+    #[test]
+    fn static_resource_keeps_parent_refs_only_when_the_resolver_does() {
+        let clamping = ResourceResolverContext::website("/p/docs", "/p/docs/t.html", "", "t");
+        let keeping = clamping.clone().keeping_parent_refs(true);
+        for (raw, kept, clamped) in [
+            ("../output/x.svg", "../output/x.svg", "output/x.svg"),
+            ("../../x.svg?v=1#f", "../../x.svg?v=1#f", "x.svg?v=1#f"),
+            ("figs/../../x.svg", "../x.svg", "x.svg"),
+            ("../output/", "../output/", "output/"),
+            ("figs/../x.svg", "x.svg", "x.svg"),
+            // A leading `/` names the root, which has no parent.
+            ("/../x.svg", "x.svg", "x.svg"),
+        ] {
+            assert_eq!(
+                resolve_static_resource_href(raw, "t.qmd", Some(&keeping)),
+                kept,
+                "keeping: {raw}"
+            );
+            assert_eq!(
+                resolve_static_resource_href(raw, "t.qmd", Some(&clamping)),
+                clamped,
+                "clamping: {raw}"
+            );
+        }
     }
 
     /// Plan test 14: subdir join.
