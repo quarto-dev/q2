@@ -25,7 +25,7 @@ row @0..99
       row @41..48
         run "n" @42..43
         sym "ℑ" @43..46
-  func "ln" Auto @49..52
+  func "ln" SubSup @49..52
   run "Q" @53..54
   run "=" @55..56
   scripts Auto @57..72
@@ -42,6 +42,6 @@ row @0..99
         run "0.0592" @82..88
     row @90..93
       run "n" @91..92
-  func "log" Auto @93..97
+  func "log" SubSup @93..97
   run "Q" @98..99
 -- problems --
