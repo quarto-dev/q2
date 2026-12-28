@@ -254,6 +254,16 @@ fn functions_are_upright_names_with_an_empty_body() {
 }
 
 #[test]
+fn bmod_is_spaced_upright_text() {
+    let xml = omml(r"k \bmod 8");
+    assert_contains(
+        &xml,
+        "<m:r><m:t>\u{2004}</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t>mod</m:t></m:r><m:r><m:t>\u{2004}</m:t></m:r>",
+    );
+    assert!(!xml.contains("m:func"), "{xml}");
+}
+
+#[test]
 fn delimiters() {
     let xml = omml(r"\left( \frac{a}{b} \right)");
     assert_contains(

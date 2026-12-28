@@ -588,7 +588,7 @@
     },
     "bmod": {
       "sem": {
-        "kind": "func",
+        "kind": "bin-op",
         "name": "mod"
       }
     },

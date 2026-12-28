@@ -727,14 +727,18 @@ fn biblatex_entry_to_reference(
         .as_deref()
         .or(document_lang)
         .is_none_or(is_english_language);
-    let get_title_text = |keys: &[&str]| {
+    let get_cased_text = |keys: &[&str], sentence_case: bool| {
         keys.iter().find_map(|key| {
             entry
                 .get(key)
-                .map(|chunks| format_bibtex_title_case(chunks, english))
+                .map(|chunks| format_bibtex_title_case(chunks, sentence_case))
                 .filter(|value| !value.is_empty())
         })
     };
+    let get_title_text = |keys: &[&str]| get_cased_text(keys, english);
+    // A journal name is a proper name, so it keeps its case in any language,
+    // as in Pandoc (issue #1759).
+    let get_journal_text = |keys: &[&str]| get_cased_text(keys, false);
     // biblatex's default (useprefix=false) treats the von-part as a
     // dropping particle; the entry's `options` field can opt into keeping
     // it with the family name, as pandoc does.
@@ -780,16 +784,39 @@ fn biblatex_entry_to_reference(
 
     let pages = get_verbatim(&["pages"]).map(normalize_bibtex_pages);
     let mut other = hashlink::LinkedHashMap::new();
-    if let Some(genre) = match entry.entry_type {
-        EntryType::PhdThesis => Some("PhD thesis"),
-        EntryType::MastersThesis => Some("Master’s thesis"),
-        _ => None,
-    } {
-        other.insert(
-            "genre".to_string(),
-            serde_json::Value::String(genre.to_string()),
-        );
+    // An explicit `type` overrides the thesis entry types' own genre.
+    let genre = get_verbatim(&["type"])
+        .map(|kind| match bibtex_type_term(&kind) {
+            Some(term) => term.to_string(),
+            None => kind,
+        })
+        .or_else(|| {
+            match entry.entry_type {
+                EntryType::PhdThesis => Some("PhD thesis"),
+                EntryType::MastersThesis => Some("Master’s thesis"),
+                _ => None,
+            }
+            .map(str::to_string)
+        });
+    if let Some(genre) = genre {
+        other.insert("genre".to_string(), serde_json::Value::String(genre));
     }
+    // A report's number is the CSL `number`, which styles print after the
+    // genre ("White Paper No. 12"), rather than an issue.
+    let mut issue = get_verbatim(&["number", "issue"]);
+    if matches!(entry.entry_type, EntryType::TechReport | EntryType::Report)
+        && let Some(number) = issue.take()
+    {
+        other.insert("number".to_string(), serde_json::Value::String(number));
+    }
+    // Reports name their publisher in `institution`, theses in `school` and
+    // `@misc` entries often in `howpublished`; pandoc's reader joins them
+    // all, in this order, into the CSL publisher.
+    let publishers: Vec<String> = ["school", "institution", "howpublished", "publisher"]
+        .iter()
+        .filter_map(|key| get_verbatim(&[key]))
+        .map(|value| unwrap_url_commands(&value))
+        .collect();
     let issued = match entry.date() {
         Ok(PermissiveType::Typed(date)) => {
             let date_parts = match date.value {
@@ -859,16 +886,15 @@ fn biblatex_entry_to_reference(
         ref_type: ref_type.to_string(),
         title: get_title_text(&["title"]),
         title_short: get_title_text(&["shorttitle"]),
-        container_title: get_title_text(&["journaltitle", "journal", "booktitle"]),
-        container_title_short: get_title_text(&["shortjournal"]),
+        container_title: get_journal_text(&["journaltitle", "journal"])
+            .or_else(|| get_title_text(&["booktitle"])),
+        container_title_short: get_journal_text(&["shortjournal"]),
         collection_title: get_title_text(&["series"]),
-        // Reports name their publisher in `institution` and theses in
-        // `school`; pandoc's citeproc maps both to the CSL publisher.
-        publisher: get_verbatim(&["publisher", "institution", "school"]),
+        publisher: (!publishers.is_empty()).then(|| publishers.join("; ")),
         publisher_place: get_verbatim(&["location", "address"]),
         edition: get_verbatim(&["edition"]).map(StringOrNumber::String),
         volume: get_verbatim(&["volume"]).map(StringOrNumber::String),
-        issue: get_verbatim(&["number", "issue"]).map(StringOrNumber::String),
+        issue: issue.map(StringOrNumber::String),
         page: pages.clone(),
         page_first: pages.as_deref().and_then(|pages| {
             pages
@@ -916,6 +942,53 @@ fn biblatex_entry_to_reference(
     Ok(reference)
 }
 
+/// Replace each `\url{…}` with its address. The `biblatex` crate keeps
+/// commands it doesn't know as written, and `howpublished = {\url{…}}` is the
+/// usual way to give a `@misc` entry a web address.
+fn unwrap_url_commands(text: &str) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("\\url{") {
+        let Some((url, tail)) = after.split_once('}') else {
+            break;
+        };
+        result.push_str(before);
+        result.push_str(url);
+        rest = tail;
+    }
+    result.push_str(rest);
+    result
+}
+
+/// The English text of a biblatex localization key used as a `type` value,
+/// as Pandoc's reader resolves it. Any other `type` is literal text.
+fn bibtex_type_term(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "phdthesis" => "PhD thesis",
+        "mathesis" => "Master’s thesis",
+        "bathesis" => "Bachelor’s thesis",
+        "candthesis" => "Candidate thesis",
+        "techreport" => "technical report",
+        "resreport" => "research report",
+        "software" => "computer software",
+        "datacd" => "CD-ROM",
+        "audiocd" => "audio CD",
+        "patent" => "patent",
+        "patentde" => "German patent",
+        "patenteu" => "European patent",
+        "patentfr" => "French patent",
+        "patentuk" => "British patent",
+        "patentus" => "U.S. patent",
+        "patreq" => "patent request",
+        "patreqde" => "German patent request",
+        "patreqeu" => "European patent request",
+        "patreqfr" => "French patent request",
+        "patrequk" => "British patent request",
+        "patrequs" => "U.S. patent request",
+        _ => return None,
+    })
+}
+
 /// Whether a biblatex `options` field (e.g. `maxnames=3, useprefix`) turns
 /// on the boolean option `key`. Like pandoc, a bare key or `key=true`
 /// (case-insensitive, whitespace around `=` ignored) enables it.
@@ -948,12 +1021,13 @@ fn is_english_language(lang: &str) -> bool {
         )
 }
 
-/// Format a BibTeX title. Braced text becomes a `nocase` span. For English
-/// titles, the other words are converted to sentence case; for any other
-/// language they keep their case, as in Pandoc.
+/// Format a BibTeX title. Braced text becomes a `nocase` span. With
+/// `sentence_case` (English titles), the other words are converted to
+/// sentence case; without it (other languages, journal names) they keep
+/// their case, as in Pandoc.
 fn format_bibtex_title_case(
     chunks: &[biblatex::Spanned<biblatex::Chunk>],
-    english: bool,
+    sentence_case: bool,
 ) -> String {
     use std::fmt::Write as _;
 
@@ -992,7 +1066,7 @@ fn format_bibtex_title_case(
             if word.is_empty() {
                 return;
             }
-            if english {
+            if sentence_case {
                 output.push_str(&format_bibtex_word(word, *first, *capitalize_next));
             } else {
                 output.push_str(word);
@@ -2636,8 +2710,14 @@ fn extract_date(
 
     let entry = entries.iter().find(|e| e.key == key)?;
 
-    let ConfigValueKind::Map(date_entries) = &entry.value.value else {
-        return None;
+    let date_entries = match &entry.value.value {
+        ConfigValueKind::Map(date_entries) => date_entries,
+        // A date written as one value: `issued: 2020`, `issued: 2020-03-05`.
+        ConfigValueKind::Scalar {
+            yaml: yaml_rust2::Yaml::Integer(year),
+            ..
+        } => return parse_edtf_date(&year.to_string()),
+        _ => return parse_edtf_date(&entry.value.as_plain_text()?),
     };
 
     // Look for date-parts
@@ -2690,6 +2770,44 @@ fn extract_date(
             circa: None,
         })
     }
+}
+
+/// Parse a date written as text, in the EDTF subset Pandoc accepts for a
+/// reference's date (issue #1740): `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` (a time
+/// after `T` is dropped), or two of those as a `start/end` range, where an
+/// empty end leaves the range open. A trailing `~` marks the date as
+/// approximate; a trailing `?` is accepted and ignored. Any other text is no
+/// date, so the reference renders as undated, as in Pandoc.
+fn parse_edtf_date(text: &str) -> Option<quarto_citeproc::reference::DateVariable> {
+    fn number(digits: &str, len: usize) -> Option<i32> {
+        (digits.len() == len && digits.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| digits.parse().ok())?
+    }
+    fn parts(date: &str) -> Option<Vec<i32>> {
+        let date = date.trim_end_matches(['~', '?']);
+        let date = date.split_once('T').map_or(date, |(day, _time)| day);
+        let mut fields = date.split('-');
+        let mut parts = vec![number(fields.next()?, 4)?];
+        for field in fields {
+            parts.push(number(field, 2)?);
+        }
+        (parts.len() <= 3).then_some(parts)
+    }
+
+    let text = text.trim();
+    let date_parts = match text.split_once('/') {
+        None => vec![parts(text)?],
+        // The processor reads an end year of 0 as an open range.
+        Some((start, "")) => vec![parts(start)?, vec![0]],
+        Some((start, end)) => vec![parts(start)?, parts(end)?],
+    };
+    Some(quarto_citeproc::reference::DateVariable {
+        date_parts: Some(date_parts),
+        literal: None,
+        raw: None,
+        season: None,
+        circa: text.contains('~').then_some(true),
+    })
 }
 
 /// Convert inlines to plain text (for metadata extraction).
@@ -3409,6 +3527,54 @@ mod tests {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0], vec![2020, 1]);
         assert_eq!(parts[1], vec![2020, 12]);
+    }
+
+    /// A date written as one value rather than a `date-parts` map, as
+    /// Pandoc 3.13 reads it (issue #1740).
+    #[test]
+    fn test_extract_date_from_scalar() {
+        let issued = |value: ConfigValue| {
+            let entries = vec![ConfigMapEntry {
+                key: "issued".to_string(),
+                key_source: quarto_source_map::SourceInfo::for_test(),
+                value,
+            }];
+            extract_date(&entries, "issued").map(|d| (d.date_parts.unwrap(), d.circa))
+        };
+        assert_eq!(issued(meta_int(2020)), Some((vec![vec![2020]], None)));
+
+        let cases: Vec<(&str, Vec<Vec<i32>>, Option<bool>)> = vec![
+            ("2020", vec![vec![2020]], None),
+            (" 2020 ", vec![vec![2020]], None),
+            ("2020-03", vec![vec![2020, 3]], None),
+            ("2020-03-05", vec![vec![2020, 3, 5]], None),
+            ("2020-03-05T10:00:00", vec![vec![2020, 3, 5]], None),
+            ("2020/2021", vec![vec![2020], vec![2021]], None),
+            ("2020-03/2021-04", vec![vec![2020, 3], vec![2021, 4]], None),
+            ("2020/", vec![vec![2020], vec![0]], None),
+            ("2020~", vec![vec![2020]], Some(true)),
+            ("2020?", vec![vec![2020]], None),
+        ];
+        for (text, parts, circa) in cases {
+            assert_eq!(issued(meta_string(text)), Some((parts, circa)), "{text:?}");
+        }
+
+        for text in [
+            "",
+            "forthcoming",
+            "March 2020",
+            "20",
+            "12020",
+            "2020-3-5",
+            "2020-03-05-07",
+            "/2020",
+            "2020/2021/2022",
+        ] {
+            assert_eq!(issued(meta_string(text)), None, "{text:?}");
+        }
+        assert_eq!(issued(meta_int(20)), None);
+        assert_eq!(issued(meta_int(-50)), None);
+        assert_eq!(issued(meta_bool(true)), None);
     }
 
     // Tests for collect_citations
@@ -5239,12 +5405,51 @@ mod tests {
         assert_eq!(by_id("unknown2026").ref_type, "");
         assert_eq!(
             by_id("macro2025").container_title.as_deref(),
-            Some("Journal of testing")
+            Some("Journal of Testing")
         );
         assert_eq!(
             by_id("paper2024").container_title.as_deref(),
             Some("Proceedings of the systems conference")
         );
+    }
+
+    /// `howpublished` joins the CSL publisher and `type` sets the genre, as
+    /// in Pandoc's reader; a report's `number` is the CSL `number` (issue
+    /// #1758).
+    #[test]
+    fn bibtex_howpublished_type_and_report_number() {
+        let bib = r#"
+@misc{news, title={T}, howpublished={Leidsch Dagblad}}
+@misc{weblink, title={T}, howpublished={Online: \url{https://example.org/a_b}}}
+@misc{both, title={T}, howpublished={How}, publisher={Pub}, type={Leaflet}}
+@techreport{white, title={T}, institution={I}, type={White paper}, number={12}}
+@report{term, title={T}, institution={I}, type={techreport}, issue={7}}
+@techreport{untyped, title={T}, institution={I}}
+@phdthesis{habil, title={T}, school={S}, type={Habilitation}}
+@phdthesis{phd, title={T}, school={S}, type={}}
+@thesis{master, title={T}, institution={S}, type={mathesis}}
+@article{letter, title={T}, journal={J}, type={Letter}, number={5}}
+"#;
+        let rt = MemRuntime::new(&[("/mem/types.bib", bib)]);
+        let references = load_bibliography("types.bib", Path::new("/mem"), &rt, None).unwrap();
+        let fields: Vec<[Option<String>; 4]> = references
+            .iter()
+            .map(|r| ["publisher", "genre", "number", "issue"].map(|name| r.get_variable(name)))
+            .collect();
+        let expected = [
+            [Some("Leidsch Dagblad"), None, None, None],
+            [Some("Online: https://example.org/a_b"), None, None, None],
+            [Some("How; Pub"), Some("Leaflet"), None, None],
+            [Some("I"), Some("White paper"), Some("12"), None],
+            [Some("I"), Some("technical report"), Some("7"), None],
+            [Some("I"), None, None, None],
+            [Some("S"), Some("Habilitation"), None, None],
+            [Some("S"), Some("PhD thesis"), None, None],
+            [Some("S"), Some("Master’s thesis"), None, None],
+            [None, Some("Letter"), None, Some("5")],
+        ]
+        .map(|row| row.map(|value| value.map(str::to_string)));
+        assert_eq!(fields, expected);
     }
 
     #[test]
@@ -5275,6 +5480,56 @@ mod tests {
         assert_eq!(
             rendered,
             "Proceedings of NASA systems: a lowercase work with iPhone. Another study"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_load_bibtex_journal_name_keeps_case() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("references.bib"),
+            r#"@article{journal,
+  title = {Mobility in Cities},
+  journal = {Transportation Research Part A: Policy and Practice}
+}
+@article{journaltitle,
+  journaltitle = {the Journal of {NASA} Things},
+  shortjournal = {Transp. Res. Part A}
+}
+@misc{misc,
+  journal = {AP News}
+}
+@inproceedings{paper,
+  booktitle = {Proceedings of the Systems Conference}
+}"#,
+        )
+        .unwrap();
+        let references =
+            load_bibliography("references.bib", dir.path(), &NativeRuntime::new(), None).unwrap();
+        let by_id = |id: &str| references.iter().find(|r| r.id == id).unwrap();
+
+        // A journal name is a proper name (issue #1759).
+        let journal = by_id("journal");
+        assert_eq!(
+            journal.container_title.as_deref(),
+            Some("Transportation Research Part A: Policy and Practice")
+        );
+        assert_eq!(journal.title.as_deref(), Some("Mobility in cities"));
+        let journaltitle = by_id("journaltitle");
+        assert_eq!(
+            journaltitle.container_title.as_deref(),
+            Some("the Journal of <span class=\"nocase\">NASA</span> Things")
+        );
+        assert_eq!(
+            journaltitle.container_title_short.as_deref(),
+            Some("Transp. Res. Part A")
+        );
+        assert_eq!(by_id("misc").container_title.as_deref(), Some("AP News"));
+        // `booktitle` is still converted to sentence case, as in Pandoc.
+        assert_eq!(
+            by_id("paper").container_title.as_deref(),
+            Some("Proceedings of the systems conference")
         );
     }
 
@@ -5994,6 +6249,38 @@ mod tests {
         assert!(!text.contains("Preprint"), "{text}");
         assert!(!text.contains('\u{201C}'), "{text}");
         assert!(text.contains("A Web Page"), "{text}");
+    }
+
+    /// The default style prints a `@misc` entry's `howpublished` and a
+    /// report's `type` with its number (issue #1758).
+    #[test]
+    fn bibtex_howpublished_and_report_type_are_rendered() {
+        let bib = "@misc{news, author={Jansen, Piet}, title={A news item}, \
+                   howpublished={Leidsch Dagblad}, year={2025}}\n\
+                   @techreport{report, author={Smith, Ann}, title={A report}, \
+                   institution={Example Institute}, type={White paper}, number={12}, year={2024}}";
+        let rt = MemRuntime::new(&[("/mem/refs.bib", bib)]);
+        let pandoc = Pandoc {
+            meta: meta_map(vec![
+                ("bibliography", meta_string("refs.bib")),
+                ("nocite", meta_string("@*")),
+            ]),
+            blocks: vec![],
+        };
+        let (out, _, _, _) =
+            apply_citeproc_filter(pandoc, ASTContext::new(), "html", Path::new("/mem"), &rt)
+                .unwrap();
+        let entries: Vec<String> = bibliography_entries(&out)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                "Jansen, Piet. 2025. A News Item. Leidsch Dagblad.",
+                "Smith, Ann. 2024. A Report. White Paper No. 12. Example Institute.",
+            ]
+        );
     }
 
     fn entry_ids(pandoc: &Pandoc) -> Vec<String> {

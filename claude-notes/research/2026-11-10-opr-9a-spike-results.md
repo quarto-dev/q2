@@ -249,9 +249,9 @@ Two things the normalizer cannot hide, and which 9b removes (S2): the extra **do
 
 Results:
 
-| Key written as `#|` | Reaches record metadata? | Changes output? |
+| Key written as a cell option | Reaches record metadata? | Changes output? |
 |---|---|---|
-| `quarto-unit-id` | yes, kept as written (`"abc"`) | no on Julia; **knitr aborts with "Duplicate map key"** because core injects its own `#| quarto-unit-id` (`engine/knitr/chunk_records.rs:36,93`) |
+| `quarto-unit-id` | yes, kept as written (`"abc"`) | no on Julia; **knitr aborts with "Duplicate map key"** because core injects its own `quarto-unit-id` option (`engine/knitr/chunk_records.rs:36,93`) |
 | `quarto_attrs` | the runner\'s value wins (`id: cell-3`); the author\'s id and classes are gone | no |
 | `quarto_output_kinds` | overwritten by the runner (`[null]`) | no |
 | `quarto_expansion` | yes, kept (`{"index":5}`) | no: the presenter reads `quarto_expansion` off *outputs* (`presenter/expansion.rs:29`), not off cell metadata |

@@ -2,7 +2,8 @@
  * lua/references.rs
  * Copyright (c) 2026 Posit, PBC
  *
- * pandoc.utils.references(doc) (bd-5k0yprom, issue #1407).
+ * pandoc.utils.references(doc) (bd-5k0yprom, issue #1407) and
+ * pandoc.utils.citeproc(doc) (bd-yrs6wgs6, issue #1740).
  */
 
 //! `pandoc.utils.references(doc)`: the references a document cites, as
@@ -20,6 +21,9 @@
 //! Those names hold for CSL JSON, CSL YAML and inline `references:`.
 //! Entries of a BibTeX file have `doi`, `isbn`, `issn` and `url` instead
 //! (issue #1722).
+//!
+//! `pandoc.utils.citeproc(doc)`: the document with its citations and
+//! bibliography rendered by Q2's citeproc.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,9 +33,9 @@ use mlua::{Error, Function, Lua, Result, Value};
 use quarto_pandoc_types::inline::split_string_to_inlines;
 
 use super::list::{create_inlines_table, create_list_table};
-use super::pandoc_doc::peek_pandoc_doc;
+use super::pandoc_doc::{peek_pandoc_doc, push_pandoc_doc};
 use super::runtime::SystemRuntime;
-use crate::pandoc::Inline;
+use crate::pandoc::{ASTContext, Inline};
 
 /// The directory relative `bibliography` paths resolve against: the
 /// project root the host passed (the same base Q2's citeproc uses, since
@@ -39,6 +43,12 @@ use crate::pandoc::Inline;
 /// paths resolve against the working directory, as in Pandoc.
 #[derive(Debug, Clone)]
 pub(crate) struct ReferencesBaseDir(pub PathBuf);
+
+fn references_base_dir(lua: &Lua) -> PathBuf {
+    lua.app_data_ref::<ReferencesBaseDir>()
+        .map(|dir| dir.0.clone())
+        .unwrap_or_default()
+}
 
 /// CSL variables Pandoc returns as plain strings rather than `Inlines`.
 const STRING_VARIABLES: &[&str] = &[
@@ -59,10 +69,7 @@ fn bibtex_variable_name(name: &str) -> &str {
 pub(crate) fn create_references(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> Result<Function> {
     lua.create_function(move |lua, doc: Value| {
         let pandoc = peek_pandoc_doc(lua, doc)?;
-        let base_dir = lua
-            .app_data_ref::<ReferencesBaseDir>()
-            .map(|dir| dir.0.clone())
-            .unwrap_or_default();
+        let base_dir = references_base_dir(lua);
         let references =
             crate::citeproc_filter::document_references(&pandoc, &base_dir, runtime.as_ref())
                 .map_err(|e| Error::runtime(format!("pandoc.utils.references: {e}")))?;
@@ -75,6 +82,30 @@ pub(crate) fn create_references(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> R
             })
             .collect::<Result<Vec<_>>>()?;
         create_list_table(lua, values)
+    })
+}
+
+/// `pandoc.utils.citeproc(doc)`: every `Cite` keeps its node and gets its
+/// rendered text, and the bibliography follows in a `#refs` div, as in
+/// Pandoc. Unknown citation keys warn through the host.
+///
+/// The result is an AST for the filter, not for one writer, so this asks for
+/// the `native` target: that adds the `reference-section-title` heading, which
+/// an `html` target leaves to the appendix.
+pub(crate) fn create_citeproc(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> Result<Function> {
+    lua.create_function(move |lua, doc: Value| {
+        let (pandoc, _context, diagnostics, _manifest) =
+            crate::citeproc_filter::apply_citeproc_filter_with(
+                peek_pandoc_doc(lua, doc)?,
+                ASTContext::anonymous(),
+                "native",
+                true,
+                &references_base_dir(lua),
+                runtime.as_ref(),
+            )
+            .map_err(|e| Error::runtime(format!("pandoc.utils.citeproc: {e}")))?;
+        super::diagnostics::push_diagnostics(lua, diagnostics);
+        push_pandoc_doc(lua, &pandoc)
     })
 }
 

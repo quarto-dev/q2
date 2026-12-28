@@ -14,7 +14,7 @@ the deterministic parts live in `scripts/`:
 | Script | Does |
 |---|---|
 | `select_candidates.py` | Lists open issues and drops those whose author or last editor isn't a posit-dev member, and those that are on the local skip list, assigned, labelled question/wontfix/duplicate/invalid/cannot-repro, closed by an open PR, cited by a non-closed braid strand, or carrying a current gate marker with no member activity since. For each candidate it writes a member-only copy of the issue to `.worktrees/autofix-issues/<N>.md`. `test_select_candidates.py` checks the trust filter. |
-| `pr_status.py` | Sorts the bot's open PRs into needs_repair / blocked_shared / awaiting_approval / pending / green / needs_human, counting the bot's own `<!-- q2-autofix repair n=K -->` and `<!-- q2-autofix needs-human -->` markers. Older PRs labelled `autofix` but opened from a maintainer's account go to needs_human. `test_pr_status.py` checks it. With `--shared` (which the workflow always passes) it also runs `ci_failures.py`. |
+| `pr_status.py` | Sorts the bot's open PRs into needs_repair / blocked_shared / awaiting_rerun / awaiting_approval / pending / green / needs_human, counting the bot's own `<!-- q2-autofix repair n=K -->` and `<!-- q2-autofix needs-human -->` markers. Older PRs labelled `autofix` but opened from a maintainer's account go to needs_human. `test_pr_status.py` checks it. With `--shared` (which the workflow always passes) it also runs `ci_failures.py`. |
 | `ci_failures.py` | Detects **shared failures**: CI failures that are the test's fault, not the PR's. It samples finished failed runs from the autofix PRs, a few other recent PRs, and the last few `main` commits, then parses the failing nextest tests (or job/step for other jobs) from `--log-failed`. A failure is *suspect* when it fails on `main` and on a PR, or on 2 or more PRs that don't touch the test's crate (3 or more PRs for coarse job/step keys). `test_ci_failures.py` checks the classification. |
 | `housekeeping.sh` | Stops the run unless `gh` is logged in as the bot, the bot's fork exists, and `rustfmt` runs, and adds the `fork` remote. Resets `.worktrees/autofix` to a fresh detached `origin/main` (stashing orphaned changes, never discarding them), prunes branches of the bot's merged PRs, runs `cargo clean` there when disk is low, and says when to abort. It never cleans the main checkout or other worktrees; it only reports their sizes. |
 
@@ -89,6 +89,11 @@ agents follow are in `autonomously-fix-small-issue` (§ Maintainer decisions).
   alone. A maintainer can park a PR too, with the `autofix:needs-human`
   label or by turning it back into a draft; the sweep doesn't repair
   parked PRs. Only markers written by the bot count.
+- **Waiting for a rerun:** the bot can't rerun CI. When a repair ends by
+  asking a maintainer to rerun a flaky job, the PR is `awaiting_rerun` and
+  isn't repaired again, so the request uses one attempt instead of all
+  three. Once the job is rerun (or someone pushes), a PR that is still red
+  is repaired as usual. A conflict with `main` is repaired without waiting.
 - **Rejecting a fix:** while the PR is open (even as a draft), its issue
   isn't gated again. If you close the PR, the issue becomes eligible again
   on the next run. To keep it from being fixed a second time, record the
@@ -168,9 +173,11 @@ failure) and `GATE_VERSION` in the workflow script, together.
    - **Awaiting your approval:** the PRs in
      `finalPrs.awaiting_approval`. Their CI runs only after a maintainer
      reads the diff and approves the run, so list these near the top.
+   - **Needs a CI rerun:** the PRs in `finalPrs.awaiting_rerun`, with the
+     run links in `rerun` and why the failure looks flaky (from the repair's
+     summary). The bot can't rerun CI, so a maintainer has to.
    - **PRs opened tonight:** link, issue, one-line behaviour change.
-   - **Repairs:** PR, attempt, outcome. List every `flaky_rerun_requested`
-     separately: the bot can't rerun CI, so a maintainer has to.
+   - **Repairs:** PR, attempt, outcome.
    - **Needs human:** `finalPrs.needs_human`, with the note on each.
    - **Gate:** counts by verdict; list the passes that weren't fixed
      because of maxFixes, and every `fail-environment` (with its summary,

@@ -1993,6 +1993,58 @@ end
     assert!(diagnostics[1].title.contains("Error from filter 2"));
 }
 
+/// GH #1720: a file attached by one filter joins the dependency another
+/// filter of the list registered, before or after it, once.
+#[tokio::test]
+async fn test_dependency_attachments_merged_across_filters() {
+    let dir = TempDir::new().unwrap();
+    let write = |name: &str, code: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, code).unwrap();
+        path
+    };
+    let filters = [
+        write(
+            "before.lua",
+            r#"quarto.doc.attach_to_dependency("demo", "early.json")"#,
+        ),
+        write(
+            "register.lua",
+            r#"
+quarto.doc.add_html_dependency({name = "demo", scripts = {"demo.js"}})
+quarto.doc.attach_to_dependency("demo", "own.json")
+"#,
+        ),
+        write(
+            "after.lua",
+            r#"
+quarto.doc.attach_to_dependency("demo", "late.json")
+quarto.doc.attach_to_dependency("demo", "own.json")
+quarto.doc.attach_to_dependency("other", "lost.json")
+"#,
+        ),
+    ];
+
+    let output = apply_lua_filters(
+        Pandoc::default(),
+        ASTContext::new(),
+        &filters,
+        "html",
+        native_runtime(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(output.html_dependencies.len(), 1);
+    let names: Vec<_> = output.html_dependencies[0]
+        .resources
+        .iter()
+        .map(|file| file.path.file_name().unwrap().to_str().unwrap())
+        .collect();
+    assert_eq!(names, ["own.json", "early.json", "late.json"]);
+}
+
 // ========================================================================
 // Phase 1: Inline element get_field tests (types.rs coverage)
 // ========================================================================
@@ -8698,4 +8750,103 @@ end
 "#;
     let out = references_probe(doc, filter).await.unwrap();
     assert!(out.contains("nowhere.bib"), "{out}");
+}
+
+// ── pandoc.utils.citeproc (bd-yrs6wgs6, issue #1740) ──────────────────────
+//
+// Pandoc's contract, measured against Pandoc 3.13: the document comes back
+// with each `Cite` node kept and holding its rendered text, and with the
+// bibliography appended in a `#refs` div (headed by
+// `reference-section-title`). A missing bibliography raises; an unknown key
+// only warns.
+
+/// The document issue #1740 formats: an inline reference with a bare year.
+const CITEPROC_SOURCE: &str = "---\nreferences:\n  - id: doe\n    type: book\n    author:\n      - family: Doe\n        given: Jane\n    issued: 2020\n    title: A Title\n---\n\n@doe\n";
+
+#[tokio::test]
+async fn test_citeproc_formats_a_document_read_from_lua() {
+    let filter = format!(
+        r#"
+function Pandoc(doc)
+  local cited = pandoc.utils.citeproc(pandoc.read([=[
+{CITEPROC_SOURCE}]=], "markdown"))
+  local para, refs = cited.blocks[1], cited.blocks[2]
+  local parts = {{
+    tostring(#cited.blocks), pandoc.utils.type(cited),
+    para.content[1].t, para.content[1].citations[1].id,
+    pandoc.utils.stringify(para),
+    refs.identifier, refs.content[1].identifier, pandoc.utils.stringify(refs),
+  }}
+  return pandoc.Pandoc({{ pandoc.Para({{ pandoc.Str(table.concat(parts, "|")) }}) }})
+end
+"#
+    );
+    assert_eq!(
+        references_probe("Hello.\n", &filter).await.unwrap(),
+        "2|Pandoc|Cite|doe|Doe (2020)|refs|ref-doe|Doe, Jane. 2020. A Title."
+    );
+}
+
+#[tokio::test]
+async fn test_citeproc_reads_bibliography_files_and_heads_the_section() {
+    let doc = "---\nbibliography: refs.bib\nreference-section-title: Works\n---\n\n@knuth84\n";
+    let filter = r#"
+function Pandoc(doc)
+  local cited = pandoc.utils.citeproc(doc)
+  local parts = {}
+  for _, b in ipairs(cited.blocks) do
+    parts[#parts + 1] = b.t .. ":" .. (b.identifier or pandoc.utils.stringify(b))
+  end
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(parts, "|")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(doc, filter).await.unwrap(),
+        "Para:Knuth (1984)|Header:bibliography|Div:refs"
+    );
+}
+
+#[tokio::test]
+async fn test_citeproc_missing_bibliography_raises() {
+    let doc = "---\nbibliography: nowhere.bib\n---\n\n@x\n";
+    let filter = r#"
+function Pandoc(doc)
+  local ok, err = pcall(pandoc.utils.citeproc, doc)
+  local msg = ok and "no error" or tostring(err)
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(msg) }) })
+end
+"#;
+    let out = references_probe(doc, filter).await.unwrap();
+    assert!(out.contains("pandoc.utils.citeproc"), "{out}");
+    assert!(out.contains("nowhere.bib"), "{out}");
+}
+
+#[tokio::test]
+async fn test_citeproc_unknown_key_warns() {
+    let dir = TempDir::new().unwrap();
+    let filter_path = dir.path().join("filter.lua");
+    fs::write(
+        &filter_path,
+        "function Pandoc(doc) return pandoc.utils.citeproc(doc) end\n",
+    )
+    .unwrap();
+    let source = CITEPROC_SOURCE.replace("@doe", "@nope");
+    let (doc, context, _) = crate::readers::qmd::read(
+        source.as_bytes(),
+        false,
+        "<input>",
+        &mut std::io::sink(),
+        true,
+        None,
+    )
+    .unwrap();
+    let output = apply_lua_filter(&doc, &context, &filter_path, "html", native_runtime(), None)
+        .await
+        .unwrap();
+    let codes: Vec<_> = output
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_deref())
+        .collect();
+    assert_eq!(codes, [Some("Q-23-2")]);
 }

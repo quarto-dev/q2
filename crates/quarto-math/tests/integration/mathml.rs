@@ -385,6 +385,26 @@ fn big_operators_place_limits_by_mode() {
 }
 
 #[test]
+fn bmod_is_a_spaced_binary_operator() {
+    // TeX sets 5mu on each side, in script style too, and no function
+    // application.
+    let op = r#"<mrow><mspace width="0.2778em"></mspace><mtext>mod</mtext><mspace width="0.2778em"></mspace></mrow>"#;
+    assert_eq!(
+        body(r"k \bmod 8"),
+        format!("<mrow><mi>k</mi>{op}<mn>8</mn></mrow>")
+    );
+    assert_eq!(
+        body(r"x^{n \bmod 2}"),
+        format!("<mrow><msup><mi>x</mi><mrow><mi>n</mi>{op}<mn>2</mn></mrow></msup></mrow>")
+    );
+    // An operator the author names `mod` is still a function.
+    assert_eq!(
+        body(r"\operatorname{mod} x"),
+        "<mrow><mi>mod</mi><mo>\u{2061}</mo><mi>x</mi></mrow>"
+    );
+}
+
+#[test]
 fn functions_get_function_application() {
     assert_eq!(
         body(r"\sin x"),

@@ -1340,8 +1340,10 @@ mod tests {
             "expected a quarto-reuse license section for bare `license:` string; got:\n{html}"
         );
         assert!(
-            html.contains("CC BY-SA 4.0"),
-            "expected the license text in output; got:\n{html}"
+            html.contains(
+                r#"<a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license">CC BY-SA 4.0</a>"#
+            ),
+            "expected a link to the license in output; got:\n{html}"
         );
     }
 
