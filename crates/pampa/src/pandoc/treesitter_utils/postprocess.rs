@@ -48,6 +48,7 @@ use crate::filters::{
 };
 use crate::pandoc::desugar::{desugar_div, implicit_figure};
 use crate::pandoc::location::empty_source_info;
+use crate::pandoc::treesitter_utils::pipe_table::has_cell_count_mismatch;
 use crate::pandoc::{
     Attr, Block, Blocks, Caption, DefinitionList, Div, Inline, Inlines, Pandoc, Paragraph, Plain,
     Space, Span, Str, Superscript, is_empty_attr,
@@ -2318,7 +2319,17 @@ pub fn postprocess(
                                 text: line_text,
                                 source_info: source_info.clone(),
                             });
-                            if previous_was_definition_term {
+                            // A broken pipe table was already reported at its
+                            // header row, so its caption needs no warning.
+                            let previous_was_broken_table = result.last().is_some_and(|block| {
+                                has_cell_count_mismatch(
+                                    block.source_info(),
+                                    &error_collector_ref.borrow(),
+                                )
+                            });
+                            if previous_was_broken_table {
+                                // No warning
+                            } else if previous_was_definition_term {
                                 error_collector_ref.borrow_mut().add(
                                     DiagnosticMessageBuilder::warning(
                                         "Pandoc definition lists are not supported",
