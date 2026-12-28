@@ -99,6 +99,11 @@ pub struct Contributes {
     /// discovered extension is addressable that way; this flag lets an
     /// extension that contributes nothing else say so and pass validation.
     pub modules: bool,
+
+    /// Reveal.js plugin contributions, unresolved. Nothing applies them yet
+    /// (#1614); they are recorded so that an extension contributing only
+    /// plugins loads, as in Quarto 1.
+    pub revealjs_plugins: Vec<ConfigValue>,
 }
 
 /// An engine contributed by an extension.
