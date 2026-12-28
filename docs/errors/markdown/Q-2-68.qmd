@@ -1,0 +1,52 @@
+---
+title: "Pipe table header and delimiter rows do not match"
+description: "A pipe table's header row and delimiter row have different numbers of cells."
+code: Q-2-68
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-68` — Pipe table header and delimiter rows do not match
+
+> A pipe table's header row and delimiter row have different numbers of cells.
+
+## What this means
+
+The delimiter row is the line of dashes under a pipe table's header.
+It sets the number of columns, so it needs one cell for each header cell.
+This table has three header cells but only two delimiter cells:
+
+```markdown
+| A | B | C |
+|:--|--:|
+| x | 1 |
+```
+
+## Why this happens
+
+Usually a column was added to or removed from the header, but not the delimiter row.
+
+A literal `|` in a header cell also starts a new cell, even inside a code span.
+
+Pandoc accepts a table whose header has too many cells and drops the extra ones.
+Quarto reports an error instead, so no content is lost.
+
+## How to fix
+
+Give both rows the same number of cells:
+
+```markdown
+| A | B | C |
+|:--|--:|---|
+| x | 1 | y |
+```
+
+To write a literal `|` in a cell's text, escape it as `\|`.
+If a code span in the header contains a `|`, use a [list table](../../guides/authoring/tables.qmd) instead.
+
+## Related
+
+- [`Q-2-39`](Q-2-39.qmd) — grid tables are not supported.

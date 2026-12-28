@@ -207,8 +207,16 @@ fn parse_contributes(
             || modules_cv.as_array().is_some_and(|a| !a.is_empty());
     }
 
-    // Validate that contributes has at least one sub-field (engines and
-    // modules count too)
+    // Reveal.js plugins are recorded, not applied (#1614).
+    if let Some(items) = contributes
+        .get("revealjs-plugins")
+        .and_then(|v| v.as_array())
+    {
+        result.revealjs_plugins = items.to_vec();
+    }
+
+    // Validate that contributes has at least one sub-field (engines,
+    // modules and revealjs-plugins count too)
     if result.formats.is_empty()
         && result.filters.is_empty()
         && result.shortcodes.is_empty()
@@ -216,9 +224,10 @@ fn parse_contributes(
         && result.project.is_none()
         && result.engines.is_empty()
         && !result.modules
+        && result.revealjs_plugins.is_empty()
     {
         return Err(crate::error::QuartoError::Other(
-            "Extension 'contributes' must have at least one of: formats, filters, shortcodes, metadata, project, engines, modules".to_string(),
+            "Extension 'contributes' must have at least one of: formats, filters, shortcodes, metadata, project, engines, modules, revealjs-plugins".to_string(),
         ));
     }
 

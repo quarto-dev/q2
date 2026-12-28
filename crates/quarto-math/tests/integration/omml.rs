@@ -270,6 +270,16 @@ fn ordinary_functions_keep_side_scripts_in_display_math() {
 }
 
 #[test]
+fn bmod_is_spaced_upright_text() {
+    let xml = omml(r"k \bmod 8");
+    assert_contains(
+        &xml,
+        "<m:r><m:t>\u{2004}</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t>mod</m:t></m:r><m:r><m:t>\u{2004}</m:t></m:r>",
+    );
+    assert!(!xml.contains("m:func"), "{xml}");
+}
+
+#[test]
 fn delimiters() {
     let xml = omml(r"\left( \frac{a}{b} \right)");
     assert_contains(

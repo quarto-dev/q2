@@ -1,0 +1,5 @@
+---
+source: crates/quarto-math/tests/integration/mathml.rs
+expression: to_mathml(&n)
+---
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>x</mi><mrow><mi>n</mi><mrow><mspace width="0.2778em"></mspace><mtext>mod</mtext><mspace width="0.2778em"></mspace></mrow><mn>2</mn></mrow></msup><mo>=</mo><mi>k</mi><mrow><mspace width="0.2778em"></mspace><mtext>mod</mtext><mspace width="0.2778em"></mspace></mrow><mn>8</mn></mrow><annotation encoding="application/x-tex">x^{n \bmod 2} = k \bmod 8</annotation></semantics></math>

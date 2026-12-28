@@ -562,7 +562,13 @@
 # `_bootstrap-rules.scss` gained `display: block` (port of
 # quarto-cli#15443). Verified the only delta: without that one line the
 # test passes against the previous hash. doc.html unchanged.
-doc_files/styles.css 554a10961bc7e5add3c04ae7877f4cd9311e74ea20d5607e527f626bf141277f
+# Re-captured 2026-12-25 (bd-gsdfkuej, GH #1724): doc_files/styles.css
+# changed because the copy-button offset for annotated code in
+# `_bootstrap-rules.scss` now selects
+# `.code-copy-outer-scaffold:has(pre.code-annotated) > .code-copy-button`
+# (port of quarto-cli#15136). Verified the only delta: with the old selector
+# put back the test passes against the previous hash. doc.html unchanged.
+doc_files/styles.css b33f861c7a020e1ed86460b7c2208f5590b24240333c59ba294155b436f8a410
 # Re-captured 2026-11-30 (bd-l1bar4ad, GH #1419): doc.html changed because
 # the AnchorJS init now passes `icon: '\ue9cb'` (Q1's link glyph) instead of
 # `icon: ''`. Verified the only delta: putting `icon: ''` back in the new

@@ -90,16 +90,16 @@ const FIX = {
   },
   required: ['status', 'summary'],
 }
-const PRLIST = { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, head: { type: 'string' }, state: { type: 'string' }, attempts: { type: 'integer' }, ignore_failures: { type: 'array', items: { type: 'string' } } } } }
+const PRLIST = { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, head: { type: 'string' }, state: { type: 'string' }, attempts: { type: 'integer' }, ignore_failures: { type: 'array', items: { type: 'string' } }, rerun: { type: 'array', items: { type: 'string' } } } } }
 const SHARED = { type: 'array', items: { type: 'object', properties: {
   key: { type: 'string' }, kind: { type: 'string' }, prs: { type: 'array', items: { type: 'integer' } },
   autofix_prs: { type: 'array', items: { type: 'integer' } }, untouched_prs: { type: 'array', items: { type: 'integer' } },
   on_main: { type: 'boolean' } }, required: ['key', 'prs', 'on_main'] } }
 const PRS = {
   type: 'object',
-  properties: { needs_repair: PRLIST, blocked_shared: PRLIST, awaiting_approval: PRLIST, pending: PRLIST, green: PRLIST, needs_human: PRLIST,
+  properties: { needs_repair: PRLIST, blocked_shared: PRLIST, awaiting_rerun: PRLIST, awaiting_approval: PRLIST, pending: PRLIST, green: PRLIST, needs_human: PRLIST,
     shared_failures: SHARED, ci_notes: { type: 'array', items: { type: 'string' } } },
-  required: ['needs_repair', 'blocked_shared', 'awaiting_approval', 'pending', 'green', 'needs_human', 'shared_failures'],
+  required: ['needs_repair', 'blocked_shared', 'awaiting_rerun', 'awaiting_approval', 'pending', 'green', 'needs_human', 'shared_failures'],
 }
 const STRANDS = { type: 'object', properties: { strands: { type: 'array', items: { type: 'object', properties: {
   key: { type: 'string' }, strand: { type: 'string' }, action: { type: 'string', enum: ['created', 'commented', 'failed'] } },
@@ -140,6 +140,7 @@ Run exactly this and return its JSON output as structured data, unchanged (it re
     { label, phase: 'Repair', schema: PRS, effort: 'low' })
   for (const f of (st && st.shared_failures) || []) shared.set(f.key, f)
   if (st && st.awaiting_approval && st.awaiting_approval.length) log(`CI awaiting maintainer approval: ${st.awaiting_approval.map(p => '#' + p.number).join(', ')}`)
+  if (st && st.awaiting_rerun && st.awaiting_rerun.length) log(`waiting for a CI rerun (not repaired again): ${st.awaiting_rerun.map(p => '#' + p.number).join(', ')}`)
   if (st && st.blocked_shared.length) log(`blocked by shared failures (not repaired): ${st.blocked_shared.map(p => '#' + p.number).join(', ')}`)
   return st
 }

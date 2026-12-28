@@ -167,6 +167,11 @@ fn operators_and_functions() {
 }
 
 #[test]
+fn bmod_is_spaced_text() {
+    assert_eq!(typ(r"k \bmod 8"), r#"k thick "mod" thick 8"#);
+}
+
+#[test]
 fn delimiters() {
     assert_eq!(typ(r"\left( x \right)"), r"lr(\( x \))");
     assert_eq!(typ(r"\left. x \right|"), "lr(x |)");

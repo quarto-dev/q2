@@ -4103,9 +4103,8 @@
         }
       },
       "sem": {
-        "kind": "func",
-        "name": "mod",
-        "limits": "sub-sup"
+        "kind": "bin-op",
+        "name": "mod"
       },
       "typst": "mod"
     },

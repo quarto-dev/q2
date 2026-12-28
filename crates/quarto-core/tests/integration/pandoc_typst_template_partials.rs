@@ -82,3 +82,40 @@ fn typst_template_partials_shadow_vendored_partials() {
         "vendored typst-show.typ should have been shadowed, got:\n{typ_text}"
     );
 }
+
+/// GH #1718: a partial that prints `$quarto.language.<key>$` gets the string
+/// as written, as in Quarto 1. Escaped for Typst, the no-break space became `~`
+/// and the curly apostrophe a straight one, which a string or raw text prints.
+#[test]
+fn typst_template_partial_gets_language_strings_unescaped() {
+    let temp = TempDir::new().unwrap();
+    let project_dir = temp.path().canonicalize().unwrap();
+    let input_path = project_dir.join("f.qmd");
+    write(
+        &input_path,
+        "---\ntitle: Labels\nkeep-typ: true\ntemplate-partials:\n  - typst-show.typ\nlanguage:\n  toc-title-document: \"Total\\u00a0: l\\u2019heure\"\n---\n\nBody.\n",
+    );
+    write(
+        &project_dir.join("typst-show.typ"),
+        "#raw(\"LABEL: $quarto.language.toc-title-document$\")\n",
+    );
+
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let result = render_document_to_file(
+        &input_path,
+        "typst",
+        &RenderToFileOptions::default(),
+        None,
+        runtime,
+        None,
+        None,
+        None,
+    )
+    .expect("typst render should succeed");
+
+    let typ_text = std::fs::read_to_string(result.output_path.with_extension("typ")).unwrap();
+    assert!(
+        typ_text.contains("#raw(\"LABEL: Total\u{a0}: l\u{2019}heure\")"),
+        "expected the language string as written, got:\n{typ_text}"
+    );
+}

@@ -118,6 +118,9 @@ pub enum Semantics {
         #[serde(default = "func_limits")]
         limits: LimLoc,
     },
+    /// A binary operator spelled as an upright word (`\bmod`), with TeX's
+    /// 5mu of space on each side.
+    BinOp { name: String },
     /// Two stacked arguments.
     Frac { style: FracStyle },
     /// `\sqrt` with an optional `[degree]`.
