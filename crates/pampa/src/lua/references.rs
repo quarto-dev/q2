@@ -18,6 +18,10 @@
 //! is a `List` of `List`s of numbers; every other text variable is
 //! `Inlines`, with CSL markup (`<i>`, `<b>`, ...) interpreted.
 //!
+//! Those names hold for CSL JSON, CSL YAML and inline `references:`.
+//! Entries of a BibTeX file have `doi`, `isbn`, `issn` and `url` instead
+//! (issue #1722).
+//!
 //! `pandoc.utils.citeproc(doc)`: the document with its citations and
 //! bibliography rendered by Q2's citeproc.
 
@@ -51,6 +55,17 @@ const STRING_VARIABLES: &[&str] = &[
     "id", "type", "DOI", "ISBN", "ISSN", "PMCID", "PMID", "URL", "note",
 ];
 
+/// The name Pandoc gives a CSL variable of a BibTeX entry.
+fn bibtex_variable_name(name: &str) -> &str {
+    match name {
+        "DOI" => "doi",
+        "ISBN" => "isbn",
+        "ISSN" => "issn",
+        "URL" => "url",
+        other => other,
+    }
+}
+
 pub(crate) fn create_references(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> Result<Function> {
     lua.create_function(move |lua, doc: Value| {
         let pandoc = peek_pandoc_doc(lua, doc)?;
@@ -60,10 +75,10 @@ pub(crate) fn create_references(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> R
                 .map_err(|e| Error::runtime(format!("pandoc.utils.references: {e}")))?;
         let values = references
             .iter()
-            .map(|reference| {
-                let json = serde_json::to_value(reference)
+            .map(|entry| {
+                let json = serde_json::to_value(&entry.reference)
                     .map_err(|e| Error::runtime(format!("pandoc.utils.references: {e}")))?;
-                reference_to_lua(lua, json)
+                reference_to_lua(lua, json, entry.from_bibtex)
             })
             .collect::<Result<Vec<_>>>()?;
         create_list_table(lua, values)
@@ -95,7 +110,7 @@ pub(crate) fn create_citeproc(lua: &Lua, runtime: Arc<dyn SystemRuntime>) -> Res
 }
 
 /// One reference: a plain table keyed by CSL variable.
-fn reference_to_lua(lua: &Lua, json: serde_json::Value) -> Result<Value> {
+fn reference_to_lua(lua: &Lua, json: serde_json::Value, from_bibtex: bool) -> Result<Value> {
     let serde_json::Value::Object(fields) = json else {
         return Err(Error::runtime(
             "pandoc.utils.references: reference is not an object",
@@ -113,7 +128,12 @@ fn reference_to_lua(lua: &Lua, json: serde_json::Value) -> Result<Value> {
             }
             other => nested_to_lua(lua, other)?,
         };
-        table.set(key, lua_value)?;
+        let name = if from_bibtex {
+            bibtex_variable_name(&key)
+        } else {
+            &key
+        };
+        table.set(name, lua_value)?;
     }
     Ok(Value::Table(table))
 }

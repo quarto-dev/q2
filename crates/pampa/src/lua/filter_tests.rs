@@ -8559,6 +8559,8 @@ end
 // `DOI`, `ISBN`, `ISSN`, `PMCID`, `PMID`, `URL` and `note` are strings;
 // numbers stay numbers; names are a List of string tables; dates are
 // tables with a `date-parts` List; every other variable is Inlines.
+// Entries of a BibTeX file have `doi`, `isbn`, `issn` and `url` instead of
+// the upper-case names.
 
 const REFS_BIB: &str = "@article{knuth84,\n  author = {Knuth, Donald E.},\n  title = {Literate Programming},\n  journal = {The Computer Journal},\n  year = {1984}\n}\n";
 const REFS_JSON: &str = r#"[
@@ -8568,6 +8570,11 @@ const REFS_JSON: &str = r#"[
    "note": "plain note", "custom-x": "kept"},
   {"id": "uncited", "type": "book", "title": "Never cited"}
 ]"#;
+const IDS_BIB: &str = "@book{bib, doi = {d}, url = {u}, isbn = {b}, issn = {s}}\n";
+const IDS_JSON: &str =
+    r#"[{"id": "json", "type": "book", "DOI": "d", "URL": "u", "ISBN": "b", "ISSN": "s"}]"#;
+const IDS_YAML: &str =
+    "references:\n  - id: yaml\n    type: book\n    DOI: d\n    URL: u\n    ISBN: b\n    ISSN: s\n";
 
 /// Render `qmd` with `filter` in a temporary project holding the test
 /// bibliographies (not the process CWD), and return the first `Str`.
@@ -8575,6 +8582,9 @@ async fn references_probe(qmd: &str, filter: &str) -> FilterResult<String> {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("refs.bib"), REFS_BIB).unwrap();
     fs::write(dir.path().join("refs.json"), REFS_JSON).unwrap();
+    fs::write(dir.path().join("ids.bib"), IDS_BIB).unwrap();
+    fs::write(dir.path().join("ids.json"), IDS_JSON).unwrap();
+    fs::write(dir.path().join("ids.yaml"), IDS_YAML).unwrap();
     let filter_path = dir.path().join("filter.lua");
     fs::write(&filter_path, filter).unwrap();
     let (doc, context, _) = crate::readers::qmd::read(
@@ -8696,6 +8706,35 @@ end
     assert_eq!(
         references_probe(CITING_DOC, filter).await.unwrap(),
         "string|string|string|string|Inlines|A rich title|Emph|number|27|List|table|string|Lamport|table|List|number|2|Inlines"
+    );
+}
+
+/// Pandoc names `doi`, `url`, `isbn` and `issn` in lower case for entries
+/// of a BibTeX file, and in upper case for every other source (issue #1722).
+#[tokio::test]
+async fn test_references_bibtex_identifiers_are_lower_case() {
+    let doc = "---\nbibliography: [ids.bib, ids.json, ids.yaml]\nnocite: |\n  @*\nreferences:\n  - id: inline\n    type: book\n    DOI: d\n    URL: u\n    ISBN: b\n    ISSN: s\n---\n\nText.\n";
+    let filter = r#"
+function Pandoc(doc)
+  local out = {}
+  for _, ref in ipairs(pandoc.utils.references(doc)) do
+    local keys = {}
+    for _, key in ipairs({ "doi", "url", "isbn", "issn", "DOI", "URL", "ISBN", "ISSN" }) do
+      if ref[key] ~= nil then
+        keys[#keys + 1] = key .. "=" .. pandoc.utils.stringify(ref[key])
+      end
+    end
+    out[#out + 1] = ref.id .. ":" .. table.concat(keys, ",")
+  end
+  return pandoc.Pandoc({ pandoc.Para({ pandoc.Str(table.concat(out, "|")) }) })
+end
+"#;
+    assert_eq!(
+        references_probe(doc, filter).await.unwrap(),
+        "bib:doi=d,url=u,isbn=b,issn=s\
+         |json:DOI=d,URL=u,ISBN=b,ISSN=s\
+         |yaml:DOI=d,URL=u,ISBN=b,ISSN=s\
+         |inline:DOI=d,URL=u,ISBN=b,ISSN=s"
     );
 }
 

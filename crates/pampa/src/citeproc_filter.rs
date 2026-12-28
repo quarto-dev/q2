@@ -276,6 +276,14 @@ pub fn apply_citeproc_filter_with(
     Ok((pandoc, context, diagnostics, citation_manifest))
 }
 
+/// A reference returned by [`document_references`].
+pub struct DocumentReference {
+    pub reference: Reference,
+    /// Whether the entry comes from a BibTeX file. Pandoc names some
+    /// variables differently for those (issue #1722).
+    pub from_bibtex: bool,
+}
+
 /// The references a document defines and uses, as Pandoc's
 /// `pandoc.utils.references` returns them (bd-5k0yprom, issue #1407):
 /// those cited anywhere in the document or named in `nocite` (`@*` admits
@@ -289,7 +297,7 @@ pub fn document_references(
     pandoc: &Pandoc,
     base_dir: &Path,
     runtime: &dyn SystemRuntime,
-) -> Result<Vec<Reference>, CiteprocFilterError> {
+) -> Result<Vec<DocumentReference>, CiteprocFilterError> {
     let config = extract_config(pandoc);
     if config.bibliography.is_empty() && config.references.is_empty() {
         return Ok(Vec::new());
@@ -299,13 +307,26 @@ pub fn document_references(
     let mut references = Vec::new();
     for bib_path in &config.bibliography {
         let loaded = load_bibliography(bib_path, base_dir, runtime, config.lang.as_deref())?;
-        references.extend(loaded.into_iter().filter(|r| scope.includes(&r.id)));
+        let from_bibtex = has_bibtex_extension(Path::new(bib_path));
+        references.extend(
+            loaded
+                .into_iter()
+                .filter(|r| scope.includes(&r.id))
+                .map(|reference| DocumentReference {
+                    reference,
+                    from_bibtex,
+                }),
+        );
     }
     references.extend(
         config
             .references
             .into_iter()
-            .filter(|r| scope.includes(&r.id)),
+            .filter(|r| scope.includes(&r.id))
+            .map(|reference| DocumentReference {
+                reference,
+                from_bibtex: false,
+            }),
     );
     Ok(references)
 }
@@ -545,17 +566,7 @@ fn load_bibliography(
         .file_read_string(&path)
         .map_err(|e| CiteprocFilterError::BibliographyNotFound(path.clone(), e))?;
 
-    let is_bibtex = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "bib" | "bibtex" | "biblatex"
-            )
-        });
-
-    if is_bibtex {
+    if has_bibtex_extension(&path) {
         let bibliography = Bibliography::parse(&content).map_err(|e| {
             CiteprocFilterError::BibliographyParseError(path.clone(), e.to_string())
         })?;
@@ -574,6 +585,17 @@ fn load_bibliography(
 
         Ok(references)
     }
+}
+
+fn has_bibtex_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "bib" | "bibtex" | "biblatex"
+            )
+        })
 }
 
 fn has_yaml_extension(path: &Path) -> bool {
