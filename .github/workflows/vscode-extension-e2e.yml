@@ -81,10 +81,10 @@ jobs:
       - name: Set up tree-sitter CLI (Linux)
         if: runner.os == 'Linux'
         run: |
-          curl -LO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x86.gz
-          gunzip tree-sitter-linux-x86.gz
-          chmod +x tree-sitter-linux-x86
-          sudo mv tree-sitter-linux-x86 /usr/local/bin/tree-sitter
+          curl -fsSLO https://github.com/tree-sitter/tree-sitter/releases/download/v0.25.8/tree-sitter-linux-x64.gz
+          gunzip tree-sitter-linux-x64.gz
+          chmod +x tree-sitter-linux-x64
+          sudo mv tree-sitter-linux-x64 /usr/local/bin/tree-sitter
 
       - name: Set up tree-sitter CLI (Windows)
         if: runner.os == 'Windows'
