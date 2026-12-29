@@ -313,6 +313,134 @@ fn extension_format_language_file_resolves_against_the_extension() {
     );
 }
 
+/// Renders `docs/page.qmd` (a TOC and a note callout) with `language:` set in
+/// `_quarto.yml` and in the page's front matter, and returns the page's HTML.
+/// Each argument is the raw YAML to insert; `files` are extra project files.
+fn render_language_layers(
+    format: &str,
+    project_yaml: &str,
+    page_yaml: &str,
+    files: &[(&str, &str)],
+) -> String {
+    let (project_dir, summary) = render_project_as(format, false, |p| {
+        write(
+            &p.join("_quarto.yml"),
+            &format!(
+                "project:\n  type: website\n  output-dir: _site\n  render:\n    - docs/page.qmd\n{project_yaml}"
+            ),
+        );
+        for (path, contents) in files {
+            write(&p.join(path), contents);
+        }
+        write(
+            &p.join("docs/page.qmd"),
+            &format!(
+                "---\ntitle: Page\nformat: {format}\ntoc: true\n{page_yaml}---\n\n## One\n\n::: {{.callout-note}}\nText.\n:::\n\n## Two\n\nText.\n"
+            ),
+        );
+    });
+    let errors = error_diagnostics(&summary);
+    assert!(errors.is_empty(), "no errors expected; got {errors:?}");
+    read(&project_dir.join("_site/docs/page.html"))
+}
+
+fn assert_terms(html: &str, present: &[&str], absent: &[&str]) {
+    for term in present {
+        assert!(html.contains(term), "expected {term}; got:\n{html}");
+    }
+    for term in absent {
+        assert!(!html.contains(term), "unexpected {term}; got:\n{html}");
+    }
+}
+
+/// GH #1568: a document map overrides single keys of the extension's
+/// `language:` file. The other keys of the file stay. The document also beats
+/// the file's per-language values, which come from a lower layer.
+#[test]
+fn document_language_map_keeps_the_other_keys_of_the_extension_file() {
+    let html = render_language_layers(
+        "demo-html",
+        "",
+        "lang: fr\nlanguage:\n  callout-note-title: NOTE-DOC\n",
+        &[
+            (
+                "_extensions/demo/_extension.yml",
+                "title: Demo\nauthor: q2-tests\nversion: 0.0.1\ncontributes:\n  formats:\n    html:\n      language: _language.yml\n",
+            ),
+            (
+                "_extensions/demo/_language.yml",
+                "toc-title-website: TOC-EXT\ncallout-note-title: NOTE-EXT\n",
+            ),
+            (
+                "_extensions/demo/_language-fr.yml",
+                "callout-note-title: NOTE-EXT-FR\n",
+            ),
+        ],
+    );
+    assert_terms(&html, &["TOC-EXT", "NOTE-DOC"], &["NOTE-EXT"]);
+}
+
+#[test]
+fn document_language_map_keeps_the_other_keys_of_the_project_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language:\n  callout-note-title: NOTE-DOC\n",
+        &[(
+            "terms.yml",
+            "toc-title-website: TOC-PROJECT\ncallout-note-title: NOTE-PROJECT\n",
+        )],
+    );
+    assert_terms(&html, &["TOC-PROJECT", "NOTE-DOC"], &["NOTE-PROJECT"]);
+}
+
+#[test]
+fn document_language_file_keeps_the_other_keys_of_the_project_map() {
+    let html = render_language_layers(
+        "html",
+        "language:\n  toc-title-website: TOC-PROJECT\n  callout-note-title: NOTE-PROJECT\n",
+        "language: terms.yml\n",
+        &[("docs/terms.yml", "callout-note-title: NOTE-DOC\n")],
+    );
+    assert_terms(&html, &["TOC-PROJECT", "NOTE-DOC"], &["NOTE-PROJECT"]);
+}
+
+/// Two maps merge as one map, so a per-language value of the project still
+/// beats an unrestricted value of the document.
+#[test]
+fn language_maps_of_two_layers_merge_as_one_map() {
+    let html = render_language_layers(
+        "html",
+        "language:\n  fr:\n    callout-note-title: NOTE-PROJECT-FR\n",
+        "lang: fr\nlanguage:\n  toc-title-website: TOC-DOC\n  callout-note-title: NOTE-DOC\n",
+        &[],
+    );
+    assert_terms(&html, &["TOC-DOC", "NOTE-PROJECT-FR"], &["NOTE-DOC"]);
+}
+
+/// `!prefer` replaces the lower layers, as for any other key.
+#[test]
+fn preferred_language_map_replaces_a_lower_language_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language: !prefer\n  callout-note-title: NOTE-DOC\n",
+        &[("terms.yml", "toc-title-website: TOC-PROJECT\n")],
+    );
+    assert_terms(&html, &["On this page", "NOTE-DOC"], &["TOC-PROJECT"]);
+}
+
+#[test]
+fn null_language_drops_a_lower_language_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language: null\n",
+        &[("terms.yml", "toc-title-website: TOC-PROJECT\n")],
+    );
+    assert_terms(&html, &["On this page"], &["TOC-PROJECT"]);
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // title-block-banner (image probe + copy)
 // ═══════════════════════════════════════════════════════════════════

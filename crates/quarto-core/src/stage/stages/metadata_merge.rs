@@ -358,6 +358,11 @@ impl PipelineStage for MetadataMergeStage {
                 *slot = config;
             }
         }
+        // `LanguageResolveStage` loads the `language:` files of every layer.
+        ctx.language_layers = prepared
+            .iter()
+            .filter_map(|(_, config)| config.get("language").cloned())
+            .collect();
         let has_kind = |kind: LayerKind| prepared.iter().any(|(k, _)| *k == kind);
         let layers: Vec<&ConfigValue> = prepared.iter().map(|(_, c)| c).collect();
         let dir_layer_count = prepared
