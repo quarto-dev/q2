@@ -213,7 +213,7 @@ describe('smoke-all expansion', () => {
 
   it('drops a shard umbrella test the same way (smoke_all::shard_NN)', () => {
     // The fixture predates the shards: rename its test, colour codes and all.
-    const sharded = log.replace(/((?:\u001b\[[0-9;]*m)*::(?:\u001b\[[0-9;]*m)*)smoke_all/g, '$1shard_07');
+    const sharded = log.replace(/((?:(?:\u001b|\^\[)\[[0-9;]*m)*::(?:(?:\u001b|\^\[)\[[0-9;]*m)*)smoke_all/g, '$1shard_07');
     assert.match(sharded, /shard_07/);
     assert.deepEqual(ids(sharded), ['smoke-all: typst/brand-yaml/typography/font-list.qmd']);
     const cut = sharded.split('\n').filter((l) => !/Failures:|font-list\.qmd:/.test(l)).join('\n');
