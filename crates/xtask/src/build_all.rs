@@ -113,7 +113,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["install"],
             &project_root,
-            None,
+            false,
             "npm install failed",
         )?;
         println!("✓ npm install complete");
@@ -136,7 +136,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &npm_args,
             &project_root,
-            None,
+            false,
             "ts-packages build failed",
         )?;
         println!("✓ ts-packages build complete");
@@ -151,7 +151,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "build:all"],
             &hub_client_dir,
-            None,
+            false,
             "hub-client build failed",
         )?;
         println!("✓ hub-client build complete");
@@ -166,7 +166,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "build"],
             &trace_viewer_dir,
-            None,
+            false,
             "trace-viewer build failed",
         )?;
         println!("✓ trace-viewer build complete");
@@ -181,7 +181,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "build"],
             &spa_dir,
-            None,
+            false,
             "q2-preview-spa build failed",
         )?;
         println!("✓ q2-preview-spa build complete");
@@ -197,7 +197,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "bundle"],
             &pkg_dir,
-            None,
+            false,
             "hub MCP bundle build failed",
         )?;
         println!("✓ hub MCP bundle complete");
@@ -213,7 +213,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "bundle"],
             &pkg_dir,
-            None,
+            false,
             "engine-host-node bundle build failed",
         )?;
         println!("✓ engine-host-node bundle complete");
@@ -230,7 +230,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "npm",
             &["run", "bundle"],
             &pkg_dir,
-            None,
+            false,
             "ts-bundle driver build failed",
         )?;
         println!("✓ ts-bundle driver complete");
@@ -249,7 +249,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
         if config.release {
             args.push("--release");
         }
-        run_command("cargo", &args, &project_root, None, "Rust build failed")?;
+        run_command("cargo", &args, &project_root, false, "Rust build failed")?;
         println!("✓ Rust build complete");
     }
 
@@ -275,7 +275,7 @@ pub fn run(config: &BuildAllConfig) -> Result<()> {
             "cargo",
             &args,
             &project_root,
-            None,
+            false,
             "q2 docs re-embed build failed",
         )?;
         println!("✓ docs embed complete");
@@ -351,7 +351,7 @@ fn run_command(
     program: &str,
     args: &[&str],
     dir: &std::path::Path,
-    rustflags: Option<&str>,
+    deny_warnings: bool,
     error_msg: &str,
 ) -> Result<()> {
     // `nested_command` strips the outer `cargo xtask`'s package env vars so a
@@ -362,9 +362,7 @@ fn run_command(
     let mut cmd = crate::util::nested_command(program);
     cmd.args(args).current_dir(dir);
 
-    if let Some(flags) = rustflags {
-        cmd.env("RUSTFLAGS", flags);
-    }
+    crate::util::deny_warnings(&mut cmd, deny_warnings);
 
     let status = cmd
         .status()

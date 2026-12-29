@@ -28,13 +28,13 @@ Always follow TDD workflow: write/update tests BEFORE implementing features. Whe
 
 **NEVER push to the remote repository without explicit user permission.** Always:
 1. Stage and commit changes as needed
-2. **Run the tests for what you changed** — the specific tests covering the feature or fix (`cargo nextest run -p <crate> [filter]`), plus `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo fmt --all -- --check` (CI gates on it, and clippy does not catch formatting)
+2. **Run the tests for what you changed** — the specific tests covering the feature or fix (`cargo nextest run -p <crate> [filter]`), plus `CARGO_BUILD_WARNINGS=deny cargo clippy -p <crate> --all-targets` (the env var fails on warnings without changing the build cache; `-- -D warnings` and `RUSTFLAGS` both force a recompile) and `cargo fmt --all -- --check` (CI gates on it, and clippy does not catch formatting)
 3. Ask the user for permission before pushing
 4. Only push after receiving explicit approval
 
 **Recommended before pushing** (not required; CI runs them regardless and is the backstop):
 - `cargo build --workspace` and `cargo nextest run --workspace` — worth doing when you touched a crate with downstream dependents (e.g. `pampa`, `quarto-core`, `quarto-pandoc-types`), since a scoped test run won't catch a break in a dependent crate.
-- `cargo xtask verify` — at minimum `--skip-hub-build` for Rust-only changes; the full command when the WASM leg could be affected (any change under `quarto-core`, `quarto-pandoc-types`, or anything else hub-client depends on). This is the only local step that matches CI's `-D warnings` strictness; plain `cargo build` / `cargo nextest` do not.
+- `cargo xtask verify` — at minimum `--skip-hub-build` for Rust-only changes; the full command when the WASM leg could be affected (any change under `quarto-core`, `quarto-pandoc-types`, or anything else hub-client depends on). It denies warnings as CI does (`CARGO_BUILD_WARNINGS=deny`, which shares the build cache with plain `cargo build` / `cargo nextest`, so running verify after them recompiles nothing); plain `cargo build` / `cargo nextest` only print warnings.
 
 This applies even at the end of sessions. Prepare the commit but wait for approval to push.
 

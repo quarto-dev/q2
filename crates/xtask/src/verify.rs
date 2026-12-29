@@ -7,12 +7,12 @@
 //! 1. Run custom lint checks, hub-client `lint:css` and `lint:embed-contracts`, the quarto2 PyPI
 //!    packaging tests (`packaging/pypi/tests`), and clippy
 //! 2. Check Rust formatting (cargo fmt --check)
-//! 3. Build all Rust crates (with -D warnings, matching CI), then check pampa
+//! 3. Build all Rust crates (warnings denied, matching CI), then check pampa
 //!    under its consumers' no-default feature sets (`check_feature_sets.rs`)
 //!    and render claude-notes with `q2 render --strict` (both matching CI's
 //!    test-suite steps)
 //! 4. Test tree-sitter grammars
-//! 5. Run all Rust tests (with -D warnings, matching CI)
+//! 5. Run all Rust tests (warnings denied, matching CI)
 //! 6. Build ts-packages workspaces + quarto-hub-mcp smoke check
 //!    (bd-6rczoll3 — see `ts_packages.rs`), and typecheck / test / build
 //!    the VS Code extension (`editors/vscode`)
@@ -115,7 +115,7 @@ pub struct VerifyConfig {
     pub skip_feature_sets: bool,
     /// Run hub-client e2e tests (slower, requires browser).
     pub include_e2e: bool,
-    /// Do not set RUSTFLAGS="-D warnings" (allows warnings during iteration).
+    /// Do not deny warnings (allows them during iteration).
     pub no_deny_warnings: bool,
 }
 
@@ -221,11 +221,10 @@ fn typst_env(found: bool) -> Vec<(&'static str, &'static str)> {
 pub fn run(config: &VerifyConfig) -> Result<()> {
     let project_root = find_project_root()?;
 
-    let rustflags = if config.no_deny_warnings {
-        None
-    } else {
-        Some("-D warnings")
-    };
+    // Deny warnings through cargo's `build.warnings`, not RUSTFLAGS, so every
+    // step below shares one build cache with a plain `cargo build` /
+    // `cargo nextest run` (see `crate::util::deny_warnings`).
+    let deny_warnings = !config.no_deny_warnings;
 
     // Preflight: Node toolchain. Every npm-driven step below (the css lint
     // in step 1, then 6–14) runs whatever `node` is first on PATH, and the
@@ -333,7 +332,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "npm",
                 &CSS_LINT_ARGS,
                 &project_root,
-                None,
+                false,
                 "hub-client lint:css failed (see hub-client/design-system.md)",
             )?;
             println!("  ✓ hub-client lint:css clean");
@@ -342,7 +341,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "npm",
                 &EMBED_CONTRACT_LINT_ARGS,
                 &project_root,
-                None,
+                false,
                 "hub-client embed-contract lint failed",
             )?;
             println!("  ✓ hub-client lint:embed-contracts clean");
@@ -358,7 +357,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 PYTHON,
                 &PYPI_TEST_ARGS,
                 &project_root,
-                None,
+                false,
                 "PyPI packaging tests failed (packaging/pypi/tests)",
             )?;
             println!("  ✓ PyPI packaging tests pass");
@@ -368,19 +367,16 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
 
         // Clippy gate (matches the CI step in test-suite.yml). The workspace
         // policy lives in the root Cargo.toml `[workspace.lints.clippy]` table;
-        // `-D warnings` (unless --no-deny-warnings) makes any lint a failure.
+        // denying warnings (unless --no-deny-warnings) makes any lint a failure.
         // Skipped together with the Rust build, since it is a compile pass.
         if !config.skip_rust_build {
-            let mut clippy_args = vec!["clippy", "--workspace", "--all-targets"];
-            if rustflags.is_some() {
-                // Deny at the clippy level too (RUSTFLAGS alone covers rustc).
-                clippy_args.extend_from_slice(&["--", "-D", "warnings"]);
-            }
+            // No `-- -D warnings`: `build.warnings` denies clippy lints too,
+            // and leaves the clippy cache shared with a plain `cargo clippy`.
             run_command(
                 "cargo",
-                &clippy_args,
+                &["clippy", "--workspace", "--all-targets"],
                 &project_root,
-                rustflags,
+                deny_warnings,
                 "Clippy found issues (fix them or add a justified #[allow])",
             )?;
         }
@@ -397,7 +393,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             &["fmt", "--check"],
             &project_root,
-            None,
+            false,
             "Rust formatting check failed (run `cargo fmt` to fix)",
         )?;
         println!("✓ Rust formatting check complete");
@@ -408,7 +404,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!(
             "\n━━━ Step 3/{}: Building Rust workspace{} ━━━\n",
             TOTAL_STEPS,
-            if rustflags.is_some() {
+            if deny_warnings {
                 " (warnings denied)"
             } else {
                 ""
@@ -426,12 +422,12 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             build_args,
             &project_root,
-            rustflags,
+            deny_warnings,
             "Rust build failed",
         )?;
 
         // On Windows we excluded xtask above; `cargo check -p xtask` still
-        // gives xtask the `-D warnings` pass without relinking the running
+        // gives xtask the deny-warnings pass without relinking the running
         // exe (cargo check doesn't produce a binary). This keeps xtask
         // validated even under `cargo xtask verify --skip-rust-tests`.
         #[cfg(windows)]
@@ -439,7 +435,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             &["check", "-p", "xtask"],
             &project_root,
-            rustflags,
+            deny_warnings,
             "xtask check failed",
         )?;
 
@@ -451,10 +447,10 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
     // The wasm crates build pampa with `default-features = false` outside
     // the workspace, so the build above never compiles their feature sets; a
     // gating mistake there first failed the v0.34.0 release (bd-yt3x1gwk).
-    // Same `rustflags` as the build, so the checks reuse its cache settings.
+    // Warnings are denied the same way as in the build.
     if runs_feature_set_check(config) {
         println!("  ↳ pampa consumer feature sets (check-feature-sets)...");
-        crate::check_feature_sets::check(&project_root, None, rustflags)?;
+        crate::check_feature_sets::check(&project_root, None, deny_warnings)?;
     } else {
         let reason = if config.skip_rust_build {
             "--skip-rust-build"
@@ -468,9 +464,9 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
     // (test-suite.yml, bd-7v3trpxn), so a note that fails to parse or warns
     // fails the PR. Nearly every branch adds a plan note, so run it here,
     // right after the build that produced q2 and before the long test
-    // steps: a note typo fails in seconds (bd-zn87vwi8). The same
-    // `rustflags` as the build keep `cargo run` link-only; a different
-    // value would rebuild the whole tree (CI hit this in PR #809).
+    // steps: a note typo fails in seconds (bd-zn87vwi8). `cargo run`
+    // is link-only here: nothing about denying warnings changes a fingerprint
+    // (a differing RUSTFLAGS once rebuilt the whole tree in CI, PR #809).
     if runs_claude_notes_render(config) {
         println!("  ↳ claude-notes render (q2 render --strict claude-notes)...");
         let mut render_args = vec!["run", "--bin", "q2", "--"];
@@ -479,7 +475,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             &render_args,
             &project_root,
-            rustflags,
+            deny_warnings,
             "claude-notes render failed (see claude-notes/instructions/writing-notes.md)",
         )?;
         println!("  ✓ claude-notes render clean");
@@ -494,11 +490,10 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
 
     // A second `cargo build --bin q2` must be a no-op: an always-stale
     // build script turns every `cargo run --bin q2` into a rebuild
-    // (bd-7xlph6ki). CI runs the same check in test-suite.yml. Same
-    // `rustflags` as the build, or cargo rebuilds the whole tree.
+    // (bd-7xlph6ki). CI runs the same check in test-suite.yml.
     if !config.skip_rust_build {
         println!("  ↳ no-op rebuild check (cargo xtask check-noop-rebuild)...");
-        crate::check_noop_rebuild::run(None, false, rustflags)?;
+        crate::check_noop_rebuild::run(None, false, deny_warnings)?;
     }
 
     // Step 4: Tree-sitter grammar tests
@@ -540,7 +535,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
         println!(
             "\n━━━ Step 5/{}: Running Rust tests{} ━━━\n",
             TOTAL_STEPS,
-            if rustflags.is_some() {
+            if deny_warnings {
                 " (warnings denied)"
             } else {
                 ""
@@ -552,7 +547,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             &nextest_refs,
             &project_root,
-            rustflags,
+            deny_warnings,
             &[tex_env(&tex_preflight), typst_env(typst_found)].concat(),
             "Rust tests failed",
         )?;
@@ -583,7 +578,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &npm_args,
             &project_root,
-            None,
+            false,
             "ts-packages build failed",
         )?;
 
@@ -607,7 +602,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "node",
                 &[mcp_entry_str.as_ref(), "--help"],
                 &project_root,
-                None,
+                false,
                 "quarto-hub-mcp smoke check failed (module graph did not load)",
             )?;
             println!("  ✓ quarto-hub-mcp module graph loads");
@@ -628,7 +623,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                     "npm",
                     &["run", script, "-w", "quarto2-vscode"],
                     &project_root,
-                    None,
+                    false,
                     &format!("quarto2-vscode {what} failed"),
                 )?;
             }
@@ -657,7 +652,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["run", "build:all"],
             &hub_client_dir,
-            None,
+            false,
             "hub-client build failed",
         )?;
         println!("✓ hub-client build complete");
@@ -686,21 +681,21 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "node",
             &["../scripts/fetch-pandoc-wasm.mjs", "--require"],
             &hub_client_dir,
-            None,
+            false,
             "fetching pandoc.wasm failed",
         )?;
         run_command(
             "cargo",
             &["build", "-p", "quarto-output-extract"],
             &project_root,
-            None,
+            false,
             "building quarto-output-extract failed",
         )?;
         run_command(
             "npm",
             &["run", test_script],
             &hub_client_dir,
-            None,
+            false,
             "hub-client tests failed",
         )?;
         println!("✓ hub-client tests complete");
@@ -723,7 +718,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["run", "build"],
             &trace_viewer_dir,
-            None,
+            false,
             "trace-viewer build failed",
         )?;
         println!("✓ trace-viewer build complete");
@@ -749,7 +744,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["test"],
             &trace_viewer_dir,
-            None,
+            false,
             "trace-viewer tests failed",
         )?;
         println!("✓ trace-viewer tests complete");
@@ -790,35 +785,35 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["run", "typecheck:tests"],
             &preview_renderer_dir,
-            None,
+            false,
             "preview-renderer test typecheck failed",
         )?;
         run_command(
             "npm",
             &["run", "typecheck:tests"],
             &preview_runtime_dir,
-            None,
+            false,
             "preview-runtime test typecheck failed",
         )?;
         run_command(
             "npm",
             &["test"],
             &preview_renderer_dir,
-            None,
+            false,
             "preview-renderer unit tests failed",
         )?;
         run_command(
             "npm",
             &["run", "test:integration"],
             &preview_renderer_dir,
-            None,
+            false,
             "preview-renderer integration tests failed",
         )?;
         run_command(
             "npm",
             &["test"],
             &preview_runtime_dir,
-            None,
+            false,
             "preview-runtime tests failed",
         )?;
         // @quarto/engine-host-node: typecheck the sources and the `__type-tests__/` files
@@ -829,7 +824,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "npm",
                 &["run", "typecheck"],
                 &engine_host_dir,
-                None,
+                false,
                 "engine-host-node typecheck failed",
             )?;
         }
@@ -840,14 +835,14 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "npm",
                 &["run", "typecheck:tests"],
                 &pandoc_host_dir,
-                None,
+                false,
                 "pandoc-host test typecheck failed",
             )?;
             run_command(
                 "npm",
                 &["test"],
                 &pandoc_host_dir,
-                None,
+                false,
                 "pandoc-host tests failed",
             )?;
         }
@@ -859,21 +854,21 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "node",
                 &["scripts/fetch-pandoc-wasm.mjs", "--require"],
                 &project_root,
-                None,
+                false,
                 "fetching the typst assets failed",
             )?;
             run_command(
                 "npm",
                 &["run", "typecheck:tests"],
                 &typst_host_dir,
-                None,
+                false,
                 "typst-host test typecheck failed",
             )?;
             run_command(
                 "npm",
                 &["test"],
                 &typst_host_dir,
-                None,
+                false,
                 "typst-host tests failed",
             )?;
         }
@@ -920,7 +915,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
                 "npm",
                 &["run", "build"],
                 dir,
-                None,
+                false,
                 &format!("{} failed", what),
             )?;
         }
@@ -928,14 +923,14 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["test"],
             &sync_client_dir,
-            None,
+            false,
             "quarto-sync-client tests failed",
         )?;
         run_command(
             "npm",
             &["test"],
             &hub_mcp_dir,
-            None,
+            false,
             "quarto-hub-mcp tests failed",
         )?;
         println!("✓ hub MCP package tests complete");
@@ -968,7 +963,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &["run", "build"],
             &q2_preview_spa_dir,
-            None,
+            false,
             "q2-preview-spa build failed",
         )?;
         println!("✓ q2-preview-spa build complete");
@@ -998,21 +993,21 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "cargo",
             &["xtask", "build-hub-client-embed"],
             &project_root,
-            None,
+            false,
             "hub-client preview embed build failed",
         )?;
         run_command(
             "cargo",
             &["build", "--bin", "q2"],
             &project_root,
-            None,
+            false,
             "building q2 with the hub-client preview embed failed",
         )?;
         run_command(
             "npm",
             &["run", "test:e2e"],
             &q2_preview_spa_dir,
-            None,
+            false,
             "q2-preview-spa Playwright E2E failed",
         )?;
         println!("✓ q2-preview-spa E2E complete");
@@ -1037,7 +1032,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &LOCAL_EDITOR_BUILD_ARGS,
             &hub_client_dir,
-            None,
+            false,
             &[("Q2_LOCAL_EDITOR_SANDBOX_URL", LOCAL_EDITOR_SANDBOX_URL)],
             "editor profile build failed",
         )?;
@@ -1045,7 +1040,7 @@ pub fn run(config: &VerifyConfig) -> Result<()> {
             "npm",
             &LOCAL_EDITOR_E2E_ARGS,
             &hub_client_dir,
-            None,
+            false,
             &LOCAL_EDITOR_HARNESS_ENV,
             "static local-editor Playwright E2E failed",
         )?;
@@ -1086,16 +1081,16 @@ pub(crate) fn find_project_root() -> Result<std::path::PathBuf> {
 
 /// Run a command and check for success.
 ///
-/// If `rustflags` is provided, it is set as the `RUSTFLAGS` environment variable
-/// for the command, matching CI behavior.
+/// With `deny_warnings`, a child cargo fails on any warning, matching CI
+/// (`crate::util::deny_warnings`).
 fn run_command(
     program: &str,
     args: &[&str],
     dir: &std::path::Path,
-    rustflags: Option<&str>,
+    deny_warnings: bool,
     error_msg: &str,
 ) -> Result<()> {
-    run_command_with_env(program, args, dir, rustflags, &[], error_msg)
+    run_command_with_env(program, args, dir, deny_warnings, &[], error_msg)
 }
 
 /// [`run_command`] with extra environment variables for the child.
@@ -1103,7 +1098,7 @@ fn run_command_with_env(
     program: &str,
     args: &[&str],
     dir: &std::path::Path,
-    rustflags: Option<&str>,
+    deny_warnings: bool,
     env: &[(&str, &str)],
     error_msg: &str,
 ) -> Result<()> {
@@ -1115,9 +1110,7 @@ fn run_command_with_env(
     let mut cmd = crate::util::nested_command(program);
     cmd.args(args).current_dir(dir).envs(env.iter().copied());
 
-    if let Some(flags) = rustflags {
-        cmd.env("RUSTFLAGS", flags);
-    }
+    crate::util::deny_warnings(&mut cmd, deny_warnings);
 
     let status = cmd
         .status()
@@ -1413,7 +1406,8 @@ mod tests {
     fn feature_set_check_is_wired_into_run_and_ci() {
         let source = include_str!("verify.rs");
         assert!(
-            source.contains("crate::check_feature_sets::check(&project_root, None, rustflags)?;"),
+            source
+                .contains("crate::check_feature_sets::check(&project_root, None, deny_warnings)?;"),
             "`run` no longer calls the feature-set check"
         );
         let workflow = include_str!("../../../.github/workflows/test-suite.yml");
@@ -1421,6 +1415,25 @@ mod tests {
             workflow.contains("run: cargo xtask check-feature-sets"),
             "test-suite.yml has no `run: cargo xtask check-feature-sets` step; \
              keep CI and verify in sync"
+        );
+    }
+
+    /// CI and verify deny warnings the same way, and neither through
+    /// `RUSTFLAGS`, which would give them a build cache of their own
+    /// (bd-9w4pilob).
+    #[test]
+    fn ci_denies_warnings_the_way_verify_does() {
+        let (name, value) = crate::util::DENY_WARNINGS_ENV;
+        let workflow = include_str!("../../../.github/workflows/test-suite.yml");
+        assert!(
+            workflow.contains(&format!("{name}: {value}")),
+            "test-suite.yml no longer sets `{name}: {value}`; keep CI and verify in sync"
+        );
+        assert!(
+            !workflow.contains("RUSTFLAGS:"),
+            "test-suite.yml sets RUSTFLAGS on a step: that step's builds get \
+             their own fingerprints and rebuild the tree; deny warnings with \
+             `{name}: {value}` instead"
         );
     }
 

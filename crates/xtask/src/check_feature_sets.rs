@@ -34,17 +34,16 @@ pub type FeatureSets = BTreeMap<BTreeSet<String>, BTreeSet<String>>;
 
 pub fn run(profile: Option<&str>) -> Result<()> {
     let root = find_project_root()?;
-    // RUSTFLAGS is inherited from the caller's environment (CI sets
-    // `-D warnings` on the step, like Clippy).
-    check(&root, profile, None)
+    // `CARGO_BUILD_WARNINGS` is inherited from the caller's environment (CI
+    // sets `deny` on the step, like Clippy).
+    check(&root, profile, false)
 }
 
 /// Discover the feature sets and `cargo check` pampa under each one.
 /// `profile` selects the cargo profile (CI passes Clippy's `ci`, so the
-/// checks reuse its dependency artifacts). `rustflags`, when given,
-/// overrides `RUSTFLAGS` for the checks (verify passes its own so the checks
-/// share its build cache).
-pub fn check(root: &Path, profile: Option<&str>, rustflags: Option<&str>) -> Result<()> {
+/// checks reuse its dependency artifacts). `deny_warnings` fails a
+/// check on any warning (`crate::util::deny_warnings`).
+pub fn check(root: &Path, profile: Option<&str>, deny_warnings: bool) -> Result<()> {
     let sets = discover_feature_sets(root)?;
     if sets.is_empty() {
         bail!(
@@ -58,9 +57,7 @@ pub fn check(root: &Path, profile: Option<&str>, rustflags: Option<&str>) -> Res
         println!("  ↳ cargo {} (for {consumers})", args.join(" "));
         let mut cmd = crate::util::nested_command("cargo");
         cmd.args(&args).current_dir(root);
-        if let Some(flags) = rustflags {
-            cmd.env("RUSTFLAGS", flags);
-        }
+        crate::util::deny_warnings(&mut cmd, deny_warnings);
         let status = cmd
             .status()
             .with_context(|| format!("Failed to run cargo {args:?}"))?;

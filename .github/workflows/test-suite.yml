@@ -438,7 +438,7 @@ jobs:
           # Push and PR runs stop at the first failure and kill running tests, so the
           # long tests started first (.config/nextest.toml) don't delay a red check.
           FAIL_FAST: ${{ (runner.os == 'Windows' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '--no-fail-fast' || '--max-fail=1:immediate' }}
-          RUSTFLAGS: "-D warnings"
+          CARGO_BUILD_WARNINGS: deny
           # Turns the silent Node-skip in node_available_when_quarto_ci (and the
           # node_available_for_tests() gates) into a hard failure if the
           # "Set up Node" step above regresses.
@@ -652,7 +652,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         env:
-          RUSTFLAGS: "-D warnings"
+          CARGO_BUILD_WARNINGS: deny
         run: |
           # The JSON stream carries every crate's artifacts — select
           # quarto-hub's integration test binary by manifest and target name,
@@ -703,10 +703,7 @@ jobs:
         shell: bash
         run: cargo xtask check-noop-rebuild --tests --profile ci
         env:
-          # Must match the steps above: RUSTFLAGS is part of cargo's
-          # fingerprint, so a different value rebuilds the entire tree
-          # (836 crates, 12 min, in PR #809) and xtask too.
-          RUSTFLAGS: "-D warnings"
+          CARGO_BUILD_WARNINGS: deny
 
   # Opt-in (the lua-repro input): a ten-minute job in place of the suite, to reproduce the
   # intermittent `module 'lualatexquotejobname.lua' not found` failure of lualatex on Windows.
@@ -833,20 +830,16 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: cargo xtask lint
-        env:
-          # Must match the later xtask step: RUSTFLAGS is part of cargo's
-          # fingerprint, so without it that step builds xtask a second time.
-          RUSTFLAGS: "-D warnings"
 
       # Clippy gate: the workspace clippy policy lives in the root Cargo.toml
       # `[workspace.lints.clippy]` table (architectural lints allowed, the rest
-      # warned); `-D warnings` makes any remaining lint a hard failure. Keep
+      # warned); `build.warnings = deny` makes any remaining lint a hard failure. Keep
       # this green by fixing lints or adding a justified `#[allow]`.
       - name: Clippy (deny warnings)
         shell: bash
-        run: cargo clippy --workspace --all-targets --profile ci -- -D warnings
+        run: cargo clippy --workspace --all-targets --profile ci
         env:
-          RUSTFLAGS: "-D warnings"
+          CARGO_BUILD_WARNINGS: deny
 
       # The wasm crates build pampa with `default-features = false` outside
       # the workspace, so neither Clippy nor the tests compile their feature
@@ -858,7 +851,7 @@ jobs:
         shell: bash
         run: cargo xtask check-feature-sets --profile ci
         env:
-          RUSTFLAGS: "-D warnings"
+          CARGO_BUILD_WARNINGS: deny
 
       - name: Set up tree-sitter CLI (Linux)
         if: runner.os == 'Linux'

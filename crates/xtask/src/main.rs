@@ -231,7 +231,7 @@ enum Command {
     ///
     /// Extra arguments after `--` are forwarded to cargo nextest.
     Test {
-        /// Set RUSTFLAGS="-D warnings" (deny warnings, matching CI).
+        /// Fail on any warning (sets `CARGO_BUILD_WARNINGS=deny`, matching CI).
         #[arg(long)]
         deny_warnings: bool,
 
@@ -269,10 +269,10 @@ enum Command {
     ///    (fails early; override with Q2_ALLOW_NODE_MISMATCH=1 for experiments)
     /// 1. Run custom lint checks (cargo xtask lint), hub-client lint:css, clippy
     /// 2. Check Rust formatting (cargo fmt --check)
-    /// 3. Build all Rust crates (cargo build --workspace, with -D warnings),
+    /// 3. Build all Rust crates (cargo build --workspace, warnings denied),
     ///    then check pampa's consumer feature sets
     /// 4. Test tree-sitter grammars (tree-sitter test)
-    /// 5. Run all Rust tests (cargo nextest run --workspace, with -D warnings)
+    /// 5. Run all Rust tests (cargo nextest run --workspace, warnings denied)
     /// 6. Build ts-packages workspaces + quarto-hub-mcp smoke check
     /// 7. Build hub-client including WASM (npm run build:all)
     /// 8. Run hub-client tests (npm run test:ci)
@@ -353,7 +353,7 @@ enum Command {
         #[arg(long)]
         e2e: bool,
 
-        /// Do not set RUSTFLAGS="-D warnings" (allows warnings during iteration).
+        /// Do not deny warnings (allows them during iteration).
         #[arg(long)]
         no_deny_warnings: bool,
     },
@@ -569,11 +569,9 @@ enum Command {
         #[arg(long)]
         tests: bool,
 
-        /// `RUSTFLAGS` for both builds. Pass it here rather than in the
-        /// environment so the xtask itself is not rebuilt with them; it
-        /// must match the build that came before (CI: `-D warnings`).
-        #[arg(long, allow_hyphen_values = true)]
-        rustflags: Option<String>,
+        /// Fail both builds on any warning (`CARGO_BUILD_WARNINGS=deny`).
+        #[arg(long)]
+        deny_warnings: bool,
     },
 
     /// Build just the trace-viewer SPA.
@@ -777,14 +775,7 @@ fn main() -> Result<()> {
         Command::Test {
             deny_warnings,
             args,
-        } => {
-            let rustflags = if deny_warnings {
-                Some("-D warnings")
-            } else {
-                None
-            };
-            test::run(&args, rustflags)
-        }
+        } => test::run(&args, deny_warnings),
         Command::TsTest {
             grammar,
             rebuild,
@@ -875,8 +866,8 @@ fn main() -> Result<()> {
         Command::CheckNoopRebuild {
             profile,
             tests,
-            rustflags,
-        } => check_noop_rebuild::run(profile.as_deref(), tests, rustflags.as_deref()),
+            deny_warnings,
+        } => check_noop_rebuild::run(profile.as_deref(), tests, deny_warnings),
         Command::CheckSkipLedger { ledger, allowlist } => {
             check_skip_ledger::run(&ledger, &allowlist)
         }
