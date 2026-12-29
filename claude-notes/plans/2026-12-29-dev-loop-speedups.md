@@ -2,7 +2,9 @@
 title: 'Ten dev-loop speedups for q2'
 date: 2026-12-29
 description: 'Ten changes to the build, the test suite and CI that shorten the edit-build-test loop, each with the measurements behind it.'
-status: draft  # survey only; each item gets its own strand and plan when we take it up
+status: in-progress  # items 1, 2 and 9 have draft PRs; see Progress
+braid:
+  strand: bd-9jqnvxww
 ---
 
 ## Overview
@@ -14,17 +16,52 @@ when we start it.
 
 ## Checklist
 
-- [ ] Step 0: local baseline (`cargo build --timings`, cold and warm test runs, one-line-edit rebuild times)
-- [ ] 1. Stop `-D warnings` from invalidating the build cache
-- [ ] 2. Split `smoke_all` and the knitr corpus tests into per-fixture tests
+- [x] Step 0: local baseline (numbers under Progress)
+- [ ] 1. Stop `-D warnings` from invalidating the build cache (draft PR #1825, bd-9w4pilob)
+- [ ] 2. Split `smoke_all` into parallel tests (draft PR #1824, bd-8b1jz41m)
 - [ ] 3. Revisit `opt-level = "s"` in the `dev` profile
 - [ ] 4. Cut debuginfo and cap `target/` growth
 - [ ] 5. Break up `quarto-core`
 - [ ] 6. A quick test tier and a change-aware verify
 - [ ] 7. Build the WASM module once per CI run
 - [ ] 8. Archive the test build and shard the Rust suite in CI
-- [ ] 9. Fix the stalling tree-sitter setup step
+- [ ] 9. Fix the stalling tree-sitter setup step (draft PR #1823, bd-dgzie42w)
 - [ ] 10. Make test and build time visible, with a budget
+
+## Progress
+
+Work started 2026-12-29. Each item is a branch off `main` with its own draft PR, so its CI run measures that change alone. None is merged.
+
+### Step 0: local baseline
+
+Measured on this machine (macOS, 18 cores, 128 GB) at `main` 3a591b3c9, from an empty `target/`.
+
+- `cargo build --workspace`: 143 s wall, 2,159 CPU-seconds. The longest units are `typst-library` (65 s), `quarto-core` (60 s), `cranelift-codegen` (59 s), the `aws-lc-sys` build script (56 s) and `pampa` (48 s).
+- Building the test targets on top of that (`cargo nextest run --workspace --no-run`): 237 s wall.
+- `cargo nextest run --workspace`: 530 s for 22,977 tests. `smoke_all::smoke_all` alone ran 391 s.
+- `target/` after both: 13 GB for the build, more with tests.
+
+So a local cold start costs about 15 minutes, and more than a third of it was one test. Local compile time is much less of a problem than it is in CI, where the same build takes 12 to 22 minutes on 4 cores.
+
+### Item 9 (PR #1823)
+
+The cause was not the tree-sitter download. The workflows fetched the 32-bit CLI (`tree-sitter-linux-x86`), which needs `gcc-multilib` to compile a grammar, and apt took up to 230 s per package to fetch it from the Azure mirror. The x64 CLI needs no extra packages. With the change the Linux Lint job ran in 4m45s.
+
+### Item 1 (PR #1825)
+
+The pinned cargo supports `build.warnings`, so `CARGO_BUILD_WARNINGS=deny` replaces `RUSTFLAGS="-D warnings"` in xtask and in `test-suite.yml`. Verified: a deny-warnings build after a plain build compiles 0 units (0.39 s), a real warning still fails the build, and the workspace is clean under the setting for clippy and for the test targets. Clippy arguments (`-- -D warnings`) also force a recheck, so they were dropped as well.
+
+### Item 2 (PR #1824)
+
+`smoke_all` is now 16 tests, `smoke_all::shard_00` to `shard_15`. A project\'s fixtures stay in one shard. Locally the smoke-all fixtures went from 391 s to 48 s, and the full suite from 530 s to 261 s, with all tests passing in three runs.
+
+The knitr corpus tests were left alone: they already run their fixtures in parallel inside the test, so splitting them gains nothing.
+
+### Found along the way
+
+- A build with `-p <crate>` and a build with `--workspace` resolve features differently, so switching between them recompiles `quarto-core` and what depends on it. Building `-p quarto` test targets after a full workspace test build recompiled 12 workspace crates (75 s). AGENTS.md recommends both commands in turn. This is a second source of the duplicate `libquarto_core` copies seen in room-1, next to RUSTFLAGS. A workspace-hack crate (`cargo hakari`) is the usual fix; not started.
+- `opt-level = "s"` in the `dev` profile dates from 2025-08-29, when the wasm crates were workspace members. They are excluded now and have their own profiles, so the setting only reaches native builds and the two `cargo test --target wasm32-unknown-unknown` commands in the WASM Tests job.
+- The WASM build already has a content-addressed cache with shared restore and save actions. The duplicate builds in item 7 happen because the jobs that need it live in four separate workflows and all miss the cache at the same moment after a Rust change. Fixing that means one workflow that builds first and calls the others, which is a larger change than the plan assumed.
 
 ## Where the time goes today
 
