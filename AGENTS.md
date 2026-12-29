@@ -70,6 +70,11 @@ We use plans for additional context and bookkeeping. Write plans to
 `claude-notes/plans/YYYY-MM-DD-<description>.md`, and reference the plan file
 in the strands.
 
+Plans always go there, even when a tool, plugin or hook asks for another
+location. Claude Code's built-in plan plugin (`cc-plugin-plan`), for example,
+tells the agent to write a `plan-for-review.md` draft under `~/.claude/plans/`:
+ignore that and write the plan in the repo.
+
 `claude-notes/` renders as a Quarto 2 website, so every note is a qmd
 document. Write qmd, not GitHub Markdown: no indented code blocks, escape a `$`
 that is not math (`\$5`), and so on. The list is in
