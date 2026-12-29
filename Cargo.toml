@@ -357,10 +357,37 @@ strip = "symbols"
 # work around "too many locals" error from wasm-pack
 # https://github.com/wasm-bindgen/wasm-bindgen/issues/3451#issuecomment-1562982835
 opt-level = "s"
+# Line tables only: panics and backtraces keep file and line, but a debugger
+# shows no variables. Full debuginfo for the workspace and all ~1,100
+# dependencies cost 62 s of a 298 s cold build of the test targets and 7 GB of
+# a 22 GB target/ (18-core Mac, bd-27hjdmal). For a debugger session use the
+# `dev-debug` profile below.
+debug = "line-tables-only"
 
-# CI-only profile (used by `.github/workflows/test-suite.yml`). Strips
-# debuginfo to fit GHA disk. Locally, omit `--cargo-profile ci` to get
-# full debuginfo via the default `dev` profile.
+[profile.dev.package."*"]
+debug = false
+
+# `dev` with full debuginfo, for lldb / gdb: variables are visible, in the
+# workspace and in dependencies. This is what `dev` was before bd-27hjdmal.
+#
+#   cargo build --profile dev-debug --bin q2      # then: lldb target/dev-debug/q2
+#   cargo nextest run --cargo-profile dev-debug -p <crate> <test>
+#
+# It builds into its own `target/dev-debug`, so switching to it and back
+# recompiles nothing in the everyday `target/debug`. The first build is a
+# full one. Code is still optimized (`opt-level = "s"`, inherited), so some
+# variables read "optimized out"; add `--config 'profile.dev-debug.opt-level=0'`
+# when that gets in the way.
+[profile.dev-debug]
+inherits = "dev"
+debug = true
+
+[profile.dev-debug.package."*"]
+debug = true
+
+# CI-only profile (used by `.github/workflows/test-suite.yml`). It has the
+# same debuginfo settings as `dev` (they were introduced here first, to fit
+# GHA disk) and keeps CI's artifacts in their own `target/ci`.
 # See claude-notes/2026-04-28-ci-disk-space-and-profile-ci.md.
 [profile.ci]
 inherits = "dev"
