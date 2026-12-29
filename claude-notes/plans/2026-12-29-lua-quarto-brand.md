@@ -91,7 +91,8 @@ color functions ourselves.
 ### Phase 0: triage
 
 - [x] Topic branch `issue-1737`, strand, repro and probe fixtures, triage doc
-- [ ] Pre-flight `cargo xtask verify --skip-hub-build` green
+- [x] Pre-flight `cargo xtask verify --skip-hub-build`: every step green, over
+  two runs, after rebuilding a stale WASM
 
 ### Phase 1: failing tests
 
