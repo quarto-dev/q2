@@ -483,7 +483,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "open"
       },
       "typst": "Bigg"
     },
@@ -501,7 +502,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "rel"
       },
       "typst": "Bigg"
     },
@@ -519,7 +521,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "close"
       },
       "typst": "Bigg"
     },
@@ -537,7 +540,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "open"
       },
       "typst": "Big"
     },
@@ -555,7 +559,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "rel"
       },
       "typst": "Big"
     },
@@ -573,7 +578,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "close"
       },
       "typst": "Big"
     },
@@ -1264,7 +1270,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=>"
+        "text": "⇔"
       },
       "typst": "<=>"
     },
@@ -1550,7 +1556,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=>"
+        "text": "⇔"
       },
       "typst": "<=>"
     },
@@ -1622,7 +1628,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=="
+        "text": "⟸"
       },
       "typst": "<=="
     },
@@ -1640,7 +1646,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<==>"
+        "text": "⟺"
       },
       "typst": "<==>"
     },
@@ -1658,7 +1664,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "==>"
+        "text": "⟹"
       },
       "typst": "==>"
     },
@@ -1676,7 +1682,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=>"
+        "text": "⇔"
       },
       "typst": "<=>"
     },
@@ -2091,7 +2097,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "=>"
+        "text": "⇒"
       },
       "typst": "=>"
     },
@@ -2199,7 +2205,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "=>"
+        "text": "⇒"
       },
       "typst": "=>"
     },
@@ -3603,7 +3609,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "open"
       },
       "typst": "bigg"
     },
@@ -3621,7 +3628,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "rel"
       },
       "typst": "bigg"
     },
@@ -3639,7 +3647,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "close"
       },
       "typst": "bigg"
     },
@@ -3657,7 +3666,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "open"
       },
       "typst": "big"
     },
@@ -3675,7 +3685,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "rel"
       },
       "typst": "big"
     },
@@ -3769,7 +3780,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "close"
       },
       "typst": "big"
     },
@@ -4160,7 +4172,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "⊥"
+        "text": "⊥",
+        "class": "ord"
       },
       "typst": "bot"
     },
@@ -4555,7 +4568,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "·"
+        "text": "·",
+        "class": "punct"
       },
       "typst": "dot.c"
     },
@@ -4987,7 +5001,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": ":"
+        "text": ":",
+        "class": "punct"
       },
       "typst": "colon"
     },
@@ -5644,7 +5659,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "†"
+        "text": "†",
+        "class": "ord"
       },
       "typst": "dagger"
     },
@@ -5807,7 +5823,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "‡"
+        "text": "‡",
+        "class": "ord"
       },
       "typst": "dagger.double"
     },
@@ -7420,7 +7437,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": ">>>"
+        "text": "⋙"
       },
       "typst": ">>>"
     },
@@ -7637,7 +7654,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=>"
+        "text": "⇔"
       },
       "typst": "<=>"
     },
@@ -7655,7 +7672,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<->"
+        "text": "↔"
       },
       "typst": "<->"
     },
@@ -8527,7 +8544,7 @@
       },
       "sem": {
         "kind": "func",
-        "name": "proj lim",
+        "name": "inj lim",
         "limits": "und-ovr"
       },
       "typst": null
@@ -8837,7 +8854,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "‖"
+        "text": "‖",
+        "class": "open"
       },
       "typst": "||"
     },
@@ -8963,7 +8981,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<-"
+        "text": "←"
       },
       "typst": "<-"
     },
@@ -9054,7 +9072,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "."
+        "text": ".",
+        "class": "punct"
       },
       "typst": "."
     },
@@ -9216,7 +9235,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<->"
+        "text": "↔"
       },
       "typst": "<->"
     },
@@ -9685,7 +9704,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<<<"
+        "text": "⋘"
       },
       "typst": "<<<"
     },
@@ -9849,7 +9868,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<--"
+        "text": "⟵"
       },
       "typst": "<--"
     },
@@ -9867,7 +9886,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<-->"
+        "text": "⟷"
       },
       "typst": "<-->"
     },
@@ -9903,7 +9922,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "-->"
+        "text": "⟶"
       },
       "typst": "-->"
     },
@@ -10029,7 +10048,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<=>"
+        "text": "⇔"
       },
       "typst": "<=>"
     },
@@ -10047,7 +10066,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "<->"
+        "text": "↔"
       },
       "typst": "<->"
     },
@@ -10119,7 +10138,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "|"
+        "text": "|",
+        "class": "open"
       },
       "typst": "|"
     },
@@ -10211,7 +10231,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "bin"
       },
       "typst": null
     },
@@ -10284,7 +10305,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "close"
       },
       "typst": null
     },
@@ -10302,7 +10324,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "..."
+        "text": "…"
       },
       "typst": "..."
     },
@@ -10339,7 +10361,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "inner"
       },
       "typst": null
     },
@@ -10395,8 +10418,8 @@
         }
       },
       "sem": {
-        "kind": "style",
-        "variant": "roman"
+        "kind": "class",
+        "class": "op"
       },
       "typst": null
     },
@@ -10414,7 +10437,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "open"
       },
       "typst": null
     },
@@ -10432,7 +10456,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "ord"
       },
       "typst": null
     },
@@ -10450,7 +10475,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "punct"
       },
       "typst": null
     },
@@ -10468,7 +10494,8 @@
         }
       },
       "sem": {
-        "kind": "ignore"
+        "kind": "class",
+        "class": "rel"
       },
       "typst": null
     },
@@ -10872,9 +10899,9 @@
         }
       },
       "sem": {
-        "kind": "func",
-        "name": "mod",
-        "limits": "sub-sup"
+        "kind": "mod",
+        "word": true,
+        "parens": false
       },
       "typst": "mod"
     },
@@ -12958,8 +12985,9 @@
         }
       },
       "sem": {
-        "kind": "unsupported",
-        "why": "document-level or text-mode command; not math"
+        "kind": "mod",
+        "word": true,
+        "parens": true
       },
       "typst": null
     },
@@ -12977,8 +13005,9 @@
         }
       },
       "sem": {
-        "kind": "unsupported",
-        "why": "document-level or text-mode command; not math"
+        "kind": "mod",
+        "word": false,
+        "parens": true
       },
       "typst": null
     },
@@ -13357,7 +13386,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "=>"
+        "text": "⇒"
       },
       "typst": "=>"
     },
@@ -13393,7 +13422,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "‖"
+        "text": "‖",
+        "class": "close"
       },
       "typst": "||"
     },
@@ -13466,7 +13496,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "->"
+        "text": "→"
       },
       "typst": "->"
     },
@@ -14092,7 +14122,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "|"
+        "text": "|",
+        "class": "close"
       },
       "typst": "|"
     },
@@ -15399,7 +15430,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\√"
+        "text": "√"
       },
       "typst": "\\√"
     },
@@ -15586,7 +15617,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\^"
+        "text": "^"
       },
       "typst": "\\^"
     },
@@ -15622,7 +15653,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\\\"
+        "text": "\\"
       },
       "typst": "\\\\"
     },
@@ -15640,7 +15671,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\|"
+        "text": "|"
       },
       "typst": "\\|"
     },
@@ -15803,7 +15834,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\$"
+        "text": "$"
       },
       "typst": "\\$"
     },
@@ -15821,7 +15852,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "..."
+        "text": "…"
       },
       "typst": "..."
     },
@@ -15839,7 +15870,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "---"
+        "text": "—"
       },
       "typst": "---"
     },
@@ -15857,7 +15888,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "--"
+        "text": "–"
       },
       "typst": "--"
     },
@@ -16150,7 +16181,7 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "\\_"
+        "text": "_"
       },
       "typst": "\\_"
     },
@@ -16497,7 +16528,8 @@
       },
       "sem": {
         "kind": "sym",
-        "text": "△"
+        "text": "△",
+        "class": "ord"
       },
       "typst": "triangle.stroked.t"
     },

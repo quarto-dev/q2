@@ -102,6 +102,30 @@ fn upstream_alias(item: &CommandSpecItem) -> Option<&str> {
     }
 }
 
+/// The glyph for a Typst math shorthand. mitex's aliases are Typst source,
+/// where `=>` *is* an arrow; to every other writer it is two characters.
+fn typst_shorthand(alias: &str) -> Option<&'static str> {
+    Some(match alias {
+        "->" => "→",
+        "<-" => "←",
+        "<->" => "↔",
+        "=>" => "⇒",
+        "<=>" => "⇔",
+        "-->" => "⟶",
+        "<--" => "⟵",
+        "<-->" => "⟷",
+        "==>" => "⟹",
+        "<==" => "⟸",
+        "<==>" => "⟺",
+        ">>>" => "⋙",
+        "<<<" => "⋘",
+        "..." => "…",
+        "--" => "–",
+        "---" => "—",
+        _ => return None,
+    })
+}
+
 /// Semantics for an entry without an override.
 fn derive_semantics(name: &str, item: &CommandSpecItem) -> Semantics {
     if !is_zero_arg_cmd(item) {
@@ -121,13 +145,20 @@ fn derive_semantics(name: &str, item: &CommandSpecItem) -> Semantics {
         };
     }
     if !alias.chars().any(|c| c.is_ascii_alphanumeric()) {
+        // A leading backslash is Typst's escape, not part of the glyph.
+        let text = match alias.strip_prefix('\\') {
+            Some(escaped) if !escaped.is_empty() => escaped,
+            _ => typst_shorthand(alias).unwrap_or(alias),
+        };
         return Semantics::Sym {
-            text: alias.to_string(),
+            text: text.to_string(),
+            class: None,
         };
     }
     match resolve_typst_symbol(alias) {
         Some(text) => Semantics::Sym {
             text: text.to_string(),
+            class: None,
         },
         None => Semantics::Unsupported {
             why: "no semantics assigned".to_string(),

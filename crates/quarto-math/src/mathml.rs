@@ -29,8 +29,9 @@
 use std::fmt::Write;
 
 use crate::ast::{EnvLayout, FracStyle, LimLoc, Node, NodeKind, Pos, Variant};
+use crate::mathclass::{self, Class, Edge, OperatorSpace};
 use crate::normalize::{Mode, Normalized};
-use crate::split::{PieceKind, split_run};
+use crate::split::{Piece, PieceKind, split_run};
 
 /// Big operators whose limits TeX sets beside the operator even in display
 /// math (the integral family); everything else gets them under and over.
@@ -46,6 +47,10 @@ pub fn to_mathml(n: &Normalized) -> String {
     let mut w = Writer {
         out: String::new(),
         mode: n.mode,
+        level: match n.mode {
+            Mode::Display => Level::Display,
+            Mode::Inline => Level::Text,
+        },
     };
     match n.mode {
         Mode::Display => w
@@ -68,6 +73,28 @@ pub fn to_mathml(n: &Normalized) -> String {
 struct Writer {
     out: String,
     mode: Mode,
+    level: Level,
+}
+
+/// TeX's math style, as far as spacing needs it: script style drops most of
+/// the space between atoms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Display,
+    Text,
+    Script,
+}
+
+/// One element of a row, with what it shows to its neighbours. `edges` is
+/// `None` for explicit space, which TeX looks past.
+struct Atom<'a> {
+    item: Item<'a>,
+    edges: Option<(Edge, Edge)>,
+}
+
+enum Item<'a> {
+    Node(&'a Node),
+    Piece(Piece),
 }
 
 /// Text content escaping (`&`, `<`, `>`).
@@ -233,10 +260,174 @@ impl Writer {
     /// `<mrow>` around a sequence.
     fn mrow(&mut self, items: &[Node], variant: Option<Variant>) {
         self.out.push_str("<mrow>");
-        for item in items {
-            self.node(item, variant);
-        }
+        self.sequence(items, variant);
         self.out.push_str("</mrow>");
+    }
+
+    /// Adjacent atoms, with the space TeX puts between them where MathML's
+    /// operator dictionary doesn't (see [`mathclass`]).
+    fn sequence(&mut self, items: &[Node], variant: Option<Variant>) {
+        let mut atoms: Vec<Atom> = Vec::new();
+        for node in items {
+            if let NodeKind::Run(text) = &node.kind {
+                atoms.extend(split_run(text, None).into_iter().map(|piece| {
+                    let class = match piece.kind {
+                        PieceKind::Operator => mathclass::text_class(&piece.text),
+                        PieceKind::Identifier | PieceKind::Number => Class::Ord,
+                    };
+                    Atom {
+                        item: Item::Piece(piece),
+                        edges: Some((Edge::Atom(class), Edge::Atom(class))),
+                    }
+                }));
+            } else {
+                atoms.push(Atom {
+                    item: Item::Node(node),
+                    edges: (!mathclass::is_transparent(node)).then(|| mathclass::edges(node)),
+                });
+            }
+        }
+        let start = self.out.len();
+        let mut previous: Option<Edge> = None;
+        for (i, atom) in atoms.iter().enumerate() {
+            let mut sign = false;
+            if let Some((left, right)) = atom.edges {
+                let (mut left, mut right) = (left, right);
+                if left == Edge::Atom(Class::Bin) {
+                    let next = atoms[i + 1..].iter().find_map(|a| a.edges).map(|e| e.0);
+                    if mathclass::bin_is_ordinary(previous, next) {
+                        sign = atoms.len() > 1;
+                        left = Edge::Atom(Class::Ord);
+                        right = left;
+                    }
+                }
+                if let Some(previous) = previous
+                    && mathclass::needs_thin_space(previous, left, self.level == Level::Script)
+                {
+                    self.space(mathclass::THIN_EM);
+                }
+                previous = Some(right);
+            }
+            let first = self.out.len() == start;
+            let last = i + 1 == atoms.len();
+            match &atom.item {
+                Item::Piece(piece) => match piece.kind {
+                    PieceKind::Identifier => self.mi(&piece.text, variant),
+                    PieceKind::Number => {
+                        let _ = write!(
+                            self.out,
+                            "<mn>{}</mn>",
+                            escape_text(&styled(&piece.text, variant))
+                        );
+                    }
+                    PieceKind::Operator => {
+                        // TeX's `-` is a minus sign in math; a hyphen
+                        // renders short. `'` outside an attachment is a
+                        // prime.
+                        let text = match piece.text.as_str() {
+                            "-" => "\u{2212}",
+                            "'" => "′",
+                            other => other,
+                        };
+                        if sign {
+                            self.sign(text, first, last, variant);
+                        } else {
+                            self.symbol(text, variant);
+                        }
+                    }
+                },
+                Item::Node(node) => match &node.kind {
+                    NodeKind::Sym(text) if sign => self.sign(text, first, last, variant),
+                    NodeKind::Sym(text) => self.symbol(text, variant),
+                    // Braces around one operator make it ordinary: `1{,}000`.
+                    NodeKind::Row(_) if mathclass::lone_operator(node).is_some() => {
+                        let text = mathclass::lone_operator(node).unwrap_or_default();
+                        self.out.push_str("<mrow>");
+                        self.classed_operator(text, Class::Ord, variant);
+                        self.out.push_str("</mrow>");
+                    }
+                    _ => self.node(node, variant),
+                },
+            }
+        }
+    }
+
+    /// A binary operator that lacks an operand, so TeX sets it tight.
+    fn sign(&mut self, text: &str, first: bool, last: bool, variant: Option<Variant>) {
+        let has_prefix_form = matches!(text, "+" | "\u{2212}" | "±" | "∓");
+        if has_prefix_form && first {
+            // MathML reads a leading operator as a prefix by itself.
+            self.symbol(text, variant);
+        } else if has_prefix_form && !last {
+            let _ = write!(
+                self.out,
+                r#"<mo form="prefix">{}</mo>"#,
+                escape_text(&styled(text, variant))
+            );
+        } else {
+            self.classed_operator(text, Class::Ord, variant);
+        }
+    }
+
+    /// A symbol in the class its character has.
+    fn symbol(&mut self, text: &str, variant: Option<Variant>) {
+        let alphabetic = text.chars().all(char::is_alphabetic);
+        if alphabetic || mathclass::is_identifier(text) {
+            self.mi(text, variant);
+        } else {
+            let space = mathclass::natural_space(text, self.level == Level::Script);
+            self.mo(text, variant, false, space);
+        }
+    }
+
+    /// An operator in a class set by the author or the spec.
+    fn classed_operator(&mut self, text: &str, class: Class, variant: Option<Variant>) {
+        if mathclass::text_class(text) == class {
+            return self.symbol(text, variant);
+        }
+        let space = match (class, text) {
+            // amsmath's `\colon`: 2mu before, 6mu after.
+            (Class::Punct, ":") if self.level != Level::Script => (0.1111, 0.3333),
+            _ => mathclass::class_space(class, self.level == Level::Script),
+        };
+        let text = if text == "-" { "\u{2212}" } else { text };
+        self.mo(text, variant, false, Some(space));
+    }
+
+    /// `body` as an atom of `class`. The thin space around Op and Inner
+    /// atoms depends on the neighbours, so [`Self::sequence`] adds it.
+    fn classed(&mut self, class: Class, body: &Node, variant: Option<Variant>) {
+        if let Some(text) = mathclass::lone_operator(body) {
+            if class == Class::Ord && mathclass::is_shared_identifier(text) {
+                self.mi(text, variant);
+            } else {
+                self.classed_operator(text, class, variant);
+            }
+            return;
+        }
+        let (before, after) = mathclass::class_space(class, self.level == Level::Script);
+        if before == 0.0 && after == 0.0 {
+            self.arg(body, variant);
+            return;
+        }
+        self.out.push_str("<mrow>");
+        if before != 0.0 {
+            self.space(before);
+        }
+        self.arg(body, variant);
+        self.space(after);
+        self.out.push_str("</mrow>");
+    }
+
+    fn space(&mut self, em: f32) {
+        let _ = write!(self.out, r#"<mspace width="{}em"></mspace>"#, format_em(em));
+    }
+
+    /// [`Self::arg`] in another math style.
+    fn arg_at(&mut self, level: Level, node: &Node, variant: Option<Variant>) {
+        let outer = std::mem::replace(&mut self.level, level);
+        self.arg(node, variant);
+        self.level = outer;
     }
 
     /// One node in a position that needs exactly one element (a script
@@ -248,36 +439,9 @@ impl Writer {
             NodeKind::Row(items) if items.len() == 1 => self.arg(&items[0], variant),
             NodeKind::Row(items) => self.mrow(items, variant),
             _ if !emits_one_element(node) => {
-                self.out.push_str("<mrow>");
-                self.node(node, variant);
-                self.out.push_str("</mrow>");
+                self.mrow(std::slice::from_ref(node), variant);
             }
             _ => self.node(node, variant),
-        }
-    }
-
-    fn run(&mut self, text: &str, variant: Option<Variant>) {
-        for piece in split_run(text, None) {
-            match piece.kind {
-                PieceKind::Identifier => self.mi(&piece.text, variant),
-                PieceKind::Number => {
-                    let _ = write!(
-                        self.out,
-                        "<mn>{}</mn>",
-                        escape_text(&styled(&piece.text, variant))
-                    );
-                }
-                PieceKind::Operator => {
-                    // TeX's `-` is a minus sign in math; a hyphen renders
-                    // short. `'` outside an attachment is a prime.
-                    let text = match piece.text.as_str() {
-                        "-" => "\u{2212}",
-                        "'" => "′",
-                        other => other,
-                    };
-                    self.mo(text, variant, false);
-                }
-            }
         }
     }
 
@@ -295,8 +459,15 @@ impl Writer {
     }
 
     /// An operator; `fence` marks a `\left…\right` delimiter, which
-    /// stretches. Bare delimiter characters explicitly do not.
-    fn mo(&mut self, text: &str, variant: Option<Variant>, fence: bool) {
+    /// stretches. Bare delimiter characters explicitly do not. `space`
+    /// overrides the operator dictionary.
+    fn mo(
+        &mut self,
+        text: &str,
+        variant: Option<Variant>,
+        fence: bool,
+        space: Option<OperatorSpace>,
+    ) {
         let bare = !fence
             && text.chars().count() == 1
             && text
@@ -310,20 +481,18 @@ impl Writer {
         } else {
             ""
         };
+        let space = space.map_or(String::new(), |(l, r)| {
+            let length = |em: f32| match em {
+                0.0 => "0".to_string(),
+                em => format!("{}em", format_em(em)),
+            };
+            format!(r#" lspace="{}" rspace="{}""#, length(l), length(r))
+        });
         let _ = write!(
             self.out,
-            "<mo{attrs}>{}</mo>",
+            "<mo{attrs}{space}>{}</mo>",
             escape_text(&styled(text, variant))
         );
-    }
-
-    fn sym(&mut self, text: &str, variant: Option<Variant>) {
-        let alphabetic = text.chars().all(|c| c.is_alphabetic());
-        if alphabetic {
-            self.mi(text, variant);
-        } else {
-            self.mo(text, variant, false);
-        }
     }
 
     fn under_over(&self, limits: LimLoc, operator: &str) -> bool {
@@ -365,10 +534,10 @@ impl Writer {
         let _ = write!(self.out, "<{tag}>");
         base(self);
         if let Some(sub) = sub {
-            self.arg(sub, variant);
+            self.arg_at(Level::Script, sub, variant);
         }
         if let Some(sup) = sup {
-            self.arg(sup, variant);
+            self.arg_at(Level::Script, sup, variant);
         }
         let _ = write!(self.out, "</{tag}>");
     }
@@ -458,7 +627,7 @@ impl Writer {
             } if sub.is_some() && sup.is_none() => {
                 self.out.push_str("<munder>");
                 self.group_chr(text, Pos::Bot, body, variant);
-                self.arg(sub.unwrap(), variant);
+                self.arg_at(Level::Script, sub.unwrap(), variant);
                 self.out.push_str("</munder>");
                 return;
             }
@@ -469,7 +638,7 @@ impl Writer {
             } if sup.is_some() && sub.is_none() => {
                 self.out.push_str("<mover>");
                 self.group_chr(text, Pos::Top, body, variant);
-                self.arg(sup.unwrap(), variant);
+                self.arg_at(Level::Script, sup.unwrap(), variant);
                 self.out.push_str("</mover>");
                 return;
             }
@@ -510,7 +679,7 @@ impl Writer {
         if fenced {
             self.out.push_str("<mrow>");
             if let Some(l) = open {
-                self.mo(l, None, true);
+                self.mo(l, None, true, None);
             }
         }
         match align {
@@ -522,11 +691,15 @@ impl Writer {
         if rows.is_empty() {
             self.out.push_str("<mtr><mtd></mtd></mtr>");
         }
+        let level = match layout {
+            EnvLayout::Aligned | EnvLayout::Gathered => self.level,
+            EnvLayout::Matrix | EnvLayout::Cases | EnvLayout::Rcases => Level::Text,
+        };
         for row in rows {
             self.out.push_str("<mtr>");
             for cell in row {
                 self.out.push_str("<mtd>");
-                self.arg(cell, variant);
+                self.arg_at(level, cell, variant);
                 self.out.push_str("</mtd>");
             }
             for _ in row.len()..cols {
@@ -537,7 +710,7 @@ impl Writer {
         self.out.push_str("</mtable>");
         if fenced {
             if let Some(r) = close {
-                self.mo(r, None, true);
+                self.mo(r, None, true, None);
             }
             self.out.push_str("</mrow>");
         }
@@ -547,14 +720,10 @@ impl Writer {
         use NodeKind::*;
         match &node.kind {
             Row(items) => self.mrow(items, variant),
-            Run(t) => self.run(t, variant),
-            Sym(t) => self.sym(t, variant),
+            Run(_) | Sym(_) => self.sequence(std::slice::from_ref(node), variant),
+            Class { class, body } => self.classed(*class, body, variant),
             Space(em) => {
-                let _ = write!(
-                    self.out,
-                    r#"<mspace width="{}em"></mspace>"#,
-                    format_em(*em)
-                );
+                self.space(*em);
             }
             Frac { style, num, den } => {
                 let (open, close) = match style {
@@ -570,8 +739,15 @@ impl Writer {
                     }
                     _ => self.out.push_str("<mfrac>"),
                 }
-                self.arg(num, variant);
-                self.arg(den, variant);
+                let level = match (style, self.level) {
+                    (FracStyle::Continued, _) => Level::Display,
+                    (FracStyle::Display, _) => Level::Text,
+                    (FracStyle::Text, _) => Level::Script,
+                    (_, Level::Display) => Level::Text,
+                    _ => Level::Script,
+                };
+                self.arg_at(level, num, variant);
+                self.arg_at(level, den, variant);
                 self.out.push_str("</mfrac>");
                 if *style == FracStyle::Binom {
                     self.out.push_str(r#"<mo stretchy="true">)</mo></mrow>"#);
@@ -603,16 +779,16 @@ impl Writer {
             Delimited { left, right, parts } => {
                 self.out.push_str("<mrow>");
                 if let Some(l) = left {
-                    self.mo(l, None, true);
+                    self.mo(l, None, true, None);
                 }
                 for (i, part) in parts.iter().enumerate() {
                     if i > 0 {
-                        self.mo("|", None, true);
+                        self.mo("|", None, true, None);
                     }
                     self.arg(part, variant);
                 }
                 if let Some(r) = right {
-                    self.mo(r, None, true);
+                    self.mo(r, None, true, None);
                 }
                 self.out.push_str("</mrow>");
             }
@@ -646,7 +822,7 @@ impl Writer {
                 };
                 let _ = write!(self.out, "<{tag}>");
                 self.arg(body, variant);
-                self.arg(annotation, variant);
+                self.arg_at(Level::Script, annotation, variant);
                 let _ = write!(self.out, "</{tag}>");
             }
             XArrow { text, above, below } => {

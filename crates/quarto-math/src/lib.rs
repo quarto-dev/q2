@@ -21,6 +21,7 @@
 pub mod ast;
 pub mod convert;
 pub mod diagnostics;
+pub mod mathclass;
 pub mod mathml;
 pub mod normalize;
 pub mod omml;

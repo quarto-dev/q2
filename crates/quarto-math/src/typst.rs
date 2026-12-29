@@ -277,6 +277,8 @@ impl Writer {
             Row(items) => self.items(items),
             Run(t) => self.run(t),
             Sym(t) => escape_math(t),
+            // Typst spaces math from its own classes.
+            Class { body, .. } => self.node(body),
             Space(em) => space(*em),
             Frac { style, num, den } => {
                 let n = self.node(num);

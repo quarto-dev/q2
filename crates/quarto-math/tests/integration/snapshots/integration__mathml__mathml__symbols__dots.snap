@@ -2,4 +2,4 @@
 source: crates/quarto-math/tests/integration/mathml.rs
 expression: to_mathml(&n)
 ---
-<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>,</mo><mo>…</mo><mo>,</mo><mi>b</mi><mo>…</mo><mi>c</mi><mo>⋯</mo><mi>d</mi><mo>⋮</mo><mo>⋱</mo><mo>…</mo><mo>⋯</mo></mrow><annotation encoding="application/x-tex">a, \dots, b \ldots c \cdots d \vdots \ddots \dotsc \dotsb</annotation></semantics></math>
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>,</mo><mo lspace="0" rspace="0">…</mo><mspace width="0.1667em"></mspace><mo>,</mo><mi>b</mi><mspace width="0.1667em"></mspace><mo lspace="0" rspace="0">…</mo><mspace width="0.1667em"></mspace><mi>c</mi><mspace width="0.1667em"></mspace><mo lspace="0" rspace="0">⋯</mo><mspace width="0.1667em"></mspace><mi>d</mi><mi>⋮</mi><mspace width="0.1667em"></mspace><mo lspace="0" rspace="0">⋱</mo><mspace width="0.1667em"></mspace><mo lspace="0" rspace="0">…</mo><mspace width="0.1667em"></mspace><mo lspace="0" rspace="0">⋯</mo></mrow><annotation encoding="application/x-tex">a, \dots, b \ldots c \cdots d \vdots \ddots \dotsc \dotsb</annotation></semantics></math>

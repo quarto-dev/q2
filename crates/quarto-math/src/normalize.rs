@@ -21,15 +21,22 @@ use rowan::NodeOrToken;
 
 use crate::ast::{Node, NodeKind};
 use crate::reader::{Parsed, parse};
-use crate::spec::{EnvLayout, LimLoc, ScriptsOp, Semantics, Spec, Variant};
+use crate::spec::{Class, EnvLayout, LimLoc, ScriptsOp, Semantics, Spec, Variant};
 use crate::split::split_run;
 
 /// Space on each side of a [`Semantics::BinOp`]: TeX's 5mu, the width the
 /// spec gives `\;`.
 const BIN_OP_SPACE_EM: f32 = 0.2778;
 
-/// Inline or display math. Normalization is mode-independent today (limit
-/// placement is resolved by the writers), but the seam always knows the
+/// amsmath's spaces around the `\mod` family: before it in display and in
+/// other styles, and 6mu after the word.
+const MOD_DISPLAY_EM: f32 = 1.0;
+const MOD_TEXT_EM: f32 = 0.6667;
+const POD_TEXT_EM: f32 = 0.4444;
+const MOD_AFTER_EM: f32 = 0.3333;
+
+/// Inline or display math. Only the space before `\mod` depends on it here
+/// (limit placement is resolved by the writers), but the seam always knows the
 /// mode and the writers need it, so it travels with the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -80,7 +87,7 @@ pub struct Normalized {
 /// Parse and normalize the body of a math node.
 pub fn normalize(text: &str, mode: Mode, spec: &Spec) -> Normalized {
     let parsed = parse(text, spec);
-    let mut n = Normalizer::new(text, &parsed, spec);
+    let mut n = Normalizer::new(text, mode, &parsed, spec);
     let mut items = Vec::new();
     n.items_into(parsed.root.children_with_tokens(), &mut items);
     let root = Node::new(NodeKind::Row(items), Some(0..text.len()));
@@ -94,6 +101,7 @@ pub fn normalize(text: &str, mode: Mode, spec: &Spec) -> Normalized {
 
 struct Normalizer<'a> {
     text: &'a str,
+    mode: Mode,
     spec: &'a Spec,
     /// Leaf index by the token's start offset in the (macro-expanded) tree
     /// text; see [`Parsed::spans`].
@@ -158,12 +166,13 @@ fn is_whitespace_kind(kind: SyntaxKind) -> bool {
 }
 
 impl<'a> Normalizer<'a> {
-    fn new(text: &'a str, parsed: &'a Parsed, spec: &'a Spec) -> Self {
+    fn new(text: &'a str, mode: Mode, parsed: &'a Parsed, spec: &'a Spec) -> Self {
         let mut leaf_index = HashMap::new();
         let mut i = 0usize;
         index_tokens(&parsed.root, &mut leaf_index, &mut i);
         Normalizer {
             text,
+            mode,
             spec,
             leaf_index,
             spans: &parsed.spans,
@@ -536,7 +545,60 @@ impl<'a> Normalizer<'a> {
         let mut operands: Vec<Node> = args.iter().map(|a| self.operand(a)).collect();
         let full_span = join(span.clone(), span_of_nodes(&operands));
         let node = match sem {
-            Semantics::Sym { text } => Node::new(NodeKind::Sym(text), name_span),
+            Semantics::Sym { text, class } => {
+                let sym = Node::new(NodeKind::Sym(text), name_span.clone());
+                match class {
+                    None => sym,
+                    Some(class) => class_node(class, sym, name_span),
+                }
+            }
+            Semantics::Class { class } => {
+                let Some(body) = take_op(&mut operands, 0) else {
+                    return Some(self.arity_error(name, full_span));
+                };
+                // The writers set an operator's name upright.
+                let body = if class == Class::Op {
+                    let span = body.span.clone();
+                    let kind = NodeKind::Style {
+                        variant: Variant::Roman,
+                        body: Box::new(body),
+                    };
+                    Node::new(kind, span)
+                } else {
+                    body
+                };
+                class_node(class, body, full_span)
+            }
+            Semantics::Mod { word, parens } => {
+                let before = match (self.mode, parens) {
+                    (Mode::Display, _) => MOD_DISPLAY_EM,
+                    (Mode::Inline, true) => POD_TEXT_EM,
+                    (Mode::Inline, false) => MOD_TEXT_EM,
+                };
+                let at_name = |kind| Node::new(kind, name_span.clone());
+                let mut parts = vec![at_name(NodeKind::Space(before))];
+                if parens {
+                    parts.push(at_name(NodeKind::Sym("(".to_string())));
+                }
+                if word {
+                    parts.push(at_name(NodeKind::Text {
+                        variant: Variant::Roman,
+                        text: "mod".to_string(),
+                    }));
+                    parts.push(at_name(NodeKind::Space(MOD_AFTER_EM)));
+                }
+                if parens {
+                    let Some(arg) = take_op(&mut operands, 0) else {
+                        return Some(self.arity_error(name, full_span));
+                    };
+                    match arg.kind {
+                        NodeKind::Row(items) => parts.extend(items),
+                        kind => parts.push(Node::new(kind, arg.span)),
+                    }
+                    parts.push(at_name(NodeKind::Sym(")".to_string())));
+                }
+                Node::new(NodeKind::Row(parts), full_span)
+            }
             Semantics::Nary { text, limits } => {
                 Node::new(NodeKind::Nary { text, limits }, name_span)
             }
@@ -1110,7 +1172,7 @@ impl<'a> Normalizer<'a> {
     /// Delimiter text for a `\name` used after `\left`/`\right`.
     fn delimiter_text(&self, name: &str) -> String {
         match self.spec.semantics(name) {
-            Some(Semantics::Sym { text }) => text.clone(),
+            Some(Semantics::Sym { text, .. }) => text.clone(),
             _ => format!("\\{name}"),
         }
     }
@@ -1310,6 +1372,16 @@ fn unwrap_single(mut items: Vec<Node>, span: Option<Range<usize>>) -> Node {
     }
 }
 
+fn class_node(class: Class, body: Node, span: Option<Range<usize>>) -> Node {
+    Node::new(
+        NodeKind::Class {
+            class,
+            body: Box::new(body),
+        },
+        span,
+    )
+}
+
 /// Split a multi-symbol run into the symbols before the last one and the
 /// last one, which is what a following script binds to. A number counts as
 /// one symbol, and a combining mark belongs to the character before it. Any
@@ -1455,6 +1527,7 @@ fn single_text(node: &Node) -> Option<&str> {
     match &node.kind {
         NodeKind::Run(t) | NodeKind::Sym(t) => Some(t),
         NodeKind::Row(items) if items.len() == 1 => single_text(&items[0]),
+        NodeKind::Class { body, .. } => single_text(body),
         _ => None,
     }
 }
