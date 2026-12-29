@@ -37,6 +37,7 @@ toml = { workspace = true }
 walkdir = { workspace = true }
 # Same version and features as quarto-core; `capture-import-recordings generate` patches docx.
 zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true

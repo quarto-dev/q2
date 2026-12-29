@@ -10,6 +10,7 @@ description = "Helpers shared by the workspace's build scripts (rerun-if-changed
 filetime = "0.2"
 serde_json.workspace = true
 sha2 = "0.11"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 tempfile = "3"

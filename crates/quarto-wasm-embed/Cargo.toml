@@ -8,6 +8,7 @@ description = "Embeds the wasm-quarto-hub-client render WASM exactly once into t
 
 [dependencies]
 zstd.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [build-dependencies]
 # rerun-if-changed watches that never go permanently stale (bd-7xlph6ki).

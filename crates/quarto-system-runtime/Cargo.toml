@@ -30,6 +30,7 @@ serde.workspace = true
 # Lexical path normalization for the sandbox policy (`..` must not escape
 # an allow-listed directory).
 quarto-util.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

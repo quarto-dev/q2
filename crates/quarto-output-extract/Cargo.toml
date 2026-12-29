@@ -22,6 +22,7 @@ toml.workspace = true
 # (quarto-pandoc-recording) do not pull the PDF stack. Same pinned fork as
 # quarto-core's dev-dependency and quarto-test.
 pdf-extract = { git = "https://github.com/gordonwoodhull/pdf-extract", rev = "b1371931381491fe2557c013d99cc3671f6e28c3", optional = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [features]
 pdf = ["dep:pdf-extract"]

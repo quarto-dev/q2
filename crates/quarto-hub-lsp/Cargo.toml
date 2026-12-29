@@ -29,6 +29,7 @@ tower-lsp = { workspace = true }
 # The version tower-lsp 0.20 builds on, so `Service` is the same trait.
 tower = "0.4"
 quarto-util = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 serde_json = { workspace = true }

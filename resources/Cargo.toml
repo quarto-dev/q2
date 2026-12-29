@@ -8,6 +8,7 @@ description = "The files of resources/ that are compiled into Quarto binaries. I
 
 [dependencies]
 include_dir.workspace = true
+workspace-hack = { version = "0.1", path = "../crates/workspace-hack" }
 
 [build-dependencies]
 quarto-build-support.workspace = true

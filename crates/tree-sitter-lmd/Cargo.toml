@@ -24,6 +24,7 @@ path = "src/lib.rs"
 
 [dependencies]
 tree-sitter-language = "0.1"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 tree-sitter = { workspace = true }

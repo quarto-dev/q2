@@ -17,6 +17,7 @@ description = "Wire-format types for Quarto 2's code-highlight span annotations"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true

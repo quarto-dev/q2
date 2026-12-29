@@ -42,6 +42,7 @@ quarto-lsp-core = { workspace = true }
 quarto-lsp-project = { workspace = true }
 quarto-system-runtime = { workspace = true }
 quarto-util.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 # stdout is reserved for JSON-RPC (src/stdio.rs): fd/handle redirection.
 [target.'cfg(unix)'.dependencies]

@@ -82,6 +82,7 @@ supports-hyperlinks = { version = "3.2", optional = true }
 mlua = { version = "0.11", features = ["lua54", "vendored", "serialize", "async"], optional = true }
 sha1 = "0.11"
 base64 = "0.22"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 # tokio is native-only: used by the pampa binary to block_on async filter execution.
 # Not compiled for WASM (tokio's rt-multi-thread doesn't support wasm32).

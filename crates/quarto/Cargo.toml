@@ -87,6 +87,7 @@ open = "5"
 # Only via the vendored-openssl feature (see [features]); never a
 # direct code dependency.
 openssl-sys = { version = "0.9", optional = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [build-dependencies]
 # rerun-if-changed watches that never go permanently stale (bd-7xlph6ki).

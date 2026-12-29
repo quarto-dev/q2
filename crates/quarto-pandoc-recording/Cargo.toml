@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 walkdir.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 quarto-output-extract = { path = "../quarto-output-extract" }

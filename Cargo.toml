@@ -2,6 +2,8 @@
 members = [
     "crates/*",
     # Package root is resources/ itself; see resources/src/lib.rs.
+    "crates/workspace-hack",
+    # Package root is resources/ itself; see resources/src/lib.rs.
     "resources",
     "crates/experiments/reconcile-viewer",
 ]

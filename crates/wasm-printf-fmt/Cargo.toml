@@ -9,3 +9,6 @@ description = "printf-family format-string rendering shared by the WASM c_shim l
 
 [lints]
 workspace = true
+
+[dependencies]
+workspace-hack = { version = "0.1", path = "../workspace-hack" }

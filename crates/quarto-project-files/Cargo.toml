@@ -10,6 +10,7 @@ description = "Which files in a Quarto project directory are sources, config, ex
 [dependencies]
 tracing = { workspace = true }
 walkdir = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 tempfile = "3"

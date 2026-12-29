@@ -52,6 +52,7 @@ percent-encoding = "2"
 
 # `POST /api/preview/render` renders into a scratch directory (H4b).
 tempfile = "3"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [build-dependencies]
 # rerun-if-changed watches that never go permanently stale (bd-7xlph6ki).

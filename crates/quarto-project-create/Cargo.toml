@@ -20,6 +20,7 @@ thiserror.workspace = true
 # Post-date stamping for the blog scaffold (bd-r1by4u2a): today and
 # today-minus-3-days. Date arithmetic + formatting is wasm-safe.
 time = { version = "0.3", features = ["formatting", "macros"] }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 # Reading the clock on wasm32-unknown-unknown needs time's
 # wasm-bindgen feature (js Date under the hood).

@@ -19,6 +19,7 @@ quarto-error-reporting = { workspace = true }
 indexmap = "2.13"
 thiserror = { workspace = true }
 yaml-rust2 = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [features]
 # Test-only helpers for asserting *where* a diagnostic points, not just

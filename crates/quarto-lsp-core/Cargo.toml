@@ -36,6 +36,7 @@ quarto-highlight = { workspace = true }
 # Analysis pipeline is async; the LSP wraps it to stay compatible with
 # the sync entry points expected by WASM bindings.
 pollster = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 quarto-resources.workspace = true

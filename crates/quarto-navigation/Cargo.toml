@@ -13,6 +13,7 @@ quarto-source-map.workspace = true
 quarto-util.workspace = true
 sha2 = "0.11"
 yaml-rust2.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true

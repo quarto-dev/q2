@@ -28,6 +28,7 @@ quarto-source-map = { workspace = true }
 quarto-core = { path = "../quarto-core" }
 quarto-system-runtime = { path = "../quarto-system-runtime" }
 pollster = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true

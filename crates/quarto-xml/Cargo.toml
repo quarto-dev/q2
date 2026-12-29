@@ -12,6 +12,7 @@ quick-xml = { workspace = true }
 quarto-error-reporting = { workspace = true }
 quarto-source-map = { workspace = true }
 thiserror = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 insta = { workspace = true }

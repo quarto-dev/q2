@@ -27,6 +27,7 @@ path = "bindings/rust/lib.rs"
 [dependencies]
 tree-sitter = { workspace = true }
 tree-sitter-language = "0.1"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [build-dependencies]
 cc = "1.2.55"

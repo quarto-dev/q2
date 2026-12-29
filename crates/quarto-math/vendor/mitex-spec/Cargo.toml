@@ -14,6 +14,7 @@ publish = false
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = "1"
 rustc-hash = "2"
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [features]
 default = ["serde"]

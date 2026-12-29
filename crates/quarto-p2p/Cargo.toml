@@ -33,6 +33,7 @@ thiserror.workspace = true
 # all four and today they unify on only via quarto-hub's `full`.
 tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
 tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 # Tunnel-target servers for the integration tests (plain HTTP + /ws echo).

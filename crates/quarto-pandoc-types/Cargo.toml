@@ -18,6 +18,7 @@ serde_json = { workspace = true }
 hashlink = { version = "0.11.0", features = ["serde_impl"] }
 yaml-rust2 = { workspace = true }
 indexmap = "2.13"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true

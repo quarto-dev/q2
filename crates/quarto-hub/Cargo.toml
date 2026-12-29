@@ -106,6 +106,7 @@ infer = "0.19"
 
 # RFC 3339 createdAt stamps on capture-doc meta (bd-eiku4ymo).
 chrono = "0.4"
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [target.'cfg(unix)'.dependencies]
 # UDS transport (bd-kosgkxjt): peer credentials (uid), group
