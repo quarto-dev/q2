@@ -287,3 +287,21 @@ mod build_q2_tests {
         );
     }
 }
+
+/// Make a child cargo fail on any warning in a workspace crate, if `deny`.
+///
+/// Sets `CARGO_BUILD_WARNINGS=deny` (cargo's `build.warnings`), NOT
+/// `RUSTFLAGS="-D warnings"`. `RUSTFLAGS` is part of every unit's fingerprint,
+/// so a deny-warnings build and a plain `cargo build` / `cargo nextest run`
+/// each rebuilt the whole workspace when run after the other (bd-9w4pilob).
+/// `build.warnings` is checked by cargo after rustc reports, changes no
+/// fingerprint, and also covers warnings replayed from cached units and
+/// clippy lints.
+pub(crate) fn deny_warnings(cmd: &mut Command, deny: bool) {
+    if deny {
+        cmd.env(DENY_WARNINGS_ENV.0, DENY_WARNINGS_ENV.1);
+    }
+}
+
+/// The environment variable [`deny_warnings`] sets, and its value.
+pub(crate) const DENY_WARNINGS_ENV: (&str, &str) = ("CARGO_BUILD_WARNINGS", "deny");

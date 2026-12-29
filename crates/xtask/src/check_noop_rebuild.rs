@@ -24,9 +24,9 @@ use crate::switch_task::current_worktree_root;
 /// Run the check. `profile` is passed to cargo as `--profile <name>` (CI
 /// builds with `ci`); `None` uses cargo's default `dev` profile.
 /// `tests` checks the default members' test targets instead of `--bin q2`.
-/// `rustflags`, when set, overrides `RUSTFLAGS` for both builds; it must
-/// match the build that came before, or cargo rebuilds the whole tree.
-pub fn run(profile: Option<&str>, tests: bool, rustflags: Option<&str>) -> Result<()> {
+/// `deny_warnings` fails both builds on a warning. It changes no fingerprint
+/// (`crate::util::deny_warnings`), so it need not match the build before.
+pub fn run(profile: Option<&str>, tests: bool, deny_warnings: bool) -> Result<()> {
     let root = current_worktree_root()?;
 
     let mut args = build_args(profile, tests);
@@ -37,9 +37,7 @@ pub fn run(profile: Option<&str>, tests: bool, rustflags: Option<&str>) -> Resul
     );
     let mut settle = crate::util::nested_command("cargo");
     settle.args(&args).current_dir(&root);
-    if let Some(flags) = rustflags {
-        settle.env("RUSTFLAGS", flags);
-    }
+    crate::util::deny_warnings(&mut settle, deny_warnings);
     let status = settle.status().context("spawning settling cargo build")?;
     if !status.success() {
         bail!("settling `cargo {}` failed", args.join(" "));
@@ -53,9 +51,7 @@ pub fn run(profile: Option<&str>, tests: bool, rustflags: Option<&str>) -> Resul
         .current_dir(&root)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
-    if let Some(flags) = rustflags {
-        rebuild.env("RUSTFLAGS", flags);
-    }
+    crate::util::deny_warnings(&mut rebuild, deny_warnings);
     let output = rebuild.output().context("spawning checking cargo build")?;
     if !output.status.success() {
         bail!("checking `cargo {}` failed", args.join(" "));

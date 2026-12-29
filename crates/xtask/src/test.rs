@@ -17,7 +17,7 @@ pub fn nextest_base_args() -> Vec<String> {
 }
 
 /// Run the test command.
-pub fn run(extra_args: &[String], rustflags: Option<&str>) -> Result<()> {
+pub fn run(extra_args: &[String], deny_warnings: bool) -> Result<()> {
     let project_root = find_project_root()?;
 
     let mut args = nextest_base_args();
@@ -38,9 +38,7 @@ pub fn run(extra_args: &[String], rustflags: Option<&str>) -> Result<()> {
     // `crate::util::strip_inherited_cargo_env` (bd-awchm8w7).
     crate::util::strip_inherited_cargo_env(&mut cmd);
 
-    if let Some(flags) = rustflags {
-        cmd.env("RUSTFLAGS", flags);
-    }
+    crate::util::deny_warnings(&mut cmd, deny_warnings);
 
     let status = cmd
         .status()
