@@ -103,9 +103,14 @@ jobs:
         # macOS, the slower leg; a manual run on the PR branch can add it back, or
         # pick any runner set, e.g. '["windows-latest"]'.
         os: ${{ fromJSON(inputs.runners || (github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]')) }}
+        # The tests are CPU-bound on the hosted runners (the test phase took
+        # the tests' summed time divided by the runner's cores), so they are
+        # split over this many runners with nextest's `--partition`. Each
+        # partition builds the test targets itself from the shared rust-cache.
+        partition: [1, 2, 3]
     runs-on: ${{ matrix.os }}
 
-    name: Run test suite (${{ matrix.os }})
+    name: Run test suite (${{ matrix.os }}, ${{ matrix.partition }}/3)
     if: github.repository == 'quarto-dev/q2' && !inputs.lua-repro
     
     steps:
@@ -415,7 +420,7 @@ jobs:
       # See claude-notes/2026-04-28-ci-disk-space-and-profile-ci.md.
       - name: Test Rust code
         shell: bash
-        run: cargo nextest run --tests --cargo-profile ci ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
+        run: cargo nextest run --tests --cargo-profile ci --partition "hash:${{ matrix.partition }}/3" ${FAIL_FAST} ${FILTER:+-E "$FILTER"}
         env:
           # A run that requires the network runs NETWORK_FILTER, unless a filter was
           # given. The scheduled macOS leg runs everything ('all()', not '', which the
@@ -484,7 +489,7 @@ jobs:
         if: failure() && runner.os != 'Windows'
         uses: actions/upload-artifact@v7
         with:
-          name: tex-failures-${{ matrix.os }}-${{ github.run_attempt }}
+          name: tex-failures-${{ matrix.os }}-${{ matrix.partition }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/tex-failures
             ${{ runner.temp }}/tex-formats-before.txt
