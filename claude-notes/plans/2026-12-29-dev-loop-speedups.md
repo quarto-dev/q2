@@ -1,0 +1,115 @@
+---
+title: 'Ten dev-loop speedups for q2'
+date: 2026-12-29
+description: 'Ten changes to the build, the test suite and CI that shorten the edit-build-test loop, each with the measurements behind it.'
+status: draft  # survey only; each item gets its own strand and plan when we take it up
+---
+
+## Overview
+
+A survey of where build, test and CI time goes, and ten changes that would
+shorten the loop. Nothing here is implemented. We will go through the items one
+at a time; each gets its own strand (and its own plan file where it needs one)
+when we start it.
+
+## Checklist
+
+- [ ] Step 0: local baseline (`cargo build --timings`, cold and warm test runs, one-line-edit rebuild times)
+- [ ] 1. Stop `-D warnings` from invalidating the build cache
+- [ ] 2. Split `smoke_all` and the knitr corpus tests into per-fixture tests
+- [ ] 3. Revisit `opt-level = "s"` in the `dev` profile
+- [ ] 4. Cut debuginfo and cap `target/` growth
+- [ ] 5. Break up `quarto-core`
+- [ ] 6. A quick test tier and a change-aware verify
+- [ ] 7. Build the WASM module once per CI run
+- [ ] 8. Archive the test build and shard the Rust suite in CI
+- [ ] 9. Fix the stalling tree-sitter setup step
+- [ ] 10. Make test and build time visible, with a budget
+
+## Where the time goes today
+
+CI numbers come from Test Suite run 52574866989 (main, 2026-12-29) and the 12 most recent green runs.
+Local numbers come from `room-1/q2/target`; this checkout has no `target/`, so I measured no local build times.
+
+- A push to main takes 60–70 min to go green; a PR takes 45–50 min (Ubuntu only).
+- Ubuntu test job: 12m18s compiling (dependency cache warm), then 19m26s running 23,063 tests.
+- macOS test job: 21m48s compiling, then 36m31s running tests.
+- `room-1/q2/target` is 213 GB: 110 GB `incremental/`, 97 GB `deps/`, and 17 copies of `libquarto_core.rlib` at 285 MB each.
+
+## Step 0: local baseline (before any change)
+
+- Run `cargo build --timings` and `cargo nextest run --workspace` cold and warm on this machine, and time a one-line edit in `quarto-core` and in `pampa`.
+- Every item below is then re-measured against those numbers; items 1, 3, 4 and 5 rest on a hypothesis until this is done.
+
+## 1. Stop `-D warnings` from invalidating the build cache
+
+- Data: `verify.rs:224` sets `RUSTFLAGS="-D warnings"`; plain `cargo build` / `cargo nextest` do not. Cargo fingerprints on RUSTFLAGS, so each switch between the two rebuilds all 1,151 packages.
+- Data: the 17 `libquarto_core` copies in room-1 fit this, but I have not confirmed RUSTFLAGS is the cause (feature sets and profiles also create copies).
+- Change: deny warnings without touching RUSTFLAGS, via the cargo setting `build.warnings = "deny"` (unstable; the toolchain is already a pinned nightly) or a second target dir for verify.
+- Expected: `verify --skip-hub-build` after a normal build recompiles nothing.
+
+## 2. Split `smoke_all` and the knitr corpus tests into per-fixture tests
+
+- Data: `smoke_all::smoke_all` is one test looping serially over 681 fixtures: 1,008 s on Ubuntu, 1,540 s on macOS. The whole Ubuntu test phase is 1,166 s, so this one test sets the wall time.
+- Data: the two `knitr_corpus_control` tests take 376 s and 386 s (582 s and 605 s on macOS). These three tests are 1,770 of 4,643 CPU-seconds.
+- Change: generate one nextest-visible test per fixture (or per project group, to keep `ProjectRenderCache`), with nextest groups for the engine fixtures.
+- Expected: test wall time falls toward CPU-time / cores, and one failing fixture can be rerun alone instead of through `SMOKE_FILTER`.
+- Risk: fixtures that share a project render or an engine daemon need grouping; flaky retries move from the custom loop to nextest.
+
+## 3. Revisit `opt-level = "s"` in `[profile.dev]`
+
+- Data: `Cargo.toml:359` sets it for every native debug build to work around a wasm-pack "too many locals" error. The `ci` profile inherits it ("optimized + debuginfo" in the CI log).
+- Data: with dependencies cached, CI still spends 12–22 min compiling workspace crates.
+- Change: scope the setting to the wasm build (env or `--config` in the wasm build script) and try opt-level 0 or 1 for native workspace crates, keeping dependencies optimized.
+- Risk: unoptimized tests run slower. Decide on the measured sum of compile + test time, not compile alone.
+
+## 4. Cut debuginfo and cap `target/` growth
+
+- Data: `dev` uses full debuginfo; the `ci` profile already uses `line-tables-only` with none for dependencies. room-1 holds 213 GB, and `deps/` has so many entries that a shell glob over it fails.
+- Change: `debug = "line-tables-only"` for workspace crates and `debug = false` for dependencies in `dev`; add a size check and sweep to `/rebuild-seed`, since `seed-target` clones whatever the seed holds.
+- Expected: faster links of the large test binaries and less disk I/O; panic backtraces keep file and line.
+
+## 5. Break up `quarto-core`
+
+- Data: 375,607 lines in 519 source files with 7,406 inline tests, plus 122,806 lines of integration tests in one binary. Any edit recompiles the crate and relinks everything downstream (`quarto`, `quarto-preview`, `xtask`, the wasm client).
+- Change: use the Step 0 timings to pick 2–3 leaf subsystems (candidates: `engine/`, `presenter/`, TeX, `transforms/`) and extract them into crates; move their integration tests with them.
+- Largest effort on the list; plan it as its own epic after items 1–4 show what remains.
+
+## 6. A quick test tier and a change-aware verify
+
+- Data: 34 tests over 10 s account for 2,296 of 4,643 CPU-seconds; `quarto-core` (2,370 s) and `quarto` (1,688 s) account for 87%.
+- Data: `verify` has 15 steps and only whole-step skip flags; AGENTS.md leaves scoping to hand-picked `-p` commands.
+- Change: a nextest `quick` profile that leaves out the slow corpus tests, and `cargo xtask verify --changed` that maps the git diff to affected crates (reverse dependencies from `cargo metadata`) and to the TS steps that apply.
+- Expected: a pre-commit check in a few minutes that still catches breaks in dependent crates.
+
+## 7. Build the WASM module once per CI run
+
+- Data: "Build WASM" runs separately in at least four jobs per push: 620 s and 837 s in TS Test Suite, 519 s and 664 s in Hub-Client E2E. The cache is keyed on all inputs, so any Rust change misses in every job.
+- Change: one job builds it and uploads an artifact; the TS, E2E, local-editor and SPA jobs download it.
+- Expected: about 10 min off each of those jobs; TS Test Suite drops from 20–27 min to about 10.
+
+## 8. Archive the test build and shard the Rust suite in CI
+
+- Data: tests total 4,643 CPU-seconds on Ubuntu and 6,563 on macOS, on one runner each.
+- Change: `cargo nextest archive` once per OS, then run 3–4 `--partition` shards from the archive.
+- Depends on item 2; without it one shard still carries the 17-minute test.
+- Expected: Ubuntu test phase under 10 min, and macOS becomes cheap enough to run on PRs again.
+
+## 9. Fix the stalling tree-sitter setup step
+
+- Data: "Set up tree-sitter CLI (Linux)" normally takes 12 s, but took 516 s and 1,469 s in two of the last 11 runs. The step runs `apt-get update`, installs `gcc-multilib` and downloads a release binary with no timeout.
+- Change: cache the binary (or use `cargo xtask ts-test`), drop or bound the apt step, and add a step timeout.
+- Expected: removes a random 8–24 min from the Lint job.
+
+## 10. Make test and build time visible, with a budget
+
+- Data: `claude-notes/instructions/testing.md` says native smoke-all takes about 1 s; it takes 17–26 min. Nothing reports per-test or per-crate time, so regressions go unnoticed.
+- Change: emit nextest JUnit and `cargo --timings` from CI, post the 20 slowest tests and crates in the job summary, and fail a PR that adds a test over a set limit without an allowlist entry.
+- Also correct the stale timing claims in the testing docs.
+
+## Suggested order
+
+- First: Step 0, then 1, 9 and 4 (small, low risk).
+- Next: 2, then 8 and 7 (the largest CI gains).
+- Then: 3 and 6, each decided on measurements.
+- Last: 5 and 10.
