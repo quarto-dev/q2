@@ -75,6 +75,8 @@ def main(argv):
         print(f"No test timing summary: {error}")
         return 0
     print(render(cases, args.top), end="")
+    # The table goes to the job summary, so say in the log that it was written.
+    print(f"summarized {len(cases)} tests from {args.junit}", file=sys.stderr)
     return 0
 
 
