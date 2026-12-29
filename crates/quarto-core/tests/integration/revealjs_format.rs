@@ -807,6 +807,46 @@ fn scaffold_html_dir_follows_document_dir() {
     );
 }
 
+/// `include-before-body` and a filter's `quarto.doc.include_text("before-body", …)`
+/// both reach the deck, between `<body>` and the `.reveal` element (GH #1753).
+#[test]
+fn revealjs_before_body_includes_land_after_body_open() {
+    let temp = tempfile::TempDir::new().unwrap();
+    write_file(
+        &temp.path().join("before.html"),
+        "<p>Hello from before-body</p>\n",
+    );
+    write_file(
+        &temp.path().join("before.lua"),
+        "function Pandoc(doc)\n  quarto.doc.include_text(\"before-body\", \"<p>Hello from Lua</p>\")\nend\n",
+    );
+    let qmd_path = temp.path().join("talk.qmd");
+    write_file(
+        &qmd_path,
+        "---\ntitle: Test\nformat: revealjs\ninclude-before-body: before.html\nfilters: [before.lua]\n---\n\n## One\n",
+    );
+    let options = RenderToFileOptions {
+        quiet: true,
+        ..Default::default()
+    };
+    let result = render_to_file(&qmd_path, "revealjs", &options, runtime_arc())
+        .expect("revealjs render failed");
+    let html = read(&result.output_path);
+
+    let body_open = html.find("<body>").expect("scaffold has <body>");
+    let reveal = html
+        .find("<div class=\"reveal\">")
+        .expect("scaffold has .reveal");
+    let before_body = &html[body_open..reveal];
+    for expected in ["<p>Hello from before-body</p>", "<p>Hello from Lua</p>"] {
+        assert!(
+            before_body.contains(expected),
+            "expected {expected} between <body> and .reveal, got:\n{before_body}"
+        );
+        assert_eq!(html.matches(expected).count(), 1, "{expected} written once");
+    }
+}
+
 /// A Reveal.js *format extension* (`demo-revealjs`) renders through the
 /// Reveal.js path, not the Bootstrap one (GH #1034, bd-eco47h7r). Before the
 /// fix the theme stage gated on the raw target name (`revealjs` /
