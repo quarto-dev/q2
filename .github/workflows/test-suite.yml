@@ -458,6 +458,14 @@ jobs:
           # them; the upload step below keeps them.
           QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
 
+      # The slowest tests and the time per test binary, from nextest's JUnit
+      # report (`[profile.default.junit]` in .config/nextest.toml), so a test
+      # that has become slow is visible on the run page (bd-2fgbsov5).
+      - name: Summarize test times
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        shell: bash
+        run: python3 scripts/test-timing-summary.py target/nextest/default/junit.xml >> "$GITHUB_STEP_SUMMARY"
+
       - name: Report disk use after the tests (Linux)
         if: always() && runner.os == 'Linux'
         shell: bash
