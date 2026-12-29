@@ -1607,7 +1607,7 @@ fn prepare_execute_env(
         let resolve_brand_path = crate::config_paths::brand_path_resolver(meta, brand_path_ctx);
         match quarto_sass::resolve_brand_modes(meta, ctx.runtime.as_ref(), &resolve_brand_path) {
             Ok(modes) => modes.map(|modes| BrandModesJson {
-                light: brand_json(&modes.light),
+                light: modes.light.as_ref().map(brand_json),
                 dark: modes.dark.as_ref().map(brand_json),
             }),
             Err(e) => {

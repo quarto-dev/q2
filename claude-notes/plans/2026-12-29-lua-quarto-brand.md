@@ -2,7 +2,7 @@
 title: 'Port `quarto.brand` to the q2 Lua environment (issue 1737)'
 date: 2026-12-29
 description: 'Give Lua filters, shortcodes and lmd cells the five `quarto.brand` functions of Quarto 1, with color and length conversion done in Rust.'
-status: draft # awaiting review; no implementation before the go-ahead
+status: done
 braid:
   strand: bd-k2nrlocb # related: bd-qnylgu69 (brand shortcode), bd-pqj37chw (Lua API parity)
   priority: P2
@@ -96,53 +96,63 @@ color functions ourselves.
 
 ### Phase 1: failing tests
 
-- [ ] `quarto-brand`: color conversion (hex, short hex, alpha, named, `rgb()`,
+- [x] `quarto-brand`: color conversion (hex, short hex, alpha, named, `rgb()`,
   `hsl()`, `transparent`, invalid) and length conversion (each unit, `rem` with
   and without a base size, invalid)
-- [ ] pampa: the five functions with a brand, with one mode, and with no brand;
+- [x] pampa: the five functions with a brand, with one mode, and with no brand;
   the bad-mode error; the warning location; the same table in the shortcode
   environment
-- [ ] `resolve_brand_modes` with a dark-only brand
-- [ ] Smoke tests: Quarto 1's four `dark-mode/lua-brand` documents, the issue's
+- [x] `resolve_brand_modes` with a dark-only brand
+- [x] Smoke tests: Quarto 1's four `dark-mode/lua-brand` documents, the issue's
   repro, a shortcode, and a Typst filter placed before `quarto`
-- [ ] A docx filter after `quarto` that reads a brand color
-- [ ] `crates/pampa/tests/wasm_lua.rs`: `quarto.brand` in the WASM state
+- [x] A docx filter after `quarto` that reads a brand color
+- [x] `crates/pampa/tests/wasm_lua.rs`: `quarto.brand` in the WASM state
 
 ### Phase 2: brand data
 
-- [ ] Add the conversions to `quarto-brand`
-- [ ] Move the `processedData` builder out of `typst_brand.rs`, so the Typst
+- [x] Add the conversions to `quarto-brand`
+- [x] Move the `processedData` builder out of `typst_brand.rs`, so the Typst
   param and the Lua data share it
-- [ ] Let `resolve_brand_modes` report a dark-only brand, and update its other
+- [x] Let `resolve_brand_modes` report a dark-only brand, and update its other
   caller, the execute info for code cells
 
 ### Phase 3: Lua API
 
-- [ ] Add `HostContext.brand`, and register `quarto.brand` from it
-- [ ] Fill it for user filters, shortcodes and lmd cells
+- [x] Add `HostContext.brand`, and register `quarto.brand` from it
+- [x] Fill it for user filters, shortcodes and lmd cells
 
 ### Phase 4: filters after `quarto`
 
-- [ ] Send `brand` and `brand-mode` for every Pandoc format, not only Typst
-- [ ] Re-record the Pandoc recordings if they change, and report which did
+- [x] Send `brand` and `brand-mode` for every Pandoc format, not only Typst
+- [x] Re-record the Pandoc recordings if they change: none did
 
 ### Phase 5: docs and verification
 
-- [ ] Document `quarto.brand` in `docs/guides/authoring/lua-filters.qmd`, with
+- [x] Document `quarto.brand` in `docs/guides/authoring/lua-filters.qmd`, with
   its differences from Quarto 1
-- [ ] Render the issue's repro and the probe end to end
-- [ ] Full `cargo xtask verify`, including the WASM leg
+- [x] Render the issue's repro and the probe end to end
+- [x] Full `cargo xtask verify`, including the WASM leg
 
-## Open decisions
+## Decisions
 
-1. **Typst colors.** Exact CSS colors, as above (recommended), or Quarto 1's
-   output, where `red` stays Typst's `red`?
-2. **Filters after `quarto` in Typst.** These use Quarto 1's own `brand.lua`,
-   from the `resources/pandoc-resources` subtree, which q2 never edits. Its
-   Typst-flavored values would therefore remain there, and differ from the ones
-   before `quarto`. Accept that (recommended), or override the module from q2?
-3. **Phase 4 in this PR, or a separate one?** Recommended here, because the
-   issue reports the docx and LaTeX gap too.
+Approved on 2026-12-29:
+
+1. **Typst colors** are exact CSS colors, not Quarto 1's output.
+2. **Typst filters after `quarto`** keep Quarto 1's own `brand.lua`, from the
+   `resources/pandoc-resources` subtree, which q2 never edits. Its values can
+   differ from the ones a filter before `quarto` sees.
+3. **Phase 4** is part of this PR.
+
+## Implementation notes
+
+- `rem` sizes in Typst are multiplied out (`10.8pt`), where Quarto 1 returned
+  the expression `0.9*12pt`.
+- A brand that does not load now fails a render that has a filter or an lmd
+  cell before the script runs, and fails every Pandoc format. Before, only the
+  formats that style the page with the brand reported it.
+- `resolve_brand_variants`, which Typst uses, still ignores a dark-only brand.
+- An `hsl()` brand color fails the Typst compile in both versions. That is the
+  vendored `typst-brand-yaml.lua`, not `quarto.brand` (bd-6bvkglge).
 
 ## Out of scope
 

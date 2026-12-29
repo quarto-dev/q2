@@ -38,6 +38,7 @@ use quarto_pandoc_types::ConfigValue;
 
 use super::PandocTarget;
 use super::includes::{fold_body_includes, fold_header_includes};
+use crate::pandoc_filters::brand_param::{BrandParamContributor, build_brand_param};
 use crate::pandoc_filters::params::{
     BookSingleFileContributor, DocxCalloutIconsContributor, FilterParamsContributor,
 };
@@ -220,7 +221,7 @@ pub fn param_contributors(
     target: Option<PandocTarget>,
     cx: &PrepareCx<'_>,
     doc: &DocumentAst,
-) -> Vec<Box<dyn FilterParamsContributor>> {
+) -> Result<Vec<Box<dyn FilterParamsContributor>>, PipelineError> {
     let mut out: Vec<Box<dyn FilterParamsContributor>> = Vec::new();
     match kind(target) {
         Kind::Typst => out.extend(super::typst::param_contributor(cx, doc)),
@@ -242,6 +243,22 @@ pub fn param_contributors(
             }
         }
     }
+    // Typst's contributor carries the brand itself.
+    if kind(target) != Kind::Typst
+        && let Some(modes) =
+            crate::stage::stages::resolve_brand_modes(&doc.ast.meta, &doc.source_context, cx.ctx)?
+        && let Some(brand) =
+            build_brand_param(modes.light.as_ref(), modes.dark.as_ref(), cx.project_dir)
+    {
+        out.push(Box::new(BrandParamContributor {
+            brand,
+            brand_mode: doc
+                .ast
+                .meta
+                .get("brand-mode")
+                .and_then(|v| v.as_plain_text()),
+        }));
+    }
     // book-projects P2: the merge step hands "this render is a book
     // single-file merge" down as a plain metadata flag on the merged
     // document. Gates `book-cleanup.lua`'s part handling,
@@ -256,7 +273,7 @@ pub fn param_contributors(
     {
         out.push(Box::new(BookSingleFileContributor));
     }
-    out
+    Ok(out)
 }
 
 /// Metadata the wire format must not carry as it is; restored by

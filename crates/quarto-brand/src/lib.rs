@@ -15,6 +15,7 @@ mod resolve;
 mod resolved;
 mod split;
 mod types;
+mod typst;
 mod validate;
 
 pub use error::BrandError;
@@ -27,6 +28,7 @@ pub use types::{
     BrandLogoExplicit, BrandLogoResource, BrandMeta, BrandMetaLink, BrandMetaName, BrandRef,
     BrandTypography, BrandTypographyOptions, LogoEntry, UnifiedBrand, published_font_name,
 };
+pub use typst::{typst_color, typst_length};
 pub use validate::{BrandPath, BrandPathSegment, weight_name_to_number};
 
 impl UnifiedBrand {

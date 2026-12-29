@@ -12,7 +12,7 @@
 //! Feature-independent (like `dialect.rs`) so `unified_filter` can carry it
 //! whether or not the `lua-filter` feature is on.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -59,6 +59,40 @@ pub struct HostContext {
     /// The `pdf-engine` in effect → `quarto.doc.pdf_engine()`. `None` means
     /// no host, and the function then returns Q1's fallback `pdflatex`.
     pub pdf_engine: Option<String>,
+    /// The document's brand → `quarto.brand`. `None` without a brand.
+    pub brand: Option<Arc<HostBrand>>,
+}
+
+/// The brand as `quarto.brand` serves it: resolved, and converted for the
+/// output format, so Lua only looks values up. `None` is a mode the brand
+/// does not define.
+#[derive(Clone, Debug, Default)]
+pub struct HostBrand {
+    pub light: Option<HostBrandMode>,
+    pub dark: Option<HostBrandMode>,
+}
+
+/// One mode of a [`HostBrand`]. Every map is keyed by the name Lua passes.
+#[derive(Clone, Debug, Default)]
+pub struct HostBrandMode {
+    /// `get_color_css`: palette and theme colors, as CSS.
+    pub color_css: BTreeMap<String, String>,
+    /// `get_color`: the same colors in the output format, or why one cannot
+    /// be converted (reported when a script asks for it).
+    pub color: BTreeMap<String, Result<String, String>>,
+    /// `get_typography`: by element (`base`, `headings`, ...).
+    pub typography: BTreeMap<String, HostBrandTypography>,
+    /// `get_logo`: `{path, alt?}` by size (`small`) or image name.
+    pub logo: BTreeMap<String, serde_json::Value>,
+}
+
+/// The options of one typography element.
+#[derive(Clone, Debug, Default)]
+pub struct HostBrandTypography {
+    /// A JSON object. An option that cannot be converted is left out.
+    pub options: serde_json::Value,
+    /// Why, for each option left out.
+    pub problems: Vec<String>,
 }
 
 /// The project a document renders inside, as `quarto.project` reports it.

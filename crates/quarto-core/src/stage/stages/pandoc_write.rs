@@ -380,22 +380,51 @@ fn resolve_typst_brand(
         &ctx.document.input,
     );
     let resolve_brand_path = crate::config_paths::brand_path_resolver(meta, path_ctx);
-    quarto_sass::resolve_brand_variants(meta, ctx.runtime.as_ref(), &resolve_brand_path).map_err(
-        |e| {
-            let mut candidates: Vec<(quarto_source_map::FileId, std::path::PathBuf)> = Vec::new();
-            if let Some(p) = ctx.project.config.config_path.as_deref() {
-                candidates.push((
-                    quarto_yaml::file_id_for_filename(&p.to_string_lossy()),
-                    p.to_path_buf(),
-                ));
-            }
-            candidates.push((quarto_source_map::FileId(0), ctx.document.input.clone()));
-            PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
-                &e,
-                &candidates,
-            ))
-        },
+    quarto_sass::resolve_brand_variants(meta, ctx.runtime.as_ref(), &resolve_brand_path)
+        .map_err(|e| brand_error(&e, ctx))
+}
+
+/// The document's brand for a stage's Lua environment. A brand that does not
+/// load is an error here, so a script is not left with nil colors and a
+/// confusing failure of its own.
+pub(crate) fn stage_lua_brand(
+    doc: &DocumentAst,
+    ctx: &StageContext,
+) -> Result<Option<std::sync::Arc<pampa::lua_options::HostBrand>>, PipelineError> {
+    let modes = resolve_brand_modes(&doc.ast.meta, &doc.source_context, ctx)?;
+    Ok(modes.map(|m| crate::lua_brand::host_brand(&m, &ctx.project.dir, &ctx.format)))
+}
+
+/// The modes the document's brand defines, with a broken brand reported at
+/// the file that declares it.
+pub(crate) fn resolve_brand_modes(
+    meta: &quarto_pandoc_types::ConfigValue,
+    source_context: &quarto_source_map::SourceContext,
+    ctx: &StageContext,
+) -> Result<Option<quarto_sass::BrandModes>, PipelineError> {
+    crate::lua_brand::document_brand_modes(
+        meta,
+        Some(source_context),
+        &ctx.project,
+        &ctx.document,
+        ctx.runtime.as_ref(),
     )
+    .map_err(|e| brand_error(&e, ctx))
+}
+
+fn brand_error(e: &quarto_sass::SassError, ctx: &StageContext) -> PipelineError {
+    let mut candidates: Vec<(quarto_source_map::FileId, std::path::PathBuf)> = Vec::new();
+    if let Some(p) = ctx.project.config.config_path.as_deref() {
+        candidates.push((
+            quarto_yaml::file_id_for_filename(&p.to_string_lossy()),
+            p.to_path_buf(),
+        ));
+    }
+    candidates.push((quarto_source_map::FileId(0), ctx.document.input.clone()));
+    PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(
+        e,
+        &candidates,
+    ))
 }
 
 /// Builds the `brand`, `logo` and `brand-mode` filter params from
@@ -426,7 +455,7 @@ fn resolve_typst_brand_param(
         .parent()
         .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
     let brand_param =
-        crate::pandoc_filters::typst_brand::build_brand_param(light, dark, &output_dir);
+        crate::pandoc_filters::brand_param::build_brand_param(light, dark, &output_dir);
     let logo_param =
         crate::pandoc_filters::typst_brand::build_logo_param(meta, brand_param.as_ref());
     // `typst-brand-yaml.lua`'s `param('brand-mode') or 'light'` already
@@ -1092,7 +1121,7 @@ impl PandocWriteStage {
             results_file,
             mediabag_dir,
         );
-        for contributor in pandoc_target::hooks::param_contributors(target, &cx, doc) {
+        for contributor in pandoc_target::hooks::param_contributors(target, &cx, doc)? {
             builder = builder.with_contributor(contributor);
         }
 

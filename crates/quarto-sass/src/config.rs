@@ -688,19 +688,23 @@ pub fn resolve_brand_variants(
     runtime: &dyn SystemRuntime,
     resolve_path: &BrandPathResolver<'_>,
 ) -> Result<(Option<ResolvedBrand>, Option<ResolvedBrand>), SassError> {
-    Ok(match resolve_both_halves(config, runtime, resolve_path)? {
-        Some(halves) => (Some(halves.light), Some(halves.dark)),
-        None => (None, None),
-    })
+    let brand_refs = extract_brand_refs(config.get("brand"))?;
+    Ok(
+        match resolve_both_halves(brand_refs, runtime, resolve_path)? {
+            Some(halves) => (Some(halves.light), Some(halves.dark)),
+            None => (None, None),
+        },
+    )
 }
 
 /// A brand resolved for consumers that report *which modes the brand
-/// defines* — code cells reading `format.render.brand` through
-/// `QUARTO_EXECUTE_INFO` (bd-8fmuyh4d).
+/// defines*: code cells reading `format.render.brand` through
+/// `QUARTO_EXECUTE_INFO` (bd-8fmuyh4d), and Lua's `quarto.brand` (GH #1737).
+/// At least one mode is present.
 #[derive(Debug, Clone)]
 pub struct BrandModes {
-    /// The light half.
-    pub light: ResolvedBrand,
+    /// The light half. Absent only for `brand: {dark: ...}`.
+    pub light: Option<ResolvedBrand>,
     /// The dark half, present only when the brand defines dark values:
     /// a `{light:, dark:}` pair with a `dark:` side, or the two-file
     /// `brand: {light:, dark:}` form.
@@ -709,8 +713,8 @@ pub struct BrandModes {
 
 /// Resolve the `brand:` key into the modes the brand defines.
 ///
-/// Like [`resolve_brand_variants`], but the dark half is returned only when
-/// the brand defines dark values. This differs from Quarto 1 in one way:
+/// Like [`resolve_brand_variants`], but each half is returned only when the
+/// brand defines it. This differs from Quarto 1 in one way:
 /// Quarto 1 also reports a dark half when the document's own metadata turns
 /// dark mode on for a brand with no dark values. That half equals the light
 /// half, so leaving it out loses no information.
@@ -721,9 +725,17 @@ pub fn resolve_brand_modes(
     runtime: &dyn SystemRuntime,
     resolve_path: &BrandPathResolver<'_>,
 ) -> Result<Option<BrandModes>, SassError> {
+    let brand_refs = extract_brand_refs(config.get("brand"))?;
+    if let (None, Some(dark_ref)) = (&brand_refs.light, &brand_refs.dark) {
+        let (split, file) = load_split_brand(dark_ref, runtime, resolve_path)?;
+        return Ok(Some(BrandModes {
+            light: None,
+            dark: Some(resolved_brand(split.dark, file)),
+        }));
+    }
     Ok(
-        resolve_both_halves(config, runtime, resolve_path)?.map(|halves| BrandModes {
-            light: halves.light,
+        resolve_both_halves(brand_refs, runtime, resolve_path)?.map(|halves| BrandModes {
+            light: Some(halves.light),
             dark: halves.defines_dark.then_some(halves.dark),
         }),
     )
@@ -738,11 +750,10 @@ struct BrandHalves {
 }
 
 fn resolve_both_halves(
-    config: &ConfigValue,
+    brand_refs: BrandRefs,
     runtime: &dyn SystemRuntime,
     resolve_path: &BrandPathResolver<'_>,
 ) -> Result<Option<BrandHalves>, SassError> {
-    let brand_refs = extract_brand_refs(config.get("brand"))?;
     let Some(light_ref) = brand_refs.light else {
         return Ok(None);
     };

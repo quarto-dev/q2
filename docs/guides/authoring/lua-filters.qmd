@@ -586,6 +586,57 @@ parallel, and the C library's locale is shared by all of them. Lua's `nil`
 means the request could not be honoured, so a filter that tries a locale and
 falls back keeps working.
 
+## Reading the brand: `quarto.brand` {#quarto-brand}
+
+A filter or shortcode can read the colors, fonts and logos of the document's
+[brand](/guides/authoring/brand.qmd). `mode` is `"light"` or `"dark"`; any
+other value is an error.
+
+| Function | Returns |
+| --- | --- |
+| `quarto.brand.has_mode(mode)` | whether the brand defines that mode |
+| `quarto.brand.get_color(mode, name)` | the color, in the output format |
+| `quarto.brand.get_color_css(mode, name)` | the color, as CSS |
+| `quarto.brand.get_typography(mode, name)` | a table of options such as `family`, `size`, `weight` and `color` |
+| `quarto.brand.get_logo(mode, name)` | a table with `path` and, if the brand gives one, `alt` |
+
+```lua
+function Span(span)
+  if span.classes:includes("brand") then
+    local color = quarto.brand.get_color_css("light", "primary")
+    if color then
+      span.attributes.style = "color: " .. color
+      return span
+    end
+  end
+end
+```
+
+`name` is a color of the brand's `palette` or a theme color such as `primary`;
+for typography an element such as `base`, `headings` or `monospace-block`; and
+for logos a size such as `small` or the name of one of the `images`. The path of
+a logo is relative to the project directory.
+
+The functions always exist. They return `nil` when the document has no brand,
+or the brand has no such value, so check for it before you use the result.
+
+In Typst output, `get_color` returns a Typst color such as `rgb("#b22222")`, and
+`get_typography` returns Typst colors and sizes (`16px` becomes `12pt`). A value
+Typst cannot express is left out, with a warning. In every other format both
+functions return the CSS values from the brand file.
+
+::: {.callout-note}
+## Differences from Quarto 1
+
+- In formats other than Typst, Quarto 1's `get_typography` also returned sizes
+  and some colors in Typst syntax. Quarto 2 returns CSS.
+- For Typst, Quarto 2 converts every CSS color, including `hsl()` and all named
+  colors, and always to the exact CSS color. In Quarto 1, `red` was Typst's own,
+  lighter red.
+- A filter listed after `quarto`, in a format that Pandoc writes, still gets
+  Quarto 1's values.
+:::
+
 ## Checking versions
 
 `quarto.version` is the version of Quarto you are running, as a pandoc

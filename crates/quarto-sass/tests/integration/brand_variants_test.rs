@@ -209,10 +209,7 @@ fn modes_include_dark_when_the_brand_defines_dark_values() {
     )
     .unwrap()
     .expect("a brand is configured");
-    assert_eq!(
-        background_of(&Some(modes.light)).as_deref(),
-        Some("#b22221")
-    );
+    assert_eq!(background_of(&modes.light).as_deref(), Some("#b22221"));
     assert_eq!(background_of(&modes.dark).as_deref(), Some("#22b221"));
 }
 
@@ -263,6 +260,28 @@ fn modes_include_dark_for_the_two_file_form() {
     )
     .unwrap()
     .expect("a brand is configured");
+    assert_eq!(background_of(&modes.dark).as_deref(), Some("#22b221"));
+}
+
+/// `brand: {dark: ...}` defines a dark mode and no light one (GH #1737).
+#[test]
+fn modes_of_a_dark_only_brand() {
+    let dir = tempfile::tempdir().unwrap();
+    write_brand(
+        dir.path(),
+        "dark-brand.yml",
+        "color:\n  background: \"#22b221\"\n",
+    );
+    let brand = map_config(vec![("dark", scalar_string("dark-brand.yml"))]);
+    let config = flattened_config(vec![("brand", brand)]);
+    let modes = quarto_sass::resolve_brand_modes(
+        &config,
+        &NativeRuntime::new(),
+        &brand_base_dir(dir.path()),
+    )
+    .unwrap()
+    .expect("a brand is configured");
+    assert!(modes.light.is_none());
     assert_eq!(background_of(&modes.dark).as_deref(), Some("#22b221"));
 }
 

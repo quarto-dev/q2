@@ -445,6 +445,7 @@ impl PipelineStage for UserFiltersStage {
             &doc.ast.meta,
             &ctx.format,
         );
+        lua_options.host.brand = super::stage_lua_brand(&doc, ctx)?;
         // Plan 3.1 (D42 reversed): in margin mode on the TeX family, q2's citeproc keeps each
         // resolved `Cite` node, so the vendored `layout/cites.lua` can mark it with a margin
         // placeholder and Pandoc's LaTeX writer prints the rendered citation inline, as Quarto 1

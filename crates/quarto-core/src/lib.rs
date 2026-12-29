@@ -73,6 +73,7 @@ pub mod import;
 pub mod inline_css;
 pub mod language;
 pub mod lmd;
+pub mod lua_brand;
 pub mod math_method;
 pub mod metadata;
 pub mod metadata_flag;

@@ -4394,6 +4394,7 @@ dependencies = [
 name = "quarto-brand"
 version = "2.0.55"
 dependencies = [
+ "color",
  "hashlink",
  "pathdiff",
  "quarto-util",
