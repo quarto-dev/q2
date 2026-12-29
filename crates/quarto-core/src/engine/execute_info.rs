@@ -260,7 +260,8 @@ pub struct FormatIdentity {
 /// The resolved brand, one entry per mode, already in Q1's JSON shape.
 #[derive(Debug, Clone)]
 pub struct BrandModesJson {
-    pub light: Value,
+    /// Absent only for a dark-only brand.
+    pub light: Option<Value>,
     /// Present only when the brand defines dark values.
     pub dark: Option<Value>,
 }
@@ -451,7 +452,9 @@ pub fn build_execute_info(input: &ExecuteInfoInput<'_>) -> Value {
 
     if let (Some(brand), Some(Value::Object(render))) = (input.brand, format.get_mut(BIN_RENDER)) {
         let mut modes = Map::new();
-        modes.insert("light".into(), brand.light.clone());
+        if let Some(light) = &brand.light {
+            modes.insert("light".into(), light.clone());
+        }
         if let Some(dark) = &brand.dark {
             modes.insert("dark".into(), dark.clone());
         }
@@ -858,7 +861,7 @@ mod tests {
         let identity = identity();
         let execute = ExecuteConfig::with_defaults();
         let brand = BrandModesJson {
-            light: json!({"data": {"color": {"background": "#fff"}}}),
+            light: Some(json!({"data": {"color": {"background": "#fff"}}})),
             dark: Some(json!({"data": {"color": {"background": "#000"}}})),
         };
         let info = build_execute_info(&ExecuteInfoInput {
@@ -880,7 +883,7 @@ mod tests {
         let identity = identity();
         let execute = ExecuteConfig::with_defaults();
         let brand = BrandModesJson {
-            light: json!({"data": {}}),
+            light: Some(json!({"data": {}})),
             dark: None,
         };
         let info = build_execute_info(&ExecuteInfoInput {

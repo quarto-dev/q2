@@ -82,7 +82,7 @@ fn create_encode(lua: &Lua) -> Result<Function> {
 }
 
 /// Convert a serde_json::Value to mlua::Value
-fn json_to_lua(lua: &Lua, json: &serde_json::Value) -> Result<Value> {
+pub(super) fn json_to_lua(lua: &Lua, json: &serde_json::Value) -> Result<Value> {
     match json {
         serde_json::Value::Null => {
             // Return the null sentinel

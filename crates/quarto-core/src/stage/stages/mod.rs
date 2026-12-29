@@ -178,7 +178,8 @@ pub use pandoc_write::{
 pub use pandoc_write::{PandocWriteStage, PreparedPandoc, TypstPrepInputs};
 pub(crate) use pandoc_write::{
     epub_extra_args, has_level_one_heading, insert_typst_section_numbering, meta_path_files,
-    request_path, shift_heading_level_by_for, typst_bibliography_files, typst_template_files,
+    request_path, resolve_brand_modes, shift_heading_level_by_for, stage_lua_brand,
+    typst_bibliography_files, typst_template_files,
 };
 pub use prefetch_remote_images::{PrefetchRemoteImagesStage, REMOTE_DIR, REMOTE_SRC_ATTR};
 pub use rasterize_svg_images::{RASTER_DIR, RASTER_SRC_ATTR, RasterizeSvgImagesStage};

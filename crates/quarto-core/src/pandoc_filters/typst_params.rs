@@ -1,22 +1,13 @@
 //! `extractTypstFilterParams` (Q1's own name for the family,
 //! `format-typst.ts`) — the typst-only [`FilterParamsContributor`] that
-//! adds the `brand` key built by [`super::typst_brand::build_brand_param`],
+//! adds the `brand` key built by [`super::brand_param::build_brand_param`],
 //! the `brand-mode` key read straight off the document's merged metadata,
 //! and the `typst-available-fonts` key built by
 //! `super::super::stage::stages::typst_compile::discover_available_typst_fonts`.
 //!
-//! Q1 sets both `brand` and `brand-mode` **generically for every Pandoc
-//! format** (`command/render/filters.ts:197,952`'s `[kBrand]:
-//! options.format.render[kBrand]` and `[kBrandMode]:
-//! format.metadata[kBrandMode]`, both part of `quartoFilterParams`, not a
-//! per-format extra) from an already-resolved `LightDarkBrand`. Q2 has not
-//! extended that generic path to any Pandoc-hybrid format yet — docx/pptx
-//! get neither key today. This contributor supplies them for typst only,
-//! through the extension point
-//! [`super::params::FilterParamsBuilder::with_contributor`] P7 already
-//! designed for per-format extras. Widening `brand`/`brand-mode` into core,
-//! format-independent keys (matching Q1's shape) is out of this plan's
-//! scope — file it separately if docx/pptx brand support is ever wanted.
+//! The other Pandoc formats get `brand` and `brand-mode` from
+//! [`super::brand_param::BrandParamContributor`]. Typst sends its own because
+//! its logo paths are relative to the `.typ` it writes, not to the project.
 //!
 //! `typst-available-fonts` is genuinely typst-specific (no other
 //! Pandoc-hybrid format has an analogous font-fallback-filtering

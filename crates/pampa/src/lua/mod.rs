@@ -8,6 +8,7 @@
  * Elements are exposed as userdata with named field access (Pandoc 2.17+ style).
  */
 
+mod brand;
 mod config_value;
 mod constructors;
 mod diagnostics;
@@ -47,7 +48,10 @@ mod walk;
 #[allow(unused_imports)]
 pub use crate::dialect::ModuleCompileError;
 #[allow(unused_imports)]
-pub use crate::lua_options::{ExtensionRoot, HostContext, HostProject, LuaOptions, ModuleRoots};
+pub use crate::lua_options::{
+    ExtensionRoot, HostBrand, HostBrandMode, HostBrandTypography, HostContext, HostProject,
+    LuaOptions, ModuleRoots,
+};
 #[allow(unused_imports)]
 pub use dialect::{DialectError, SourceDialect, register_source_dialect};
 #[allow(unused_imports)]

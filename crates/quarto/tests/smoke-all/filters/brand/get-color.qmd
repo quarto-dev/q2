@@ -1,0 +1,16 @@
+---
+format: html
+brand:
+  color:
+    primary: "#b22222"
+filters:
+  - get-color.lua
+_quarto:
+  tests:
+    html:
+      noErrors: true
+      ensureFileRegexMatches:
+        - ["PRIMARY=#b22222"]
+---
+
+Hello.

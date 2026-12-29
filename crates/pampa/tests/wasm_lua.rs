@@ -377,6 +377,59 @@ end
 }
 
 // ============================================================================
+// Test 3a: quarto.brand in the filter environment (GH #1737)
+// ============================================================================
+
+#[wasm_bindgen_test]
+async fn quarto_brand_wasm() {
+    use pampa::lua::apply_lua_filters_with;
+    use pampa::lua::runtime::{VirtualFileSystem, WasmRuntime};
+    use pampa::lua::{HostBrand, HostBrandMode, LuaOptions};
+    use pampa::pandoc::{ASTContext, Pandoc};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    let mut vfs = VirtualFileSystem::new();
+    vfs.add_file(
+        Path::new("/project/filter.lua"),
+        br#"
+function Pandoc(doc)
+    assert(quarto.brand.has_mode("light") and not quarto.brand.has_mode("dark"))
+    doc.blocks = { pandoc.Para(quarto.brand.get_color("light", "primary")) }
+    return doc
+end
+"#
+        .to_vec(),
+    );
+    let runtime: Arc<dyn pampa::lua::runtime::SystemRuntime> = Arc::new(WasmRuntime::with_vfs(vfs));
+    let mut options = LuaOptions::default();
+    options.host.brand = Some(Arc::new(HostBrand {
+        light: Some(HostBrandMode {
+            color: [("primary".to_string(), Ok("#b22222".to_string()))].into(),
+            ..Default::default()
+        }),
+        dark: None,
+    }));
+    let pandoc = Pandoc {
+        meta: quarto_pandoc_types::ConfigValue::default(),
+        blocks: vec![],
+    };
+    let output = apply_lua_filters_with(
+        pandoc,
+        ASTContext::new(),
+        &[PathBuf::from("/project/filter.lua")],
+        "html",
+        runtime,
+        None,
+        &options,
+    )
+    .await
+    .expect("filter runs");
+    let text = format!("{:?}", output.pandoc.blocks);
+    assert!(text.contains("#b22222"), "{text}");
+}
+
+// ============================================================================
 // Test 3b: a source dialect module loaded through `require` from the VFS
 // ============================================================================
 

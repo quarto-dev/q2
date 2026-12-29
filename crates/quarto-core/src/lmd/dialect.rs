@@ -135,6 +135,8 @@ pub fn lua_options_for_document(
         .flatten()
         .map(|m| m.as_str().to_string()),
         pdf_engine: Some(crate::cite_method::pdf_engine(meta, format)),
+        // Set by the caller, which can report a brand that does not load.
+        brand: None,
     };
     options
 }

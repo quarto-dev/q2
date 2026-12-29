@@ -1307,7 +1307,7 @@ impl AstTransform for ShortcodeResolveTransform {
             && let Some(runtime) = self.runtime.as_ref()
         {
             let runtime = runtime.clone();
-            let lua_options = crate::lmd::lua_options_for_document(
+            let mut lua_options = crate::lmd::lua_options_for_document(
                 ctx.project,
                 runtime.as_ref(),
                 ctx.document,
@@ -1317,6 +1317,18 @@ impl AstTransform for ShortcodeResolveTransform {
                 &ast.meta,
                 ctx.format,
             );
+            // A brand that does not load is reported by the stage that applies
+            // it (theme CSS, or the Pandoc writer).
+            lua_options.host.brand = crate::lua_brand::document_brand_modes(
+                &ast.meta,
+                ctx.source_context,
+                ctx.project,
+                ctx.document,
+                runtime.as_ref(),
+            )
+            .ok()
+            .flatten()
+            .map(|m| crate::lua_brand::host_brand(&m, &ctx.project.dir, ctx.format));
             match pampa::lua::LuaShortcodeEngine::new_with(
                 &self.target_format,
                 runtime,

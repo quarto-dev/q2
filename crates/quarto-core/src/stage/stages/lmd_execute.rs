@@ -745,13 +745,15 @@ impl PipelineStage for LmdExecuteStage {
                     data.clone(),
                 )) as std::sync::Arc<dyn pampa::attribution::AttributionLookup>
             });
+        let mut lua_options = crate::lmd::lua_options(&ctx.project, ctx.runtime.as_ref());
+        lua_options.host.brand = super::stage_lua_brand(&doc, ctx)?;
         let runtime = LmdRuntime::new(
             ctx.runtime.clone(),
             ctx.format.lua_format(),
             &ctx.document.input,
             attribution,
             &doc.ast.meta,
-            &crate::lmd::lua_options(&ctx.project, ctx.runtime.as_ref()),
+            &lua_options,
         )
         .map_err(|err| PipelineError::stage_error(self.name(), err.to_string()))?;
 

@@ -16,7 +16,8 @@
  *   paths Quarto 1 gave, and the minimal `PANDOC_STATE` (`input_files`,
  *   `output_file`) built from the same two values;
  * - `quarto.utils.resolve_path_relative_to_document` — a path next to the
- *   input document (GH #1698).
+ *   input document (GH #1698);
+ * - `quarto.brand` — the document's brand (`brand.rs`, GH #1737).
  *
  * Registered after `quarto` and `os` exist, in both the filter and the
  * shortcode environments.
@@ -35,6 +36,7 @@ pub fn register_host_context(lua: &Lua, host: &HostContext) -> Result<()> {
     register_resolve_path_relative_to_document(lua, host)?;
     register_pandoc_state(lua, host)?;
     register_cite_method(lua, host)?;
+    super::brand::register_quarto_brand(lua, host.brand.as_ref())?;
     if let Some(env) = &host.env {
         super::process_view::set_env_base(lua, env.clone());
     }

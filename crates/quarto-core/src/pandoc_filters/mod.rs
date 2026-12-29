@@ -8,6 +8,7 @@
 // infrastructure only. Mirrors the `embedded` module gate in
 // `crate::resources`.
 pub mod author_names;
+pub mod brand_param;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bundle;
 mod crossref_params;
