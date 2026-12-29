@@ -1,0 +1,20 @@
+color:
+  palette:
+    brick: "#b22222"
+    red-50: "rgb(250, 10, 10)"
+    hue: "hsl(120deg 50% 50%)"
+  primary: brick
+  secondary: red-50
+  tertiary: rebeccapurple
+  info: red
+  success: hue
+  background: {light: "#fff", dark: "#111"}
+typography:
+  base: {family: Open Sans, size: 16px, line-height: 1.5}
+  headings: {family: Rubik, color: primary, weight: 600}
+  link: {color: "#0066cc", decoration: underline}
+  monospace: {family: Fira Code, size: 0.9rem}
+  monospace-inline: {background-color: "#eeeeee"}
+logo:
+  images: {icon: {path: icon.png, alt: Icon}}
+  small: icon

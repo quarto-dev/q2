@@ -1,0 +1,51 @@
+light has_mode => true
+light css primary => #b22222
+light color primary => rgb("#b22222")
+light css secondary => rgb(250, 10, 10)
+light color secondary => rgb(250, 10, 10)
+light css tertiary => rebeccapurple
+light color tertiary => nil
+light css info => red
+light color info => red
+light css success => hsl(120deg 50% 50%)
+light color success => nil
+light css background => #fff
+light color background => rgb("#fff")
+light css nope => nil
+light color nope => nil
+light typ base => {family=Open Sans; line-height=1.5; size=12pt}
+light typ headings => {color=rgb("#b22222"); family=Rubik; weight=600}
+light typ link => {color=rgb("#0066cc"); decoration=underline}
+light typ monospace => {family=Fira Code; size=0.9*12pt}
+light typ monospace-inline => {background-color=rgb("#eeeeee"); family=Fira Code; size=0.9*12pt}
+light typ monospace-block => {family=Fira Code; size=0.9*12pt}
+light typ nope => nil
+light logo small => {alt=Icon; path=icon.png}
+light logo large => nil
+light logo icon => {alt=Icon; path=icon.png}
+dark has_mode => true
+dark css primary => #b22222
+dark color primary => rgb("#b22222")
+dark css secondary => rgb(250, 10, 10)
+dark color secondary => rgb(250, 10, 10)
+dark css tertiary => rebeccapurple
+dark color tertiary => nil
+dark css info => red
+dark color info => red
+dark css success => hsl(120deg 50% 50%)
+dark color success => nil
+dark css background => #111
+dark color background => rgb("#111")
+dark css nope => nil
+dark color nope => nil
+dark typ base => {family=Open Sans; line-height=1.5; size=12pt}
+dark typ headings => {color=rgb("#b22222"); family=Rubik; weight=600}
+dark typ link => {color=rgb("#0066cc"); decoration=underline}
+dark typ monospace => {family=Fira Code; size=0.9*12pt}
+dark typ monospace-inline => {background-color=rgb("#eeeeee"); family=Fira Code; size=0.9*12pt}
+dark typ monospace-block => {family=Fira Code; size=0.9*12pt}
+dark typ nope => nil
+dark logo small => {alt=Icon; path=icon.png}
+dark logo large => nil
+dark logo icon => {alt=Icon; path=icon.png}
+bad mode => ERR ...are/pandoc/datadir/../../filters/modules/brand/brand.lua:5: assertion failed!
