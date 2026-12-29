@@ -1,0 +1,29 @@
+---
+source: crates/quarto-math/tests/integration/normalize.rs
+expression: rendered(&n)
+---
+row @0..77
+  run "a" @0..1
+  class Rel @2..13
+    row @10..13
+      run "R" @11..12
+  run "b" @14..15
+  class Bin @16..28
+    row @24..28
+      sym "#" @25..27
+  run "c" @29..30
+  class Op @31..52
+    style Roman @38..52
+      row @38..52
+        style Roman @39..51
+          row @46..51
+            run "foo" @47..50
+  run "d" @53..54
+  class Ord @55..66
+    row @63..66
+      run "=" @64..65
+  run "e" @67..68
+  class Rel @69..75
+    run "|" @74..75
+  run "f" @76..77
+-- problems --

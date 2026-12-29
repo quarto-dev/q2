@@ -319,6 +319,83 @@ fn docx_descr_comes_from_fig_alt() {
     );
 }
 
+// ── epub ──────────────────────────────────────────────────────────────────
+
+/// `body` rendered to EPUB: every `<img>`'s `alt`, in document order, and
+/// the chapter's XHTML.
+fn epub_alts(source: &str) -> (Vec<String>, String) {
+    let (_temp, dir) = project(source);
+    let result = render_document_to_file(
+        &dir.join("doc.qmd"),
+        "epub",
+        &RenderToFileOptions::default(),
+        None,
+        runtime(),
+        None,
+        None,
+        None,
+    )
+    .expect("epub render");
+    let bytes = std::fs::read(&result.output_path).unwrap();
+    let xhtml = zip_member_text(&bytes, "EPUB/text/ch001.xhtml");
+    let alts = xhtml
+        .match_indices("<img ")
+        .flat_map(|(i, _)| alt_values(&xhtml[i..i + xhtml[i..].find('>').unwrap()]))
+        .collect();
+    (alts, xhtml)
+}
+
+/// GH #1794: the vendored Lua clears a captioned image's alt inlines for
+/// EPUB, so the alt text has to reach it as `fig-alt`. C and I have no alt
+/// text of their own.
+#[test]
+fn epub_alt_text_comes_from_fig_alt() {
+    let (alts, xhtml) = epub_alts(FIXTURE);
+    assert_eq!(
+        alts,
+        vec![
+            "Alt A", "Alt B", "", "Alt D", "Alt E", "Alt F", "Alt G", "KV H", "", "Alt J"
+        ],
+        "{xhtml}"
+    );
+    assert_alt_only_in_slot(&xhtml, "alt=\"{}\"", "epub");
+    assert!(xhtml.contains("Caption B") && xhtml.contains("Caption F"));
+}
+
+/// The same for captioned images inside links, subfigures and layouts.
+#[test]
+fn epub_nested_captioned_images_keep_their_fig_alt() {
+    let source = r#"---
+title: nested
+---
+
+[![Caption A](a.png){fig-alt="Alt A"}](https://example.com)
+
+[![Caption B](b.png){#fig-b fig-alt="Alt B"}](https://example.com)
+
+::: {#fig-panel layout-ncol=2}
+![Sub D](d.png){#fig-d fig-alt="Alt D"}
+
+![Sub E](e.png){fig-alt="Alt E"}
+
+Panel caption
+:::
+
+::: {layout-ncol=2}
+![Cell F](f.png){fig-alt="Alt F"}
+
+![Cell G](g.png){fig-alt="Alt G"}
+:::
+"#;
+    let (alts, xhtml) = epub_alts(source);
+    assert_eq!(
+        alts,
+        vec!["Alt A", "Alt B", "Alt D", "Alt E", "Alt F", "Alt G"],
+        "{xhtml}"
+    );
+    assert_alt_only_in_slot(&xhtml, "alt=\"{}\"", "epub");
+}
+
 // ── typst ─────────────────────────────────────────────────────────────────
 
 /// The `alt:` argument of each case's `image("<case>.png", …)` call.

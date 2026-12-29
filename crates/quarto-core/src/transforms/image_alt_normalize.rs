@@ -350,6 +350,7 @@ mod tests {
                 float: None,
                 standalone: false,
                 figure_alt: false,
+                captioned_alt: false,
             },
         );
         assert_eq!(

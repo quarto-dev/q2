@@ -8,16 +8,17 @@
 //! Resolve the document's language term table and inject it into metadata.
 //!
 //! Runs immediately after [`MetadataMergeStage`](super::MetadataMergeStage),
-//! so `lang` and `language:` are already merged across project, directory,
-//! and document layers. The stage:
+//! which merges `lang` across project, directory, and document layers and
+//! leaves the `language:` value of each layer in
+//! [`StageContext::language_layers`]. The stage:
 //!
 //! 1. reads `lang` (BCP 47 tag, default `"en"`);
 //! 2. stacks the term layers, lowest precedence first: the embedded
 //!    `_language*.yml` catalog (subtag walk), the project-root
 //!    `_language.yml` (+ `_language-<tag>.yml` siblings, projects only),
-//!    and the user `language:` value (inline map, or a path to a YAML file
-//!    resolved against the file that declared it, + its `<stem>-<tag>.yml`
-//!    siblings);
+//!    and the user `language:` value of each metadata layer (inline map, or
+//!    a path to a YAML file resolved against the file that declared it, +
+//!    its `<stem>-<tag>.yml` siblings);
 //!    then, on top, the `crossref.<type>-title` / `-prefix` options;
 //! 3. injects the resolved table into `doc.ast.meta` at **`quarto.language`**
 //!    as literal string scalars.
@@ -32,8 +33,9 @@
 
 use async_trait::async_trait;
 use pampa::utils::diagnostic_collector::DiagnosticCollector;
+use quarto_config::MergedConfig;
 use quarto_error_reporting::DiagnosticMessageBuilder;
-use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind};
+use quarto_pandoc_types::{ConfigMapEntry, ConfigValue, ConfigValueKind, MergeOp};
 use quarto_source_map::{By, SourceInfo};
 use yaml_rust2::Yaml;
 
@@ -103,26 +105,16 @@ impl PipelineStage for LanguageResolveStage {
             layers.push(layer);
         }
 
-        // User `language:` value: an inline map, or a path to a YAML file.
-        if let Some(value) = doc.ast.meta.get("language") {
-            match &value.value {
-                ConfigValueKind::Map(_) => {
-                    layers.push(structured_layer_from_config(value, &mut collector));
-                }
-                _ => {
-                    if let Some(layer) = load_language_file(
-                        ctx,
-                        &doc.source_context,
-                        &doc.path,
-                        value,
-                        &lang,
-                        &mut collector,
-                    ) {
-                        layers.push(layer);
-                    }
-                }
-            }
-        }
+        // User `language:` values: inline maps, or paths to YAML files.
+        let values = std::mem::take(&mut ctx.language_layers);
+        layers.extend(user_language_layers(
+            ctx,
+            &doc.source_context,
+            &doc.path,
+            &values,
+            &lang,
+            &mut collector,
+        ));
 
         // `crossref.<type>-title` / `crossref.<type>-prefix` options: top
         // precedence, as in Quarto 1 where the crossref option overrides the
@@ -142,6 +134,48 @@ impl PipelineStage for LanguageResolveStage {
         ctx.diagnostics.extend(collector.into_diagnostics());
         Ok(PipelineData::DocumentAst(doc))
     }
+}
+
+/// Turns the `language:` values of the metadata layers (lowest precedence
+/// first) into term layers, so a key set in one layer replaces the same key of
+/// a lower layer and the other keys stay (GH #1568).
+///
+/// Each file is a term layer of its own. Adjacent maps merge into one, with
+/// the metadata merge rules, so a per-language value in one map still beats an
+/// unrestricted value in another. A `!prefer` value, or one that is neither a
+/// map nor a string (`language: null`), drops the lower layers.
+fn user_language_layers(
+    ctx: &StageContext,
+    source_context: &quarto_source_map::SourceContext,
+    doc_path: &std::path::Path,
+    values: &[ConfigValue],
+    lang: &str,
+    collector: &mut DiagnosticCollector,
+) -> Vec<StructuredTermLayer> {
+    let is_map = |value: &ConfigValue| matches!(value.value, ConfigValueKind::Map(_));
+    let start = values
+        .iter()
+        .rposition(|v| v.merge_op == MergeOp::Prefer || (!is_map(v) && v.as_plain_text().is_none()))
+        .unwrap_or(0);
+
+    let mut layers = Vec::new();
+    for run in values[start..].chunk_by(|a, b| is_map(a) && is_map(b)) {
+        if is_map(&run[0]) {
+            if let Ok(merged) = MergedConfig::new(run.iter().collect()).materialize() {
+                layers.push(structured_layer_from_config(&merged, collector));
+            }
+        } else {
+            layers.extend(load_language_file(
+                ctx,
+                source_context,
+                doc_path,
+                &run[0],
+                lang,
+                collector,
+            ));
+        }
+    }
+    layers
 }
 
 /// Maps the `crossref:` options `<type>-title` and `<type>-prefix` to the

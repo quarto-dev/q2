@@ -70,6 +70,7 @@ mod switch_task;
 mod test;
 mod tex_sandbox;
 mod tex_tools;
+mod tex_tree_check;
 mod tree_sitter;
 mod treesitter_crlf;
 mod ts_packages;

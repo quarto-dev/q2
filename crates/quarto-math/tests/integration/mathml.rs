@@ -259,10 +259,10 @@ fn runs_split_into_mi_mn_mo() {
 }
 
 #[test]
-fn symbols_classify_by_alphabet() {
+fn symbols_classify_by_alphabet_and_class() {
     assert_eq!(
         body(r"\alpha \to \infty"),
-        "<mrow><mi>α</mi><mo>→</mo><mo>∞</mo></mrow>"
+        "<mrow><mi>α</mi><mo>→</mo><mi>∞</mi></mrow>"
     );
     // Uppercase Greek is upright in TeX.
     assert_eq!(
@@ -400,7 +400,7 @@ fn bmod_is_a_spaced_binary_operator() {
     // An operator the author names `mod` is still a function.
     assert_eq!(
         body(r"\operatorname{mod} x"),
-        "<mrow><mi>mod</mi><mo>\u{2061}</mo><mi>x</mi></mrow>"
+        "<mrow><mi>mod</mi><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>x</mi></mrow>"
     );
 }
 
@@ -408,21 +408,21 @@ fn bmod_is_a_spaced_binary_operator() {
 fn functions_get_function_application() {
     assert_eq!(
         body(r"\sin x"),
-        "<mrow><mi>sin</mi><mo>\u{2061}</mo><mi>x</mi></mrow>"
+        "<mrow><mi>sin</mi><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>x</mi></mrow>"
     );
     assert_eq!(
         body_display(r"\lim_{x \to 0} f"),
-        "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mi>f</mi></mrow>"
+        "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>f</mi></mrow>"
     );
     // The spec pins `\lim` to under/over limits (`limits: und-ovr`), so
     // inline math keeps them under too.
     assert_eq!(
         body(r"\lim_{x \to 0} f"),
-        "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mi>f</mi></mrow>"
+        "<mrow><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>f</mi></mrow>"
     );
     assert_eq!(
         body(r"\operatorname{argmax}_x f"),
-        "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mi>f</mi></mrow>"
+        "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>f</mi></mrow>"
     );
 }
 
@@ -431,20 +431,20 @@ fn functions_get_function_application() {
 fn ordinary_functions_keep_side_scripts_in_display_math() {
     assert_eq!(
         body_display(r"\log_2 n"),
-        "<mrow><msub><mi>log</mi><mn>2</mn></msub><mo>\u{2061}</mo><mi>n</mi></mrow>"
+        "<mrow><msub><mi>log</mi><mn>2</mn></msub><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>n</mi></mrow>"
     );
     assert_eq!(
         body_display(r"\sin^2 x"),
-        "<mrow><msup><mi>sin</mi><mn>2</mn></msup><mo>\u{2061}</mo><mi>x</mi></mrow>"
+        "<mrow><msup><mi>sin</mi><mn>2</mn></msup><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>x</mi></mrow>"
     );
     assert_eq!(
         body_display(r"\operatorname{argmax}_x f"),
-        "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mi>f</mi></mrow>"
+        "<mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>f</mi></mrow>"
     );
     // `\limits` still stacks them.
     assert_eq!(
         body_display(r"\log\limits_2 n"),
-        "<mrow><munder><mi>log</mi><mn>2</mn></munder><mo>\u{2061}</mo><mi>n</mi></mrow>"
+        "<mrow><munder><mi>log</mi><mn>2</mn></munder><mo>\u{2061}</mo><mspace width=\"0.1667em\"></mspace><mi>n</mi></mrow>"
     );
     // `\Pr`, `\det` and `\gcd` take limits in display math only.
     for name in ["Pr", "det", "gcd"] {

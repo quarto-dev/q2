@@ -304,6 +304,8 @@ impl Writer {
         match &node.kind {
             Row(items) => self.items(items, style),
             Run(t) | Sym(t) => self.run(t, style),
+            // Word spaces math itself.
+            Class { body, .. } => self.node(body, style),
             Space(em) => {
                 if let Some(s) = space_char(*em) {
                     self.run(s, style);

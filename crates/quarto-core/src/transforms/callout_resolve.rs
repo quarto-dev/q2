@@ -34,9 +34,9 @@
 //!   Div.callout-header.d-flex.align-content-center[.collapsed]
 //!     Div.callout-icon-container      (always; inner <i> gets `no-icon` co-class when icon=false)
 //!       Plain[RawInline(html, "<i class=\"callout-icon[ no-icon]\"></i>")]
-//!     Div.callout-title-container.flex-fill
+//!     Div.callout-title-container.flex-fill          (#callout-N-title when collapsible)
 //!       Plain[title inlines...]
-//!     Plain[<div class="callout-btn-toggle ...">...]   (when collapse=true|false)
+//!     Plain[<button class="callout-btn-toggle ...">...]   (when collapse=true|false)
 //!   Div.callout-body-container.callout-body            (when no collapse)
 //!     [content blocks...]
 //!   OR
@@ -44,6 +44,11 @@
 //!     Div.callout-body-container.callout-body
 //!       [content blocks...]
 //! ```
+//!
+//! The toggle is a `<button>`, unlike Quarto 1's `<div>`, so that a keyboard
+//! can reach it (GH #1793). It stays a `<div>` in output that ships no
+//! Bootstrap JS (reveal.js, `minimal`, `theme: none`), where nothing would
+//! answer it.
 //!
 //! **Untitled callout** (appearance!=default + no user title):
 //!
@@ -62,10 +67,12 @@ use quarto_pandoc_types::block::{Block, Div, Plain};
 use quarto_pandoc_types::custom::{CustomNode, Slot};
 use quarto_pandoc_types::inline::{Inline, RawInline, Str};
 use quarto_pandoc_types::pandoc::Pandoc;
+use quarto_sass::ThemeConfig;
 use quarto_source_map::{By, SourceInfo};
 use serde_json::Value;
 
 use crate::Result;
+use crate::format::{is_minimal_html, is_revealjs_target};
 use crate::language::LanguageTerms;
 use crate::render::{ChapterSeed, RenderContext};
 use crate::transform::{AstTransform, TransformPhase};
@@ -120,6 +127,11 @@ impl AstTransform for CalloutResolveTransform {
             terms: terms.as_ref(),
             chapters: crossref_chapters(&ast.meta),
             chapter_seed: ctx.chapter_seed.as_ref(),
+            // Same condition as `BootstrapJsStage`, which the reveal
+            // pipeline doesn't run.
+            bootstrap_js: !is_revealjs_target(&ctx.format.target_format)
+                && !is_minimal_html(&ast.meta)
+                && ThemeConfig::from_config_value(&ast.meta).is_ok_and(|c| c.ships_bootstrap()),
         };
         resolve_blocks(&mut ast.blocks, &mut counter, &env);
         Ok(())
@@ -134,6 +146,9 @@ struct ResolveEnv<'a> {
     /// Book chapters number crossref targets `{chapter}.{n}`; see
     /// `format_crossref_number`.
     chapter_seed: Option<&'a ChapterSeed>,
+    /// Whether the page loads Bootstrap's JS, which drives the collapse
+    /// toggle.
+    bootstrap_js: bool,
 }
 
 /// Resolve CustomNodes in a vector of blocks.
@@ -204,8 +219,7 @@ fn resolve_block(block: &mut Block, counter: &mut u32, env: &ResolveEnv) {
 
             // Then check if this is a Callout that should be resolved
             if custom.type_name == "Callout" {
-                let resolved_div =
-                    resolve_callout(custom, counter, env.terms, env.chapters, env.chapter_seed);
+                let resolved_div = resolve_callout(custom, counter, env);
                 *block = Block::Div(Box::new(resolved_div));
             }
         }
@@ -219,13 +233,14 @@ fn resolve_block(block: &mut Block, counter: &mut u32, env: &ResolveEnv) {
 ///
 /// `counter` is bumped by 1 whenever a collapsible callout consumes
 /// it for the `callout-N-contents` id.
-fn resolve_callout(
-    custom: &mut CustomNode,
-    counter: &mut u32,
-    terms: Option<&LanguageTerms>,
-    chapters: bool,
-    chapter_seed: Option<&ChapterSeed>,
-) -> Div {
+fn resolve_callout(custom: &mut CustomNode, counter: &mut u32, env: &ResolveEnv) -> Div {
+    let &ResolveEnv {
+        terms,
+        chapters,
+        chapter_seed,
+        bootstrap_js,
+    } = env;
+
     // Extract callout properties from plain_data. Appearance is
     // already normalized at CalloutTransform time (minimal → simple +
     // icon=false), so the resolver only sees `default` or `simple`.
@@ -388,6 +403,7 @@ fn resolve_callout(
         *counter += 1;
         Some(CollapseIds {
             wrapper_id: format!("callout-{}", n),
+            title_id: format!("callout-{}-title", n),
             contents_class: format!("callout-{}-contents", n),
         })
     } else {
@@ -415,6 +431,7 @@ fn resolve_callout(
             collapse,
             collapse_starts_collapsed,
             collapse_ids.as_ref(),
+            bootstrap_js,
             body_inner_div,
         )
     } else {
@@ -433,12 +450,16 @@ struct CollapseIds {
     /// Wrapper's `id` attribute; also what header `aria-controls`
     /// points at. Shape: `callout-N`.
     wrapper_id: String,
+    /// `id` of the title container, which names the toggle button.
+    /// Shape: `callout-N-title`.
+    title_id: String,
     /// CSS class on the same wrapper; also the bs-target class
     /// selector. Shape: `callout-N-contents`.
     contents_class: String,
 }
 
 /// Construct the children of the outer Div for the titled-callout path.
+#[allow(clippy::too_many_arguments)]
 fn build_titled_content(
     source_info: &SourceInfo,
     title_inlines: Vec<Inline>,
@@ -446,6 +467,7 @@ fn build_titled_content(
     collapse: bool,
     collapse_starts_collapsed: bool,
     collapse_ids: Option<&CollapseIds>,
+    bootstrap_js: bool,
     body_inner_div: Div,
 ) -> Vec<Block> {
     let mut header_content = Vec::new();
@@ -455,8 +477,12 @@ fn build_titled_content(
     header_content.push(Block::Div(Box::new(icon_container_div(source_info, icon))));
 
     // Title container.
+    let mut title_attr = make_attr(&["callout-title-container", "flex-fill"]);
+    if bootstrap_js && let Some(ids) = collapse_ids {
+        title_attr.0 = ids.title_id.clone();
+    }
     header_content.push(Block::Div(Box::new(Div {
-        attr: make_attr(&["callout-title-container", "flex-fill"]),
+        attr: title_attr,
         content: vec![Block::Plain(Plain {
             content: title_inlines,
             source_info: source_info.clone(),
@@ -479,27 +505,48 @@ fn build_titled_content(
         }
         header_attrs.insert("bs-toggle".to_string(), "collapse".to_string());
         // bs-target uses the `.callout-N-contents` class selector;
-        // aria-controls points at the wrapper's `id="callout-N"`.
+        // the toggle's aria-controls points at the wrapper's `id="callout-N"`.
         header_attrs.insert("bs-target".to_string(), format!(".{}", ids.contents_class));
-        header_attrs.insert("aria-controls".to_string(), ids.wrapper_id.clone());
-        header_attrs.insert(
-            "aria-expanded".to_string(),
-            if collapse_starts_collapsed {
-                "false"
-            } else {
-                "true"
-            }
-            .to_string(),
-        );
-        header_attrs.insert("aria-label".to_string(), "Toggle callout".to_string());
+        let expanded = if collapse_starts_collapsed {
+            "false"
+        } else {
+            "true"
+        };
+        if !bootstrap_js {
+            header_attrs.insert("aria-controls".to_string(), ids.wrapper_id.clone());
+        }
+        header_attrs.insert("aria-expanded".to_string(), expanded.to_string());
 
-        // Trailing toggle button.
+        // Trailing toggle. The header keeps its own toggle attrs so that a
+        // click anywhere on it works (and the CSS keys off its
+        // `aria-expanded`). A click on the button doesn't toggle twice:
+        // Bootstrap's delegated handler acts on the innermost match only.
+        const TOGGLE_CLASSES: &str =
+            "callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end";
+        const TOGGLE_ICON: &str = "<i class=\"callout-toggle\"></i>";
+        let toggle_html = if bootstrap_js {
+            format!(
+                "<button type=\"button\" class=\"{TOGGLE_CLASSES}{collapsed}\" \
+                 data-bs-toggle=\"collapse\" data-bs-target=\".{contents}\" \
+                 aria-controls=\"{wrapper}\" aria-expanded=\"{expanded}\" \
+                 aria-labelledby=\"{title}\">{TOGGLE_ICON}</button>",
+                collapsed = if collapse_starts_collapsed {
+                    " collapsed"
+                } else {
+                    ""
+                },
+                contents = ids.contents_class,
+                wrapper = ids.wrapper_id,
+                title = ids.title_id,
+            )
+        } else {
+            header_attrs.insert("aria-label".to_string(), "Toggle callout".to_string());
+            format!("<div class=\"{TOGGLE_CLASSES}\">{TOGGLE_ICON}</div>")
+        };
         header_content.push(Block::Plain(Plain {
             content: vec![Inline::RawInline(Box::new(RawInline {
                 format: "html".to_string(),
-                text: "<div class=\"callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 \
-                       float-end\"><i class=\"callout-toggle\"></i></div>"
-                    .to_string(),
+                text: toggle_html,
                 source_info: source_info.clone(),
             }))],
             source_info: source_info.clone(),
@@ -533,7 +580,7 @@ fn build_titled_content(
         body_with_class.attr.1.push("callout-body".to_string());
         Block::Div(Box::new(Div {
             // Wrapper id is the clean `callout-N` (no -contents
-            // suffix); aria-controls on the header points at this id.
+            // suffix); aria-controls on the toggle points at this id.
             attr: (
                 ids.wrapper_id.clone(),
                 collapse_classes,
@@ -699,6 +746,7 @@ mod tests {
     use super::*;
     use quarto_pandoc_types::attr::empty_attr;
     use quarto_pandoc_types::block::Paragraph;
+    use quarto_pandoc_types::{ConfigMapEntry, ConfigValue};
     use quarto_source_map::{FileId, Location, Range};
     use serde_json::json;
 
@@ -722,6 +770,23 @@ mod tests {
                 },
             },
         )
+    }
+
+    /// Resolve one callout as an HTML page that loads Bootstrap would.
+    fn resolve_callout(
+        custom: &mut CustomNode,
+        counter: &mut u32,
+        terms: Option<&LanguageTerms>,
+        chapters: bool,
+        chapter_seed: Option<&ChapterSeed>,
+    ) -> Div {
+        let env = ResolveEnv {
+            terms,
+            chapters,
+            chapter_seed,
+            bootstrap_js: true,
+        };
+        super::resolve_callout(custom, counter, &env)
     }
 
     fn make_test_project() -> ProjectContext {
@@ -1401,11 +1466,6 @@ mod tests {
         );
         assert_has_class(&collapse_classes, "callout-1-contents");
         assert_eq!(
-            header_attrs.get("aria-controls").map(String::as_str),
-            Some("callout-1"),
-            "aria-controls must point at the wrapper's id (callout-N), not the bs-target class"
-        );
-        assert_eq!(
             header_attrs.get("bs-target").map(String::as_str),
             Some(".callout-1-contents"),
             "bs-target uses the `.callout-N-contents` class selector"
@@ -1442,6 +1502,104 @@ mod tests {
         assert_has_class(&collapse_classes, "callout-collapse");
         assert_has_class(&collapse_classes, "collapse");
         assert_has_class(&collapse_classes, "show");
+    }
+
+    /// Render a one-callout document for `format` and return the
+    /// resolved callout, so the tests see the choice `transform` makes
+    /// from the format and metadata.
+    async fn resolve_collapsed_for(format: Format, meta: ConfigValue) -> Div {
+        let node = callout_node(
+            "tip",
+            Some("default"),
+            None,
+            Some(true),
+            Some(vec![str_inline("Hint")]),
+            vec![para("Body")],
+        );
+        let mut ast = Pandoc {
+            meta,
+            blocks: vec![Block::Custom(Box::new(node))],
+        };
+        let project = make_test_project();
+        let doc = DocumentInfo::from_path("/project/doc.qmd");
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+        CalloutResolveTransform::new()
+            .transform(&mut ast, &mut ctx)
+            .await
+            .unwrap();
+        match ast.blocks.remove(0) {
+            Block::Div(div) => *div,
+            other => panic!("expected callout Div, got {:?}", other),
+        }
+    }
+
+    /// GH #1793: the toggle is a real `<button>`, so a keyboard can reach
+    /// and activate it, and it is named after the callout's title.
+    #[tokio::test]
+    async fn test_collapsible_toggle_is_a_button_named_by_the_title() {
+        let resolved = resolve_collapsed_for(Format::html(), ConfigValue::default()).await;
+        let html = collect_raw_html(&resolved);
+        let start = html.find("<button").expect("toggle should be a <button>");
+        let button = &html[start..start + html[start..].find('>').unwrap()];
+        for attr in [
+            "type=\"button\"",
+            "data-bs-toggle=\"collapse\"",
+            "data-bs-target=\".callout-1-contents\"",
+            "aria-controls=\"callout-1\"",
+            "aria-expanded=\"false\"",
+            "aria-labelledby=\"callout-1-title\"",
+        ] {
+            assert!(button.contains(attr), "missing {attr} in {button}");
+        }
+
+        let Block::Div(header) = &resolved.content[0] else {
+            panic!("expected header Div");
+        };
+        // The header stays a mouse target, but the button is the control.
+        assert!(header.attr.2.contains_key("bs-toggle"));
+        assert!(!header.attr.2.contains_key("aria-label"));
+        assert!(!header.attr.2.contains_key("aria-controls"));
+        let title_id = header.content.iter().find_map(|b| match b {
+            Block::Div(d) if d.attr.1.iter().any(|c| c == "callout-title-container") => {
+                Some(d.attr.0.as_str())
+            }
+            _ => None,
+        });
+        assert_eq!(title_id, Some("callout-1-title"));
+    }
+
+    /// Without Bootstrap's JS nothing would answer the button, so it
+    /// would only be a dead tab stop.
+    #[tokio::test]
+    async fn test_no_toggle_button_without_bootstrap_js() {
+        let entry = |key: &str, value: ConfigValue| {
+            ConfigValue::new_map(
+                vec![ConfigMapEntry {
+                    key: key.to_string(),
+                    key_source: dummy_source_info(),
+                    value,
+                }],
+                dummy_source_info(),
+            )
+        };
+        let minimal = entry("minimal", ConfigValue::new_bool(true, dummy_source_info()));
+        let no_theme = entry(
+            "theme",
+            ConfigValue::new_string("none", dummy_source_info()),
+        );
+        for (format, meta) in [
+            (
+                Format::from_format_string("revealjs").unwrap(),
+                ConfigValue::default(),
+            ),
+            (Format::html(), minimal),
+            (Format::html(), no_theme),
+        ] {
+            let html = collect_raw_html(&resolve_collapsed_for(format, meta).await);
+            assert!(html.contains("callout-btn-toggle"));
+            assert!(!html.contains("<button"), "got: {html}");
+        }
     }
 
     #[tokio::test]

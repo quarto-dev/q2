@@ -2,4 +2,4 @@
 source: crates/quarto-math/tests/integration/mathml.rs
 expression: to_mathml(&n)
 ---
-<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>det</mi><mo>⁡</mo><mi>A</mi><mo>+</mo><mi>dim</mi><mo>⁡</mo><mi>V</mi><mo>+</mo><mi>ker</mi><mo>⁡</mo><mi>T</mi></mrow><annotation encoding="application/x-tex">\det A + \dim V + \ker T</annotation></semantics></math>
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>det</mi><mo>⁡</mo><mspace width="0.1667em"></mspace><mi>A</mi><mo>+</mo><mi>dim</mi><mo>⁡</mo><mspace width="0.1667em"></mspace><mi>V</mi><mo>+</mo><mi>ker</mi><mo>⁡</mo><mspace width="0.1667em"></mspace><mi>T</mi></mrow><annotation encoding="application/x-tex">\det A + \dim V + \ker T</annotation></semantics></math>

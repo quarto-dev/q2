@@ -2,4 +2,4 @@
 source: crates/quarto-math/tests/integration/mathml.rs
 expression: to_mathml(&n)
 ---
-<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>#</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">#1</annotation></semantics></math>
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo lspace="0" rspace="0">#</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">#1</annotation></semantics></math>

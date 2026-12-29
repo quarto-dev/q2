@@ -1,0 +1,5 @@
+---
+source: crates/quarto-math/tests/integration/mathml.rs
+expression: to_mathml(&n)
+---
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mrow><mspace width="0.6667em"></mspace><mtext>mod</mtext><mspace width="0.3333em"></mspace></mrow><mi>n</mi><mo>,</mo><mi>a</mi><mrow><mspace width="0.4444em"></mspace><mo stretchy="false">(</mo><mtext>mod</mtext><mspace width="0.3333em"></mspace><mi>n</mi><mo stretchy="false">)</mo></mrow><mo>,</mo><mi>a</mi><mrow><mspace width="0.4444em"></mspace><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">a \mod n, a \pmod{n}, a \pod{n}</annotation></semantics></math>

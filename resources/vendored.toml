@@ -370,6 +370,8 @@ parity fixtures when re-copying anything here.
 Post-v1.11.6 fixes ported ahead of the next resync: quarto-cli#15443
 (`display: block` on the margin-sidebar list links; GH #1615, bd-hc65j94b) and
 quarto-cli#15136 (copy-button offset on annotated code; GH #1724, bd-gsdfkuej).
+q2 change to keep when re-copying: the `.callout-btn-toggle` button reset
+(the toggle is a <button> here; GH #1793, bd-vl6mrrea).
 '''
 
 [[asset]]

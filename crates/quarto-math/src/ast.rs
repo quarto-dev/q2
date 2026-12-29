@@ -15,7 +15,7 @@
 use std::fmt;
 use std::ops::Range;
 
-pub use crate::spec::{EnvLayout, FracStyle, LimLoc, Pos, Variant};
+pub use crate::spec::{Class, EnvLayout, FracStyle, LimLoc, Pos, Variant};
 
 /// A node with its span in the math text (byte offsets).
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +101,11 @@ pub enum NodeKind {
         variant: Variant,
         body: Box<Node>,
     },
+    /// `body`, spaced as an atom of `class` whatever it contains.
+    Class {
+        class: Class,
+        body: Box<Node>,
+    },
     /// Literal text (`\text{…}`), already in text mode.
     Text {
         variant: Variant,
@@ -153,6 +158,7 @@ impl Node {
             | Bar { body, .. }
             | GroupChr { body, .. }
             | Style { body, .. }
+            | Class { body, .. }
             | Phantom { body, .. }
             | Color { body, .. } => vec![body],
             Cancel(body) => vec![body],
@@ -310,6 +316,10 @@ fn render(node: &Node, depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result 
         }
         Style { variant, body } => {
             writeln!(f, "{pad}style {variant:?} {s}")?;
+            render(body, depth + 1, f)
+        }
+        Class { class, body } => {
+            writeln!(f, "{pad}class {class:?} {s}")?;
             render(body, depth + 1, f)
         }
         Text { variant, text } => writeln!(f, "{pad}text {variant:?} {text:?} {s}"),

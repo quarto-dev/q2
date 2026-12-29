@@ -142,6 +142,13 @@ pub struct StageContext {
     /// See [`crate::diagnostic_policy`] (bd-lone-bracket-diagnostic-mxu41qbt).
     pub diagnostic_policy: crate::diagnostic_policy::DiagnosticPolicy,
 
+    /// The `language:` value of each metadata layer that sets one, lowest
+    /// precedence first, flattened and path-adjusted like the merge input.
+    /// Set by `MetadataMergeStage` and taken by `LanguageResolveStage`: the
+    /// merged value can't be used, because a map in one layer replaces a file
+    /// path in a lower layer before the file is loaded (GH #1568).
+    pub language_layers: Vec<quarto_pandoc_types::ConfigValue>,
+
     /// Ref-type registry: built-in + `crossref.custom` + promised-id prefixes.
     ///
     /// Populated by `PreEngineSugaringStage` after metadata merge and before
@@ -554,6 +561,7 @@ impl StageContext {
             includes: PandocIncludes::default(),
             diagnostics: startup_diagnostics,
             diagnostic_policy: crate::diagnostic_policy::DiagnosticPolicy::default(),
+            language_layers: Vec::new(),
             ref_type_registry: None,
             crossref_index: None,
             resource_report: crate::project_resources::DocumentResourceReport::new(),

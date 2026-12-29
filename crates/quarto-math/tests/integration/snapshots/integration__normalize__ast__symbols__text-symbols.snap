@@ -5,8 +5,10 @@ expression: rendered(&n)
 row @0..35
   sym "§" @0..2
   sym "¶" @3..5
-  sym "†" @6..10
-  sym "‡" @11..16
+  class Ord @6..10
+    sym "†" @6..10
+  class Ord @11..16
+    sym "‡" @11..16
   sym "©" @17..27
   sym "£" @28..35
 -- problems --

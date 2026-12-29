@@ -1,0 +1,5 @@
+---
+source: crates/quarto-math/tests/integration/mathml.rs
+expression: to_mathml(&n)
+---
+<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mrow><mspace width="0.2778em"></mspace><mi>R</mi><mspace width="0.2778em"></mspace></mrow><mi>b</mi><mo lspace="0.2222em" rspace="0.2222em">#</mo><mi>c</mi><mspace width="0.1667em"></mspace><mrow><mrow><mrow><mi mathvariant="normal">f</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">o</mi></mrow></mrow></mrow><mspace width="0.1667em"></mspace><mi>d</mi><mo lspace="0" rspace="0">=</mo><mi>e</mi><mo stretchy="false" lspace="0.2778em" rspace="0.2778em">|</mo><mi>f</mi></mrow><annotation encoding="application/x-tex">a \mathrel{R} b \mathbin{\#} c \mathop{\mathrm{foo}} d \mathord{=} e \bigm| f</annotation></semantics></math>

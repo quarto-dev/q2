@@ -1008,19 +1008,26 @@ impl PandocWriteStage {
         // so the vendored Q1 filters don't read it as an implicit-figure
         // caption (see the module docs).
         //
-        // A figure's image alt moves too on the LaTeX-written TeX family only: the vendored
-        // `layout/pandoc3_figure.lua` overwrites the image's alt inlines with the figure caption
-        // and reads only `fig-alt`. Elsewhere Pandoc's writers read those inlines (gfm) and no
-        // filter reads `fig-alt`, so a figure's image is left alone.
-        let figure_alt_for_tex = matches!(
-            target,
+        // A captioned image's alt moves too where the vendored Lua discards its alt inlines and
+        // reads only `fig-alt`: for `Figure`s on the LaTeX-written TeX family
+        // (`layout/pandoc3_figure.lua`), and for `Figure`s and floats in EPUB (that file and
+        // `customnodes/floatreftarget.lua`; GH #1794). Elsewhere Pandoc's writers read those
+        // inlines (gfm) and no filter reads `fig-alt`, so a captioned image is left alone.
+        use crate::pandoc_filters::image_alt_encode::{
+            CaptionedImages, encode_standalone_image_alt,
+        };
+        let captioned = match target {
             Some(PandocTarget::Tex(tex))
-                if tex.dispatch.writer != crate::tex_dispatch::TexWriter::Context
-        );
-        crate::pandoc_filters::image_alt_encode::encode_standalone_image_alt(
-            &mut doc.ast.blocks,
-            figure_alt_for_tex,
-        );
+                if tex.dispatch.writer != crate::tex_dispatch::TexWriter::Context =>
+            {
+                CaptionedImages::InFigures
+            }
+            _ if ctx.format.identifier == FormatIdentifier::Epub => {
+                CaptionedImages::InFiguresAndFloats
+            }
+            _ => CaptionedImages::Keep,
+        };
+        encode_standalone_image_alt(&mut doc.ast.blocks, captioned);
 
         // pandoc-hybrid-typst Phase 1: `section-numbering`/
         // `shift-heading-level-by` (`format-typst.ts:82-100`) are
