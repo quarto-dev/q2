@@ -42,7 +42,7 @@ pub(crate) fn for_each_image_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut Im
         on_image: &mut on_image,
         on_float_exit: None,
         standalone_pending: false,
-        figure_captions: Vec::new(),
+        captions: Vec::new(),
     };
     walker.visit_blocks(blocks, None);
 }
@@ -61,6 +61,10 @@ pub(crate) struct ImageContext<'a> {
     /// from the figure's caption. Pandoc 3 makes an implicit figure's image
     /// inlines a copy of the caption, so inlines that differ are a real alt.
     pub figure_alt: bool,
+    /// The image's alt inlines differ from the caption of the nearest
+    /// enclosing captioned block, a `Figure` or a `FloatRefTarget` (an
+    /// uncaptioned float counts as an empty caption). False outside both.
+    pub captioned_alt: bool,
 }
 
 /// The `FloatRefTarget` an image belongs to: the nearest enclosing float
@@ -86,15 +90,27 @@ pub(crate) fn for_each_image_with_context_mut(
         on_image,
         on_float_exit: Some(on_float_exit),
         standalone_pending: false,
-        figure_captions: Vec::new(),
+        captions: Vec::new(),
     };
     walker.visit_blocks(blocks, None);
 }
 
 /// The plain text of a figure's long caption.
 fn figure_caption_text(fig: &Figure) -> String {
+    caption_blocks_text(fig.caption.long.as_deref().unwrap_or_default())
+}
+
+/// The plain text of a float's `caption_long` slot; empty without one.
+fn float_caption_text(float: &CustomNode) -> String {
+    match float.slots.get("caption_long") {
+        Some(Slot::Blocks(blocks)) => caption_blocks_text(blocks),
+        _ => String::new(),
+    }
+}
+
+fn caption_blocks_text(blocks: &[Block]) -> String {
     let mut parts = Vec::new();
-    for block in fig.caption.long.iter().flatten() {
+    for block in blocks {
         match block {
             Block::Plain(p) => parts.push(inlines_to_plain_text(&p.content)),
             Block::Paragraph(p) => parts.push(inlines_to_plain_text(&p.content)),
@@ -119,8 +135,14 @@ struct Walker<'f> {
     /// Set while entering a standalone-shaped paragraph; the first image
     /// visited — by the shape, the paragraph's only image — takes it.
     standalone_pending: bool,
-    /// The plain-text captions of the enclosing `Figure`s, innermost last.
-    figure_captions: Vec<String>,
+    /// The captions of the enclosing `Figure`s and floats, innermost last.
+    captions: Vec<EnclosingCaption>,
+}
+
+struct EnclosingCaption {
+    text: String,
+    /// The caption belongs to a `Figure`, not to a `FloatRefTarget`.
+    is_figure: bool,
 }
 
 impl Walker<'_> {
@@ -165,9 +187,12 @@ impl Walker<'_> {
             Block::Header(h) => self.visit_inlines(&mut h.content, scope),
             Block::Div(d) => self.visit_blocks(&mut d.content, scope),
             Block::Figure(fig) => {
-                self.figure_captions.push(figure_caption_text(fig));
+                self.captions.push(EnclosingCaption {
+                    text: figure_caption_text(fig),
+                    is_figure: true,
+                });
                 self.visit_blocks(&mut fig.content, scope);
-                self.figure_captions.pop();
+                self.captions.pop();
                 if let Some(short) = fig.caption.short.as_mut() {
                     self.visit_inlines(short, scope);
                 }
@@ -197,6 +222,10 @@ impl Walker<'_> {
             }
             Block::CaptionBlock(cb) => self.visit_inlines(&mut cb.content, scope),
             Block::Custom(c) if c.type_name == FLOAT_REF_TARGET => {
+                let mut caption = Some(EnclosingCaption {
+                    text: float_caption_text(c),
+                    is_figure: false,
+                });
                 {
                     let CustomNode {
                         slots,
@@ -209,8 +238,13 @@ impl Walker<'_> {
                         plain_data: &*plain_data,
                     };
                     for (name, slot) in slots.iter_mut() {
-                        let slot_scope = (name == "content").then_some(own);
-                        self.visit_slot(slot, slot_scope);
+                        if name == "content" {
+                            self.captions.extend(caption.take());
+                            self.visit_slot(slot, Some(own));
+                            self.captions.pop();
+                        } else {
+                            self.visit_slot(slot, None);
+                        }
                     }
                 }
                 if let Some(exit) = self.on_float_exit.as_mut() {
@@ -240,13 +274,18 @@ impl Walker<'_> {
     fn visit_inline(&mut self, inline: &mut Inline, scope: Option<FloatScope<'_>>) {
         match inline {
             Inline::Image(img) => {
+                let alt = inlines_to_plain_text(&img.content);
+                let is_real_alt =
+                    |caption: &EnclosingCaption| !alt.is_empty() && alt != caption.text;
                 let context = ImageContext {
                     float: scope,
                     standalone: std::mem::take(&mut self.standalone_pending),
-                    figure_alt: self.figure_captions.last().is_some_and(|caption| {
-                        let alt = inlines_to_plain_text(&img.content);
-                        !alt.is_empty() && alt != *caption
-                    }),
+                    figure_alt: self
+                        .captions
+                        .iter()
+                        .rfind(|caption| caption.is_figure)
+                        .is_some_and(is_real_alt),
+                    captioned_alt: self.captions.last().is_some_and(is_real_alt),
                 };
                 (self.on_image)(img, context);
                 self.visit_inlines(&mut img.content, scope);
