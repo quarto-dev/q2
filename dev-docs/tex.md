@@ -37,6 +37,14 @@ Preinstalled packages are listed in `.github/tinytex-packages.txt`. CI starts
 from `TinyTeX-0` (infrastructure only) and runs `tlmgr install` on that list;
 editing the list changes the cache key and rebuilds the tree.
 
+A test outside a `tex_mutates_tree` module must not install a package. All TeX
+tests share one tree, and an install can rebuild every format file, which makes
+any test that compiles at that moment fail with `Could not undump`
+(posit-dev/tinytex-rs#10). When a new fixture needs a package, add it to the
+list. On push and PR runs the step "Check that no test changed the TeX packages"
+(`scripts/check-tex-tree.py`) fails when a package was installed, updated or
+removed during the tests, and prints the names to add.
+
 ## Install locally
 
 ```bash
