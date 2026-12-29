@@ -1,0 +1,28 @@
+---
+source: crates/quarto-math/tests/integration/normalize.rs
+expression: rendered(&n)
+---
+row @0..31
+  run "a" @0..1
+  row @2..6
+    space 0.6667em @2..6
+    text Roman "mod" @2..6
+    space 0.3333em @2..6
+  run "n" @7..8
+  run "," @8..9
+  run "a" @10..11
+  row @12..20
+    space 0.4444em @12..17
+    sym "(" @12..17
+    text Roman "mod" @12..17
+    space 0.3333em @12..17
+    run "n" @18..19
+    sym ")" @12..17
+  run "," @20..21
+  run "a" @22..23
+  row @24..31
+    space 0.4444em @24..28
+    sym "(" @24..28
+    run "n" @29..30
+    sym ")" @24..28
+-- problems --

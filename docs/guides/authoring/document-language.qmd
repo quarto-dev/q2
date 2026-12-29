@@ -87,6 +87,8 @@ language: custom.yml
 
 The file path is resolved relative to the document, then to the project root. All customizable keys are listed in Quarto's built-in [`_language.yml`](https://github.com/quarto-dev/q2/blob/main/resources/language/_language.yml) file. If you use a key Quarto doesn't recognize, the render emits a warning pointing at the key (the value is still kept, and remains usable from custom templates — see below).
 
+You can set `language` in several places, for example in an extension, in `_quarto.yml`, and in the document. Quarto combines the values key by key, whether each one is a file or a list of keys: a key in the document replaces the same key from the project or the extension, and the other keys stay.
+
 ### Per-Language Alternates
 
 Alternate values can be restricted to a particular target language using subkeys of the `language` key. For example, to override the English and French versions of the "Published" caption:

@@ -206,6 +206,7 @@ Update this table when adding keys or migrating sites.
 | Site | Keys | Mechanism |
 |---|---|---|
 | `transforms/{navbar,sidebar,footer}_generate.rs` | nav hrefs, logos | (1) `resolve_metadata_path` |
+| `transforms/appendix.rs` (`license_url_href`) | `license.url` | (1) `resolve_metadata_path`, then `resolve_href_for_html` (rule-2 exit); a local file it names is linked but not published (bd-z1fb52kx) |
 | `glob/provenance.rs` + `project/listing/glob_resolve.rs`, `project_resources.rs` | `listing.contents`, front-matter `resources:` | (4) `BaseDirContext` |
 | `project/format_paths.rs` (`FORMAT_PATH_KEYS`) + `metadata_merge.rs` call sites | `css`, `theme`, `include-in-header`/`-before-body`/`-after-body`, `reference-doc`, `template` | (3) layer_base marking; consumers (`include_resolve.rs`, `ThemeContext.resolve_path`, `FormatCssTransform`, `pandoc_filters::format_defaults::build_forwarded_args`) read the marked doc-relative values unchanged (fixed 2026-08-19, bd-oejuizi9 / GH #455; `reference-doc`/`template` added 2026-09-20, P7 Task 4 — `ExistenceSilent`, escalated to a hard `Q-5-30` error at the pandoc-invocation consumption site rather than a merge-time warning, since a missing reference doc/template cannot be handed to pandoc at all) |
 | `project/mod.rs` fragment rebase; `extension/{paths,read}.rs` | extension-contributed theme/css/include-\*/template/filters | (2) force-marked `Path` |

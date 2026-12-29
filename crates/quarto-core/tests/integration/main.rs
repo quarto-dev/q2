@@ -4,6 +4,7 @@
 pub mod about_page_diagnostics;
 pub mod anchor_sections_pipeline;
 pub mod artifact_scoping_pipeline;
+pub mod attach_to_dependency;
 pub mod attribution_baseline_snapshot;
 pub mod attribution_chain_resolution;
 pub mod attribution_cli;
@@ -52,6 +53,7 @@ pub mod crossref_external_mode_matrix;
 pub mod crossref_fixtures;
 pub mod crossref_number_parity;
 pub mod crossref_numbering_matrix;
+pub mod crossref_table_cells;
 pub mod custom_node_schema_conformance;
 pub mod custom_project_type;
 pub mod dashboard_format;

@@ -174,6 +174,52 @@ fn rooted_template_partial_anchors_at_project_root() {
     assert!(html.contains("PARTIAL-945-SKIP-LINK"));
 }
 
+/// A listed partial calls another listed partial by stem or by full file
+/// name (GH #1713). Only the full name works in Quarto 1.
+#[test]
+fn template_partial_calls_a_listed_partial_by_stem_or_file_name() {
+    for call in ["$inner()$", "$inner.html()$"] {
+        let (project_dir, _) = render_project(|p| {
+            two_page_site(
+                "format:\n  html:\n    template-partials:\n      - partials/skip-link.html\n      - partials/inner.html\n",
+            )(p);
+            write(
+                &p.join("partials/skip-link.html"),
+                &format!("<!-- OUTER-1713 -->\n{call}\n"),
+            );
+            write(&p.join("partials/inner.html"), "<!-- INNER-1713 -->\n");
+        });
+        let html = read(&project_dir.join("_site/index.html"));
+        let outer = html.find("<!-- OUTER-1713 -->");
+        let inner = html.find("<!-- INNER-1713 -->");
+        assert!(
+            outer.is_some() && outer < inner,
+            "{call}: expected the outer partial, then the inner one; got {outer:?}, {inner:?}"
+        );
+    }
+}
+
+/// `$title-block.html()$` in a custom template picks up a listed override,
+/// not the built-in partial of the same name (GH #1713).
+#[test]
+fn listed_partial_shadows_the_built_in_when_called_by_file_name() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site(
+            "format:\n  html:\n    template: custom.html\n    template-partials:\n      - partials/title-block.html\n",
+        )(p);
+        write(
+            &p.join("custom.html"),
+            "<html><body>\n$title-block.html()$\n$body$\n</body></html>\n",
+        );
+        write(
+            &p.join("partials/title-block.html"),
+            "<!-- TITLE-BLOCK-1713 -->\n",
+        );
+    });
+    let html = read(&project_dir.join("_site/index.html"));
+    assert!(html.contains("<!-- TITLE-BLOCK-1713 -->"), "got:\n{html}");
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // shortcodes
 // ═══════════════════════════════════════════════════════════════════
@@ -230,6 +276,169 @@ fn dir_metadata_language_file_resolves_against_its_own_dir() {
         html.contains("CONTENTS-945"),
         "a `docs/_metadata.yml` language file resolves against `docs/`, not the document dir or the project root; got:\n{html}"
     );
+}
+
+/// GH #1716: the metadata merge already rebases an extension format's
+/// `language:` to its project-root form, so the stage must not resolve it
+/// against `_extension.yml` a second time.
+#[test]
+fn extension_format_language_file_resolves_against_the_extension() {
+    let (project_dir, summary) = render_project_as("demo-html", false, |p| {
+        write(
+            &p.join("_quarto.yml"),
+            "project:\n  type: website\n  output-dir: _site\n  render:\n    - docs/page.qmd\n",
+        );
+        write(
+            &p.join("_extensions/demo/_extension.yml"),
+            "title: Demo\nauthor: q2-tests\nversion: 0.0.1\ncontributes:\n  formats:\n    html:\n      language: _language.yml\n",
+        );
+        write(
+            &p.join("_extensions/demo/_language.yml"),
+            "toc-title-website: \"CONTENTS-1716\"\n",
+        );
+        write(
+            &p.join("docs/page.qmd"),
+            "---\ntitle: Page\nformat: demo-html\ntoc: true\n---\n\n## One\n\nText.\n\n## Two\n\nText.\n",
+        );
+    });
+    let errors = error_diagnostics(&summary);
+    assert!(
+        errors.is_empty(),
+        "no language-file error expected; got {errors:?}"
+    );
+    let html = read(&project_dir.join("_site/docs/page.html"));
+    assert!(
+        html.contains("CONTENTS-1716"),
+        "an extension format's language file resolves next to `_extension.yml`; got:\n{html}"
+    );
+}
+
+/// Renders `docs/page.qmd` (a TOC and a note callout) with `language:` set in
+/// `_quarto.yml` and in the page's front matter, and returns the page's HTML.
+/// Each argument is the raw YAML to insert; `files` are extra project files.
+fn render_language_layers(
+    format: &str,
+    project_yaml: &str,
+    page_yaml: &str,
+    files: &[(&str, &str)],
+) -> String {
+    let (project_dir, summary) = render_project_as(format, false, |p| {
+        write(
+            &p.join("_quarto.yml"),
+            &format!(
+                "project:\n  type: website\n  output-dir: _site\n  render:\n    - docs/page.qmd\n{project_yaml}"
+            ),
+        );
+        for (path, contents) in files {
+            write(&p.join(path), contents);
+        }
+        write(
+            &p.join("docs/page.qmd"),
+            &format!(
+                "---\ntitle: Page\nformat: {format}\ntoc: true\n{page_yaml}---\n\n## One\n\n::: {{.callout-note}}\nText.\n:::\n\n## Two\n\nText.\n"
+            ),
+        );
+    });
+    let errors = error_diagnostics(&summary);
+    assert!(errors.is_empty(), "no errors expected; got {errors:?}");
+    read(&project_dir.join("_site/docs/page.html"))
+}
+
+fn assert_terms(html: &str, present: &[&str], absent: &[&str]) {
+    for term in present {
+        assert!(html.contains(term), "expected {term}; got:\n{html}");
+    }
+    for term in absent {
+        assert!(!html.contains(term), "unexpected {term}; got:\n{html}");
+    }
+}
+
+/// GH #1568: a document map overrides single keys of the extension's
+/// `language:` file. The other keys of the file stay. The document also beats
+/// the file's per-language values, which come from a lower layer.
+#[test]
+fn document_language_map_keeps_the_other_keys_of_the_extension_file() {
+    let html = render_language_layers(
+        "demo-html",
+        "",
+        "lang: fr\nlanguage:\n  callout-note-title: NOTE-DOC\n",
+        &[
+            (
+                "_extensions/demo/_extension.yml",
+                "title: Demo\nauthor: q2-tests\nversion: 0.0.1\ncontributes:\n  formats:\n    html:\n      language: _language.yml\n",
+            ),
+            (
+                "_extensions/demo/_language.yml",
+                "toc-title-website: TOC-EXT\ncallout-note-title: NOTE-EXT\n",
+            ),
+            (
+                "_extensions/demo/_language-fr.yml",
+                "callout-note-title: NOTE-EXT-FR\n",
+            ),
+        ],
+    );
+    assert_terms(&html, &["TOC-EXT", "NOTE-DOC"], &["NOTE-EXT"]);
+}
+
+#[test]
+fn document_language_map_keeps_the_other_keys_of_the_project_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language:\n  callout-note-title: NOTE-DOC\n",
+        &[(
+            "terms.yml",
+            "toc-title-website: TOC-PROJECT\ncallout-note-title: NOTE-PROJECT\n",
+        )],
+    );
+    assert_terms(&html, &["TOC-PROJECT", "NOTE-DOC"], &["NOTE-PROJECT"]);
+}
+
+#[test]
+fn document_language_file_keeps_the_other_keys_of_the_project_map() {
+    let html = render_language_layers(
+        "html",
+        "language:\n  toc-title-website: TOC-PROJECT\n  callout-note-title: NOTE-PROJECT\n",
+        "language: terms.yml\n",
+        &[("docs/terms.yml", "callout-note-title: NOTE-DOC\n")],
+    );
+    assert_terms(&html, &["TOC-PROJECT", "NOTE-DOC"], &["NOTE-PROJECT"]);
+}
+
+/// Two maps merge as one map, so a per-language value of the project still
+/// beats an unrestricted value of the document.
+#[test]
+fn language_maps_of_two_layers_merge_as_one_map() {
+    let html = render_language_layers(
+        "html",
+        "language:\n  fr:\n    callout-note-title: NOTE-PROJECT-FR\n",
+        "lang: fr\nlanguage:\n  toc-title-website: TOC-DOC\n  callout-note-title: NOTE-DOC\n",
+        &[],
+    );
+    assert_terms(&html, &["TOC-DOC", "NOTE-PROJECT-FR"], &["NOTE-DOC"]);
+}
+
+/// `!prefer` replaces the lower layers, as for any other key.
+#[test]
+fn preferred_language_map_replaces_a_lower_language_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language: !prefer\n  callout-note-title: NOTE-DOC\n",
+        &[("terms.yml", "toc-title-website: TOC-PROJECT\n")],
+    );
+    assert_terms(&html, &["On this page", "NOTE-DOC"], &["TOC-PROJECT"]);
+}
+
+#[test]
+fn null_language_drops_a_lower_language_file() {
+    let html = render_language_layers(
+        "html",
+        "language: terms.yml\n",
+        "language: null\n",
+        &[("terms.yml", "toc-title-website: TOC-PROJECT\n")],
+    );
+    assert_terms(&html, &["On this page"], &["TOC-PROJECT"]);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -476,4 +685,67 @@ fn lua_sees_marked_paths_in_project_root_form() {
              (not ../assets/hdr.html for the subdirectory page); got:\n{html}"
         );
     }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// license.url (URL space, GH #1727)
+// ═══════════════════════════════════════════════════════════════════
+
+/// The `href` of the page's `rel="license"` link.
+fn license_href(html: &str) -> &str {
+    let end = html
+        .find(r#"" rel="license""#)
+        .unwrap_or_else(|| panic!("no license link in:\n{html}"));
+    let start = html[..end].rfind(r#"href=""#).expect("href before rel") + r#"href=""#.len();
+    &html[start..end]
+}
+
+#[test]
+fn project_license_url_is_relative_to_each_page() {
+    for url in ["index.qmd", "/index.qmd"] {
+        let (project_dir, _) = render_project(two_page_site(&format!(
+            "license:\n  text: Terms\n  url: {url}\n"
+        )));
+        let site = project_dir.join("_site");
+        assert_eq!(
+            license_href(&read(&site.join("index.html"))),
+            "index.html",
+            "{url}"
+        );
+        assert_eq!(
+            license_href(&read(&site.join("sub/page.html"))),
+            "../index.html",
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn front_matter_license_url_is_relative_to_the_document() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site("")(p);
+        write(
+            &p.join("sub/page.qmd"),
+            "---\ntitle: Sub\nlicense:\n  text: Terms\n  url: terms.html#use\n---\n\nHello sub.\n",
+        );
+    });
+    assert_eq!(
+        license_href(&read(&project_dir.join("_site/sub/page.html"))),
+        "terms.html#use"
+    );
+}
+
+#[test]
+fn directory_metadata_license_url_is_relative_to_the_metadata_file() {
+    let (project_dir, _) = render_project(|p| {
+        two_page_site("")(p);
+        write(
+            &p.join("sub/_metadata.yml"),
+            "license:\n  text: Terms\n  url: ../index.qmd\n",
+        );
+    });
+    assert_eq!(
+        license_href(&read(&project_dir.join("_site/sub/page.html"))),
+        "../index.html"
+    );
 }

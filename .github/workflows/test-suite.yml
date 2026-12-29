@@ -409,6 +409,12 @@ jobs:
         shell: bash
         run: python3 scripts/list-tex-formats.py "$TINYTEX_DIR" | tee "$RUNNER_TEMP/tex-formats-before.txt"
 
+      # The baseline for "Check that no test changed the TeX packages" below.
+      - name: Record the TeX packages before the tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 scripts/check-tex-tree.py snapshot "$TINYTEX_DIR" "$RUNNER_TEMP/tex-packages-before.json"
+
       # `ci` profile + `--tests` makes a separate `cargo build` redundant.
       # `--tests` (not `--all-targets`) excludes benches — `quarto-yaml` declares
       # `harness = false` benches that nextest can't enumerate as tests.
@@ -465,6 +471,16 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         shell: bash
         run: python3 scripts/test-timing-summary.py target/nextest/default/junit.xml >> "$GITHUB_STEP_SUMMARY"
+
+      # On push and PR runs no test may install a TeX package. An install can make q2 rebuild
+      # every TeX format, and a test compiling at that moment fails with "Could not undump";
+      # `extension_facts_acm` made unrelated tests fail that way for a week (bd-zcrh49hm).
+      # Runs that require the network install on purpose, so they are not checked. Windows has
+      # no sandbox copy. A red test step does not skip this: an install may be its cause.
+      - name: Check that no test changed the TeX packages
+        if: ${{ !cancelled() && runner.os != 'Windows' && env.NETWORK_TESTS != '1' }}
+        shell: bash
+        run: python3 scripts/check-tex-tree.py check "$TINYTEX_DIR" "$RUNNER_TEMP/tex-packages-before.json"
 
       - name: Report disk use after the tests (Linux)
         if: always() && runner.os == 'Linux'

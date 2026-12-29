@@ -1791,6 +1791,13 @@
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-67",
     "since_version": "99.9.9"
   },
+  "Q-2-68": {
+    "subsystem": "markdown",
+    "title": "Pipe table header and delimiter rows do not match",
+    "message_template": "A pipe table's header row and the delimiter row below it must have the same number of cells.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-68",
+    "since_version": "99.9.9"
+  },
   "Q-5-27": {
     "subsystem": "project",
     "title": "Invalid `diagnostics:` Entry",

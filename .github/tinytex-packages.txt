@@ -113,3 +113,15 @@ hyphen-english
 animate
 media9
 ocgx2
+# The ACM journal template (extension_facts_acm): acmart and what it loads. Without them that
+# test installed ten packages mid-run, which rebuilt the formats under other tests (bd-zcrh49hm).
+acmart
+comment
+everyshi
+hyperxmp
+luacode
+ncctools
+setspace
+totpages
+xkeyval
+xstring

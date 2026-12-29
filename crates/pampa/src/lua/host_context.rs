@@ -14,11 +14,15 @@
  *   as `QUARTO_PROFILE`;
  * - `quarto.doc.input_file` / `quarto.doc.output_file` — the absolute
  *   paths Quarto 1 gave, and the minimal `PANDOC_STATE` (`input_files`,
- *   `output_file`) built from the same two values.
+ *   `output_file`) built from the same two values;
+ * - `quarto.utils.resolve_path_relative_to_document` — a path next to the
+ *   input document (GH #1698).
  *
  * Registered after `quarto` and `os` exist, in both the filter and the
  * shortcode environments.
  */
+
+use std::path::Path;
 
 use mlua::{Lua, Result, Table};
 
@@ -28,6 +32,7 @@ use crate::lua_options::HostContext;
 pub fn register_host_context(lua: &Lua, host: &HostContext) -> Result<()> {
     register_quarto_project(lua, host)?;
     register_quarto_doc_paths(lua, host)?;
+    register_resolve_path_relative_to_document(lua, host)?;
     register_pandoc_state(lua, host)?;
     register_cite_method(lua, host)?;
     if let Some(env) = &host.env {
@@ -52,6 +57,47 @@ fn register_quarto_doc_paths(lua: &Lua, host: &HostContext) -> Result<()> {
         doc.set("output_file", output.to_string_lossy().to_string())?;
     }
     Ok(())
+}
+
+/// `quarto.utils.resolve_path_relative_to_document(path)`: Q1's
+/// `resolvePath` (`init.lua:313`). Q1 joined onto the working directory,
+/// which was the document's directory while Pandoc ran; q2 never moves the
+/// process there, so the base is the input file's directory. Without a host
+/// a relative path stays relative. Slashes and `..` are normalized as in
+/// `quarto.utils.resolve_path`.
+fn register_resolve_path_relative_to_document(lua: &Lua, host: &HostContext) -> Result<()> {
+    let quarto: Table = lua.globals().get("quarto")?;
+    let utils: Table = quarto.get("utils")?;
+    let document_dir = host
+        .input_file
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    utils.set(
+        "resolve_path_relative_to_document",
+        lua.create_function(move |_, path: String| {
+            if is_url_or_fragment(&path) {
+                return Ok(path);
+            }
+            let p = Path::new(&path);
+            if quarto_util::is_rooted(p) {
+                return Ok(quarto_util::to_forward_slashes(p));
+            }
+            Ok(super::quarto_api::normalize_path(&document_dir.join(p)))
+        })?,
+    )?;
+    Ok(())
+}
+
+/// The non-path references Q1's `isRelativeRef` (`init.lua:156`) excludes:
+/// `scheme://` URLs, `data:` URIs and `#fragment`s.
+fn is_url_or_fragment(reference: &str) -> bool {
+    reference.starts_with('#')
+        || reference.starts_with("data:")
+        || reference.split_once("://").is_some_and(|(scheme, _)| {
+            !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic())
+        })
 }
 
 /// `quarto.doc.cite_method()` and `pdf_engine()` with their camelCase aliases
@@ -316,6 +362,61 @@ mod tests {
         assert_eq!(
             eval::<String>(&lua, "return pandoc.utils.type(PANDOC_STATE.input_files)"),
             "List"
+        );
+    }
+
+    fn resolve_relative_to_document(lua: &Lua, path: &str) -> String {
+        lua.globals().set("arg_path", path).unwrap();
+        eval(
+            lua,
+            "return quarto.utils.resolve_path_relative_to_document(arg_path)",
+        )
+    }
+
+    /// GH #1698: a relative path is joined onto the input document's
+    /// directory, not the script's, with forward slashes on every platform.
+    #[test]
+    fn resolve_path_relative_to_document_joins_the_document_directory() {
+        let host = HostContext {
+            input_file: Some(PathBuf::from("/proj").join("sub").join("page.qmd")),
+            ..Default::default()
+        };
+        let lua = lua_with(&host);
+        super::super::quarto_api::push_script_dir(&lua, "/ext/dir").unwrap();
+        for (path, expected) in [
+            ("notice.txt", "/proj/sub/notice.txt"),
+            ("./data/notice.txt", "/proj/sub/data/notice.txt"),
+            ("../notice.txt", "/proj/notice.txt"),
+        ] {
+            assert_eq!(resolve_relative_to_document(&lua, path), expected);
+        }
+    }
+
+    /// Q1's `isRelativeRef` (`init.lua:156`): these are not relative paths,
+    /// so they come back as they are.
+    #[test]
+    fn resolve_path_relative_to_document_leaves_other_references_alone() {
+        let host = HostContext {
+            input_file: Some(PathBuf::from("/proj").join("page.qmd")),
+            ..Default::default()
+        };
+        let lua = lua_with(&host);
+        for path in [
+            "/abs/notice.txt",
+            "https://example.com/a/../b.png",
+            "data:text/plain,hi",
+            "#sec-intro",
+        ] {
+            assert_eq!(resolve_relative_to_document(&lua, path), path);
+        }
+    }
+
+    #[test]
+    fn resolve_path_relative_to_document_without_a_host_stays_relative() {
+        let lua = lua_with(&HostContext::default());
+        assert_eq!(
+            resolve_relative_to_document(&lua, "data/notice.txt"),
+            "data/notice.txt"
         );
     }
 

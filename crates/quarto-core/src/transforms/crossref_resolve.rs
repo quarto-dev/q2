@@ -53,6 +53,7 @@ use quarto_pandoc_types::pandoc::Pandoc;
 use serde_json::json;
 
 use crate::Result;
+use crate::ast_walk::table_cells_mut;
 use crate::crossref::section_number::format_section_number;
 use crate::crossref::{
     CROSSREF_RESOLVED_REF, CrossrefIndex, RefTypeDef, RefTypeRegistry, RefTypeSource,
@@ -176,8 +177,18 @@ fn resolve_block(
                 }
             }
         }
-        Block::Table(_)
-        | Block::CodeBlock(_)
+        Block::Table(table) => {
+            if let Some(long) = table.caption.long.as_mut() {
+                resolve_blocks(long, reg, index, chapter_seed, diags);
+            }
+            if let Some(short) = table.caption.short.as_mut() {
+                resolve_inlines(short, reg, index, chapter_seed, diags);
+            }
+            for cell in table_cells_mut(table) {
+                resolve_blocks(&mut cell.content, reg, index, chapter_seed, diags);
+            }
+        }
+        Block::CodeBlock(_)
         | Block::RawBlock(_)
         | Block::HorizontalRule(_)
         | Block::BlockMetadata(_)

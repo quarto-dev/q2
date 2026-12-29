@@ -3,8 +3,8 @@ source: crates/quarto-math/tests/integration/normalize.rs
 expression: rendered(&n)
 ---
 row @0..28
-  scripts Auto @0..23
-    func "argmax" Auto @0..21
+  scripts SubSup @0..23
+    func "argmax" SubSup @0..21
     sub:
       run "x" @22..23
   run "f" @24..25

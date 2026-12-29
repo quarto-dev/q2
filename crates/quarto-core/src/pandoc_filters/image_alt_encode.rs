@@ -24,13 +24,20 @@
 //! keeps its alt inlines: Pandoc's writers read them, and the Lua filters
 //! don't read them as captions.
 //!
-//! One exception, requested by the caller: on the LaTeX-written TeX family,
-//! the vendored `layout/pandoc3_figure.lua` overwrites a *figure* image's alt
-//! inlines with the figure's caption and reads only `fig-alt`. There the alt
-//! of a figure image that differs from the caption moves too. (Pandoc 3 makes
-//! an implicit figure's image inlines a copy of the caption, so inlines that
-//! differ are a real alt.) Other targets leave figure images alone: Pandoc's
-//! gfm writer reads the inlines, and no filter reads `fig-alt` there.
+//! Two targets also move the alt of a *captioned* image, when it differs
+//! from the caption (the caller asks through [`CaptionedImages`]). Pandoc 3
+//! makes an implicit figure's image inlines a copy of the caption, so inlines
+//! that differ are a real alt.
+//!
+//! - The LaTeX-written TeX family: the vendored `layout/pandoc3_figure.lua`
+//!   overwrites a `Figure` image's alt inlines with the figure's caption and
+//!   reads only `fig-alt`.
+//! - EPUB (GH #1794): that file does the same,
+//!   `customnodes/floatreftarget.lua` clears the inlines of every image in a
+//!   float, and `quarto-post/html.lua` later turns `fig-alt` into `alt`.
+//!
+//! Other targets leave captioned images alone: Pandoc's gfm writer reads the
+//! inlines, and no filter reads `fig-alt` there.
 
 use quarto_pandoc_types::block::Block;
 use quarto_pandoc_types::config_value::inlines_to_plain_text;
@@ -38,17 +45,31 @@ use quarto_pandoc_types::config_value::inlines_to_plain_text;
 use crate::transforms::image_alt_normalize::FIG_ALT_ATTR;
 use crate::transforms::image_walk::for_each_image_with_context_mut;
 
+/// Which images inside a captioned block have their alt moved as well.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CaptionedImages {
+    /// None: the target reads their alt inlines.
+    Keep,
+    /// Images in a `Figure` (the LaTeX-written TeX family).
+    InFigures,
+    /// Images in a `Figure` or a `FloatRefTarget` (EPUB).
+    InFiguresAndFloats,
+}
+
 /// Move each standalone image's alt inlines into `fig-alt` (unless it
-/// already has one, which Quarto 1 prefers anyway) and empty them. With
-/// `figure_images`, do the same for an image inside a `Figure` whose alt
-/// differs from the figure's caption.
-pub fn encode_standalone_image_alt(blocks: &mut [Block], figure_images: bool) {
+/// already has one, which Quarto 1 prefers anyway) and empty them. Do the
+/// same for the images `captioned` selects whose alt differs from the
+/// enclosing caption.
+pub fn encode_standalone_image_alt(blocks: &mut [Block], captioned: CaptionedImages) {
     for_each_image_with_context_mut(
         blocks,
         &mut |image, context| {
-            if !(context.standalone || (figure_images && context.figure_alt))
-                || image.content.is_empty()
-            {
+            let captioned_alt = match captioned {
+                CaptionedImages::Keep => false,
+                CaptionedImages::InFigures => context.figure_alt,
+                CaptionedImages::InFiguresAndFloats => context.captioned_alt,
+            };
+            if !(context.standalone || captioned_alt) || image.content.is_empty() {
                 return;
             }
             if !image.attr.2.contains_key(FIG_ALT_ATTR) {
@@ -70,10 +91,12 @@ pub fn encode_standalone_image_alt(blocks: &mut [Block], figure_images: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crossref::FLOAT_REF_TARGET;
     use hashlink::LinkedHashMap;
     use quarto_pandoc_types::attr::{AttrSourceInfo, TargetSourceInfo};
     use quarto_pandoc_types::block::{Figure, Paragraph, Plain};
     use quarto_pandoc_types::caption::Caption;
+    use quarto_pandoc_types::custom::{CustomNode, Slot};
     use quarto_pandoc_types::inline::{Image, Inline, Link, Str, split_string_to_inlines};
     use quarto_source_map::SourceInfo;
 
@@ -115,11 +138,14 @@ mod tests {
 
     /// (alt plain text, fig-alt) of every image, in document order.
     fn summary(blocks: Vec<Block>) -> Vec<(String, Option<String>)> {
-        summary_with(blocks, false)
+        summary_with(blocks, CaptionedImages::Keep)
     }
 
-    fn summary_with(mut blocks: Vec<Block>, figure_images: bool) -> Vec<(String, Option<String>)> {
-        encode_standalone_image_alt(&mut blocks, figure_images);
+    fn summary_with(
+        mut blocks: Vec<Block>,
+        captioned: CaptionedImages,
+    ) -> Vec<(String, Option<String>)> {
+        encode_standalone_image_alt(&mut blocks, captioned);
         let mut out = Vec::new();
         crate::transforms::image_walk::for_each_image_mut(&mut blocks, &mut |img| {
             out.push((
@@ -220,7 +246,10 @@ mod tests {
     #[test]
     fn a_figure_image_alt_moves_to_fig_alt_when_asked() {
         assert_eq!(
-            summary_with(vec![captioned_figure("Caption B", "Alt B")], true),
+            summary_with(
+                vec![captioned_figure("Caption B", "Alt B")],
+                CaptionedImages::InFigures
+            ),
             vec![(String::new(), Some("Alt B".into()))]
         );
     }
@@ -230,7 +259,10 @@ mod tests {
     #[test]
     fn a_figure_image_alt_stays_in_its_inlines_by_default() {
         assert_eq!(
-            summary_with(vec![captioned_figure("Caption B", "Alt B")], false),
+            summary_with(
+                vec![captioned_figure("Caption B", "Alt B")],
+                CaptionedImages::Keep
+            ),
             vec![("Alt B".into(), None)]
         );
     }
@@ -240,8 +272,74 @@ mod tests {
     #[test]
     fn a_caption_only_figure_image_is_left_alone() {
         assert_eq!(
-            summary_with(vec![captioned_figure("Caption C", "Caption C")], true),
+            summary_with(
+                vec![captioned_figure("Caption C", "Caption C")],
+                CaptionedImages::InFigures
+            ),
             vec![("Caption C".into(), None)]
+        );
+    }
+
+    fn float(caption: Option<&str>, content: Vec<Block>) -> Block {
+        let mut node = CustomNode::new(
+            FLOAT_REF_TARGET,
+            ("fig-x".to_string(), vec![], LinkedHashMap::new()).into(),
+            si(),
+        )
+        .with_slot("content", Slot::Blocks(content));
+        if let Some(caption) = caption {
+            node = node.with_slot(
+                "caption_long",
+                Slot::Blocks(vec![Block::Plain(Plain {
+                    content: split_string_to_inlines(caption),
+                    source_info: si(),
+                })]),
+            );
+        }
+        Block::Custom(Box::new(node))
+    }
+
+    fn plain_image(alt: &str) -> Block {
+        Block::Plain(Plain {
+            content: vec![image(alt, &[])],
+            source_info: si(),
+        })
+    }
+
+    /// The EPUB leg's Lua clears the alt inlines of figure and float images alike. An alt that
+    /// only repeats the nearest caption is not a real alt, whatever an outer float's caption says.
+    #[test]
+    fn figure_and_float_image_alts_move_for_epub() {
+        assert_eq!(
+            summary_with(
+                vec![
+                    captioned_figure("Caption B", "Alt B"),
+                    float(Some("Caption F"), vec![plain_image("Alt F")]),
+                    float(None, vec![plain_image("Alt G")]),
+                    float(Some("Caption U"), vec![plain_image("Caption U")]),
+                    float(Some("Outer"), vec![captioned_figure("Inner", "Inner")]),
+                ],
+                CaptionedImages::InFiguresAndFloats
+            ),
+            vec![
+                (String::new(), Some("Alt B".into())),
+                (String::new(), Some("Alt F".into())),
+                (String::new(), Some("Alt G".into())),
+                ("Caption U".into(), None),
+                ("Inner".into(), None),
+            ]
+        );
+    }
+
+    /// The TeX family's request covers `Figure`s only.
+    #[test]
+    fn a_float_image_alt_stays_in_its_inlines_for_tex() {
+        assert_eq!(
+            summary_with(
+                vec![float(Some("Caption F"), vec![plain_image("Alt F")])],
+                CaptionedImages::InFigures
+            ),
+            vec![("Alt F".into(), None)]
         );
     }
 }

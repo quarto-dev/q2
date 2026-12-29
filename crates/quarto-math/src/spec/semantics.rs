@@ -23,6 +23,12 @@ pub enum LimLoc {
     SubSup,
 }
 
+/// The default for a function name: TeX's `\log` and most others are
+/// `\nolimits`. `\lim`, `\det` and the like name their limits in the spec.
+fn func_limits() -> LimLoc {
+    LimLoc::SubSup
+}
+
 /// Fraction drawing style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -93,24 +99,64 @@ pub enum EnvLayout {
     Gathered,
 }
 
+/// A TeX atom class, which decides the space around an atom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Class {
+    /// `x`, `\infty`, `/`, a brace group.
+    Ord,
+    /// `\sin`, `\mathop{…}`.
+    Op,
+    /// `+`, `\times`.
+    Bin,
+    /// `=`, `\to`, `:`.
+    Rel,
+    Open,
+    Close,
+    /// `,`, `\colon`.
+    Punct,
+    /// `\ldots`, `\left…\right`.
+    Inner,
+}
+
 /// What a command or environment means to the writers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Semantics {
     /// An ordinary symbol: Greek, relations, arrows, delimiters.
-    Sym { text: String },
+    Sym {
+        text: String,
+        /// Set only where another command gives the same character a
+        /// different class (`\bot` and `\perp`); otherwise the class
+        /// follows from the character.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        class: Option<Class>,
+    },
+    /// `\mathrel{x}`, `\bigl(`: the argument, spaced as `class`.
+    Class { class: Class },
+    /// amsmath's `\mod n`, `\pmod{n}` and `\pod{n}`.
+    Mod {
+        /// Whether the word `mod` appears.
+        word: bool,
+        /// Whether an argument follows in parentheses.
+        parens: bool,
+    },
     /// A big operator (`\sum`, `\int`, `\bigcup`).
     Nary {
         text: String,
         #[serde(default)]
         limits: LimLoc,
     },
-    /// A function name set upright (`\sin`, `\log`, `\lim`).
+    /// A function name set upright (`\sin`, `\log`, `\lim`). Its scripts
+    /// stay beside it, even in display math, unless the row says otherwise.
     Func {
         name: String,
-        #[serde(default)]
+        #[serde(default = "func_limits")]
         limits: LimLoc,
     },
+    /// A binary operator spelled as an upright word (`\bmod`), with TeX's
+    /// 5mu of space on each side.
+    BinOp { name: String },
     /// Two stacked arguments.
     Frac { style: FracStyle },
     /// `\sqrt` with an optional `[degree]`.
@@ -162,7 +208,7 @@ impl Semantics {
     /// The Unicode text a symbol-like row contributes, if any.
     pub fn text(&self) -> Option<&str> {
         match self {
-            Semantics::Sym { text }
+            Semantics::Sym { text, .. }
             | Semantics::Nary { text, .. }
             | Semantics::Accent { text }
             | Semantics::GroupChr { text, .. }

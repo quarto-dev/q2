@@ -21,10 +21,22 @@ use rowan::NodeOrToken;
 
 use crate::ast::{Node, NodeKind};
 use crate::reader::{Parsed, parse};
-use crate::spec::{EnvLayout, LimLoc, ScriptsOp, Semantics, Spec};
+use crate::spec::{Class, EnvLayout, LimLoc, ScriptsOp, Semantics, Spec, Variant};
+use crate::split::split_run;
 
-/// Inline or display math. Normalization is mode-independent today (limit
-/// placement is resolved by the writers), but the seam always knows the
+/// Space on each side of a [`Semantics::BinOp`]: TeX's 5mu, the width the
+/// spec gives `\;`.
+const BIN_OP_SPACE_EM: f32 = 0.2778;
+
+/// amsmath's spaces around the `\mod` family: before it in display and in
+/// other styles, and 6mu after the word.
+const MOD_DISPLAY_EM: f32 = 1.0;
+const MOD_TEXT_EM: f32 = 0.6667;
+const POD_TEXT_EM: f32 = 0.4444;
+const MOD_AFTER_EM: f32 = 0.3333;
+
+/// Inline or display math. Only the space before `\mod` depends on it here
+/// (limit placement is resolved by the writers), but the seam always knows the
 /// mode and the writers need it, so it travels with the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -75,7 +87,7 @@ pub struct Normalized {
 /// Parse and normalize the body of a math node.
 pub fn normalize(text: &str, mode: Mode, spec: &Spec) -> Normalized {
     let parsed = parse(text, spec);
-    let mut n = Normalizer::new(text, &parsed, spec);
+    let mut n = Normalizer::new(text, mode, &parsed, spec);
     let mut items = Vec::new();
     n.items_into(parsed.root.children_with_tokens(), &mut items);
     let root = Node::new(NodeKind::Row(items), Some(0..text.len()));
@@ -89,6 +101,7 @@ pub fn normalize(text: &str, mode: Mode, spec: &Spec) -> Normalized {
 
 struct Normalizer<'a> {
     text: &'a str,
+    mode: Mode,
     spec: &'a Spec,
     /// Leaf index by the token's start offset in the (macro-expanded) tree
     /// text; see [`Parsed::spans`].
@@ -153,12 +166,13 @@ fn is_whitespace_kind(kind: SyntaxKind) -> bool {
 }
 
 impl<'a> Normalizer<'a> {
-    fn new(text: &'a str, parsed: &'a Parsed, spec: &'a Spec) -> Self {
+    fn new(text: &'a str, mode: Mode, parsed: &'a Parsed, spec: &'a Spec) -> Self {
         let mut leaf_index = HashMap::new();
         let mut i = 0usize;
         index_tokens(&parsed.root, &mut leaf_index, &mut i);
         Normalizer {
             text,
+            mode,
             spec,
             leaf_index,
             spans: &parsed.spans,
@@ -276,6 +290,9 @@ impl<'a> Normalizer<'a> {
                 NodeOrToken::Node(n) if n.kind() == SyntaxKind::ItemText => {
                     // A lexical grouping of words and spaces, not a scope.
                     self.items_into(n.children_with_tokens(), out);
+                }
+                NodeOrToken::Node(n) if n.kind() == SyntaxKind::ItemAttachComponent => {
+                    self.attach(&n, out);
                 }
                 NodeOrToken::Node(n) => {
                     if let Some(node) = self.node(&n) {
@@ -440,7 +457,11 @@ impl<'a> Normalizer<'a> {
                 Some(Node::new(NodeKind::Row(items), span))
             }
             ItemCmd => Some(self.cmd(n)),
-            ItemAttachComponent => Some(self.attach(n)),
+            ItemAttachComponent => {
+                let mut items = Vec::new();
+                self.attach(n, &mut items);
+                Some(unwrap_single(items, self.node_span(n)))
+            }
             ItemLR => Some(self.left_right(n)),
             ItemEnv => Some(self.env(n)),
             ItemNewLine => Some(Node::new(NodeKind::Break, self.node_span(n))),
@@ -524,7 +545,60 @@ impl<'a> Normalizer<'a> {
         let mut operands: Vec<Node> = args.iter().map(|a| self.operand(a)).collect();
         let full_span = join(span.clone(), span_of_nodes(&operands));
         let node = match sem {
-            Semantics::Sym { text } => Node::new(NodeKind::Sym(text), name_span),
+            Semantics::Sym { text, class } => {
+                let sym = Node::new(NodeKind::Sym(text), name_span.clone());
+                match class {
+                    None => sym,
+                    Some(class) => class_node(class, sym, name_span),
+                }
+            }
+            Semantics::Class { class } => {
+                let Some(body) = take_op(&mut operands, 0) else {
+                    return Some(self.arity_error(name, full_span));
+                };
+                // The writers set an operator's name upright.
+                let body = if class == Class::Op {
+                    let span = body.span.clone();
+                    let kind = NodeKind::Style {
+                        variant: Variant::Roman,
+                        body: Box::new(body),
+                    };
+                    Node::new(kind, span)
+                } else {
+                    body
+                };
+                class_node(class, body, full_span)
+            }
+            Semantics::Mod { word, parens } => {
+                let before = match (self.mode, parens) {
+                    (Mode::Display, _) => MOD_DISPLAY_EM,
+                    (Mode::Inline, true) => POD_TEXT_EM,
+                    (Mode::Inline, false) => MOD_TEXT_EM,
+                };
+                let at_name = |kind| Node::new(kind, name_span.clone());
+                let mut parts = vec![at_name(NodeKind::Space(before))];
+                if parens {
+                    parts.push(at_name(NodeKind::Sym("(".to_string())));
+                }
+                if word {
+                    parts.push(at_name(NodeKind::Text {
+                        variant: Variant::Roman,
+                        text: "mod".to_string(),
+                    }));
+                    parts.push(at_name(NodeKind::Space(MOD_AFTER_EM)));
+                }
+                if parens {
+                    let Some(arg) = take_op(&mut operands, 0) else {
+                        return Some(self.arity_error(name, full_span));
+                    };
+                    match arg.kind {
+                        NodeKind::Row(items) => parts.extend(items),
+                        kind => parts.push(Node::new(kind, arg.span)),
+                    }
+                    parts.push(at_name(NodeKind::Sym(")".to_string())));
+                }
+                Node::new(NodeKind::Row(parts), full_span)
+            }
             Semantics::Nary { text, limits } => {
                 Node::new(NodeKind::Nary { text, limits }, name_span)
             }
@@ -538,6 +612,20 @@ impl<'a> Normalizer<'a> {
                 },
                 name_span,
             ),
+            Semantics::BinOp { name: op } => {
+                // Explicit space, since the writers don't space a word the
+                // way they space an operator character.
+                let space = || Node::new(NodeKind::Space(BIN_OP_SPACE_EM), name_span.clone());
+                let word = Node::new(
+                    NodeKind::Text {
+                        variant: Variant::Roman,
+                        text: op,
+                    },
+                    name_span.clone(),
+                );
+                let parts = vec![space(), word, space()];
+                Node::new(NodeKind::Row(parts), name_span)
+            }
             Semantics::Frac { style } => {
                 let (Some(num), Some(den)) = (take_op(&mut operands, 0), take_op(&mut operands, 1))
                 else {
@@ -656,10 +744,11 @@ impl<'a> Normalizer<'a> {
                 let text = argument_text(arg);
                 if name.starts_with("operatorname") {
                     // `\operatorname{argmax}`: an operator named by its
-                    // argument (upright, function spacing); the starred and
-                    // `withlimits` forms put limits under and over.
+                    // argument (upright, function spacing) with its scripts
+                    // beside it; the starred and `withlimits` forms put
+                    // limits under and over.
                     let limits = if name == "operatorname" {
-                        LimLoc::Auto
+                        LimLoc::SubSup
                     } else {
                         LimLoc::UndOvr
                     };
@@ -838,16 +927,41 @@ impl<'a> Normalizer<'a> {
     /// `ItemAttachComponent`: `[args(base)] (^|_) script`, nested to the
     /// left. Fold into one `Scripts`; a repeated `^` or `_` is an error that
     /// keeps the first.
-    fn attach(&mut self, n: &SyntaxNode) -> Node {
-        let span = self.node_span(n);
+    ///
+    /// mitex's base is everything since the last attachable item, usually a
+    /// whole run of text (`x = c` in `x = c_1`). A TeX script binds only to
+    /// the symbol before it, so the last one becomes the base and the
+    /// earlier ones go to `out` ahead of the `Scripts` node.
+    fn attach(&mut self, n: &SyntaxNode, out: &mut Vec<Node>) {
+        let mut span: Option<Range<usize>> = None;
         let mut base: Option<Node> = None;
         let mut op: Option<char> = None;
         let mut script_items: Vec<Node> = Vec::new();
         for child in n.children_with_tokens() {
+            if let NodeOrToken::Node(c) = &child
+                && c.kind() == SyntaxKind::ClauseArgument
+                && op.is_none()
+            {
+                let mut items = Vec::new();
+                self.items_into(c.children_with_tokens(), &mut items);
+                base = items.pop().map(|last| {
+                    let (rest, last) = split_last_symbol(last);
+                    items.extend(rest);
+                    last
+                });
+                out.append(&mut items);
+                span = join(span, base.as_ref().and_then(|b| b.span.clone()));
+                continue;
+            }
+            // The base's span is its last symbol's, not the clause's.
+            span = join(
+                span,
+                match &child {
+                    NodeOrToken::Node(c) => self.node_span(c),
+                    NodeOrToken::Token(t) => self.token_span(t),
+                },
+            );
             match &child {
-                NodeOrToken::Node(c) if c.kind() == SyntaxKind::ClauseArgument && op.is_none() => {
-                    base = Some(self.operand(c));
-                }
                 NodeOrToken::Token(t)
                     if matches!(
                         t.kind(),
@@ -885,7 +999,8 @@ impl<'a> Normalizer<'a> {
                 if primes == 0 || primes != script_items.len() {
                     let mut items = vec![base];
                     items.extend(script_items);
-                    return Node::new(NodeKind::Row(items), span);
+                    out.push(Node::new(NodeKind::Row(items), span));
+                    return;
                 }
                 (
                     '^',
@@ -941,7 +1056,7 @@ impl<'a> Normalizer<'a> {
                 );
             }
         }
-        match rejected {
+        out.push(match rejected {
             None => target,
             Some(script) => {
                 let which = if op == '^' {
@@ -958,7 +1073,7 @@ impl<'a> Normalizer<'a> {
                 );
                 Node::new(NodeKind::Row(vec![target, err]), span)
             }
-        }
+        });
     }
 
     // -- \left … \right ------------------------------------------------------
@@ -1057,7 +1172,7 @@ impl<'a> Normalizer<'a> {
     /// Delimiter text for a `\name` used after `\left`/`\right`.
     fn delimiter_text(&self, name: &str) -> String {
         match self.spec.semantics(name) {
-            Some(Semantics::Sym { text }) => text.clone(),
+            Some(Semantics::Sym { text, .. }) => text.clone(),
             _ => format!("\\{name}"),
         }
     }
@@ -1257,6 +1372,51 @@ fn unwrap_single(mut items: Vec<Node>, span: Option<Range<usize>>) -> Node {
     }
 }
 
+fn class_node(class: Class, body: Node, span: Option<Range<usize>>) -> Node {
+    Node::new(
+        NodeKind::Class {
+            class,
+            body: Box::new(body),
+        },
+        span,
+    )
+}
+
+/// Split a multi-symbol run into the symbols before the last one and the
+/// last one, which is what a following script binds to. A number counts as
+/// one symbol, and a combining mark belongs to the character before it. Any
+/// other node is returned whole.
+fn split_last_symbol(node: Node) -> (Option<Node>, Node) {
+    let NodeKind::Run(text) = &node.kind else {
+        return (None, node);
+    };
+    let at = split_run(text, None)
+        .iter()
+        .rev()
+        .scan(text.len(), |end, piece| {
+            *end -= piece.text.len();
+            Some((*end, piece))
+        })
+        .find(|(_, piece)| !piece.text.starts_with(is_combining_mark))
+        .map_or(0, |(start, _)| start);
+    if at == 0 {
+        return (None, node);
+    }
+    let (rest, last) = text.split_at(at);
+    let mid = node.span.as_ref().map(|s| s.start + at);
+    let rest_span = node.span.as_ref().zip(mid).map(|(s, m)| s.start..m);
+    let last_span = node.span.as_ref().zip(mid).map(|(s, m)| m..s.end);
+    (
+        Some(Node::new(NodeKind::Run(rest.to_string()), rest_span)),
+        Node::new(NodeKind::Run(last.to_string()), last_span),
+    )
+}
+
+/// Combining diacritics (general and for symbols) and variation selectors.
+fn is_combining_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}')
+}
+
 fn is_brace_token(c: &NodeOrToken<SyntaxNode, SyntaxToken>, kind: SyntaxKind) -> bool {
     let NodeOrToken::Token(t) = c else {
         return false;
@@ -1367,6 +1527,7 @@ fn single_text(node: &Node) -> Option<&str> {
     match &node.kind {
         NodeKind::Run(t) | NodeKind::Sym(t) => Some(t),
         NodeKind::Row(items) if items.len() == 1 => single_text(&items[0]),
+        NodeKind::Class { body, .. } => single_text(body),
         _ => None,
     }
 }
