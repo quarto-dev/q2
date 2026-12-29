@@ -120,7 +120,7 @@ Smoke-all test fixtures live in `crates/quarto/tests/smoke-all/`. Each `.qmd` fi
 ```bash
 cargo nextest run -p quarto --test integration smoke_all
 ```
-Fastest (\~1s). Renders via `quarto-core` directly. Runs all assertion types including `ensureHtmlElements` (CSS selectors via `scraper`), `ensureCssRegexMatches`, `ensureFileRegexMatches`, etc.
+Renders via `quarto-core` directly. The corpus runs as 16 parallel tests, `smoke_all::shard_00` to `shard_15` (about a minute in all on an 18-core Mac; the PDF and Typst fixtures compile for real). A project\'s fixtures always share a shard. Runs all assertion types including `ensureHtmlElements` (CSS selectors via `scraper`), `ensureCssRegexMatches`, `ensureFileRegexMatches`, etc.
 
 ### 2. WASM Vitest (jsdom)
 ```bash
@@ -235,11 +235,14 @@ _quarto:
 ### Running a Single Fixture
 
 Use `SMOKE_FILTER` to run only fixtures whose relative path contains the
-given string. This works for both the Rust and WASM runners:
+given string. This works for both the Rust and WASM runners: With the Rust
+runner every shard still runs, and the ones holding no matching fixture pass
+at once; `--success-output final` prints the per-fixture lines of the ones
+that ran something.
 
 ```bash
 # Rust — run only kbd fixture
-SMOKE_FILTER=kbd cargo nextest run -p quarto -E 'test(smoke_all)'
+SMOKE_FILTER=kbd cargo nextest run -p quarto -E 'test(smoke_all)' --success-output final
 
 # WASM Vitest — run only kbd fixture
 SMOKE_FILTER=kbd npm run test:wasm
