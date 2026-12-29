@@ -27,7 +27,7 @@ when we start it.
 - [ ] 8. Archive the test build and shard the Rust suite in CI (measurement only: draft PR #1827)
 - [ ] 9. Fix the stalling tree-sitter setup step (draft PR #1823, bd-dgzie42w)
 - [ ] 10. Make test and build time visible, with a budget (reporting half: draft PR #1826, bd-2fgbsov5)
-- [ ] 11. Give `-p <crate>` builds the same features as `--workspace` builds (found during the work)
+- [ ] 11. Give `-p <crate>` builds the same features as `--workspace` builds (found during the work; local experiment branch `chore/workspace-hack`, no PR)
 
 ## Progress
 
@@ -85,6 +85,8 @@ Each configuration: empty target directory, cold build of all test targets, then
 
 So item 3 is closed without a change: level 1 saves nothing, and level 0 saves 89 s of a cold build, costs 18 s on every test run and breaks a parser guarantee. After a one-line edit to `quarto-core`, rebuilding every test target took 26 to 32 s in all configurations, so the edit loop is not where local time goes.
 
+- `opt-level = 0` for everything, dependencies included: build 155 s, tests 341 s, same stack overflow.
+
 In CI the 12 to 22 minute build is 86 workspace units; dependencies come from the cache. Most of that time is the last few units (`quarto-core` and the two large integration binaries) on 4 cores. Item 5 is the lever there, not the profile.
 
 ### Found along the way
@@ -94,6 +96,13 @@ In CI the 12 to 22 minute build is 86 workspace units; dependencies come from th
 - A build with `-p <crate>` and a build with `--workspace` resolve features differently; this became item 11 below.
 - `opt-level = "s"` in the `dev` profile dates from 2025-08-29, when the wasm crates were workspace members. They are excluded now and have their own profiles, so the setting only reaches native builds and the two `cargo test --target wasm32-unknown-unknown` commands in the WASM Tests job.
 - The WASM build already has a content-addressed cache with shared restore and save actions. The duplicate builds in item 7 happen because the jobs that need it live in four separate workflows and all miss the cache at the same moment after a Rust change. Fixing that means one workflow that builds first and calls the others, which is a larger change than the plan assumed.
+
+### State at the end of the 2026-12-29 session
+
+- Draft PRs, none merged: #1823 (item 9), #1824 (item 2), #1825 (item 1), #1826 (item 10, reporting), #1827 (item 8, measurement only), #1828 (item 4, debuginfo).
+- Local only: this plan\'s branch `chore/dev-loop-speedups-plan`, the experiment branch `chore/workspace-hack`, and one follow-up commit on `ci/test-timing-summary` (a log line). The SSH agent lost its keys partway through, so they could not be pushed.
+- Not started: items 5, 6 and 7, the growth cap of item 4, and the budget half of item 10.
+- Suggested next: decide on #1828 and on item 11; then item 8 as a real change (one build job, a `cargo nextest archive`, partitions balanced by time), since that is where the CI minutes are.
 
 ## Where the time goes today
 
@@ -182,6 +191,9 @@ Local numbers come from `room-1/q2/target`; this checkout has no `target/`, so I
 - Data: building the `-p quarto` test targets right after a full workspace test build recompiled 12 workspace crates and took 75 s.
 - Why it matters: AGENTS.md tells every session to run `cargo nextest run -p <crate>` first and the workspace build or `verify` later. Each switch pays this, and `target/` keeps both sets. With RUSTFLAGS (item 1) it explains the 17 copies of `libquarto_core.rlib` in room-1.
 - Change: a workspace-hack crate maintained by `cargo hakari`, so every workspace crate sees the unified feature set whichever packages are selected. The wasm crates are outside the workspace and build `pampa` without default features, so the hack must be limited to native platforms (hakari\'s `platforms` setting) and checked against the wasm builds.
+- Measured, without the hack: after a full workspace test build, `cargo nextest run -p quarto-core --no-run` compiled 180 units in 117 s, `-p pampa` after it compiled 152 units in 45 s, and `target/` grew from 32 GB to 42 GB.
+- Measured, with a hakari hack limited to the five native platforms (branch `chore/workspace-hack`, 67 files, an 807-line generated manifest): the same two commands compiled 4 units in 86 s and 1 unit in 21 s. Adopting it rebuilt 695 units once, because the hack also unifies features across platforms.
+- What is left: three workspace crates still differ between the two builds, because other members switch their features on: `pampa` (`default`, `template-fs`, `terminal-support`), `quarto-core` (`clap`, from `quarto`) and `quarto-math` (`spec-gen`, from `xtask`). hakari does not unify workspace-internal features, so `quarto-core` itself is still compiled twice, and that is most of the remaining 86 s. Closing the gap means deciding that native builds of those crates always carry those features.
 - Cheaper alternative: change the guidance to `cargo nextest run --workspace -E 'package(<crate>)'`, which keeps one feature set but builds every test binary.
 
 ## Suggested order
