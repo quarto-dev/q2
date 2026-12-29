@@ -481,15 +481,15 @@ pub fn render_revealjs_document(
         .join("\n");
 
     // Canonical include slots (bd-5m4ga0s1). The Bootstrap HTML
-    // template consumes `rendered.includes.{header,after-body}` via
-    // `$header-includes$` / `$include-after$`; the reveal scaffold
-    // bypasses doctemplate, so wire the same two slots in here. This
-    // is what carries `include-in-header` / `include-after-body`
-    // authored keys and Finalization-transform injections (mermaid
-    // CDN loader, attribution viewer) into reveal decks.
-    // (`before-body` has no natural anchor in the deck scaffold —
-    // reveal.js owns everything inside `.reveal` — and is deferred
-    // until a concrete consumer appears.)
+    // template consumes `rendered.includes.{header,before-body,after-body}`
+    // via `$header-includes$` / `$include-before$` / `$include-after$`; the
+    // reveal scaffold bypasses doctemplate, so wire the same slots in
+    // here. This is what carries the authored `include-in-header` /
+    // `include-before-body` / `include-after-body` keys, filters'
+    // `quarto.doc.include_text`, and Finalization-transform injections
+    // (mermaid CDN loader, attribution viewer) into reveal decks.
+    // `before-body` goes right after `<body>`, outside `.reveal`, as in
+    // Quarto 1 (GH #1753).
     let header_includes_block = includes_block(meta, "header");
     // Math engine (MathJax / KaTeX) config + loader markup, written to
     // `meta.math` by `MathJsStage` when the deck contains math. The HTML
@@ -502,6 +502,7 @@ pub fn render_revealjs_document(
         .filter(|m| !m.is_empty())
         .map(|m| format!("\n{m}"))
         .unwrap_or_default();
+    let before_body_block = includes_block(meta, "before-body");
     let after_body_block = includes_block(meta, "after-body");
 
     // The init call keeps the literal shape `Reveal.initialize({{…}})`:
@@ -518,7 +519,7 @@ pub fn render_revealjs_document(
 <title>{title}</title>
 {links}{math_block}{head_scripts_block}{header_includes_block}
 </head>
-<body>
+<body>{before_body_block}
 <div class="{reveal_class}">
 <div class="slides">
 {body}
@@ -538,6 +539,7 @@ Reveal.initialize({config});
         math_block = math_block,
         head_scripts_block = head_scripts_block,
         header_includes_block = header_includes_block,
+        before_body_block = before_body_block,
         body = body,
         footer_logo_block = footer_logo_block,
         scripts = scripts,
@@ -790,6 +792,26 @@ mod tests {
         let head_end = html.find("</head>").unwrap();
         assert!(html.find(r#"<link rel="probe" href="p.css">"#).unwrap() < head_end);
         assert!(html.find("<script>1</script>").unwrap() > head_end);
+    }
+
+    /// `rendered.includes.before-body` entries land right after `<body>`, in
+    /// order and before the `.reveal` element, as in Quarto 1 (GH #1753).
+    #[test]
+    fn includes_before_body_lands_right_after_body_open() {
+        let entries = ConfigValue::new_array(
+            vec![s("<p>one</p>"), s("<p>two</p>")],
+            SourceInfo::generated(By::revealjs()),
+        );
+        let m = meta(vec![(
+            "rendered",
+            meta(vec![("includes", meta(vec![("before-body", entries)]))]),
+        )]);
+        let html =
+            render_revealjs_document("<section></section>", &m, &sample_css(), &[], &sample_js());
+        assert!(
+            html.contains("<body>\n<p>one</p>\n<p>two</p>\n<div class=\"reveal\">"),
+            "before-body includes must sit between <body> and .reveal:\n{html}"
+        );
     }
 
     /// No `rendered.includes` in meta: scaffold renders as before,
