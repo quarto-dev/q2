@@ -19,8 +19,8 @@ when we start it.
 - [x] Step 0: local baseline (numbers under Progress)
 - [ ] 1. Stop `-D warnings` from invalidating the build cache (draft PR #1825, bd-9w4pilob)
 - [ ] 2. Split `smoke_all` into parallel tests (draft PR #1824, bd-8b1jz41m)
-- [ ] 3. Revisit `opt-level = "s"` in the `dev` profile
-- [ ] 4. Cut debuginfo and cap `target/` growth
+- [x] 3. Revisit `opt-level = "s"` in the `dev` profile (measured; not worth changing, see Progress)
+- [ ] 4. Cut debuginfo and cap `target/` growth (debuginfo: draft PR #1828, bd-27hjdmal; growth cap not started)
 - [ ] 5. Break up `quarto-core`
 - [ ] 6. A quick test tier and a change-aware verify
 - [ ] 7. Build the WASM module once per CI run
@@ -58,7 +58,38 @@ The pinned cargo supports `build.warnings`, so `CARGO_BUILD_WARNINGS=deny` repla
 
 The knitr corpus tests were left alone: they already run their fixtures in parallel inside the test, so splitting them gains nothing.
 
+### Item 2 in CI: no gain on one runner
+
+The shard PR\'s Ubuntu job ran its tests in 1,567 s; the same day\'s unchanged run (PR #1823) took 1,561 s. Both equal the tests\' summed time (6,246 s and 6,223 s) divided by the runner\'s 4 cores. The CI suite is CPU-bound, so the shards only help where there are spare cores, which is every developer machine and no hosted runner. CI needs more runners (item 8) or less work.
+
+CI was also slow and noisy that day: the unchanged run took 1,561 s for the tests against 1,166 s on main a few hours earlier. Compare runs from the same hour only.
+
+### Item 8, measured (PR #1827)
+
+Three `--partition hash:N/3` jobs on Ubuntu, each building for itself, on top of the shards:
+
+- Test phases: 400 s, 646 s and 249 s, against 1,561 s for the single job that day.
+- Whole jobs: 24, 33 and 22 minutes, against 47 minutes.
+- Build per partition: 10 to 15 minutes, so about three times the compile minutes.
+
+The slow partition holds a knitr corpus test (356 s). Partitions balanced by time, and a shared `cargo nextest archive` so only one job compiles, are the next steps if this direction is wanted. The job names change (`Run test suite (ubuntu-latest, 1/3)`), which matters for required checks and for `scripts/red-main`.
+
+### Items 3 and 4, measured
+
+Each configuration: empty target directory, cold build of all test targets, then the full suite. Same commit (the shard branch), same machine, back to back.
+
+- Baseline (`opt-level = "s"`, full debuginfo): build 298 s, tests 261 s, `target/` 22 GB after the build and 35 GB after the tests.
+- Debuginfo `line-tables-only`, none for dependencies: build 236 s, tests 260 s, `target/` 15 GB and 24 GB. This is PR #1828.
+- `opt-level = 0` for workspace crates, dependencies at `"s"`: build 209 s, tests 279 s, and `pampa::integration test_nesting_depth_limit::deepest_accepted_document_parses` overflows its stack. The nesting limit is calibrated for optimized frames.
+- `opt-level = 1` for workspace crates: build 300 s. No gain.
+
+So item 3 is closed without a change: level 1 saves nothing, and level 0 saves 89 s of a cold build, costs 18 s on every test run and breaks a parser guarantee. After a one-line edit to `quarto-core`, rebuilding every test target took 26 to 32 s in all configurations, so the edit loop is not where local time goes.
+
+In CI the 12 to 22 minute build is 86 workspace units; dependencies come from the cache. Most of that time is the last few units (`quarto-core` and the two large integration binaries) on 4 cores. Item 5 is the lever there, not the profile.
+
 ### Found along the way
+
+- A hung child process can stall the whole suite. During one experiment `biber --version` (the first step of a TeX fixture) never got past process launch on macOS, the smoke-all shard waiting on it ran for 12 minutes, and the exclusive TeX tests queued behind it, so nothing else started until the process was killed. The probe has no timeout, and nextest has none by default; the existing `slow-timeout` overrides cover only the `tex_*` modules.
 
 - A build with `-p <crate>` and a build with `--workspace` resolve features differently; this became item 11 below.
 - `opt-level = "s"` in the `dev` profile dates from 2025-08-29, when the wasm crates were workspace members. They are excluded now and have their own profiles, so the setting only reaches native builds and the two `cargo test --target wasm32-unknown-unknown` commands in the WASM Tests job.
