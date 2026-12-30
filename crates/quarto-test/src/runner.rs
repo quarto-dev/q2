@@ -598,6 +598,17 @@ fn required_engine_unavailable(requires: &[String]) -> Option<String> {
             }
             continue;
         }
+        // Node.js itself, for a format built by a Node subprocess
+        // (`format: emiljs`). Under `QUARTO_CI=1` a missing Node panics
+        // instead of skipping, as for the TypeScript engines.
+        if name == "node" {
+            if !quarto_core::engine::ts_process::node_available_for_tests() {
+                return Some(
+                    "tests.run.requires: 'node': no usable Node.js on this machine".to_string(),
+                );
+            }
+            continue;
+        }
         // Harness divergences from Quarto 1 (plan 5.1), recorded, not changed:
         // - Julia is a bundled extension engine the default registry lacks, so
         //   `requires: [julia]` skips everywhere; no document needs it today.

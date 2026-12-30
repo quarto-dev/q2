@@ -60,6 +60,7 @@ pub mod diagnostic_policy;
 pub mod document_profile;
 pub mod early;
 pub mod editorial_marks;
+pub mod emiljs;
 pub mod engine;
 pub mod error;
 pub mod extension;

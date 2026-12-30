@@ -95,7 +95,7 @@ impl AstTransform for CellRenderingsTransform {
                     Some(_) => None,
                 })
             }
-            PipelineProfile::Pandoc(_) => return Ok(()),
+            PipelineProfile::Pandoc(_) | PipelineProfile::EmiljsRender => return Ok(()),
         };
         for_each_block_list_mut(&mut ast.blocks, &mut |list| {
             for block in list.iter_mut() {

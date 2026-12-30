@@ -155,6 +155,10 @@ website:
           href: presentations/revealjs/index.qmd
           contents:
             - presentations/revealjs/index.qmd
+        - section: "emil.js"
+          href: presentations/emiljs/index.qmd
+          contents:
+            - presentations/emiljs/index.qmd
     - id: dashboards
       title: "Dashboards"
       contents:
@@ -620,6 +624,15 @@ website:
         - section: "publish"
           contents:
             - errors/publish/Q-29-1.qmd
+        - section: "emiljs"
+          contents:
+            - errors/emiljs/Q-30-1.qmd
+            - errors/emiljs/Q-30-2.qmd
+            - errors/emiljs/Q-30-3.qmd
+            - errors/emiljs/Q-30-4.qmd
+            - errors/emiljs/Q-30-5.qmd
+            - errors/emiljs/Q-30-6.qmd
+            - errors/emiljs/Q-30-7.qmd
 
 format:
   html:

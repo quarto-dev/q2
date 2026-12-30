@@ -139,6 +139,7 @@ fn check_servable_format(key: &str, output_ext: Option<&str>) -> Result<()> {
         FormatIdentifier::Html
         | FormatIdentifier::Revealjs
         | FormatIdentifier::Dashboard
+        | FormatIdentifier::Emiljs
         | FormatIdentifier::Typst => return Ok(()),
         FormatIdentifier::Pdf | FormatIdentifier::Beamer => {
             if output_ext.is_none_or(|ext| ext == "pdf") {
@@ -154,7 +155,7 @@ fn check_servable_format(key: &str, output_ext: Option<&str>) -> Result<()> {
         _ => {}
     }
     anyhow::bail!(
-        "Format '{}' is not supported with --static (only html, revealjs, dashboard, typst, pdf and beamer can be served)",
+        "Format '{}' is not supported with --static (only html, revealjs, dashboard, emiljs, typst, pdf and beamer can be served)",
         format.identifier
     );
 }
@@ -2445,6 +2446,7 @@ mod tests {
             "html",
             "revealjs",
             "dashboard",
+            "emiljs",
             "typst",
             "my-extension-format",
         ] {

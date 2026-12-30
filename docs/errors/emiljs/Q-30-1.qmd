@@ -1,0 +1,42 @@
+---
+title: "Node.js Not Found for emil.js"
+description: "`format: emiljs` needs Node.js to build the deck, and none was found."
+code: Q-30-1
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-1` — Node.js Not Found for emil.js
+
+> `format: emiljs` needs Node.js to build the deck, and none was found.
+
+## What this means
+
+`format: emiljs` writes your document as a deck in emil.js's Markdown
+dialect, and then emil.js builds the HTML. emil.js is a JavaScript
+library, so Quarto runs it with the Node.js installed on your computer.
+This error means Quarto found no Node.js it can use. No deck was written.
+
+## Why this happens
+
+- Node.js is not installed.
+- The installed Node.js is older than version 24.
+- Node.js is installed through a version manager (fnm, nvm, volta) that the
+  program running Quarto does not see. This is common when Quarto is started
+  by a desktop app instead of a terminal.
+- `QUARTO_NODE` is set and points at a file that is not a working Node.js.
+
+## How to fix
+
+Install Node.js 24 or newer from <https://nodejs.org>, or point Quarto at
+one you already have:
+
+```bash
+export QUARTO_NODE=/full/path/to/node
+```
+
+The message lists what Quarto looked for and what it found, which tells you
+which of the cases above applies.

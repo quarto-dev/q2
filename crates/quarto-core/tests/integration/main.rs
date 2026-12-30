@@ -71,6 +71,7 @@ pub mod early_extension_format;
 pub mod echo_engine_e2e;
 pub mod editorial_marks_ooxml;
 pub mod editorial_marks_ooxml_pipeline;
+pub mod emiljs_format;
 pub mod engine_error_policy;
 pub mod engine_fixture_build;
 pub mod engine_merge;

@@ -2819,5 +2819,54 @@
     "message_template": "The publish uses the Posit Connect login of the posit CLI (`posit connect login`).",
     "docs_url": "https://quarto.org/docs/errors/publish/Q-29-1",
     "since_version": "99.9.9"
+  },
+  "Q-30-1": {
+    "subsystem": "emiljs",
+    "title": "Node.js Not Found for emil.js",
+    "message_template": "Building an emil.js deck needs Node.js, and no usable Node.js was found. The message says what was looked for.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-1",
+    "since_version": "99.9.9"
+  },
+  "Q-30-2": {
+    "subsystem": "emiljs",
+    "title": "emil.js Could Not Build the Deck",
+    "message_template": "emil.js rejected the deck Quarto wrote for it. The message is emil.js's own.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-2",
+    "since_version": "99.9.9"
+  },
+  "Q-30-3": {
+    "subsystem": "emiljs",
+    "title": "Slide Options Block Is Not at the Start of Its Slide",
+    "message_template": "A slide options block is not at the start of its slide, so it was left out of the deck.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-3",
+    "since_version": "99.9.9"
+  },
+  "Q-30-4": {
+    "subsystem": "emiljs",
+    "title": "Construct Not Supported in emil.js Decks",
+    "message_template": "The document uses something an emil.js deck cannot show. It was left out or simplified; the message names it.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-4",
+    "since_version": "99.9.9"
+  },
+  "Q-30-5": {
+    "subsystem": "emiljs",
+    "title": "Footnotes Are Not Supported in emil.js Decks",
+    "message_template": "emil.js has no footnotes. The footnotes in the deck were removed.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-5",
+    "since_version": "99.9.9"
+  },
+  "Q-30-6": {
+    "subsystem": "emiljs",
+    "title": "Slide Option Set at Document Level",
+    "message_template": "An option that belongs to a slide reached the document metadata, so it was left out of the deck.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-6",
+    "since_version": "99.9.9"
+  },
+  "Q-30-7": {
+    "subsystem": "emiljs",
+    "title": "emil.js Reported a Warning",
+    "message_template": "emil.js built the deck and reported a warning about it. The message is emil.js's own.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-7",
+    "since_version": "99.9.9"
   }
 }

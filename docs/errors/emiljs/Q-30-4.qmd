@@ -1,0 +1,41 @@
+---
+title: "Construct Not Supported in emil.js Decks"
+description: "Something in the document cannot be shown in an emil.js deck and was left out or simplified."
+code: Q-30-4
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-4` — Construct Not Supported in emil.js Decks
+
+> Something in the document cannot be shown in an emil.js deck and was left out or simplified.
+
+## What this means
+
+emil.js renders a deck from Markdown and supports a smaller set of
+constructs than Quarto's HTML formats. Quarto warns with this code, once per
+kind of construct in a deck, when it has to leave something out or simplify
+it. The message names the construct. The rest of the deck is built.
+
+## Why this happens
+
+- A callout sets `appearance`, `icon` or `collapse`. emil.js callouts have
+  one look; the options are ignored and the callout is kept.
+- The document, or a filter, produces a Quarto construct that has no emil.js
+  form yet.
+
+## How to fix
+
+Remove the option, or write the content with constructs emil.js has:
+fenced divs with classes, columns, callouts, tabsets, images and raw HTML.
+Raw HTML passes through to the deck unchanged, so it is a way out for
+anything else:
+
+````markdown
+```{=html}
+<details><summary>More</summary>Hidden until opened.</details>
+```
+````

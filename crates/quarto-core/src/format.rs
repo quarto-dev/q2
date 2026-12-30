@@ -47,6 +47,10 @@ pub enum FormatIdentifier {
     /// pages, rows/columns and cards. Q1 `format-dashboard.ts`; plan
     /// `claude-notes/plans/2026-11-03-dashboard-format-port.md`.
     Dashboard,
+    /// emil.js slides. Q2 writes the deck in emil.js's Markdown dialect and
+    /// emil.js builds the HTML (`crate::emiljs`); plan
+    /// `claude-notes/plans/2026-12-29-emiljs-format.md`.
+    Emiljs,
     /// GitHub-flavored Markdown
     Gfm,
     /// CommonMark
@@ -183,6 +187,7 @@ impl FormatIdentifier {
         FormatIdentifier::Typst,
         FormatIdentifier::Revealjs,
         FormatIdentifier::Dashboard,
+        FormatIdentifier::Emiljs,
         FormatIdentifier::Gfm,
         FormatIdentifier::CommonMark,
         FormatIdentifier::Odt,
@@ -249,6 +254,7 @@ impl FormatIdentifier {
             FormatIdentifier::Typst => "typst",
             FormatIdentifier::Revealjs => "revealjs",
             FormatIdentifier::Dashboard => "dashboard",
+            FormatIdentifier::Emiljs => "emiljs",
             FormatIdentifier::Gfm => "gfm",
             FormatIdentifier::CommonMark => "commonmark",
             FormatIdentifier::Odt => "odt",
@@ -312,7 +318,10 @@ impl FormatIdentifier {
     pub fn is_native(&self) -> bool {
         matches!(
             self,
-            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+            FormatIdentifier::Html
+                | FormatIdentifier::Revealjs
+                | FormatIdentifier::Dashboard
+                | FormatIdentifier::Emiljs
         )
     }
 
@@ -368,7 +377,10 @@ impl FormatIdentifier {
     pub fn is_html_based(&self) -> bool {
         matches!(
             self,
-            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+            FormatIdentifier::Html
+                | FormatIdentifier::Revealjs
+                | FormatIdentifier::Dashboard
+                | FormatIdentifier::Emiljs
         )
     }
 
@@ -378,7 +390,10 @@ impl FormatIdentifier {
         // PDF, DOCX, EPUB are single-file
         matches!(
             self,
-            FormatIdentifier::Html | FormatIdentifier::Revealjs | FormatIdentifier::Dashboard
+            FormatIdentifier::Html
+                | FormatIdentifier::Revealjs
+                | FormatIdentifier::Dashboard
+                | FormatIdentifier::Emiljs
         )
     }
 }
@@ -405,6 +420,7 @@ impl TryFrom<&str> for FormatIdentifier {
             "typst" => Ok(FormatIdentifier::Typst),
             "revealjs" => Ok(FormatIdentifier::Revealjs),
             "dashboard" => Ok(FormatIdentifier::Dashboard),
+            "emiljs" => Ok(FormatIdentifier::Emiljs),
             "gfm" => Ok(FormatIdentifier::Gfm),
             "commonmark" => Ok(FormatIdentifier::CommonMark),
             "odt" => Ok(FormatIdentifier::Odt),
@@ -595,6 +611,10 @@ pub enum PipelineProfile {
     /// Dashboard preview (`q2-dashboard`): the dashboard lowering runs in
     /// its preview mode, leaving view nodes for the React preview.
     DashboardPreview,
+    /// emil.js deck render (`emiljs`, extension-style `*-emiljs`): the
+    /// document is lowered to emil.js's Markdown dialect and emil.js builds
+    /// the HTML.
+    EmiljsRender,
     /// A Pandoc-writer output format, carrying its raw format string
     /// (e.g. `"docx"`, `"pptx"`, `"gfm"`).
     Pandoc(String),
@@ -653,6 +673,7 @@ impl PipelineProfile {
                 FormatIdentifier::Html => PipelineProfile::HtmlRender,
                 FormatIdentifier::Revealjs => PipelineProfile::RevealjsRender,
                 FormatIdentifier::Dashboard => PipelineProfile::DashboardRender,
+                FormatIdentifier::Emiljs => PipelineProfile::EmiljsRender,
                 _ => PipelineProfile::Pandoc(target_format.to_string()),
             };
         }
@@ -664,6 +685,7 @@ impl PipelineProfile {
                 FormatIdentifier::Html => PipelineProfile::HtmlRender,
                 FormatIdentifier::Revealjs => PipelineProfile::RevealjsRender,
                 FormatIdentifier::Dashboard => PipelineProfile::DashboardRender,
+                FormatIdentifier::Emiljs => PipelineProfile::EmiljsRender,
                 _ => PipelineProfile::Pandoc(desc.base_format),
             };
         }
@@ -818,6 +840,7 @@ fn output_extension_for(id: FormatIdentifier) -> String {
         FormatIdentifier::Typst => "pdf",
         FormatIdentifier::Revealjs => "html",
         FormatIdentifier::Dashboard => "html",
+        FormatIdentifier::Emiljs => "html",
         FormatIdentifier::Gfm => "md",
         FormatIdentifier::CommonMark => "md",
         // Long-tail Phase 2 (Tier A) — Q1 `createFormat` extension choices.
@@ -1836,6 +1859,7 @@ mod tests {
             ),
             ("revealjs", false, "html", ""),
             ("dashboard", false, "html", ""),
+            ("emiljs", false, "html", ""),
             ("gfm", true, "gfm", ""),
             ("commonmark", true, "commonmark", ""),
             ("odt", true, "odt", ""),
@@ -3171,6 +3195,64 @@ mod tests {
     }
 
     // --- format: dashboard (bd-dashboard-format-k21hd4vy, Phase 1) --------
+
+    // --- format: emiljs (bd-hl0wpunb, Phase 1) ---------------------------
+
+    #[test]
+    fn test_emiljs_identifier() {
+        let id = FormatIdentifier::try_from("emiljs").unwrap();
+        assert_eq!(id, FormatIdentifier::Emiljs);
+        assert_eq!(id.as_str(), "emiljs");
+        assert!(id.is_native(), "emiljs does not go through Pandoc");
+        assert!(id.is_html_based());
+        assert!(!id.is_pandoc_hybrid());
+    }
+
+    #[test]
+    fn test_emiljs_format_string() {
+        let f = Format::from_format_string("emiljs").unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Emiljs);
+        assert_eq!(f.output_extension, "html");
+        assert!(f.native_pipeline);
+        assert!(f.is_html());
+        assert_eq!(f.base_format(), "emiljs");
+    }
+
+    /// `acme-emiljs` extension formats resolve to the emiljs base, as
+    /// Quarto 1's `isEmiljsOutput` matches `*-emiljs`.
+    #[test]
+    fn test_emiljs_extension_format_string() {
+        let f = Format::from_format_string("acme-emiljs").unwrap();
+        assert_eq!(f.identifier, FormatIdentifier::Emiljs);
+        assert_eq!(f.extension_name.as_deref(), Some("acme"));
+        assert_eq!(f.output_extension, "html");
+    }
+
+    #[test]
+    fn test_emiljs_pipeline_profile() {
+        assert_eq!(
+            PipelineProfile::from_format("emiljs"),
+            PipelineProfile::EmiljsRender
+        );
+        assert_eq!(
+            PipelineProfile::from_format("acme-emiljs"),
+            PipelineProfile::EmiljsRender
+        );
+        assert!(!PipelineProfile::EmiljsRender.is_preview());
+    }
+
+    /// The deck is Markdown until emil.js builds it, so Lua sees
+    /// `FORMAT == "emiljs"`, not `"html"`: a filter or shortcode that writes
+    /// HTML-pipeline markup for `html` must not fire. (Quarto 1 writes the
+    /// deck with Pandoc's `commonmark_x` writer, which is not `html` either.)
+    #[test]
+    fn test_emiljs_lua_format_is_not_html() {
+        for fmt in ["emiljs", "acme-emiljs"] {
+            let f = Format::from_format_string(fmt).unwrap();
+            assert_eq!(f.lua_format(), "emiljs", "{fmt}");
+        }
+        assert_eq!(lua_format_for("emiljs"), "emiljs");
+    }
 
     #[test]
     fn test_dashboard_identifier() {

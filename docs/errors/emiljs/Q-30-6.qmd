@@ -1,0 +1,60 @@
+---
+title: "Slide Option Set at Document Level"
+description: "A slide option was found in the document metadata and was left out of the deck."
+code: Q-30-6
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-6` — Slide Option Set at Document Level
+
+> A slide option was found in the document metadata and was left out of the deck.
+
+## What this means
+
+Options such as `variant`, `background` and `hidden` belong to one slide.
+Quarto warns with this code when it finds one in the document's metadata
+instead. The option is left out, because emil.js would reject it there.
+
+## Why this happens
+
+Almost always, a slide options block is missing its `_scope: lexical`
+line. Without that line Quarto merges a metadata block into the document's
+metadata, wherever the block is in the file:
+
+```markdown
+## A slide
+
+---
+variant: title
+---
+```
+
+Less often, the option was written in the front matter on purpose, to apply
+it to every slide.
+
+## How to fix
+
+Add `_scope: lexical` to the slide's block:
+
+```markdown
+## A slide
+
+---
+_scope: lexical
+variant: title
+---
+```
+
+To set an option for every slide, put it under `defaults:` in the front
+matter:
+
+```yaml
+format:
+  emiljs:
+    defaults:
+      variant: title
+```

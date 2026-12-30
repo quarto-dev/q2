@@ -1,0 +1,32 @@
+---
+title: "emil.js Reported a Warning"
+description: "emil.js built the deck and reported a warning."
+code: Q-30-7
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-7` — emil.js Reported a Warning
+
+> emil.js built the deck and reported a warning.
+
+## What this means
+
+`format: emiljs` hands your deck to emil.js, which builds the HTML.
+emil.js can build a deck and still report something it found questionable.
+Quarto passes each such message on with this code. The deck was written.
+
+## Why this happens
+
+It depends on the message, which is emil.js's own. Typical cases are an
+asset that could not be found and a construct that emil.js read in a way the
+author may not have meant.
+
+## How to fix
+
+Read the message and change the document accordingly. To see the file
+emil.js was given, add `keep-emiljs: true` under `format: emiljs:` and
+render again; Quarto leaves `<name>-emiljs.md` next to the output.

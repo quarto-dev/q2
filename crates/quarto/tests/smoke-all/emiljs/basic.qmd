@@ -1,0 +1,41 @@
+---
+title: "Basic emil.js deck"
+author: "Not emitted"
+format:
+  emiljs:
+    theme: dark
+# Port of Quarto 1's tests/docs/smoke-all/emiljs/basic.qmd (EmilHvitfeldt/quarto-cli,
+# branch feature/emiljs-format), with Quarto 2's slide rule: a heading at
+# `slide-level` (2) or above starts a slide, as in `format: revealjs`, and so
+# does a top-level rule. No title slide is made, and `author` is not a deck key.
+_quarto:
+  tests:
+    run:
+      requires: node
+    emiljs:
+      noErrorsOrWarnings: []
+      ensureHtmlElements:
+        - - 'section.slide#s1'
+          - 'section.slide#s2'
+          - 'section.slide#s3'
+          - 'section.slide#s4'
+        - - 'section.slide#s5'
+      ensureFileRegexMatches:
+        - - '<title>Basic emil.js deck</title>'
+        - - 'Not emitted'
+---
+
+# First
+
+Text on the first slide.
+
+## Second
+
+- a
+- b
+
+***
+
+No heading on this slide.
+
+## Fourth

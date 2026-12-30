@@ -1388,3 +1388,26 @@ tree-sitter-qmd originated as a fork of tree-sitter-markdown but has been
 developed independently since import; there is no upstream sync. Listed so
 discovery stops re-classifying it as vendored (bd-7co9).
 '''
+
+# emil.js
+# ===========================================================================
+
+[[asset]]
+id = "emiljs-build"
+title = "emil.js embedded build (format: emiljs)"
+paths = ["resources/emiljs"]
+policy = "track"
+version = "d428a445ab1f563c4eb305bf585f3415f91195de"
+version_sources = [{ kind = "file-contains", file = "resources/emiljs/README.md" }]
+upstream = { kind = "git", repo = "https://github.com/posit-dev/emil.js", track = { branch = "main" } }
+guards = ["quarto-core emiljs::build::tests::vendored_bundle_matches_its_checksum"]
+procedure = "resources/emiljs/README.md"
+license = "MIT"
+last_reviewed = "2026-12-29"
+notes = '''
+Built from a checkout, not copied from a release: emil.js is not on npm yet
+(bd-15gf1hv8 tracks switching). The bundle carries 40 third-party packages;
+their licenses are in LICENSE-3RD-PARTY.txt. The qmd-to-deck lowering in
+crates/quarto-core/src/emiljs/ writes emil.js's Markdown dialect, so read
+emil.js's SPEC.md changes before a bump.
+'''

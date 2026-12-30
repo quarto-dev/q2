@@ -122,7 +122,7 @@ Phases 0 to 2 are useful alone. Phases 3 to 6 build the round trip.
 5. **Small emil.js changes can be requested.** The candidates are in D9.
 6. **The editor is the `@emiljs/editor` overlays inside our preview,** so it works in a WASM-only deployment
    such as quarto-hub.com.
-7. **The intermediate lives under `.quarto/`** and is written next to the output with `keep-md: true`.
+7. **The intermediate lives under `.quarto/`** and is written next to the output with `keep-md: true`. (Phase 1 uses `keep-emiljs: true`; see the notes under Phase 1.)
 8. **Phase 2 order:** `_brand.yml` and SCSS, then websites that contain decks. Extension formats and emil.js
    `extensions:` come later; D10 records why nothing here blocks them.
 
@@ -453,21 +453,36 @@ the workshop deck. That is the generator for Phase 4's "real `new_md`" tests.
 `@emiljs/react` (320 tests) and `@emiljs/editor` (918 tests) pass from the checkout. No browser page was
 mounted; that is the first item of Phase 5.
 
-### Phase 1: forward pass, native (bd-l5dsrkcc)
+### Phase 1: forward pass, native (bd-l5dsrkcc; done 2026-12-29)
 
-- [ ] Fixtures: qmd and expected intermediate pairs for every row of D2 (Quarto 1's `tests/docs/smoke-all/emiljs/*.qmd` with their `ensureEmiljsFileRegexMatches` expectations, adapted for decision 4)
-- [ ] Conformance test: each expected intermediate builds with emil.js with no warnings and the expected slide count (Node-driven; skipped with a clear message when Node is absent)
-- [ ] Fixed-point test: each expected intermediate equals `serialize(parse(·))` of itself
-- [ ] `FormatIdentifier::Emiljs`, `is_emiljs_target` (accepting `*-emiljs`), `PipelineProfile::EmiljsRender`, and the format lists: `format.rs`, `extension/discover.rs` `KNOWN_BASE_FORMATS`, `commands/render.rs` gate, `preview_static.rs` `check_servable_format`, `pandoc_request/formats.rs`, `lua/quarto_doc.rs`, `presenter/inline.rs`, knitr and Julia target routes, `ts-packages/quarto-api`
-- [ ] Transform selection in `build_transform_pipeline`; pipeline name-list and phase-ordering tests
-- [ ] Execute defaults (`echo: false`, `warning: false`, figure size for the canvas)
-- [ ] New crate `quarto-emiljs`: dialect writer (written mode only), document and slide config emission
-- [ ] `emiljs-lower` transform, including slide options from block metadata
-- [ ] `EmiljsWriteStage` (intermediate file) and `EmiljsBuildStage` (Node, vendored bundle; warnings from `onWarning` become diagnostics with source locations where the sidecar allows)
-- [ ] Vendor `emiljs-build.mjs` built from emil.js `main`, with licences, under `resources/emiljs/`; `resources/vendored.toml` entry; embed through `resources/src/lib.rs`; a test that the bundle's `VERSION` matches the pin
-- [ ] Node driver script (one-shot, in the manner of `extension/build.rs`), `QUARTO_EMILJS_BUILD` override
-- [ ] Error catalog entries: Node missing, emil.js build failure, unsupported construct
-- [ ] `q2 render` integration tests and `smoke-all/emiljs/`; `q2 preview --static`
+- [x] Lowering tests: qmd in, intermediate out, for the rows of D2 (unit tests in `crates/quarto-core/src/emiljs/`, adapted from Quarto 1's smoke documents for decision 4)
+- [x] Conformance test: decks build with emil.js with no warnings and the expected slides (`tests/integration/emiljs_format.rs` and `smoke-all/emiljs/`; skipped when Node is absent, a panic under `QUARTO_CI=1`)
+- [ ] Fixed-point test (`serialize(parse(·))`): **not automated.** The vendored bundle exports `buildDeck` only, and tests may not read `external-sources/`. Checked by hand against the checkout for the sample deck (it is a fixed point). Automating it needs `parse` and `serialize` in the embedded build; ask upstream when Phase 4 needs them anyway.
+- [x] `FormatIdentifier::Emiljs` (`*-emiljs` resolves through `KNOWN_BASE_FORMATS`), `PipelineProfile::EmiljsRender`, `check_servable_format`. The engine-facing lists (`presenter/inline.rs`, the knitr and Julia target routes, `pandoc_request/formats.rs`) move to Phase 2 with code cells, and `ts-packages/quarto-api` mirrors Quarto 1's `main`, which has no emiljs yet.
+- [x] Transform selection in `build_transform_pipeline`: an allow-list (`EMILJS_TRANSFORM_KEPT`, new `TransformPipeline::retain_only`), with guard tests for it and for the stage list
+- [x] Execute defaults (`echo: false`, `warning: false`, figures 10 by 5)
+- [x] Dialect writer and document and slide config emission
+- [x] Slide options from block metadata
+- [x] The stage that writes the intermediate and runs emil.js
+- [x] Vendor `emiljs-build.mjs` built from emil.js `main` (`d428a44`), with licences, under `resources/emiljs/`; `resources/vendored.toml` entry; embedded through `resources/src/lib.rs`; a test that the bundle matches its checksum
+- [x] Node driver script (one-shot, piped to `node -`), `QUARTO_EMILJS_BUILD` override
+- [x] Error catalog: subsystem `emiljs`, `Q-30-1` to `Q-30-7`, with pages under `docs/errors/emiljs/`
+- [x] `q2 render` integration tests and `smoke-all/emiljs/` (new `requires: node` gate in the smoke runner); `q2 preview --static` accepts the format
+- [x] A first user page, `docs/presentations/emiljs/index.qmd` (brought forward from Phase 2; no embedded examples yet)
+- [x] `cargo xtask verify` green, hub and WASM build included
+
+What the implementation settled, where it differs from the design above:
+
+- **A module, not a crate.** The code is `crates/quarto-core/src/emiljs/` (`deck.rs`, `dialect.rs`, `build.rs`, `stage.rs`). It needs `PipelineStage`, `StageContext` and the pipeline's exclude lists, all in `quarto-core`; a separate crate would have had to depend back on it. The reverse pass (Phase 4) has no such tie and can be its own crate, which is where WASM size matters.
+- **No `emiljs-lower` transform, one stage.** The lowering is a function from the final AST to text (`write_deck`), called by the `emiljs-render` stage, which replaces `render-html-body` and `apply-template`. Nothing downstream wants a lowered AST, and a writer can record source ranges as it writes, which Phase 3 needs.
+- **`keep-emiljs: true`, not `keep-md`**, keeps the intermediate next to the output (decision 7 said `keep-md`). `keep-md` already means "the document as it leaves the engines" in Q2, and writes `deck.emiljs.md`; Quarto 1 has the same two keys. Without `keep-emiljs` the intermediate exists only in a temporary folder. Writing it under `.quarto/` waits for Phase 3, when the sidecar gives it a reader.
+- **emil.js builds in a temporary folder** with `assets: external`. Local images stay relative references, so the HTML is correct once Q2 writes it to the output path. `embed-resources` (Phase 2) needs the build to see the assets.
+- **Lua sees `FORMAT == "emiljs"`**, so `is_format("html")` is false and HTML-only filter branches and shortcodes do not fire. Quarto 1 is the same in effect (its writer is `commonmark_x`).
+- **Leaf blocks are written by pampa's qmd writer**; divs, code blocks, raw HTML, figures, callouts and rules are written by `dialect.rs`. Inline raw HTML and the `{.caption}` and `{.callout-title}` markers pass through the qmd writer as private-use placeholders that are filled in afterwards, so the writer cannot escape them. Written differences from Quarto 1's output: `*` bullets, and attribute values unquoted when they need no quotes.
+- **A slide options block directly before a slide heading** (Quarto 1's order) belongs to that heading's slide; directly after the heading is the documented place.
+- **No document block and options on slide 1**: the writer emits `lang: en` as a document block, because a `---` fence at the top of the file is always the document's and emil.js's `serialize` drops an empty one.
+- **Not done, by decision C**: diagnostics for revealjs-only syntax (`.fragment`, `.r-stack`, and the like). `DialectWriter::warn_once` is the place to add them.
+- **Not verified here**: the Windows cross-check (`cargo clippy --target x86_64-pc-windows-msvc`) cannot run from macOS for these crates, because `tree-sitter` and `wasmtime` compile C for the target. The new code uses no platform API beyond `std::process` and `tempfile`; a Windows run of `cargo clippy -p quarto-core --all-targets -- -D warnings` and of `emiljs_format` is still owed.
 
 ### Phase 2: breadth (bd-4epum61p)
 

@@ -1,0 +1,50 @@
+---
+title: "Slide options"
+format: emiljs
+# A slide's options are a metadata block right after the slide's heading, or
+# first in a slide with no heading. `_scope: lexical` keeps the block where it
+# is (without it the block is merged into the document metadata,
+# quarto-dev/q2#1830) and is not passed on to emil.js. Quarto 1's spelling,
+# an `emiljs` fence as the slide's first block, is read too.
+_quarto:
+  tests:
+    run:
+      requires: node
+    emiljs:
+      noErrorsOrWarnings: []
+      ensureHtmlElements:
+        - - 'section.slide#s1[data-variant="title"]'
+          - 'section.slide#s2.center'
+          - 'section.slide#s3[data-variant="section"]'
+        - - 'section.slide#s4'
+      ensureFileRegexMatches:
+        - - 'Body of the first slide'
+        - - '_scope'
+          - 'lexical'
+---
+
+## First
+
+---
+_scope: lexical
+variant: title
+---
+
+Body of the first slide.
+
+***
+
+---
+_scope: lexical
+class: center
+---
+
+A slide with no heading.
+
+***
+
+```emiljs
+variant: section
+```
+
+## Third

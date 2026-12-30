@@ -1,0 +1,55 @@
+---
+title: "emil.js Could Not Build the Deck"
+description: "emil.js rejected the deck, so no HTML was written."
+code: Q-30-2
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-2` — emil.js Could Not Build the Deck
+
+> emil.js rejected the deck, so no HTML was written.
+
+## What this means
+
+`format: emiljs` writes your document as a deck in emil.js's Markdown
+dialect, and then emil.js builds the HTML. This error means emil.js read
+that deck and refused it. The text after the code is emil.js's own message.
+No deck was written.
+
+## Why this happens
+
+- A slide's options, or the document's, use a key or a value emil.js does
+  not accept. emil.js rejects unknown keys instead of ignoring them:
+
+  ```markdown
+  ## A slide
+
+  ---
+  _scope: lexical
+  varient: title
+  ---
+  ```
+
+- The deck names a theme, an extension or a font that emil.js cannot find.
+- Less often, Quarto wrote Markdown that emil.js reads differently from what
+  your document says. That is a bug in Quarto.
+
+## How to fix
+
+Read emil.js's message: it names the key or the construct. To see the
+file emil.js was given, add `keep-emiljs: true` and render again. Quarto
+then leaves `<name>-emiljs.md` next to the output:
+
+```yaml
+format:
+  emiljs:
+    keep-emiljs: true
+```
+
+If that file does not say what your document says, please report it at
+<https://github.com/quarto-dev/q2/issues> with the document and the kept
+file.

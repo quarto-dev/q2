@@ -99,6 +99,11 @@ crates/quarto-core/tests/fixtures/units/* -text
 # Viz.js embeds a WebAssembly binary as raw characters inside a string, so any
 # line-ending conversion would corrupt it (see resources/graphviz/README.md).
 resources/graphviz/viz-global.js -text
+# The emil.js build is checked against its checksum byte for byte
+# (see resources/emiljs/README.md).
+resources/emiljs/emiljs-build.mjs -text
+resources/emiljs/emiljs-build.mjs.sha256 text eol=lf
+resources/emiljs/VERSION text eol=lf
 
 # Node scripts under scripts/ start with a `#!/usr/bin/env node` shebang. Vite
 # strips a hashbang with /^#!.*\n/, which can't match a CRLF line, so on a CRLF
