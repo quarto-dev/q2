@@ -1407,7 +1407,8 @@ fn css_is_dark(css: &str) -> bool {
 
 /// Emission order for the light/dark link trio (see
 /// [`crate::artifact::Artifact::link_order`]): light, then dark, then
-/// the trailing default copy. Everything else stays at order 0.
+/// the trailing default copy. HTML dependencies come after them
+/// (`DEPENDENCY_LINK_ORDER_BASE` in `dependency.rs`).
 const THEME_LINK_ORDER_LIGHT: i32 = 10;
 const THEME_LINK_ORDER_DARK: i32 = 20;
 const THEME_LINK_ORDER_EXTRA: i32 = 30;

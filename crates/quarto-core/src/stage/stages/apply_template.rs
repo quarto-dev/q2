@@ -394,7 +394,7 @@ impl PipelineStage for ApplyTemplateStage {
 /// Collect HTML URLs for every artifact under a given key
 /// prefix.
 ///
-/// Iterates artifacts in sorted-key order so the emitted
+/// Iterates artifacts in `(link_order, key)` order so the emitted
 /// `<link>` / `<script>` block is deterministic across runs.
 /// Skips artifacts without a `path`.
 ///
@@ -425,10 +425,11 @@ fn collect_artifact_urls_where(
 ) -> Vec<LinkedResource> {
     let mut entries: Vec<(&str, &Artifact)> = ctx.artifacts.get_by_prefix(prefix);
     entries.retain(|(_, artifact)| keep(artifact));
-    // Sort by (link_order, key): all artifacts default to order 0, so
-    // the pre-existing lexicographic-key order is preserved exactly;
-    // the light/dark theme sheets use positive orders to pin their
-    // FOUC-safe light → dark → default-copy sequence (bd-0pic6 A3).
+    // Sort by (link_order, key): artifacts default to order 0, so most
+    // of Quarto's own assets are in key order; the light/dark theme
+    // sheets use positive orders to pin their FOUC-safe light → dark →
+    // default-copy sequence (bd-0pic6 A3); HTML dependencies come last,
+    // in registration order (GH #1820).
     entries.sort_by(|a, b| (a.1.link_order, a.0).cmp(&(b.1.link_order, b.0)));
 
     let mut urls = Vec::with_capacity(entries.len());

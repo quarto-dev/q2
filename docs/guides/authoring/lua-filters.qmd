@@ -414,6 +414,12 @@ a `name` to choose where the file is copied, relative to the dependency's
 folder: `{ path = 'src/zoom.js', name = 'zoom.min.js' }`. The `name` must
 stay inside that folder, so it cannot be absolute or contain `..`.
 
+Scripts and stylesheets load **in the order you add them**, both within one
+dependency and from one dependency to the next, so list a library before the
+code that uses it. In an HTML page they load after Quarto's own scripts and
+the theme, so your stylesheet can override a theme rule. In a `revealjs`
+presentation, your stylesheets load before the theme.
+
 Dependencies are **deduplicated by name**, so it is safe — and intended — to
 call `add_html_dependency` unconditionally from a handler that runs many
 times. The example above fires once per image; only the first registration
