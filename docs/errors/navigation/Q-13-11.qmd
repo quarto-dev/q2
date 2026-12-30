@@ -1,6 +1,6 @@
 ---
-title: "Repository actions require a repo-url"
-description: "repo-actions lists actions to render, but no repo-url or issue-url is configured, so no links can be built."
+title: "Repository links require a repo-url"
+description: "A page asks for repository links with repo-actions or code-tools, but no repo-url is configured, so no links can be built."
 code: Q-13-11
 subsystem: navigation
 status: complete
@@ -10,7 +10,7 @@ categories:
   - websites
 ---
 
-# `Q-13-11` — Repository actions require a `repo-url`
+# `Q-13-11` — Repository links require a `repo-url`
 
 > `repo-actions` lists actions to render, but neither
 > `website.repo-url` nor `website.issue-url` is set, so no link can
@@ -31,6 +31,10 @@ website:
 Without `repo-url` there is no base to build `edit` and `source`
 URLs from, and no default target for `issue`. The render still
 succeeds; the page simply has no action links.
+
+`code-tools` with `source: repo` needs `repo-url` too, because its
+"View Source" button opens the page's source file in the repository.
+If `repo-url` is missing, the page has no "View Source" button.
 
 ## Why this happens
 

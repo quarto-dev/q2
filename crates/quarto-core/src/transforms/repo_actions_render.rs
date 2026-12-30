@@ -136,13 +136,11 @@ impl AstTransform for RepoActionsRenderTransform {
         }
 
         let cfg = RepoActionsConfig {
-            repo_url: website_string(&ast.meta, "repo-url"),
-            branch: website_string(&ast.meta, "repo-branch").unwrap_or_else(|| "main".to_string()),
-            subdir: website_string(&ast.meta, "repo-subdir"),
             issue_url,
             actions,
             link_target: website_string(&ast.meta, "repo-link-target"),
             link_rel: website_string(&ast.meta, "repo-link-rel"),
+            ..repo_coordinates(&ast.meta)
         };
 
         let terms = LanguageTerms::from_meta(&ast.meta);
@@ -193,6 +191,17 @@ impl AstTransform for RepoActionsRenderTransform {
         );
 
         Ok(())
+    }
+}
+
+/// Where the project's source lives (`repo-url`, `repo-branch`,
+/// `repo-subdir`), with no actions. Also used by `code-tools`.
+pub(super) fn repo_coordinates(meta: &ConfigValue) -> RepoActionsConfig {
+    RepoActionsConfig {
+        repo_url: website_string(meta, "repo-url"),
+        branch: website_string(meta, "repo-branch").unwrap_or_else(|| "main".to_string()),
+        subdir: website_string(meta, "repo-subdir"),
+        ..RepoActionsConfig::default()
     }
 }
 

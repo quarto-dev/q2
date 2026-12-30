@@ -71,6 +71,24 @@ All of these can be overridden per page in front matter — but
 `repo-actions` itself cannot. In front matter, `repo-actions` is only
 the `false` switch described below.
 
+## Linking the Code button to the repository
+
+The `code-tools` option puts a "Code" button beside the page title,
+which shows the page's source. Use `source: repo` to open the source
+file in the repository instead:
+
+```yaml
+---
+title: My Page
+code-tools:
+  source: repo
+---
+```
+
+The link uses `repo-url`, `repo-branch`, and `repo-subdir`, and it
+doesn't need `repo-actions`. With no `repo-url`, Quarto reports
+[`Q-13-11`](/errors/navigation/Q-13-11.qmd) and leaves the link out.
+
 ## Turning actions off for one page
 
 Set `repo-actions: false` in a page's front matter to suppress the

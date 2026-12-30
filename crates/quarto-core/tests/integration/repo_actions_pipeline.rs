@@ -545,3 +545,34 @@ fn footer_css_does_not_disturb_the_sidebar_rules() {
         );
     }
 }
+
+/// The value of `data-quarto-source-url` on the page's Code button.
+fn code_tools_source_url(html: &str) -> &str {
+    let rest = html
+        .split("data-quarto-source-url=\"")
+        .nth(1)
+        .expect("a source URL on the Code button");
+    &rest[..rest.find('"').expect("closing quote")]
+}
+
+/// GH #1839: `code-tools: { source: repo }` names the page's source
+/// file in the repository. It needs no `repo-actions`.
+#[test]
+fn code_tools_source_repo_links_to_the_page_source() {
+    let outputs = render_project(|dir| {
+        let front_matter = "code-tools:\n  source: repo\n";
+        fixture(dir, "  repo-subdir: website\n", front_matter);
+        write(
+            &dir.join("guide/intro.qmd"),
+            &format!("---\ntitle: Intro\n{front_matter}---\n\nText.\n"),
+        );
+    });
+    assert_eq!(
+        code_tools_source_url(find_html(&outputs, "index.html")),
+        "https://github.com/example/docs/blob/main/website/index.qmd"
+    );
+    assert_eq!(
+        code_tools_source_url(find_html(&outputs, "guide/intro.html")),
+        "https://github.com/example/docs/blob/main/website/guide/intro.qmd"
+    );
+}
