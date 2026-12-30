@@ -948,6 +948,14 @@ pub fn builtin_html_partials() -> MemoryResolver {
         resolver.add(name, content);
         resolver.add(format!("{name}.html"), content);
     }
+    // Pandoc's default HTML template partials (`$styles.html()$`,
+    // `$styles.citations.html()$`). Custom templates ported from Pandoc or
+    // Quarto 1 call these, so they must resolve here too (GH #1544).
+    if let Some(bundle) = pampa::template::get_builtin_template("html") {
+        for (name, content) in &bundle.partials {
+            resolver.add(name.as_str(), content.as_str());
+        }
+    }
     resolver
 }
 
@@ -1129,6 +1137,21 @@ pub fn render_with_compiled_template(
             "skip-to-content-text",
         ],
     );
+
+    // Pandoc and Quarto 1 default the document language to English when the
+    // document does not set `lang` (pampa's template defaults do the same).
+    // A Pandoc-style template that writes `lang="$lang$"` must not warn
+    // Q-10-2 and emit `lang=""` (GH #1544).
+    if ctx.get("lang").is_none() {
+        ctx.insert("lang", TemplateValue::String("en".to_string()));
+    }
+
+    // Pandoc's default template gates the `styles.html` rules on
+    // `document-css`; default it on so `$styles.html()$` in a custom
+    // template emits the styles instead of an empty block, as Quarto 1 does.
+    if ctx.get("document-css").is_none() {
+        ctx.insert("document-css", TemplateValue::Bool(true));
+    }
 
     // The skip-link label (see `SKIP_LINK_PARTIAL`). Escaped here because
     // doctemplate does not escape interpolations and term files are
@@ -4738,10 +4761,10 @@ mod tests {
     }
 
     #[test]
-    fn html_templates_omit_dir_when_unset() {
+    fn html_templates_default_lang_en_and_omit_dir_when_unset() {
         let meta = ConfigValue::new_map(vec![], dummy_source_info());
         for tag in html_open_tags(&meta) {
-            assert_eq!(tag, "<html>");
+            assert_eq!(tag, r#"<html lang="en">"#);
         }
     }
 
@@ -4784,5 +4807,61 @@ mod tests {
                 "{call} must expand to the skip link; got: {html}"
             );
         }
+    }
+    /// GH #1544: a custom template ported from Pandoc's default template
+    /// calls `$styles.html()$` and writes `$lang$`. It must compile against
+    /// the built-in partials, default the language to English, and emit
+    /// Pandoc's styles without a "Partial not found" diagnostic.
+    #[test]
+    fn custom_template_can_use_styles_partial_and_default_lang() {
+        let source = concat!(
+            "<!DOCTYPE html>\n",
+            "<html lang=\"$lang$\">\n",
+            "<head><style>\n$styles.html()$\n</style></head>\n",
+            "<body>$body$</body>\n",
+            "</html>\n"
+        );
+        let template = Template::compile_with_resolver(
+            source,
+            Path::new("custom.html"),
+            &builtin_html_partials(),
+            0,
+        )
+        .expect("custom template with $styles.html()$ compiles");
+        let meta = ConfigValue::new_map(vec![], dummy_source_info());
+        let (html, diags) =
+            render_with_compiled_template(&template, "<p>body</p>", &meta, &[], &[])
+                .expect("template renders");
+        assert!(diags.is_empty(), "expected no diagnostics, got: {diags:?}");
+        assert!(html.contains(r#"<html lang="en">"#), "got: {html}");
+        assert!(
+            html.contains("max-width: 36em"),
+            "styles.html was not expanded; got: {html}"
+        );
+    }
+
+    /// GH #1544: an explicit `lang` still wins over the English default.
+    #[test]
+    fn custom_template_keeps_explicit_lang() {
+        let source = "<html lang=\"$lang$\"><body>$body$</body></html>";
+        let template = Template::compile_with_resolver(
+            source,
+            Path::new("custom.html"),
+            &builtin_html_partials(),
+            0,
+        )
+        .expect("custom template compiles");
+        let meta = ConfigValue::new_map(
+            vec![entry(
+                "lang",
+                ConfigValue::new_string("fr", dummy_source_info()),
+            )],
+            dummy_source_info(),
+        );
+        let (html, diags) =
+            render_with_compiled_template(&template, "<p>body</p>", &meta, &[], &[])
+                .expect("template renders");
+        assert!(diags.is_empty(), "expected no diagnostics, got: {diags:?}");
+        assert!(html.contains(r#"<html lang="fr">"#), "got: {html}");
     }
 }
