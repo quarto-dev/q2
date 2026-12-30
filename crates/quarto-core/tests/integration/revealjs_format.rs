@@ -486,6 +486,74 @@ fn revealjs_render_emits_title_slide() {
     );
 }
 
+/// The opening tag of the title slide.
+fn title_slide_tag(html: &str) -> &str {
+    let start = html
+        .find("<section id=\"title-slide\"")
+        .unwrap_or_else(|| panic!("no title slide in:\n{html}"));
+    let end = html[start..].find('>').unwrap();
+    &html[start..=start + end]
+}
+
+/// GH #1833: every `title-slide-attributes` entry lands on the title slide
+/// as written: any scalar type, no `data-` prefix added, no markdown.
+#[test]
+fn revealjs_title_slide_attributes_are_written_verbatim() {
+    let html = render_revealjs(
+        r##"---
+title: Deck
+format: revealjs
+title-slide-attributes:
+  data-background-color: "#123456"
+  data-background-opacity: 0.50
+  data-autoslide: 1000
+  data-background-interactive: true
+  data-visibility: false
+  data-state: "a--b _c_"
+  data-preload:
+  foo: "x & \"y\""
+---
+
+## One {bar=1}
+
+Text.
+"##,
+    );
+    assert_eq!(
+        title_slide_tag(&html),
+        "<section id=\"title-slide\" class=\"section title-slide center\" \
+         data-background-color=\"#123456\" data-background-opacity=\"0.50\" \
+         data-autoslide=\"1000\" data-background-interactive=\"true\" \
+         data-visibility=\"false\" data-state=\"a--b _c_\" data-preload=\"\" \
+         foo=\"x &amp; &quot;y&quot;\">"
+    );
+    // Other slides still get the prefix on a custom attribute.
+    assert!(html.contains("data-bar=\"1\""), "got:\n{html}");
+}
+
+/// `class` adds to the title slide's classes and `id` is ignored; the
+/// per-format spelling of the option works too.
+#[test]
+fn revealjs_title_slide_attributes_class_adds_and_id_is_ignored() {
+    let html = render_revealjs(
+        "---\ntitle: Deck\nformat:\n  revealjs:\n    title-slide-attributes:\n      \
+         class: cover center\n      id: other\n---\n\n## One\n",
+    );
+    assert_eq!(
+        title_slide_tag(&html),
+        "<section id=\"title-slide\" class=\"section title-slide center cover\">"
+    );
+}
+
+#[test]
+fn revealjs_title_slide_attributes_without_a_title_slide_are_ignored() {
+    let html = render_revealjs(
+        "---\nformat: revealjs\ntitle-slide-attributes:\n  data-state: cover\n---\n\n## One\n",
+    );
+    assert!(!html.contains("id=\"title-slide\""), "got:\n{html}");
+    assert!(!html.contains("data-state"), "got:\n{html}");
+}
+
 #[test]
 fn revealjs_flat_deck_one_section_per_slide() {
     let html = render_revealjs(FLAT_DECK);

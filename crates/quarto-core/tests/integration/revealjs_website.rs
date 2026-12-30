@@ -12,6 +12,8 @@
 //! - the website `page-footer` is site chrome and never becomes a deck's
 //!   slide footer (a deck's own `footer:` still does);
 //! - slide background images and videos are copied into the output tree;
+//! - `title-slide-attributes` reach the title slide, with file paths
+//!   relative to the file that sets them (GH #1833);
 //! - the deck `<title>` carries the site title, site first
 //!   (`Site – Deck`), as Quarto 1's reveal template writes it.
 //!
@@ -204,6 +206,135 @@ fn slide_background_video_sources_are_copied_into_the_site() {
     assert!(
         dir.join("_site/talks/media/a.webm").is_file(),
         "each comma-separated reveal.js video source is copied"
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// title-slide-attributes (GH #1833)
+// ═══════════════════════════════════════════════════════════════════
+
+fn assert_title_slide_has(deck: &str, attrs: &[&str]) {
+    let start = deck
+        .find("<section id=\"title-slide\"")
+        .expect("title slide");
+    let tag = &deck[start..start + deck[start..].find('>').unwrap()];
+    for attr in attrs {
+        assert!(tag.contains(attr), "missing {attr} in: {tag}");
+    }
+}
+
+#[test]
+fn project_title_slide_background_reaches_a_subdir_deck() {
+    let dir = render_site_with(
+        "format:\n  revealjs:\n    title-slide-attributes:\n      \
+         data-background-image: img/bg.png\n      \
+         data-background-video: \"/media/a.mp4, https://example.com/b.mp4\"\n      \
+         data-background-iframe: demo.html\n",
+        "",
+        "## A slide\n",
+        |p| {
+            write(&p.join("img/bg.png"), "png");
+            write(&p.join("media/a.mp4"), "mp4");
+            write(&p.join("demo.html"), "<p>demo</p>");
+        },
+    );
+    assert_title_slide_has(
+        &read(&dir.join("_site/talks/deck.html")),
+        &[
+            r#"data-background-image="../img/bg.png""#,
+            r#"data-background-video="../media/a.mp4, https://example.com/b.mp4""#,
+            r#"data-background-iframe="../demo.html""#,
+        ],
+    );
+    assert!(dir.join("_site/img/bg.png").is_file());
+    assert!(dir.join("_site/media/a.mp4").is_file());
+}
+
+#[test]
+fn title_slide_attributes_merge_by_key_and_the_deck_wins() {
+    let dir = render_site_with(
+        "format:\n  revealjs:\n    title-slide-attributes:\n      \
+         data-background-image: site.png\n      data-background-size: contain\n",
+        "title-slide-attributes:\n  data-background-image: my%20bg.png\n  data-state: cover\n",
+        "## A slide\n",
+        |p| {
+            write(&p.join("site.png"), "png");
+            write(&p.join("talks/my bg.png"), "png");
+        },
+    );
+    assert_title_slide_has(
+        &read(&dir.join("_site/talks/deck.html")),
+        &[
+            r#"data-background-image="my%20bg.png""#,
+            r#"data-background-size="contain""#,
+            r#"data-state="cover""#,
+        ],
+    );
+    assert!(dir.join("_site/talks/my bg.png").is_file());
+}
+
+/// An extension's own image, contributed by its format and by its project
+/// fragment.
+#[test]
+fn extension_title_slide_background_is_served_from_the_extension() {
+    let format_contribution = "contributes:\n  formats:\n    revealjs:\n      \
+         title-slide-attributes:\n        data-background-image: bg.png\n";
+    let project_contribution = "contributes:\n  project:\n    project:\n      \
+         type: website\n    format:\n      revealjs:\n        \
+         title-slide-attributes:\n          data-background-image: bg.png\n";
+    for (contributes, project_type, format) in [
+        (format_contribution, "website", "demo-revealjs"),
+        (project_contribution, "demo", "revealjs"),
+    ] {
+        let dir = render_site_with("", "", "## A slide\n", |p| {
+            write(
+                &p.join("_quarto.yml"),
+                &format!("project:\n  type: {project_type}\n  output-dir: _site\n"),
+            );
+            write(
+                &p.join("_extensions/demo/_extension.yml"),
+                &format!("title: Demo\nauthor: A\nversion: 1.0.0\n{contributes}"),
+            );
+            write(&p.join("_extensions/demo/bg.png"), "png");
+            write(
+                &p.join("talks/deck.qmd"),
+                &format!("---\ntitle: Deck\nformat: {format}\n---\n\n## A slide\n"),
+            );
+        });
+        assert_title_slide_has(
+            &read(&dir.join("_site/talks/deck.html")),
+            &[r#"data-background-image="../_extensions/demo/bg.png""#],
+        );
+        assert!(dir.join("_site/_extensions/demo/bg.png").is_file());
+    }
+}
+
+/// A path set by a Lua filter is written as it is, even a rooted one, and
+/// does not disturb the entries the filter left alone.
+#[test]
+fn title_slide_path_from_a_lua_filter_is_written_as_it_is() {
+    let dir = render_site_with(
+        "format:\n  revealjs:\n    title-slide-attributes:\n      \
+         data-background-image: bg.png\n",
+        "filters: [cover.lua]\n",
+        "## A slide\n",
+        |p| {
+            write(&p.join("bg.png"), "png");
+            write(&p.join("clip.mp4"), "mp4");
+            write(
+                &p.join("talks/cover.lua"),
+                "function Meta(meta)\n  \
+                 meta['title-slide-attributes']['data-background-video'] = '/clip.mp4'\n  \
+                 return meta\nend\n",
+            );
+        },
+    );
+    assert_title_slide_has(
+        &read(&dir.join("_site/talks/deck.html")),
+        &[
+            r#"data-background-image="../bg.png""#,
+            r#"data-background-video="/clip.mp4""#,
+        ],
     );
 }
 

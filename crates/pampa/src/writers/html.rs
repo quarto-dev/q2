@@ -548,6 +548,16 @@ fn write_attr<W: Write>(
     attr: &quarto_pandoc_types::AttrTuple,
     ctx: &mut HtmlWriterContext<'_, W>,
 ) -> std::io::Result<()> {
+    write_attr_with(attr, should_prefix_attribute, ctx)
+}
+
+/// [`write_attr`] with an explicit rule for which attribute names get the
+/// `data-` prefix.
+fn write_attr_with<W: Write>(
+    attr: &quarto_pandoc_types::AttrTuple,
+    should_prefix: impl Fn(&str) -> bool,
+    ctx: &mut HtmlWriterContext<'_, W>,
+) -> std::io::Result<()> {
     let (id, classes, attrs) = attr;
 
     if !id.is_empty() {
@@ -566,7 +576,7 @@ fn write_attr<W: Write>(
         if k == quarto_highlight_encoding::SPANS_ATTR_KEY {
             continue;
         }
-        if should_prefix_attribute(k) {
+        if should_prefix(k) {
             write!(ctx, " data-{}=\"{}\"", escape_html(k), escape_html(v))?;
         } else {
             write!(ctx, " {}=\"{}\"", escape_html(k), escape_html(v))?;
@@ -2124,7 +2134,17 @@ fn write_block<W: Write>(block: &Block, ctx: &mut HtmlWriterContext<'_, W>) -> s
                 "div"
             };
             write!(ctx, "<{}", tag)?;
-            write_attr(&div.attr, ctx)?;
+            // The revealjs title slide carries the document's
+            // `title-slide-attributes`, which are written under the names
+            // they were given (GH #1833).
+            if tag == "section"
+                && div.attr.0 == "title-slide"
+                && div.attr.1.iter().any(|c| c == "title-slide")
+            {
+                write_attr_with(&div.attr, |_| false, ctx)?;
+            } else {
+                write_attr(&div.attr, ctx)?;
+            }
             write_block_source_attrs(block, ctx)?;
             writeln!(ctx, ">")?;
             // Incremental scope (Pandoc `writerIncremental`): `.incremental` /
