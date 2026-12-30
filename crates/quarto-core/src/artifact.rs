@@ -87,9 +87,11 @@ pub struct Artifact {
 
     /// Sort priority for `<link>` / `<script>` emission:
     /// `ApplyTemplateStage` orders entries by `(link_order, key)`.
-    /// `0` (the default) preserves the pre-existing pure
-    /// lexicographic-key order; the theme sheets use positive values
-    /// to pin the FOUC-safe light → dark → default-copy sequence.
+    /// Artifacts at `0` (the default) are in key order; the theme
+    /// sheets use positive values to pin the FOUC-safe light → dark →
+    /// default-copy sequence, and HTML dependencies use higher ones to
+    /// load last, in registration order
+    /// ([`crate::dependency::store_html_dependencies`]).
     pub link_order: i32,
 }
 

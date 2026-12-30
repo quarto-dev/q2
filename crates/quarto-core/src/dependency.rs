@@ -32,6 +32,11 @@ use crate::stage::PandocIncludes;
 /// live in sibling directories.
 const DEPENDENCY_DIR: &str = "libs";
 
+/// The `link_order` of the first dependency file. Above every order that
+/// Quarto's own assets use (the theme's 10-30, the dashboard scripts' 10-13),
+/// so dependencies load after the theme and Quarto's scripts, as in Quarto 1.
+const DEPENDENCY_LINK_ORDER_BASE: i32 = 1000;
+
 /// Whether `artifact` is a file of an HTML dependency, stored by
 /// [`store_html_dependencies`], as opposed to one of Quarto's own assets.
 pub(crate) fn is_html_dependency(artifact: &Artifact) -> bool {
@@ -41,7 +46,22 @@ pub(crate) fn is_html_dependency(artifact: &Artifact) -> bool {
         .is_some_and(|p| p.starts_with(DEPENDENCY_DIR))
 }
 
+/// The `link_order` for the next dependency file: one more than the highest
+/// in the store. Reading it from the store continues the order across calls
+/// (engines, filters and shortcodes each store their own dependencies).
+fn next_link_order(artifacts: &ArtifactStore) -> i32 {
+    artifacts
+        .iter()
+        .filter(|(_, artifact)| is_html_dependency(artifact))
+        .map(|(_, artifact)| artifact.link_order + 1)
+        .max()
+        .unwrap_or(DEPENDENCY_LINK_ORDER_BASE)
+}
+
 /// Store HTML dependencies as artifacts.
+///
+/// Each file gets the next `link_order`, so stylesheets and scripts load in
+/// the order they were registered (GH #1820).
 ///
 /// For each dependency, reads its stylesheet, script and resource files via
 /// the runtime and stores them as `css:{name}[:{version}]:{file}`,
@@ -119,6 +139,7 @@ pub fn store_html_dependencies(
     runtime: &dyn SystemRuntime,
     diagnostics: &mut Vec<DiagnosticMessage>,
 ) {
+    let mut link_order = next_link_order(artifacts);
     for dep in deps {
         let (key_qualifier, path_qualifier) = version_qualifiers(&dep);
 
@@ -187,8 +208,10 @@ pub fn store_html_dependencies(
                         Artifact::from_bytes(content, file.kind.content_type())
                             .with_path(&file.rel_path)
                             .with_scope(ArtifactScope::Project)
-                            .with_link_attribs(file.attribs.iter().cloned()),
+                            .with_link_attribs(file.attribs.iter().cloned())
+                            .with_link_order(link_order),
                     );
+                    link_order += 1;
                 }
                 Err(e) => {
                     diagnostics.push(DiagnosticMessage::warning(format!(
@@ -243,11 +266,9 @@ fn version_qualifiers(dep: &HtmlDependency) -> (String, String) {
 /// dropped, and the reverse order keeps both. No content comparison or
 /// warning is made, since no bytes are read.
 ///
-/// The order is global: `collect_artifact_urls` sorts every artifact of a
-/// render by `(link_order, key)`, and `link_order` is 0 for dependencies, so
-/// the planned files are sorted by key (last wins on a duplicate key, as
-/// `ArtifactStore::store` does). The `css:`, `js:` and `res:` prefixes make
-/// that stylesheets, then scripts, then resources.
+/// The order is global: stylesheets, then scripts, then resources, each in
+/// registration order, as [`store_html_dependencies`] numbers them. The last
+/// of several files with one key wins, as in `ArtifactStore::store`.
 pub(crate) fn plan_record_dependencies(values: &[serde_json::Value]) -> RecordDependencyPlan {
     let mut warnings = Vec::new();
     let mut planned: Vec<PlannedFile> = Vec::new();
@@ -282,15 +303,14 @@ pub(crate) fn plan_record_dependencies(values: &[serde_json::Value]) -> RecordDe
         }
     }
 
-    // Stable sort, then keep the last of each duplicate key.
-    planned.sort_by(|a, b| a.key.cmp(&b.key));
+    // Keep the last of each duplicate key, then group by kind; the stable
+    // sort preserves registration order within a kind.
     let mut files: Vec<PlannedFile> = Vec::with_capacity(planned.len());
     for file in planned {
-        match files.last_mut() {
-            Some(last) if last.key == file.key => *last = file,
-            _ => files.push(file),
-        }
+        files.retain(|earlier| earlier.key != file.key);
+        files.push(file);
     }
+    files.sort_by_key(|file| file.kind);
     RecordDependencyPlan { files, warnings }
 }
 
@@ -298,7 +318,9 @@ pub(crate) fn plan_record_dependencies(values: &[serde_json::Value]) -> RecordDe
 /// file is used downstream: `css:` artifacts become `<link>` tags and `js:`
 /// artifacts `<script>` tags (`collect_artifact_urls` in
 /// `stage/stages/apply_template.rs`); `res:` artifacts are only copied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The variants are in load order, which `plan_record_dependencies` sorts by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum FileKind {
     Stylesheet,
     Script,
@@ -853,13 +875,71 @@ mod tests {
         assert_eq!(
             keys(&plan),
             vec![
-                "css:ojs-extra:extra.css",
                 "css:ojs:ojs.css",
-                "js:ojs-extra:x.js",
-                "js:ojs:10.js",
+                "css:ojs-extra:extra.css",
                 "js:ojs:2.js",
+                "js:ojs:10.js",
+                "js:ojs-extra:x.js",
             ]
         );
+    }
+
+    /// The record plan and the render agree on the order, including a file
+    /// that is listed twice (the last one wins) and a dependency stored by a
+    /// later call.
+    #[test]
+    fn test_plan_record_dependencies_matches_the_stored_order() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let file = |name: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, name).unwrap();
+            path
+        };
+        let values = [
+            serde_json::json!({
+                "name": "zebra",
+                "stylesheets": [file("z.css")],
+                "scripts": [file("2.js"), file("10.js"), file("2.js")],
+            }),
+            serde_json::json!({
+                "name": "apple",
+                "stylesheets": [file("a.css")],
+                "scripts": [file("a.js")],
+            }),
+        ];
+
+        let mut store = ArtifactStore::new();
+        let mut diags = Vec::new();
+        for value in &values {
+            store_html_dependencies(
+                vec![serde_json::from_value(value.clone()).unwrap()],
+                &mut store,
+                &NativeRuntime::new(),
+                &mut diags,
+            );
+        }
+        assert!(diags.is_empty(), "{diags:?}");
+        let stored = |prefix: &str| {
+            let mut entries = store.get_by_prefix(prefix);
+            entries.sort_by_key(|(key, artifact)| (artifact.link_order, *key));
+            entries
+                .into_iter()
+                .map(|(key, _)| key.to_string())
+                .collect::<Vec<_>>()
+        };
+        let rendered = [stored("css:"), stored("js:")].concat();
+
+        assert_eq!(
+            rendered,
+            vec![
+                "css:zebra:z.css",
+                "css:apple:a.css",
+                "js:zebra:10.js",
+                "js:zebra:2.js",
+                "js:apple:a.js",
+            ]
+        );
+        assert_eq!(keys(&plan_record_dependencies(&values)), rendered);
     }
 
     #[test]
@@ -892,7 +972,7 @@ mod tests {
         assert_eq!(keys(&plan), vec!["js:a:1:a.js"]);
         let plan =
             plan_record_dependencies(&[dep("a", None, "/x/b.js"), dep("a", Some("1"), "/x/a.js")]);
-        assert_eq!(keys(&plan), vec!["js:a:1:a.js", "js:a:b.js"]);
+        assert_eq!(keys(&plan), vec!["js:a:b.js", "js:a:1:a.js"]);
     }
 
     #[test]

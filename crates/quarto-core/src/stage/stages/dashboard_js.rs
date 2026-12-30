@@ -14,8 +14,9 @@
 //! 3. bslib `web-components.js` (`<bslib-tooltip>`, …), an ES module;
 //! 4. bslib `components.js` — card full screen, sidebar collapse.
 //!
-//! They are linked after every other page script (`link_order` 10–13; the
-//! other `js:*` artifacts use the default 0). Native-only, like
+//! They are linked after Quarto's other page scripts (`link_order` 10–13;
+//! those use the default 0) and before the scripts of HTML dependencies.
+//! Native-only, like
 //! [`super::TabsetsJsStage`]: the hub preview drops `ApplyTemplateStage`,
 //! so the artifacts would never become tags there. DataTables is not
 //! shipped (deferred, bd-6f0kslxu). Plan:
