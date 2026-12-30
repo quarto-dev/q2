@@ -1,0 +1,27 @@
+---
+title: "Reveal.js Template Partials Not Applied"
+description: "A Reveal.js presentation lists `template-partials`, which Quarto cannot apply yet."
+code: Q-10-8
+subsystem: template
+status: stub
+since: "99.9.9"
+categories:
+  - template
+---
+
+# `Q-10-8` — Reveal.js Template Partials Not Applied
+
+> A Reveal.js presentation lists `template-partials`, which Quarto cannot apply yet.
+
+## What this means
+
+Your document, your project, or an extension's format lists `template-partials` for a Reveal.js presentation. Quarto does not support template partials in presentations yet, so it ignores them and warns you. The message names the partials. The presentation renders with Quarto's own title slide and layout.
+
+## How to fix
+
+- Remove `template-partials` from the `revealjs` format to silence the warning.
+- To change how the title slide looks, style `#title-slide` in a custom theme or a `css` file.
+
+## Related errors
+
+- [`Q-16-18`](../extension/Q-16-18.qmd): Reveal.js plugins are not applied.

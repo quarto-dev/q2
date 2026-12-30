@@ -150,4 +150,4 @@ Label defaults are currently English-only. Localized labels (Quarto 1's `lang`-b
 
 ## Custom Title Blocks
 
-To replace the built-in title block entirely, provide your own version of the `title-block.html` template partial via `template-partials`. Quarto 2 uses the same partial names as Quarto 1 (`title-block.html`, `title-metadata.html`, `_title-meta-author.html`), so partials written for Quarto 1 continue to work. See [Templates](templates.qmd) for details.
+To replace the built-in title block entirely, provide your own version of the `title-block.html` template partial via `template-partials`. Quarto 2 uses the same partial names as Quarto 1 (`title-block.html`, `title-metadata.html`, `_title-meta-author.html`), so partials written for Quarto 1 continue to work. See [Templates](templates.qmd) for details. Reveal.js presentations don't use template partials yet: Quarto ignores them and warns with [Q-10-8](../../errors/template/Q-10-8.qmd).
