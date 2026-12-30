@@ -1029,6 +1029,9 @@ impl Processor {
     /// 4. Re-render and refresh ambiguities
     /// 5. If still ambiguous, add year suffixes
     /// 6. Set disambiguate condition for any remaining ambiguities
+    ///
+    /// References that no citation cites take part in the detection, as in
+    /// Pandoc, but add nothing to the returned outputs.
     pub fn process_citations_with_disambiguation_to_outputs(
         &mut self,
         citations: &[Citation],
@@ -1039,6 +1042,7 @@ impl Processor {
             try_add_given_names_with_rule, try_add_names,
         };
         use quarto_csl::GivenNameDisambiguationRule;
+        use std::collections::HashSet;
 
         let strategy = &self.style.citation.disambiguation;
         let add_names = strategy.add_names;
@@ -1094,7 +1098,7 @@ impl Processor {
         // Like Pandoc's citeproc, detect ambiguities on plain citations, without
         // locators, affixes or author modes: "(Smith 2020, 3)" and "Smith (2020)"
         // are ambiguous if they cite different works.
-        let plain_citations: Vec<Citation> = citations_with_positions
+        let mut plain_citations: Vec<Citation> = citations_with_positions
             .iter()
             .map(|citation| Citation {
                 items: citation
@@ -1113,6 +1117,27 @@ impl Processor {
                 ..citation.clone()
             })
             .collect();
+
+        // Compare uncited (`nocite`) works too, as Pandoc does, since they share
+        // the bibliography with the cited ones: add a "ghost" citation for each.
+        // They go last, so cited works keep their citation order and numbers, and
+        // the final pass leaves them out.
+        let cited_ids: HashSet<&str> = citations
+            .iter()
+            .flat_map(|c| c.items.iter().map(|item| item.id.as_str()))
+            .collect();
+        plain_citations.extend(
+            self.reference_ids()
+                .filter(|id| !cited_ids.contains(id))
+                .map(|id| Citation {
+                    items: vec![CitationItem {
+                        id: id.to_string(),
+                        position: Some(position_bitmask::FIRST),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+        );
 
         // First pass: render all citations WITHOUT collapsing for disambiguation detection
         // Pandoc's citeproc runs disambiguation before collapsing, so we need to see

@@ -53,16 +53,22 @@ fn at(id: &str, locator: &str) -> CitationItem {
 }
 
 /// `a` and `b` are by Smith in 2026, `c` by Smith in 2020; `j` and `k` are by
-/// others. Citation numbers follow that order.
+/// others. Citation numbers follow that order. Only the cited works are loaded,
+/// as in a document, because uncited ones take part in disambiguation.
 fn cite(csl: &str, items: Vec<CitationItem>) -> String {
     let mut p = Processor::new(parse_csl(csl).unwrap());
-    p.add_references([
+    let works = [
         reference("a", "Smith", 2026),
         reference("b", "Smith", 2026),
         reference("c", "Smith", 2020),
         reference("j", "Jones", 2000),
         reference("k", "Brown", 2001),
-    ]);
+    ];
+    p.add_references(
+        works
+            .into_iter()
+            .filter(|work| items.iter().any(|item| item.id == work.id)),
+    );
     for id in ["a", "b", "c", "j", "k"] {
         p.get_initial_citation_number(id);
     }
