@@ -50,3 +50,63 @@
             (content
               (pandoc_str))
             (edit_comment_delimiter)))))
+================================================================================
+line break before the closing bracket of insert (bd-c0mqlslk)
+================================================================================
+[++ a
+]
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (insert
+            (insert_delimiter)
+            (content
+              (pandoc_str)
+              (pandoc_soft_break))
+            (insert_delimiter)))))
+================================================================================
+line break before the closing bracket of delete (bd-c0mqlslk)
+================================================================================
+[-- a
+]
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (delete
+            (delete_delimiter)
+            (content
+              (pandoc_str)
+              (pandoc_soft_break))
+            (delete_delimiter)))))
+================================================================================
+line break before the closing bracket of highlight (bd-c0mqlslk)
+================================================================================
+[!! a
+]
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (highlight
+            (highlight_delimiter)
+            (content
+              (pandoc_str)
+              (pandoc_soft_break))
+            (highlight_delimiter)))))
+================================================================================
+line break before the closing bracket of edit_comment (bd-c0mqlslk)
+================================================================================
+[>> a
+]
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (edit_comment
+            (edit_comment_delimiter)
+            (content
+              (pandoc_str)
+              (pandoc_soft_break))
+            (edit_comment_delimiter)))))
