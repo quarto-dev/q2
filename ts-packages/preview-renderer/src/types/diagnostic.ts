@@ -172,4 +172,21 @@ export type PreviewNodeEditPayload =
        * editing only (GH #973).
        */
       scope?: 'comment';
+    }
+  | {
+      __isPreviewNodeEdit: true;
+      /**
+       * An edit made in an emil.js deck (`format: emiljs`). It names no
+       * node: the host gives the deck before and after, with the source map
+       * that came with it, to the reverse pass (`emiljsReverse`), which
+       * answers with the document's new text or with why the edit has no
+       * place in the document.
+       */
+      channel: 'emiljs';
+      /** The deck's source map, as the preview pipeline shipped it. */
+      sidecar: string;
+      /** The deck's Markdown, as the preview pipeline shipped it. */
+      oldMarkdown: string;
+      /** The deck's Markdown after the edit. */
+      newMarkdown: string;
     };

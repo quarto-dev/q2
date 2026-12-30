@@ -2136,11 +2136,16 @@ pub async fn render_qmd_to_html(
         Some(record) => CapturePayload::Record(record.clone()),
         None => CapturePayload::from(config.captures.clone()),
     };
-    let stages = if payload.is_empty() {
+    let mut stages = if payload.is_empty() {
         build_html_pipeline_stages_with_options(apply_config)
     } else {
         build_html_pipeline_stages_with_captures(apply_config, payload)
     };
+    if crate::format::PipelineProfile::from_format(&ctx.format.target_format)
+        == crate::format::PipelineProfile::EmiljsRender
+    {
+        into_emiljs_stages(&mut stages);
+    }
 
     let (output, diagnostics) = run_pipeline(content, source_name, ctx, runtime, stages).await?;
     // Extract the rendered output
@@ -2158,6 +2163,22 @@ pub async fn render_qmd_to_html(
         source_context: rendered.source_context,
         execution_skipped: ctx.execution_skipped,
     })
+}
+
+/// Turn the HTML stage list into the emil.js one: drop
+/// [`crate::emiljs::EMILJS_STAGE_EXCLUDED`] and end with
+/// [`crate::emiljs::stage::EmiljsRenderStage`], which takes the AST and
+/// returns the deck emil.js built. The output is HTML, so the callers of
+/// [`render_qmd_to_html`] need no other change.
+fn into_emiljs_stages(stages: &mut Vec<Box<dyn PipelineStage>>) {
+    // In `render-html-body`'s place, not at the end: `search-capture`
+    // follows it and records the deck as a page the site's search index
+    // leaves out, which is how the index tells "left out" from "not
+    // rendered yet".
+    if let Some(at) = stages.iter().position(|s| s.name() == "render-html-body") {
+        stages[at] = Box::new(crate::emiljs::stage::EmiljsRenderStage::new());
+    }
+    stages.retain(|s| !crate::emiljs::EMILJS_STAGE_EXCLUDED.contains(&s.name()));
 }
 
 /// Render QMD content to AST JSON for the q2-preview format (Plan 1).
@@ -2249,7 +2270,14 @@ pub async fn render_qmd_to_preview_ast_with_capture(
     // engine output into the live AST before `EngineExecutionStage` runs
     // (which then no-ops via the WASM markdown fallback). See
     // `claude-notes/plans/2026-05-18-q2-preview-project-replay-engine.md`.
-    let stages = build_q2_preview_pipeline_stages(captures);
+    let mut stages = build_q2_preview_pipeline_stages(captures);
+    // `format: emiljs` (previewed as `q2-emiljs`): the document is lowered
+    // as the render lowers it, and the deck's Markdown is left in the
+    // metadata for emil.js's own renderer.
+    if ctx.format.identifier == crate::format::FormatIdentifier::Emiljs {
+        stages.retain(|s| !crate::emiljs::EMILJS_STAGE_EXCLUDED.contains(&s.name()));
+        stages.push(Box::new(crate::emiljs::stage::EmiljsPreviewStage));
+    }
 
     let (output, diagnostics) = run_pipeline(content, source_name, ctx, runtime, stages).await?;
     let ast = output.into_document_ast().ok_or_else(|| {
@@ -3200,6 +3228,11 @@ pub fn build_transform_pipeline(
         crate::format::PipelineProfile::HtmlRender
         | crate::format::PipelineProfile::RevealjsRender
         | crate::format::PipelineProfile::DashboardRender => {}
+        // An allow-list: emil.js renders the deck from Markdown, so only
+        // the transforms that are not about HTML run (see the const).
+        crate::format::PipelineProfile::EmiljsRender => {
+            pipeline.retain_only(crate::emiljs::EMILJS_TRANSFORM_KEPT);
+        }
     }
 
     pipeline
@@ -7619,6 +7652,42 @@ mod tests {
     /// (`TransformPipeline::retain_excluding` has no unknown-name
     /// diagnostic), which would leak the "excluded" transform straight into
     /// Pandoc-writer output.
+    /// Every name in `EMILJS_TRANSFORM_KEPT` is a real transform, and an
+    /// emil.js pipeline is exactly those, in the HTML pipeline's order.
+    #[test]
+    fn emiljs_transform_list_is_its_allow_list() {
+        let build = |profile| {
+            build_transform_pipeline(
+                vec![],
+                vec![],
+                make_test_runtime(),
+                "emiljs".to_string(),
+                profile,
+                None,
+                None,
+            )
+        };
+        let html = build(crate::format::PipelineProfile::HtmlRender);
+        let html_names: Vec<&str> = html.iter().map(|t| t.name()).collect();
+        let unknown: Vec<&&str> = crate::emiljs::EMILJS_TRANSFORM_KEPT
+            .iter()
+            .filter(|n| !html_names.contains(n))
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "EMILJS_TRANSFORM_KEPT names no transform: {unknown:?}. Full list: {html_names:?}"
+        );
+
+        let emiljs = build(crate::format::PipelineProfile::EmiljsRender);
+        let names: Vec<&str> = emiljs.iter().map(|t| t.name()).collect();
+        let expected: Vec<&str> = html_names
+            .iter()
+            .copied()
+            .filter(|n| crate::emiljs::EMILJS_TRANSFORM_KEPT.contains(n))
+            .collect();
+        assert_eq!(names, expected);
+    }
+
     #[test]
     fn pandoc_transform_excluded_names_exist_in_html_pipeline() {
         let runtime = make_test_runtime();
@@ -8077,6 +8146,43 @@ mod tests {
     /// `q2_preview_stage_excluded_names_exist_in_html_pipeline`: a
     /// renamed/typo'd stage silently no-ops in `retain`, which would leak
     /// the "excluded" stage straight into a Pandoc-writer render.
+    /// Every name in `EMILJS_STAGE_EXCLUDED` is a stage of the HTML
+    /// pipeline (a renamed stage would otherwise leak into a deck render),
+    /// and what is left ends in the emil.js stage with no HTML stage before
+    /// it.
+    #[test]
+    fn emiljs_stage_list_is_the_html_list_minus_its_excludes() {
+        let html_stages = build_html_pipeline_stages_with_options(None);
+        let html_names: Vec<&str> = html_stages.iter().map(|s| s.name()).collect();
+        let unknown: Vec<&&str> = crate::emiljs::EMILJS_STAGE_EXCLUDED
+            .iter()
+            .filter(|n| !html_names.contains(n))
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "EMILJS_STAGE_EXCLUDED names no stage: {unknown:?}. HTML stages: {html_names:?}"
+        );
+
+        let mut stages = build_html_pipeline_stages_with_options(None);
+        into_emiljs_stages(&mut stages);
+        let names: Vec<&str> = stages.iter().map(|s| s.name()).collect();
+        for excluded in crate::emiljs::EMILJS_STAGE_EXCLUDED {
+            assert!(!names.contains(excluded), "{excluded} survived: {names:?}");
+        }
+        // The emil.js stage stands where `render-html-body` stood: the
+        // stage before it hands over an AST, and only `search-capture`
+        // follows.
+        let at = names.iter().position(|n| *n == "emiljs-render").unwrap();
+        assert_eq!(
+            stages[at - 1].output_kind(),
+            crate::stage::PipelineDataKind::DocumentAst,
+            "{} does not produce an AST",
+            names[at - 1]
+        );
+        assert_eq!(&names[at + 1..], ["search-capture"]);
+        Pipeline::new(stages).expect("emil.js stages are compatible");
+    }
+
     #[test]
     fn pandoc_stage_excluded_names_exist_in_html_pipeline() {
         let html_stages = build_html_pipeline_stages_with_options(None);

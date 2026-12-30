@@ -117,6 +117,18 @@ pub const BOOTSTRAP_ICONS_BOOTSTRAP_ICONS_CSS: &str =
 pub const BOOTSTRAP_ICONS_BOOTSTRAP_ICONS_WOFF: &[u8] =
     include_bytes!("../bootstrap-icons/bootstrap-icons.woff");
 
+/// `resources/emiljs/emiljs-build.mjs`: emil.js's embedded build. It runs
+/// in a Node subprocess, so it is not compiled into WASM builds (3 MB).
+#[cfg(not(target_arch = "wasm32"))]
+pub const EMILJS_EMILJS_BUILD_MJS: &str = include_str!("../emiljs/emiljs-build.mjs");
+
+/// `resources/emiljs/emiljs-build.mjs.sha256`
+#[cfg(not(target_arch = "wasm32"))]
+pub const EMILJS_EMILJS_BUILD_MJS_SHA256: &str = include_str!("../emiljs/emiljs-build.mjs.sha256");
+
+/// `resources/emiljs/VERSION`
+pub const EMILJS_VERSION: &str = include_str!("../emiljs/VERSION");
+
 /// `resources/extension-build/esbuild.json`
 pub const EXTENSION_BUILD_ESBUILD_JSON: &str = include_str!("../extension-build/esbuild.json");
 

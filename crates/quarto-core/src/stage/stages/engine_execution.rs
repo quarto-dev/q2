@@ -1481,6 +1481,16 @@ fn format_execute_defaults(
             ("echo", yaml_rust2::Yaml::Boolean(false)),
             ("warning", yaml_rust2::Yaml::Boolean(false)),
         ]),
+        // Quarto 1's emiljs format (`src/format/emiljs/format-emiljs.ts` on
+        // EmilHvitfeldt/quarto-cli, branch `feature/emiljs-format`): a 10×5
+        // figure for the 16:9 canvas, echo and warnings off like the other
+        // slide formats.
+        FormatIdentifier::Emiljs => Some(vec![
+            ("fig-width", yaml_rust2::Yaml::Real("10".to_string())),
+            ("fig-height", yaml_rust2::Yaml::Real("5".to_string())),
+            ("echo", yaml_rust2::Yaml::Boolean(false)),
+            ("warning", yaml_rust2::Yaml::Boolean(false)),
+        ]),
         // Q1 `dashboardFormat()` (`src/format/dashboard/format-dashboard.ts:74`):
         // `htmlFormat(8, 5)` plus echo/warnings off, every top-level
         // expression shown, and plotly loading its JS from the page
@@ -5227,6 +5237,15 @@ mod tests {
                 ),
                 ("plotly-connected", yaml_rust2::Yaml::Boolean(false)),
             ])
+        );
+    }
+
+    /// emil.js decks take the slide formats' defaults (bd-hl0wpunb).
+    #[test]
+    fn test_emiljs_execute_defaults() {
+        assert_eq!(
+            format_execute_defaults(FormatIdentifier::Emiljs),
+            format_execute_defaults(FormatIdentifier::Revealjs),
         );
     }
 

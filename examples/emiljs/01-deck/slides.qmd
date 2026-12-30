@@ -1,0 +1,52 @@
+---
+title: "Habits"
+format:
+  emiljs:
+    theme: [dark, custom.scss]
+    footer: "Habits"
+    slide-number: true
+---
+
+# Habits
+
+---
+_scope: lexical
+variant: title
+---
+
+A short deck
+
+## Getting up
+
+::: {.columns}
+::: {.column width="50%"}
+- Turn off the alarm
+- Get out of bed
+:::
+::: {.column width="50%"}
+::: {.callout-tip}
+## A tip
+
+Put the alarm across the room.
+:::
+:::
+:::
+
+## Breakfast
+
+- Eat eggs {.step}
+- Drink coffee {.step}
+
+## Going to sleep
+
+::: {left=10 top=30 width=45}
+Get in bed.
+:::
+
+::: {left=55 top=55 width=35}
+Count sheep.
+:::
+
+::: {.notes}
+Speaker notes go here.
+:::

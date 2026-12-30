@@ -85,7 +85,8 @@ fn links_citations_by_default(ctx: &StageContext, meta: &quarto_pandoc_types::Co
         | PipelineProfile::HtmlPreview
         | PipelineProfile::DashboardRender
         | PipelineProfile::DashboardPreview => !crate::format::is_minimal_html(meta),
-        PipelineProfile::Pandoc(_) => false,
+        // emil.js has no bibliography entries to link to.
+        PipelineProfile::Pandoc(_) | PipelineProfile::EmiljsRender => false,
     }
 }
 

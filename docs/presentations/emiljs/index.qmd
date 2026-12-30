@@ -1,0 +1,259 @@
+---
+title: "emil.js presentations"
+---
+
+## Overview
+
+[emil.js](https://github.com/posit-dev/emil.js) is a slide library that turns a Markdown file into a single HTML presentation. With `format: emiljs`, Quarto writes your document as an emil.js deck and emil.js builds the HTML:
+
+```yaml
+---
+title: "Habits"
+format: emiljs
+---
+```
+
+Everything Quarto does before a document is rendered still happens: code cells run, shortcodes and includes expand, conditional content is chosen, Lua filters apply. What differs from `format: revealjs` is the last step. emil.js draws the slides, so the look of a deck, its themes and its layout features are emil.js's, not reveal.js's. The two formats are different slide systems that share a way of writing slides.
+
+::: {.callout-note}
+Support for emil.js is new and still growing. This page documents what works today. emil.js itself is at version 0.1.
+:::
+
+### Requirements
+
+emil.js is a JavaScript library, and Quarto runs it with the Node.js on your computer. You need Node.js 24 or newer. If Quarto cannot find it, the render stops with [`Q-30-1`](/errors/emiljs/Q-30-1.qmd); set `QUARTO_NODE` to the full path of a Node.js binary to point Quarto at one.
+
+## Creating slides
+
+A heading at level 1 or 2 starts a new slide. A horizontal rule (`***`) starts a slide with no heading. Headings at level 3 and below stay inside their slide.
+
+```markdown
+---
+title: "Habits"
+format: emiljs
+---
+
+# Habits
+
+## Getting up
+
+- Turn off alarm
+- Get out of bed
+
+***
+
+A slide with no heading.
+
+## Going to sleep
+
+### Before bed
+
+- Get in bed
+- Count sheep
+```
+
+This deck has four slides. Unlike `format: revealjs`, a level-1 heading does not start a group of slides, and the front matter does not make a title slide: write the title slide yourself, as the first slide.
+
+`slide-level` sets the deepest heading level that starts a slide. The default is `2`. With `slide-level: 0`, no heading starts a slide and only rules do, which is how emil.js itself reads a deck:
+
+```yaml
+format:
+  emiljs:
+    slide-level: 0
+```
+
+## Slide options
+
+A slide's options are a metadata block placed right after the slide's heading, or first in a slide that has no heading:
+
+```markdown
+## Getting up
+
+---
+_scope: lexical
+variant: title
+background: "#1d3557"
+---
+
+- Turn off alarm
+- Get out of bed
+```
+
+The `_scope: lexical` line is required. It tells Quarto that the block belongs where it is written; without it, Quarto merges the block into the document's metadata, and the render warns with [`Q-30-6`](/errors/emiljs/Q-30-6.qmd). Quarto removes the line before handing the options to emil.js.
+
+The options themselves are emil.js's: `variant`, `class`, `background`, `style`, `footer`, `logo`, `slide-number`, `hidden` and others. emil.js rejects an option it does not know, and the render then fails with [`Q-30-2`](/errors/emiljs/Q-30-2.qmd) and emil.js's message.
+
+## Deck options
+
+Options for the whole deck go under `format: emiljs:` in the front matter. Quarto passes on the ones emil.js defines:
+
+| Option | Purpose |
+|---|---|
+| `title` | The deck's title (the browser tab's title) |
+| `lang` | The deck's language |
+| `theme` | One or more themes; see [Themes](#themes) |
+| `aspect` | The slide's aspect ratio as a number, width divided by height |
+| `style` | emil.js style tokens (colors, fonts, spacing) |
+| `fonts` | Fonts to load |
+| `defaults` | Slide options applied to every slide |
+| `footer`, `logo`, `logo-alt`, `slide-number` | Shorthand for the same keys under `defaults` |
+
+```yaml
+---
+title: "Habits"
+format:
+  emiljs:
+    theme: dark
+    aspect: 1.6
+    footer: "Habits, 2026"
+---
+```
+
+Other front matter (`author`, `date`, `toc`, and so on) is used by Quarto where it applies and is not part of the deck.
+
+## Themes
+
+`theme` names one of emil.js's themes: `default`, `dark`, `editorial`, `solarized-dark`, `solarized-light`, `nord`, `catppuccin-latte`, `catppuccin-mocha` or `dracula`.
+
+It can also name a CSS or Sass file of your own, and it can be a list. Later entries are layered over earlier ones, so a short file can adjust a bundled theme:
+
+```yaml
+format:
+  emiljs:
+    theme: [dark, custom.scss]
+```
+
+```scss
+$brand: #e9c46a;
+
+.emiljs {
+  --emiljs-accent: #{$brand};
+}
+
+.slide h2 {
+  border-block-end: 0.08em solid $brand;
+}
+```
+
+A relative path is read from the document's folder. Quarto compiles a `.scss` file to CSS before emil.js sees it. The file is compiled alone, so the variables and mixins of Bootstrap and reveal.js are not available in it, and a Sass theme written for `format: revealjs` will not work here. An error in the file stops the render with [`Q-30-8`](/errors/emiljs/Q-30-8.qmd).
+
+For a small change, the `style` option sets emil.js's tokens without a file:
+
+```yaml
+format:
+  emiljs:
+    style:
+      accent: "#e9c46a"
+      header-weight: 700
+```
+
+## Brand
+
+A deck uses the project's [brand](/guides/authoring/brand.qmd) when there is one. Quarto translates it to emil.js's terms:
+
+| In `_brand.yml` | In the deck |
+|---|---|
+| `color.background`, `color.foreground` | The slide's background and text color |
+| `color.primary` | The accent color, and the link color unless the brand sets one |
+| `typography.base`, `headings`, `monospace` | Font families, the base line height, the heading weight and color |
+| `typography.fonts` | Fonts loaded by the deck: Google fonts, and font files in `.woff2` format |
+| `logo.medium`, or else `logo.small` | The logo on every slide |
+
+What the document sets under `style`, `fonts` or `logo` wins over the brand. Set `logo: false` to leave the brand's logo off.
+
+Some parts of a brand have no counterpart and are left out: font sizes (emil.js sizes text in proportion to the slide), fonts from Bunny, font files in formats other than `.woff2`, and the dark half of a light and dark brand. A deck has one color scheme, which its theme chooses.
+
+## Content
+
+Slides are written in Quarto Markdown. emil.js reads most of it as written:
+
+- **Columns**: `::: {.columns}` containing `::: {.column width="40%"}` divs.
+- **Callouts**: `::: {.callout-note}` and the other four kinds. A heading at the start of the callout, or a `title` attribute, is its title. `collapse`, `appearance` and `icon` work as they do in Quarto's HTML.
+- **Tabsets**: `::: {.panel-tabset}` with a heading per tab.
+- **Speaker notes**: `::: {.notes}`.
+- **Asides**: `::: {.aside}`.
+- **Code blocks** are highlighted by emil.js, and **math** is typeset by it.
+- **Raw HTML** passes through unchanged, both inline and in ```` ```{=html} ```` blocks.
+
+emil.js adds features of its own, written with ordinary attributes:
+
+- **Steps**: add `{.step}` to a list item or wrap content in `::: {.step}` to reveal it on the next key press.
+- **Positioning**: `::: {left=10 top=20 width=40}` places a block on the slide, in percent of the slide's size.
+- **Captions**: a paragraph that ends in `{.caption}` captions the figure or table before it. An image with a caption, `![A caption](plot.png)`, is written this way for you.
+
+See the [emil.js documentation](https://github.com/posit-dev/emil.js) for the full set.
+
+### Code cells, figures and cross-references
+
+Code cells run as in any Quarto document. A deck's defaults differ from a page's: `echo` and `warning` are off, and figures are 10 by 5 inches. Set `echo: true` on a cell to show its code.
+
+A figure, table or listing with a label and a caption is numbered, and its caption reads "Figure 1: ...". A reference to it, `@fig-sales`, becomes the text "Figure 1". It is not a link: a deck has no page to jump within. Theorems and numbered equations work as well.
+
+### What is not supported
+
+- **Footnotes.** emil.js has none. Quarto removes them and warns with [`Q-30-5`](/errors/emiljs/Q-30-5.qmd); use an aside instead.
+- **reveal.js features.** Classes such as `.fragment`, `.r-stack` and `.absolute`, and reveal.js options such as `transition`, mean nothing to emil.js. Use emil.js's steps and positioning.
+
+## Seeing what emil.js was given
+
+Quarto writes the deck in emil.js's Markdown dialect before emil.js builds it. To keep that file, set `keep-emiljs`:
+
+```yaml
+format:
+  emiljs:
+    keep-emiljs: true
+```
+
+Rendering `deck.qmd` then also writes `deck-emiljs.md` next to `deck.html`. It is the file to look at when a slide does not come out as you expect, and it is a valid emil.js deck by itself.
+
+A second file, `deck-emiljs.map.json`, records where each part of `deck-emiljs.md` came from in `deck.qmd`. Where your own text already reads the same to emil.js, Quarto copies it unchanged, and the map says so. Tools that edit a deck visually use the map to carry a change back to the document.
+
+## Files beside the deck
+
+The deck's HTML carries emil.js itself, its theme and its fonts. Images and other local files stay separate files, which Quarto copies to the output directory with the deck. To put them into the HTML as well, so that the deck is a single file you can send to someone, set `embed-resources`:
+
+```yaml
+format:
+  emiljs:
+    embed-resources: true
+```
+
+## Decks in a website
+
+A website or book project can contain decks. Give the document `format: emiljs` and link to it like any other page, from the navigation bar or from a page's text:
+
+```yaml
+website:
+  navbar:
+    left:
+      - index.qmd
+      - talks/intro.qmd
+```
+
+The deck is written to the site's output directory with the other pages. It does not get the site's navigation, and it is left out of the site's search. A link in the deck to another page of the site (`[home](../index.qmd)`) points at that page.
+
+## Previewing
+
+`q2 preview deck.qmd` opens a live preview of the deck. It shows each change to the document as you save it, and stays on the slide you were looking at. Quarto Hub previews a deck the same way, and moves the deck to the slide the editor's cursor is in.
+
+The live preview draws the deck with emil.js's own renderer, from the same Markdown a render gives to emil.js, so the slides, the layout, the theme and the brand are those of the rendered deck. Two things differ from a render:
+
+- Math and code are not highlighted or typeset. The preview shows the source.
+- A background image set in a slide's options is not found.
+
+### Editing in the deck
+
+In Quarto Hub, and in `q2 preview --allow-edit deck.qmd`, the deck in the preview can be edited, and each edit is written to the document:
+
+- Double-click a paragraph, a heading or a list to change its text.
+- Click a block to select it. Drag it to place it on the slide, or drag a handle to size it.
+
+Quarto changes only the part of the document the edit touched. A paragraph typed over in the deck is that paragraph typed over in the document. A block that was dragged gets a fenced div around it that holds its position, for example `::: {left=10 top=40 width=60}`.
+
+Some of what a deck shows has no text of its own in the document: the output of a code cell, a table or a figure Quarto rewrote for emil.js, a paragraph whose footnote Quarto removed. Quarto refuses an edit to these. It says why, puts the deck back as it was, and leaves the document alone. Change them in the document instead. They can still be moved and sized in the deck.
+
+The text inside a callout cannot be changed in the deck yet: emil.js's editor writes the callout's opening line twice, and Quarto refuses the result. The callout can be moved and sized.
+
+Quarto also refuses an edit when the document changed, in the editor or by a collaborator, after the deck on screen was drawn. Make the edit again in the deck that replaces it.
+
+`q2 preview --static deck.qmd` renders the deck instead, serves the rendered file, and renders it again when the document changes. It shows exactly what `q2 render` writes, and needs Node.js, as a render does.

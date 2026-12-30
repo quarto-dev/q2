@@ -1,0 +1,47 @@
+---
+title: "Slide Options Block Is Not at the Start of Its Slide"
+description: "A slide options block that is not at the start of its slide was left out of the deck."
+code: Q-30-3
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-3` — Slide Options Block Is Not at the Start of Its Slide
+
+> A slide options block that is not at the start of its slide was left out of the deck.
+
+## What this means
+
+In an emil.js deck, a slide's options are a metadata block at the start
+of the slide: right after the slide's heading, or first in a slide that has
+no heading.
+
+```markdown
+## A slide
+
+---
+_scope: lexical
+variant: title
+---
+
+The slide's content.
+```
+
+Quarto warns with this code when it finds such a block anywhere else in a
+slide. The block is left out and the rest of the deck is built.
+
+## Why this happens
+
+- The block comes after some of the slide's content.
+- The block is inside a div, a list or a block quote.
+- The block was meant for the next slide, but the heading or the `***` that
+  starts that slide comes after it. (A block directly before a slide's
+  heading, with nothing else before it in that slide, is accepted.)
+
+## How to fix
+
+Move the block so that it follows the slide's heading directly, or is
+the first thing after the `***` that starts a slide with no heading.

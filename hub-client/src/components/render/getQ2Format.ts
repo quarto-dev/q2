@@ -68,8 +68,8 @@ export function isSlidesFormat(format: string | null): boolean {
   return format === 'revealjs' || format === 'q2-slides';
 }
 
-const LOCAL_PREVIEW_KEYS = new Set(['html', 'q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides']);
-const LOCAL_REACT_FORMATS = new Set(['q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides']);
+const LOCAL_PREVIEW_KEYS = new Set(['html', 'q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides', 'emiljs', 'q2-emiljs']);
+const LOCAL_REACT_FORMATS = new Set(['q2-preview', 'revealjs', 'q2-dashboard', 'q2-slides', 'q2-emiljs']);
 
 export function classifyPreviewMode(path: string | undefined, deps: ClassifyDeps): PreviewMode {
   const localEditor = resolveEditorRuntime().kind === 'local-editor';

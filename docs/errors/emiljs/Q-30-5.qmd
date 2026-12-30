@@ -1,0 +1,39 @@
+---
+title: "Footnotes Are Not Supported in emil.js Decks"
+description: "emil.js has no footnotes, so the deck's footnotes were removed."
+code: Q-30-5
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-5` — Footnotes Are Not Supported in emil.js Decks
+
+> emil.js has no footnotes, so the deck's footnotes were removed.
+
+## What this means
+
+emil.js decks have no footnotes. Quarto removes every footnote from the
+deck, with its marker, and warns once with this code. The rest of the text
+is kept.
+
+## Why this happens
+
+The document has an inline footnote (`^[like this]`) or a footnote
+reference (`[^1]`) with its definition.
+
+## How to fix
+
+Put the text in an aside at the end of the slide:
+
+```markdown
+## Results
+
+The effect holds in both samples.
+
+::: {.aside}
+Sample sizes are 344 and 120.
+:::
+```

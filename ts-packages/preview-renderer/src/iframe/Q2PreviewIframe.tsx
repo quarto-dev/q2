@@ -60,6 +60,11 @@ interface Q2PreviewIframeProps {
   pendingAnchor?: string | null;
   pendingAnchorEpoch?: number;
   /**
+   * For an emil.js deck: bump it when an edit made in the deck is refused,
+   * and the deck goes back to what the document says (see `PreviewRoot`).
+   */
+  emilRevertEpoch?: number;
+  /**
    * The QMD source text that was used to produce the current render
    * generation (Task 3 / block-editing plan). The byte offsets in
    * `astJson` belong to this snapshot. Forwarded to the iframe in the
@@ -192,6 +197,7 @@ export function Q2PreviewIframe({
   allowCreateDocument: allowCreateDocumentProp,
   pendingAnchor,
   pendingAnchorEpoch,
+  emilRevertEpoch,
   renderedContent,
   untransformedAstJson,
   currentActor,
@@ -408,6 +414,7 @@ export function Q2PreviewIframe({
           // iframe scrolls in a useEffect once the new DOM exists.
           pendingAnchor,
           pendingAnchorEpoch,
+          emilRevertEpoch,
           // Task 3 (block-editing): the QMD source snapshot whose byte
           // offsets correspond to astJson. The iframe uses this to
           // slice source ranges for inline editing without skew.
@@ -442,6 +449,7 @@ export function Q2PreviewIframe({
     allowCreateDocument,
     pendingAnchor,
     pendingAnchorEpoch,
+    emilRevertEpoch,
     renderedContent,
     untransformedAstJson,
     currentActor,

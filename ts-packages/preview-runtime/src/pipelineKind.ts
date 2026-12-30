@@ -38,6 +38,10 @@ export function pipelineKindForFormat(format: string): PipelineKind | undefined 
     // `dashboard`, kind `preview`; dashboard plan Phase 8).
     case 'q2-dashboard':
       return 'preview';
+    // `format: emiljs` previews as `q2-emiljs` (base format `emiljs`, kind
+    // `preview`): the AST carries the deck's Markdown in its metadata.
+    case 'q2-emiljs':
+      return 'preview';
     default:
       return undefined;
   }

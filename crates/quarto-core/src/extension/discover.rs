@@ -406,6 +406,7 @@ const KNOWN_BASE_FORMATS: &[&str] = &[
     "typst",
     "revealjs",
     "dashboard",
+    "emiljs",
     "gfm",
     "commonmark",
     // Long-tail Phase 2 (Tier A)

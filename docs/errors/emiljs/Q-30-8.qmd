@@ -1,0 +1,47 @@
+---
+title: "The Deck's Sass Theme Did Not Compile"
+description: "A Sass file named under theme: in an emil.js deck could not be read or compiled."
+code: Q-30-8
+subsystem: emiljs
+status: stub
+since: "99.9.9"
+categories:
+  - emiljs
+---
+
+# `Q-30-8` — The Deck's Sass Theme Did Not Compile
+
+> A Sass file named under `theme:` in an emil.js deck could not be read or
+> compiled.
+
+## What this means
+
+A `format: emiljs` document can name a `.scss` file under `theme:`. emil.js
+reads CSS only, so Quarto compiles the file and gives emil.js the result.
+That compile failed, and no deck was written.
+
+## Why this happens
+
+- The file does not exist where Quarto looked. A relative path is read from
+  the document's folder, then from the project's.
+- The file has a Sass error. The message gives the line.
+- The file was written for another format. A deck's Sass theme is compiled
+  on its own: Bootstrap's and reveal.js's variables and mixins are not
+  available in it.
+
+## How to fix
+
+Correct the path or the Sass. A theme for an emil.js deck styles `.slide`
+and sets emil.js's tokens, for example:
+
+```scss
+$brand: #1d3557;
+
+.emiljs {
+  --emiljs-accent: #{$brand};
+}
+
+.slide h2 {
+  border-block-end: 0.08em solid $brand;
+}
+```

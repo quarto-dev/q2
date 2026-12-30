@@ -261,6 +261,16 @@ impl TransformPipeline {
     pub fn retain_excluding(&mut self, exclude: &[&str]) {
         self.transforms.retain(|t| !exclude.contains(&t.name()));
     }
+
+    /// Retain only transforms whose `name()` appears in `keep`.
+    ///
+    /// The inverse of [`Self::retain_excluding`], for a pipeline that is
+    /// better defined by the few transforms it needs than by the many it
+    /// drops: a transform added to the full pipeline later then stays out
+    /// until someone decides it belongs.
+    pub fn retain_only(&mut self, keep: &[&str]) {
+        self.transforms.retain(|t| keep.contains(&t.name()));
+    }
 }
 
 impl Default for TransformPipeline {

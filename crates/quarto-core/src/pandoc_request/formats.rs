@@ -541,6 +541,7 @@ pub fn preview_pseudo_format(key: &str) -> Option<String> {
     match key {
         "q2-html-render" => None,
         "html" => Some("q2-preview".to_string()),
+        "emiljs" => Some("q2-emiljs".to_string()),
         "dashboard" => Some("q2-dashboard".to_string()),
         // A `q2-*` key previews as itself only when the pipeline can build
         // it (the gate `format_class` uses); a partial or misspelt key is

@@ -1,0 +1,22 @@
+{
+  "name": "@quarto/emiljs-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vendored browser build of emil.js's React renderer and editor, for the Quarto preview of `format: emiljs`",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "vendor/emiljs-browser.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./vendor/emiljs-browser.mjs"
+    }
+  },
+  "files": ["vendor", "index.d.ts"],
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  }
+}
