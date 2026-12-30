@@ -234,6 +234,7 @@ Update this table when adding keys or migrating sites.
 | `stage/stages/include_resolve.rs` (`read_include_file`) | `include-*` | (3) marking + (5) at the read (bd-lwvumpfk; was a bare `doc_dir.join` on the marked value) |
 | `transforms/format_css.rs`, `transforms/components_resolve.rs` + `components/config.rs` (`ComponentSource::File(ConfigPath)`) | `css`, `components[].src` | (3) marking + (5) at the consumer (bd-lwvumpfk) |
 | `revealjs/footer_logo.rs` (`resolve_logo`) | revealjs `logo` | (5) for the file, then the URL-space exit: `page_url_for` for the `src`, `ResourceCopyIntent` for the copy (bd-7328beha; tests `tests/integration/config_path_consumers.rs`) |
+| `revealjs/transform.rs` (`background_url`) | revealjs `title-slide-attributes`: `data-background-image`, `data-background-video`, `data-background-iframe` | (5) and `page_url_for`, through `resolve_config_asset`; `ResourceCollectorTransform` copies the image and video files. A value set by a Lua filter is written as it is (bd-6vhx4yxc; tests `tests/integration/revealjs_website.rs`) |
 
 ### VIOLATIONS (each tracked by a strand — do not fix one without checking its siblings)
 

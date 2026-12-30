@@ -80,6 +80,25 @@ untitled slide. [View source](https://github.com/quarto-dev/q2/tree/main/example
 
 When the front matter carries a `title` metadata entry (and optionally, an `author` or `date` fields), Quarto will produce a title slide.
 
+To give the title slide a background or any other attribute, use
+`title-slide-attributes`:
+
+```yaml
+---
+title: "Habits"
+format: revealjs
+title-slide-attributes:
+  data-background-image: cover.png
+  data-background-size: contain
+  class: cover
+---
+```
+
+Each entry is written on the title slide under the name you give it, so
+include the `data-` prefix that reveal.js expects. `class` adds to the slide's
+own classes, and `id` is ignored. As with other options, a relative path to a
+background image, video, or iframe is relative to the file that sets it.
+
 ### Slide level
 
 By default, level-2 headings make slides and level-1 headings make

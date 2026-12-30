@@ -90,6 +90,9 @@ pub(crate) const FORMAT_ASSET_PATTERNS: &[&[&str]] = &[
     &["language"],
     &["title-block-banner"],
     &["logo"],
+    &["title-slide-attributes", "data-background-image"],
+    &["title-slide-attributes", "data-background-video"],
+    &["title-slide-attributes", "data-background-iframe"],
     &["brand"],
 ];
 
@@ -321,6 +324,27 @@ mod tests {
             missing.is_empty(),
             "keys missing from FORMAT_PATH_KEYS: {missing:?}"
         );
+    }
+
+    #[test]
+    fn title_slide_backgrounds_are_in_the_extension_and_fragment_tables() {
+        // Only these entries of `title-slide-attributes` are paths, so the
+        // tables list them one by one and not the whole key.
+        for key in [
+            "data-background-image",
+            "data-background-video",
+            "data-background-iframe",
+        ] {
+            assert!(
+                FORMAT_ASSET_PATTERNS.contains(&&["title-slide-attributes", key][..]),
+                "{key}"
+            );
+            assert!(
+                FRAGMENT_PATH_PATTERNS
+                    .contains(&&["format", "*", "title-slide-attributes", key][..]),
+                "{key}"
+            );
+        }
     }
 
     #[test]

@@ -155,6 +155,16 @@ const ANNOTATIONS: &[(&[&str], Interpretation)] = &[
         &["format", "*", "canonical-url"],
         Interpretation::PlainString,
     ),
+    // HTML attribute values, written as they are (GH #1833). Read as
+    // markdown, `a--b` became `a–b` and `_c_` lost its underscores.
+    (
+        &["title-slide-attributes", "**"],
+        Interpretation::PlainString,
+    ),
+    (
+        &["format", "*", "title-slide-attributes", "**"],
+        Interpretation::PlainString,
+    ),
 ];
 
 /// Interpretation annotated for the value at `path`, if any.
@@ -361,6 +371,20 @@ mod tests {
         for p in [
             path(&["canonical-url"]),
             path(&["format", "html", "canonical-url"]),
+        ] {
+            assert_eq!(
+                annotated_interpretation(&p),
+                Some(Interpretation::PlainString),
+                "{p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn title_slide_attributes_are_plain_string_top_level_and_per_format() {
+        for p in [
+            path(&["title-slide-attributes", "data-state"]),
+            path(&["format", "revealjs", "title-slide-attributes", "data-state"]),
         ] {
             assert_eq!(
                 annotated_interpretation(&p),

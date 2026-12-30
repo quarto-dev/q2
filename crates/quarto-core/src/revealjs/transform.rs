@@ -15,19 +15,23 @@
 //! 1. reads `slide-level` from the merged metadata (default 2),
 //! 2. builds the two-level reveal slide tree via [`build_reveal_slides`],
 //! 3. prepends a `<section id="title-slide">` synthesized from the document
-//!    metadata (title / subtitle / author / date).
+//!    metadata (title / subtitle / author / date), with the entries of
+//!    `title-slide-attributes` as its attributes.
 
 use hashlink::LinkedHashMap;
 use quarto_pandoc_types::attr::AttrSourceInfo;
 use quarto_pandoc_types::block::{Block, Div, Header, Paragraph};
 use quarto_pandoc_types::inline::{Inline, Str};
 use quarto_pandoc_types::pandoc::Pandoc;
+use quarto_pandoc_types::{ConfigValue, ConfigValueKind};
 use quarto_source_map::{By, SourceInfo};
+use yaml_rust2::Yaml;
 
 use crate::Result;
 use crate::render::RenderContext;
 use crate::transform::{AstTransform, TransformPhase};
 
+use super::footer_logo::resolve_config_asset;
 use super::slides::{DEFAULT_SLIDE_LEVEL, build_reveal_slides};
 
 /// Transform that constructs the reveal.js slide tree for `format: revealjs`.
@@ -55,10 +59,10 @@ impl AstTransform for RevealSlidesTransform {
         TransformPhase::Normalization
     }
 
-    async fn transform(&self, ast: &mut Pandoc, _ctx: &mut RenderContext) -> Result<()> {
+    async fn transform(&self, ast: &mut Pandoc, ctx: &mut RenderContext) -> Result<()> {
         let slide_level = slide_level_from_meta(&ast.meta);
 
-        let title_slide = build_title_slide(&ast.meta);
+        let title_slide = build_title_slide(&ast.meta, ctx);
 
         let blocks = std::mem::take(&mut ast.blocks);
         let mut slides = build_reveal_slides(blocks, slide_level);
@@ -121,7 +125,7 @@ fn meta_text(meta: &quarto_pandoc_types::ConfigValue, key: &str) -> Option<Strin
 
 /// Build the `<section id="title-slide">` from metadata, or `None` if there is
 /// no title and no author to show.
-fn build_title_slide(meta: &quarto_pandoc_types::ConfigValue) -> Option<Block> {
+fn build_title_slide(meta: &ConfigValue, ctx: &RenderContext) -> Option<Block> {
     let title = meta_text(meta, "title");
     let subtitle = meta_text(meta, "subtitle");
     let author = meta_text(meta, "author");
@@ -156,33 +160,117 @@ fn build_title_slide(meta: &quarto_pandoc_types::ConfigValue) -> Option<Block> {
         content.push(classed_para("date", date));
     }
 
+    // `center` keeps the title slide vertically centered even though
+    // the deck defaults to `center: false` (top-aligned body slides).
+    // reveal honors the per-slide `.center` class when the global
+    // `center` config is off — this mirrors Quarto 1's approach
+    // (format-reveal.ts: add `.center` to the title slide).
+    let mut classes = vec![
+        "section".to_string(),
+        "title-slide".to_string(),
+        "center".to_string(),
+    ];
+    let attrs = title_slide_attributes(meta, ctx, &mut classes);
+
     Some(Block::Div(Box::new(Div {
-        attr: (
-            "title-slide".to_string(),
-            // `center` keeps the title slide vertically centered even though
-            // the deck defaults to `center: false` (top-aligned body slides).
-            // reveal honors the per-slide `.center` class when the global
-            // `center` config is off — this mirrors Quarto 1's approach
-            // (format-reveal.ts: add `.center` to the title slide).
-            vec![
-                "section".to_string(),
-                "title-slide".to_string(),
-                "center".to_string(),
-            ],
-            LinkedHashMap::new(),
-        )
-            .into(),
+        attr: ("title-slide".to_string(), classes, attrs).into(),
         content,
         source_info: SourceInfo::generated(By::revealjs()),
         attr_source: AttrSourceInfo::empty(),
     })))
 }
 
+/// The `title-slide-attributes` entries that name files. As for `logo:`, a
+/// relative path is relative to the file that sets it.
+const TITLE_SLIDE_PATH_ATTRIBUTES: &[&str] = &[
+    "data-background-image",
+    "data-background-video",
+    "data-background-iframe",
+];
+
+/// Read `title-slide-attributes` (GH #1833). `class` adds to `classes`, `id`
+/// is ignored (the slide stays `#title-slide`), and every other scalar entry
+/// becomes an attribute under the name it was given; the HTML writer adds no
+/// `data-` prefix on this slide.
+fn title_slide_attributes(
+    meta: &ConfigValue,
+    ctx: &RenderContext,
+    classes: &mut Vec<String>,
+) -> LinkedHashMap<String, String> {
+    let mut attrs = LinkedHashMap::new();
+    let entries = meta
+        .get("title-slide-attributes")
+        .and_then(|v| v.as_map_entries())
+        .unwrap_or_default();
+    for entry in entries {
+        let Some(text) = attribute_text(&entry.value) else {
+            continue;
+        };
+        match entry.key.as_str() {
+            "id" => {}
+            "class" => {
+                for class in text.split_whitespace() {
+                    if !classes.iter().any(|c| c == class) {
+                        classes.push(class.to_string());
+                    }
+                }
+            }
+            key if TITLE_SLIDE_PATH_ATTRIBUTES.contains(&key) => {
+                attrs.insert(
+                    key.to_string(),
+                    background_url(key, text, &entry.value, ctx),
+                );
+            }
+            key => {
+                attrs.insert(key.to_string(), text);
+            }
+        }
+    }
+    attrs
+}
+
+/// A metadata value as attribute text. Unlike `as_plain_text`, this keeps
+/// numbers and booleans, as they are spelled in YAML; `null` is empty.
+fn attribute_text(value: &ConfigValue) -> Option<String> {
+    match &value.value {
+        ConfigValueKind::Scalar { yaml, .. } => match yaml {
+            Yaml::String(s) | Yaml::Real(s) => Some(s.clone()),
+            Yaml::Integer(i) => Some(i.to_string()),
+            Yaml::Boolean(b) => Some(b.to_string()),
+            Yaml::Null => Some(String::new()),
+            _ => None,
+        },
+        _ => value.as_plain_text(),
+    }
+}
+
+/// The page-relative form of a background file path. A value set by a Lua
+/// filter is written as it is. The files are copied to the output by
+/// `ResourceCollectorTransform`, like those of any other slide.
+fn background_url(key: &str, text: String, value: &ConfigValue, ctx: &RenderContext) -> String {
+    if matches!(&value.source_info, SourceInfo::Generated(g) if g.by.is_kind("filter")) {
+        return text;
+    }
+    let resolve = |value: &ConfigValue| resolve_config_asset(value, ctx).map(|asset| asset.src);
+    // reveal.js takes several comma-separated video sources.
+    if key == "data-background-video" && text.contains(',') {
+        let sources: Vec<String> = text
+            .split(',')
+            .map(str::trim)
+            .map(|source| {
+                resolve(&ConfigValue::new_string(source, value.source_info.clone()))
+                    .unwrap_or_default()
+            })
+            .collect();
+        return sources.join(", ");
+    }
+    resolve(value).unwrap_or(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quarto_pandoc_types::{ConfigMapEntry, ConfigValue};
-    use quarto_source_map::{By, SourceInfo};
+    use quarto_pandoc_types::ConfigMapEntry;
 
     fn meta_with_slide_level(value: ConfigValue) -> ConfigValue {
         ConfigValue::new_map(
