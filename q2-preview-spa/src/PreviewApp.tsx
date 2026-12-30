@@ -37,7 +37,7 @@
  *   round-trip on boot, no new server-side patterns introduced.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   initWasm,
   connect,
@@ -46,6 +46,8 @@ import {
   renderPageForPreview,
   getBinaryDocById,
   applyNodeEdit,
+  emiljsReverse,
+  resolveEmilDeckEdit,
   parseQmdContentSync,
   vfsAddFile,
   vfsReadFile,
@@ -130,6 +132,8 @@ interface PreviewAppState {
    */
   pendingAnchor: string | null;
   pendingAnchorEpoch: number;
+  /** emil.js deck: bumped when an edit made in the deck is refused, so the deck reverts. */
+  emilRevertEpoch: number;
   astJson: string | null;
   /** Pre-pipeline AST retained for apply_node_edit (Phase 1/4). */
   untransformedAstJson: string | null;
@@ -418,6 +422,7 @@ function buildInitialState(): PreviewAppState {
     activeFile: null,
     pendingAnchor: null,
     pendingAnchorEpoch: 0,
+    emilRevertEpoch: 0,
     astJson: null,
     untransformedAstJson: null,
     renderedContent: '',
@@ -623,6 +628,9 @@ export default function PreviewApp() {
     setState((s) => ({ ...s, contentTick: s.contentTick + 1 }));
   }, []);
 
+  // What this app last wrote for an edit made in an emil.js deck.
+  const lastEmilWriteRef = useRef<string | null>(null);
+
   // Phase 4 (target-incremental-writes) + bd-ov4gqk3m: real setAst
   // handler for q2-preview node edits. Calls apply_node_edit with the
   // retained untransformedAst, splices the resulting QMD into the
@@ -639,6 +647,42 @@ export default function PreviewApp() {
       const edit = payload as PreviewNodeEditPayload;
       if (!edit.__isPreviewNodeEdit) return;
       if (!state.allowEdit) return;
+      if (edit.channel === 'emiljs') {
+        // An edit made in an emil.js deck (`format: emiljs`): the reverse
+        // pass turns it into the document's new text, or says why the edit
+        // has no place in the document. A refused edit is undone in the deck.
+        if (!state.activeFile || !state.renderedContent) return;
+        const activeFile = state.activeFile;
+        // Shown the way a render failure is: over the deck, which stays on
+        // screen, until the next render.
+        const revert = (why: string) => {
+          setState((s) => ({
+            ...s,
+            emilRevertEpoch: s.emilRevertEpoch + 1,
+            render: { ...s.render, failure: { message: `The edit was not applied. ${why}` } },
+          }));
+        };
+        const oldContent = getFileContent(activeFile) ?? '';
+        const outcome = resolveEmilDeckEdit({
+          edit,
+          liveContent: oldContent,
+          renderedContent: state.renderedContent,
+          lastWrite: lastEmilWriteRef.current,
+          reverse: emiljsReverse,
+        });
+        if (outcome.kind === 'refuse') {
+          revert(outcome.message);
+          return;
+        }
+        lastEmilWriteRef.current = outcome.qmd;
+        const changes = diffToEditorChanges(oldContent, outcome.qmd);
+        if (changes.length > 0) {
+          applyEditorOperations(activeFile, changes);
+        }
+        vfsAddFile(activeFile, outcome.qmd);
+        setState((s) => ({ ...s, contentTick: s.contentTick + 1 }));
+        return;
+      }
       if (!state.untransformedAstJson || !state.activeFile) return;
       // Use the content snapshot captured at render time so byte offsets are
       // guaranteed to match astJson (live VFS content may have drifted).
@@ -1493,6 +1537,7 @@ export default function PreviewApp() {
         projectFilePaths={state.files.map((f) => f.path)}
         pendingAnchor={state.pendingAnchor}
         pendingAnchorEpoch={state.pendingAnchorEpoch}
+        emilRevertEpoch={state.emilRevertEpoch}
         onNavigateToDocument={handleNavigate}
         setAst={handleSetAst}
         // Task 3 (block-editing): QMD source snapshot whose byte

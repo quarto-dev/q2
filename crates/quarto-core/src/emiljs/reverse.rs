@@ -122,8 +122,73 @@ pub fn reverse(
     if old_md == new_md {
         return Ok(Vec::new());
     }
+    check_fences(old_md, new_md)?;
     let rebuilt = rebuild(qmd, sidecar, old_md, new_md)?;
     Ok(text_edits(qmd, &rebuilt))
+}
+
+/// A deck whose fences were all closed must stay that way. An editor that
+/// leaves a div or a code block open has not made the edit the person
+/// meant, and the document would be left open in the same place.
+fn check_fences(old_md: &str, new_md: &str) -> Result<(), Rejection> {
+    let closed = |md: &str| {
+        let mut fences = Fences::default();
+        md.lines().for_each(|line| fences.feed(line));
+        fences.top_level()
+    };
+    if closed(old_md) && !closed(new_md) {
+        return Err(Rejection::new(
+            "The edit leaves a fenced div or a code block that is never closed.",
+        )
+        .hint("Make this change in the document."));
+    }
+    Ok(())
+}
+
+/// [`reverse`] for a caller in JavaScript: everything in and out is text,
+/// and the edits are in UTF-16 code units, which is how JavaScript strings
+/// and the editors built on them count.
+///
+/// Returns JSON. An edit Quarto can place:
+/// `{ "success": true, "qmd": "<the new document>", "edits": [{ "start", "end", "text" }] }`.
+/// One it cannot: `{ "success": false, "error": "<why>", "hint": "<what to do>" }`,
+/// where `hint` may be absent.
+pub fn reverse_json(qmd: &str, sidecar_json: &str, old_md: &str, new_md: &str) -> String {
+    let outcome = Sidecar::from_json(sidecar_json)
+        .map_err(|e| Rejection::new(format!("The deck's source map could not be read ({e}).")))
+        .and_then(|sidecar| reverse(qmd, &sidecar, old_md, new_md));
+    let value = match outcome {
+        Ok(edits) => {
+            let utf16: Vec<serde_json::Value> = edits
+                .iter()
+                .map(|edit| {
+                    serde_json::json!({
+                        "start": utf16_offset(qmd, edit.start),
+                        "end": utf16_offset(qmd, edit.end),
+                        "text": edit.text,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "success": true,
+                "qmd": apply_edits(qmd, &edits),
+                "edits": utf16,
+            })
+        }
+        Err(rejection) => {
+            let mut value = serde_json::json!({ "success": false, "error": rejection.message });
+            if let Some(hint) = rejection.hint {
+                value["hint"] = serde_json::Value::String(hint);
+            }
+            value
+        }
+    };
+    value.to_string()
+}
+
+/// The UTF-16 offset of byte `offset` of `text`.
+fn utf16_offset(text: &str, offset: usize) -> usize {
+    text[..offset].encode_utf16().count()
 }
 
 // ── Lines ───────────────────────────────────────────────────────────
@@ -550,6 +615,8 @@ fn rebuild(qmd: &str, sidecar: &Sidecar, old_md: &str, new_md: &str) -> Result<S
     let mut removed = vec![false; units.len()];
     // (index of the unit the run stands before, its lines)
     let mut runs: Vec<(usize, Vec<&str>)> = Vec::new();
+    // The units each run's hunk took out, run by run.
+    let mut run_removed: Vec<Vec<usize>> = Vec::new();
     for hunk in &hunks {
         let inside = units.iter().position(|u| {
             let whole = hunk.a0 == u.lines.start && hunk.a1 == u.lines.end;
@@ -599,6 +666,7 @@ fn rebuild(qmd: &str, sidecar: &Sidecar, old_md: &str, new_md: &str) -> Result<S
             .position(|u| u.lines.start >= a1)
             .unwrap_or(units.len());
         runs.push((before, lines));
+        run_removed.push(touched);
     }
     // A unit that a wider hunk removed loses the edits that were inside it:
     // they are part of the run's text already? No: hunks do not overlap, so
@@ -646,6 +714,37 @@ fn rebuild(qmd: &str, sidecar: &Sidecar, old_md: &str, new_md: &str) -> Result<S
             }
         }
         run_items.push((*before, items));
+    }
+
+    // A block Quarto rewrote, or made, has no text of its own to change. It
+    // can go, and it can move. But when it is gone and new text stands in
+    // its place, the block was edited: one line of it is all of it, and the
+    // diff cannot tell. Carrying that back would replace the author's
+    // source (a paragraph and its footnote, say) with what the deck showed.
+    for ((_, items), taken) in run_items.iter().zip(&run_removed) {
+        let adds_text = items.iter().any(|item| {
+            matches!(
+                item,
+                Item::New {
+                    kind: Kind::Block,
+                    ..
+                }
+            )
+        });
+        if !adds_text {
+            continue;
+        }
+        for &unit in taken {
+            if moved[unit] || units[unit].kind != Kind::Block {
+                continue;
+            }
+            let rewritten = sidecar.segments[units[unit].segments.clone()]
+                .iter()
+                .find(|s| s.kind == SegmentKind::Opaque || s.lens.as_deref() == Some("written"));
+            if let Some(segment) = rewritten {
+                return Err(not_editable(segment));
+            }
+        }
     }
 
     // Edited units get their new source text.
@@ -986,12 +1085,7 @@ fn check_new_text(text: &str) -> Result<(), Rejection> {
         match block {
             Block::CodeBlock(_) | Block::Table(_) => Ok(()),
             Block::RawBlock(raw) if raw.format == "html" => Ok(()),
-            Block::Div(div) => {
-                if div.attr.1.iter().any(|c| c.starts_with("callout-")) {
-                    return Err("a callout");
-                }
-                div.content.iter().try_for_each(|b| check(b, text))
-            }
+            Block::Div(div) => div.content.iter().try_for_each(|b| check(b, text)),
             Block::Figure(_) => Err("a figure"),
             Block::HorizontalRule(_) => Err("a rule"),
             Block::BlockMetadata(_) => Err("a metadata block"),
@@ -1313,7 +1407,7 @@ fn not_editable(segment: &Segment) -> Rejection {
     let what = match (segment.kind, segment.lens.as_deref()) {
         (SegmentKind::Opaque, _) => "This block was made by Quarto when it ran the document",
         (_, Some("written")) => {
-            "Quarto rewrote this block for emil.js (a callout, a table, a figure)"
+            "Quarto rewrote this block for emil.js (a footnote, a table, a figure)"
         }
         _ => "This part of the deck has no text of its own in the document",
     };
@@ -1806,13 +1900,12 @@ mod tests {
                 parts[2], parts[1]
             )
         });
-        assert!(third.contains("{.callout-title}"));
-        // The callout moved as the author wrote it, not as emil.js reads it.
+        assert!(third.contains("::: {.callout-note}"));
+        // The callout moved with its slide.
         let callout = qmd
             .find("::: {.callout-note}\nA note.\n:::")
             .expect("callout");
         assert!(callout < qmd.find("## One").unwrap(), "{qmd}");
-        assert!(!qmd.contains("callout-title"), "{qmd}");
     }
 
     #[test]
@@ -1878,8 +1971,10 @@ mod tests {
 
     #[test]
     fn edits_quarto_cannot_place_are_refused() {
-        // Inside a callout, which Quarto rewrote.
-        let r = rejected(DECK, |md| md.replace("A note.", "A changed note."));
+        // In a paragraph Quarto rewrote: its footnote is not in the deck.
+        let r = rejected("## S\n\nText^[A note.] here.\n", |md| {
+            md.replace("Text here.", "Changed here.")
+        });
         assert!(r.message.contains("rewrote this block"), "{r}");
         // A slide-level heading in the middle of a slide.
         let r = rejected(DECK, |md| md.replace("- a\n- b", "- a\n- b\n\n## Stray"));
@@ -1910,7 +2005,9 @@ mod tests {
         ] {
             check_new_text(ok).unwrap_or_else(|r| panic!("{ok:?}: {r}"));
         }
-        for bad in ["Text^[note].", "::: {.callout-note}\nBody\n:::"] {
+        // A callout is spelled the same way in both.
+        check_new_text("::: {.callout-note}\nBody\n:::").unwrap();
+        for bad in ["Text^[note].", "![A figure](pic.png){#fig-a}"] {
             assert!(check_new_text(bad).is_err(), "{bad:?}");
         }
     }
@@ -2008,6 +2105,90 @@ mod tests {
         }
         eprintln!("emiljs reverse: {accepted} generated edits accepted, {refused} refused");
         assert!(accepted > refused, "{accepted} accepted, {refused} refused");
+    }
+
+    /// The JavaScript entry point counts in UTF-16 code units: `é` is two
+    /// bytes and one unit, `😀` four bytes and two units.
+    #[test]
+    fn json_edits_are_in_utf16_units() {
+        let qmd = "---\ntitle: T\n---\n\n## Café 😀\n\nUn _petit_ déjeuner.\n\n## Two\n\nFin.\n";
+        let (old_md, sidecar) = forward(qmd);
+        let new_md = old_md.replace("Fin.", "La fin.");
+        let out: serde_json::Value =
+            serde_json::from_str(&reverse_json(qmd, &sidecar.to_json(), &old_md, &new_md)).unwrap();
+        assert_eq!(out["success"], true, "{out}");
+        let new_qmd = out["qmd"].as_str().unwrap();
+        assert!(new_qmd.ends_with("\n\nLa fin.\n"), "{new_qmd}");
+        // Applying the edits the way JavaScript would gives the same text.
+        let mut units: Vec<u16> = qmd.encode_utf16().collect();
+        for edit in out["edits"].as_array().unwrap().iter().rev() {
+            let (start, end) = (
+                edit["start"].as_u64().unwrap() as usize,
+                edit["end"].as_u64().unwrap() as usize,
+            );
+            units.splice(start..end, edit["text"].as_str().unwrap().encode_utf16());
+        }
+        assert_eq!(String::from_utf16(&units).unwrap(), new_qmd);
+        // And the offsets are not the byte offsets.
+        let start = out["edits"][0]["start"].as_u64().unwrap() as usize;
+        assert!(start < qmd.find("Fin.").unwrap(), "{out}");
+    }
+
+    /// emil.js's editor, at the commit Quarto vendors, writes the opening
+    /// fence twice when the text of a div with a generated child (a callout
+    /// and its title) is edited. This is its output, and it is refused.
+    #[test]
+    fn an_edit_that_leaves_a_fence_open_is_refused() {
+        let r = rejected(DECK, |md| {
+            md.replace(
+                "::: {.callout-note}\nA note.",
+                "::: {.callout-note}\n::: {.callout-note}\nA changed note.",
+            )
+        });
+        assert!(r.message.contains("never closed"), "{r}");
+        let r = rejected(DECK, |md| md.replace("- a\n- b", "```r\n1 + 1"));
+        assert!(r.message.contains("never closed"), "{r}");
+        // The same edit, made well, is carried back.
+        let qmd = round_trip(DECK, |md| md.replace("A note.", "A changed note."));
+        assert_eq!(qmd, DECK.replace("A note.", "A changed note."));
+    }
+
+    #[test]
+    fn json_refusals_carry_the_reason() {
+        let footnote = "## S\n\nText^[A note.] here.\n";
+        let (old_md, sidecar) = forward(footnote);
+        let new_md = old_md.replace("Text here.", "Changed here.");
+        let out: serde_json::Value = serde_json::from_str(&reverse_json(
+            footnote,
+            &sidecar.to_json(),
+            &old_md,
+            &new_md,
+        ))
+        .unwrap();
+        assert_eq!(out["success"], false);
+        assert!(out["error"].as_str().unwrap().contains("rewrote"), "{out}");
+        assert!(
+            out["hint"].as_str().unwrap().contains("in the document"),
+            "{out}"
+        );
+
+        let (old_md, sidecar) = forward(DECK);
+        let new_md = old_md.replace("A note.", "A changed note.");
+
+        // A document that has moved on since the deck was written.
+        let stale = DECK.replace("First", "Second");
+        let out: serde_json::Value =
+            serde_json::from_str(&reverse_json(&stale, &sidecar.to_json(), &old_md, &new_md))
+                .unwrap();
+        assert_eq!(out["success"], false);
+        assert!(
+            out["error"].as_str().unwrap().contains("out of date"),
+            "{out}"
+        );
+
+        let out: serde_json::Value =
+            serde_json::from_str(&reverse_json(DECK, "not json", &old_md, &new_md)).unwrap();
+        assert_eq!(out["success"], false);
     }
 
     #[test]

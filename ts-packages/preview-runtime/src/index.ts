@@ -13,6 +13,7 @@
 // which transitively typechecks our `.ts` sources, see them in scope.
 
 export * from './wasmRenderer';
+export * from './emilDeckEdit';
 export * from './automergeSync';
 export * from './diffToEditorChanges';
 export * from './pipelineKind';

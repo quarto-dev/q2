@@ -22,14 +22,12 @@ it. The message names the construct. The rest of the deck is built.
 
 ## Why this happens
 
-- A callout sets `appearance`, `icon` or `collapse`. emil.js callouts have
-  one look; the options are ignored and the callout is kept.
 - The document, or a filter, produces a Quarto construct that has no emil.js
   form yet.
 
 ## How to fix
 
-Remove the option, or write the content with constructs emil.js has:
+Write the content with constructs emil.js has:
 fenced divs with classes, columns, callouts, tabsets, images and raw HTML.
 Raw HTML passes through to the deck unchanged, so it is a way out for
 anything else:

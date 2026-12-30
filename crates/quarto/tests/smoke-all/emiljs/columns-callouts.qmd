@@ -4,9 +4,10 @@ format: emiljs
 # Port of Quarto 1's tests/docs/smoke-all/emiljs/columns-callouts.qmd. emil.js
 # draws columns and callouts from their Markdown source, so Quarto passes the
 # divs through. What it changes: a percentage column width becomes the bare
-# number emil.js expects, a callout's leading heading becomes its title, an
-# untitled callout is titled with its kind, and the outer fence of nested divs
-# gets more colons than the inner ones (emil.js needs that to nest them).
+# number emil.js expects, and the outer fence of nested divs gets more colons
+# than the inner ones (emil.js needs that to nest them). A callout goes through
+# as written: emil.js makes its title from a leading heading, or from its kind.
+# Each callout has exactly one title.
 _quarto:
   tests:
     run:
@@ -19,9 +20,10 @@ _quarto:
           - 'div.column div.callout-tip'
         - []
       ensureFileRegexMatches:
-        - - '<p class="callout-title"[^>]*>Sample size</p>'
-          - '<p class="callout-title"[^>]*>Tip</p>'
-        - []
+        - - '<div class="callout-title"[^>]*>Sample size</div>'
+          - '<div class="callout-title"[^>]*>Tip</div>'
+        - - '<p class="callout-title"'
+          - '<h2[^>]*>Sample size</h2>'
 ---
 
 ## Layout

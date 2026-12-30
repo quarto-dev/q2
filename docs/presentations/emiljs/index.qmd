@@ -168,7 +168,7 @@ Some parts of a brand have no counterpart and are left out: font sizes (emil.js 
 Slides are written in Quarto Markdown. emil.js reads most of it as written:
 
 - **Columns**: `::: {.columns}` containing `::: {.column width="40%"}` divs.
-- **Callouts**: `::: {.callout-note}` and the other four kinds. A heading at the start of the callout is its title.
+- **Callouts**: `::: {.callout-note}` and the other four kinds. A heading at the start of the callout, or a `title` attribute, is its title. `collapse`, `appearance` and `icon` work as they do in Quarto's HTML.
 - **Tabsets**: `::: {.panel-tabset}` with a heading per tab.
 - **Speaker notes**: `::: {.notes}`.
 - **Asides**: `::: {.aside}`.
@@ -193,7 +193,6 @@ A figure, table or listing with a label and a caption is numbered, and its capti
 
 - **Footnotes.** emil.js has none. Quarto removes them and warns with [`Q-30-5`](/errors/emiljs/Q-30-5.qmd); use an aside instead.
 - **reveal.js features.** Classes such as `.fragment`, `.r-stack` and `.absolute`, and reveal.js options such as `transition`, mean nothing to emil.js. Use emil.js's steps and positioning.
-- **Callout options** `appearance`, `icon` and `collapse` are ignored ([`Q-30-4`](/errors/emiljs/Q-30-4.qmd)).
 
 ## Seeing what emil.js was given
 
@@ -241,5 +240,20 @@ The live preview draws the deck with emil.js's own renderer, from the same Markd
 
 - Math and code are not highlighted or typeset. The preview shows the source.
 - A background image set in a slide's options is not found.
+
+### Editing in the deck
+
+In Quarto Hub, and in `q2 preview --allow-edit deck.qmd`, the deck in the preview can be edited, and each edit is written to the document:
+
+- Double-click a paragraph, a heading or a list to change its text.
+- Click a block to select it. Drag it to place it on the slide, or drag a handle to size it.
+
+Quarto changes only the part of the document the edit touched. A paragraph typed over in the deck is that paragraph typed over in the document. A block that was dragged gets a fenced div around it that holds its position, for example `::: {left=10 top=40 width=60}`.
+
+Some of what a deck shows has no text of its own in the document: the output of a code cell, a table or a figure Quarto rewrote for emil.js, a paragraph whose footnote Quarto removed. Quarto refuses an edit to these. It says why, puts the deck back as it was, and leaves the document alone. Change them in the document instead. They can still be moved and sized in the deck.
+
+The text inside a callout cannot be changed in the deck yet: emil.js's editor writes the callout's opening line twice, and Quarto refuses the result. The callout can be moved and sized.
+
+Quarto also refuses an edit when the document changed, in the editor or by a collaborator, after the deck on screen was drawn. Make the edit again in the deck that replaces it.
 
 `q2 preview --static deck.qmd` renders the deck instead, serves the rendered file, and renders it again when the document changes. It shows exactly what `q2 render` writes, and needs Node.js, as a render does.

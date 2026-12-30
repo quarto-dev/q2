@@ -195,19 +195,10 @@ impl DialectWriter {
             }));
             return self.write_blocks(&content);
         }
-        let callout = attr
-            .1
-            .iter()
-            .find_map(|c| c.strip_prefix("callout-"))
-            .filter(|kind| CALLOUT_KINDS.contains(kind))
-            .map(str::to_string);
-        let body = match callout {
-            Some(kind) => {
-                let content = self.lower_callout(div, &kind, &mut attr);
-                self.write_blocks(&content)
-            }
-            None => self.write_blocks(&div.content),
-        };
+        // A callout is a div like any other: emil.js reads Quarto's
+        // spelling of one (its kind, a `title` attribute or a heading that
+        // comes first, `collapse`, `appearance`, `icon`).
+        let body = self.write_blocks(&div.content);
         if attr.0.is_empty() && attr.1.is_empty() && attr.2.is_empty() {
             return body;
         }
@@ -217,55 +208,6 @@ impl DialectWriter {
         } else {
             format!("{fence} {}\n{body}\n{fence}", write_attr(&attr))
         }
-    }
-
-    /// A callout's title is a `{.callout-title}` paragraph in emil.js. In
-    /// qmd it is a leading heading or a `title` attribute, and a callout
-    /// without one is titled by its kind ("Note"), as Quarto does.
-    fn lower_callout(&mut self, div: &Div, kind: &str, attr: &mut AttrTuple) -> Vec<Block> {
-        let mut dropped = false;
-        for key in ["appearance", "icon", "collapse"] {
-            dropped |= attr.2.remove(key).is_some();
-        }
-        if dropped {
-            self.warn_once(
-                "callout-options",
-                "Q-30-4",
-                "Callout options are not supported in emil.js decks",
-                "The callout options `appearance`, `icon` and `collapse` were ignored.".to_string(),
-                None,
-                &div.source_info,
-            );
-        }
-        let mut content: Vec<Block> = div.content.clone();
-        let mut title: Inlines = Vec::new();
-        if let Some(text) = attr.2.remove("title") {
-            title.push(Inline::Str(Str {
-                text,
-                source_info: div.source_info.clone(),
-            }));
-        } else if let Some(Block::Header(h)) = content.first() {
-            title = h.content.clone();
-            content.remove(0);
-        } else {
-            let mut name = kind.to_string();
-            if let Some(first) = name.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            title.push(Inline::Str(Str {
-                text: name,
-                source_info: div.source_info.clone(),
-            }));
-        }
-        title.push(self.hole(" {.callout-title}".to_string(), div.source_info.clone()));
-        content.insert(
-            0,
-            Block::Paragraph(Paragraph {
-                content: title,
-                source_info: div.source_info.clone(),
-            }),
-        );
-        content
     }
 
     /// A figure becomes its content followed by a `{.caption}` paragraph,
@@ -602,7 +544,7 @@ impl DialectWriter {
 
     /// A div that is written as a fence around its children, with the
     /// children mapped one by one. `None` for the divs that are lowered as a
-    /// whole (callouts, floats) or dropped.
+    /// whole (floats) or dropped.
     fn write_div_mapped(
         &mut self,
         div: &Div,
@@ -619,12 +561,7 @@ impl DialectWriter {
         let is_float = CAPTIONED_DIV_PREFIXES
             .iter()
             .any(|p| div.attr.0.starts_with(p));
-        let is_callout = attr
-            .1
-            .iter()
-            .filter_map(|c| c.strip_prefix("callout-"))
-            .any(|kind| CALLOUT_KINDS.contains(&kind));
-        if is_float || is_callout {
+        if is_float {
             return None;
         }
         let body = self.write_blocks_mapped(&div.content, main);
@@ -784,9 +721,6 @@ fn text_is_literal(block: &Block, slice: &str) -> bool {
         _ => true,
     }
 }
-
-/// The callout kinds Quarto and emil.js share.
-const CALLOUT_KINDS: &[&str] = &["note", "tip", "warning", "caution", "important"];
 
 /// The colon count for a fence around `body`: one more than the longest
 /// fence line inside it, and at least three. Measured on the written text,
@@ -1021,33 +955,31 @@ mod tests {
         assert_eq!(write("- One {.step}\n- Two\n"), "* One {.step}\n* Two");
     }
 
+    /// emil.js reads Quarto's callouts as Quarto writes them, so they go
+    /// through as they are: kind, title and options.
     #[test]
-    fn callout_title_is_a_callout_title_paragraph() {
+    fn callouts_are_written_as_quarto_spells_them() {
         assert_eq!(
             write("::: {.callout-note}\n## Heads up\n\nBody\n:::\n"),
-            "::: {.callout-note}\nHeads up {.callout-title}\n\nBody\n:::"
+            "::: {.callout-note}\n## Heads up\n\nBody\n:::"
         );
         assert_eq!(
             write("::: {.callout-tip title=\"From an attribute\"}\nBody\n:::\n"),
-            "::: {.callout-tip}\nFrom an attribute {.callout-title}\n\nBody\n:::"
+            "::: {.callout-tip title=\"From an attribute\"}\nBody\n:::"
         );
         assert_eq!(
             write("::: {.callout-warning}\nBody\n:::\n"),
-            "::: {.callout-warning}\nWarning {.callout-title}\n\nBody\n:::"
+            "::: {.callout-warning}\nBody\n:::"
         );
-    }
-
-    #[test]
-    fn callout_options_are_dropped_with_a_warning() {
         let mut w = DialectWriter::new();
         let out = w.write_blocks(&blocks(
-            "::: {.callout-note collapse=\"true\"}\nBody\n:::\n",
+            "::: {.callout-note collapse=\"true\" appearance=\"simple\" icon=\"false\"}\nBody\n:::\n",
         ));
         assert_eq!(
             out,
-            "::: {.callout-note}\nNote {.callout-title}\n\nBody\n:::"
+            "::: {.callout-note collapse=true appearance=simple icon=false}\nBody\n:::"
         );
-        assert_eq!(w.diagnostics[0].code.as_deref(), Some("Q-30-4"));
+        assert!(w.diagnostics.is_empty());
     }
 
     #[test]
@@ -1120,14 +1052,12 @@ mod tests {
 
     #[test]
     fn lowered_blocks_are_written_not_copied() {
-        // A footnote is removed, a callout is rewritten, smart punctuation
-        // is not what emil.js would read.
-        let qmd = "One^[note].\n\n::: {.callout-note}\nBody\n:::\n\nA&nbsp;B\n";
+        // A footnote is removed, smart punctuation is not what emil.js
+        // would read.
+        let qmd = "One^[note].\n\nA&nbsp;B\n";
         let got = mapped(qmd);
         assert_eq!(got[0], ("written".to_string(), "One.".to_string()));
         assert_eq!(got[1].0, "written");
-        assert!(got[1].1.contains("{.callout-title}"));
-        assert_eq!(got[2].0, "written");
     }
 
     #[test]

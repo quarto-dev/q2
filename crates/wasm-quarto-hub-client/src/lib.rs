@@ -4436,6 +4436,29 @@ pub fn apply_node_edit(
 }
 
 // ============================================================================
+// EMIL.JS DECK EDITS
+// ============================================================================
+
+/// Carry an edit of an emil.js deck back to the document it was written
+/// from (`format: emiljs`; see `quarto_core::emiljs::reverse`).
+///
+/// # Arguments
+/// * `qmd`          — the document the deck was written from
+/// * `sidecar_json` — the deck's source map, as the preview shipped it
+/// * `old_md`       — the deck's Markdown, as the preview shipped it
+/// * `new_md`       — the deck's Markdown after the edit
+///
+/// # Returns
+/// `{ "success": true, "qmd": "...", "edits": [{ "start", "end", "text" }] }`
+/// with the edits in UTF-16 code units of `qmd`, or
+/// `{ "success": false, "error": "...", "hint": "..." }` for an edit that has
+/// no place in the document.
+#[wasm_bindgen]
+pub fn emiljs_reverse(qmd: &str, sidecar_json: &str, old_md: &str, new_md: &str) -> String {
+    quarto_core::emiljs::reverse::reverse_json(qmd, sidecar_json, old_md, new_md)
+}
+
+// ============================================================================
 // NESTED BUFFER REGENERATION
 // ============================================================================
 

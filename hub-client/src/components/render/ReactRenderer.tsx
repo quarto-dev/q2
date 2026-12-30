@@ -105,6 +105,8 @@ interface ReactRendererProps {
    * can slice source bytes without skew.
    */
   renderedContent?: string;
+  /** emil.js deck: bumped when an edit made in the deck is refused, so the deck reverts. */
+  emilRevertEpoch?: number;
   /**
    * Pre-pipeline (untransformed) AST JSON shipped in lockstep with
    * `astJson` + `renderedContent` (same compound-state generation).
@@ -191,6 +193,7 @@ function ReactRenderer({
   format,
   themeFingerprint,
   renderedContent,
+  emilRevertEpoch,
   untransformedAstJson,
   currentActor,
   commentsMode,
@@ -409,6 +412,7 @@ function ReactRenderer({
             themeFingerprint={themeFingerprint}
             renderedContent={renderedContent}
             untransformedAstJson={untransformedAstJson}
+            emilRevertEpoch={emilRevertEpoch}
             currentActor={currentActor}
             commentsMode={commentsMode}
             unlockNestingCursor={unlockNestingCursor}

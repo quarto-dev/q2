@@ -247,6 +247,8 @@ interface UpdateAstPayload {
      */
     pendingAnchor?: string | null;
     pendingAnchorEpoch?: number;
+    /** emil.js deck: bumped by the host when it refuses an edit (see `PreviewRoot`). */
+    emilRevertEpoch?: number;
     renderedContent?: string;
     /**
      * Reactji-authorship demo (2026-05-25 plan): current viewer's
@@ -433,6 +435,7 @@ function updateAst(payload: UpdateAstPayload) {
         allowCreateDocument,
         pendingAnchor,
         pendingAnchorEpoch,
+        emilRevertEpoch,
         renderedContent,
         untransformedAstJson,
         currentActor,
@@ -462,6 +465,7 @@ function updateAst(payload: UpdateAstPayload) {
                 allowCreateDocument={allowCreateDocument}
                 pendingAnchor={pendingAnchor}
                 pendingAnchorEpoch={pendingAnchorEpoch}
+                emilRevertEpoch={emilRevertEpoch}
                 renderedContent={renderedContent}
                 untransformedAstJson={untransformedAstJson}
                 currentActor={currentActor ?? null}

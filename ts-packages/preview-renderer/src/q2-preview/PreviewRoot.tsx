@@ -205,6 +205,13 @@ export interface PreviewRootProps {
     registerSlideNavigator?: (nav: ((index: number) => void) | null) => void;
     onSlideChange?: (slideIndex: number) => void;
     /**
+     * For an emil.js deck (`format: emiljs`): bumped by the host when it
+     * refuses an edit made in the deck (the `emiljs` channel of
+     * `PreviewNodeEditPayload`), so that the deck goes back to what the
+     * document says.
+     */
+    emilRevertEpoch?: number;
+    /**
      * Fired after React commits a new AST and layout settles, so the host
      * can re-run editor→preview scroll sync against the fresh `data-loc`
      * DOM (the cursor-driven scroll otherwise races the async render). In
@@ -1645,6 +1652,16 @@ export function PreviewRoot(props: PreviewRootProps) {
                                 {emilPreview ? (
                                     <EmilDeck
                                         preview={emilPreview}
+                                        editable={!props.editingDisabled}
+                                        revertEpoch={props.emilRevertEpoch}
+                                        onMarkdownChange={(change) => {
+                                            const payload: PreviewNodeEditPayload = {
+                                                __isPreviewNodeEdit: true,
+                                                channel: 'emiljs',
+                                                ...change,
+                                            };
+                                            props.setAst(payload as unknown as PandocAST);
+                                        }}
                                         registerSlideNavigator={props.registerSlideNavigator}
                                         onSlideChange={props.onSlideChange}
                                     />

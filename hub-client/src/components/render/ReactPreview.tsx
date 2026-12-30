@@ -10,6 +10,8 @@ import {
   isWasmReady,
   incrementalWriteQmd,
   applyNodeEdit,
+  emiljsReverse,
+  resolveEmilDeckEdit,
   parseQmdContentSync,
   getAuthorId,
   regenerateNestedBuffers,
@@ -637,6 +639,10 @@ export default function ReactPreview({
   // G22: the message for a rejected commit, surfaced in the existing
   // PreviewErrorOverlay. Persists until the next SUCCESSFUL commit.
   const [commitError, setCommitError] = useState<string | null>(null);
+  // emil.js deck editing: bumped to make the deck drop a refused edit, and
+  // the document text this editor last wrote from a deck edit.
+  const [emilRevertEpoch, setEmilRevertEpoch] = useState(0);
+  const lastEmilWriteRef = useRef<string | null>(null);
 
   // Light the bulb amber when a commit goes out.
   const beginCommitStatus = useCallback(() => {
@@ -870,6 +876,35 @@ export default function ReactPreview({
         // or resolving a comment stays available in read mode (GH #973).
         const isCommentEdit = edit.channel === 'subtree' && edit.scope === 'comment';
         if (!previewEditing && !isCommentEdit) return;
+        if (edit.channel === 'emiljs') {
+          // An edit made in an emil.js deck (`format: emiljs`). The deck's
+          // Markdown before and after, with the source map of the render
+          // that wrote it, go to the reverse pass, which answers with the
+          // document's new text or with why the edit has no place in it.
+          beginCommitStatus();
+          const refuse = (message: string) => {
+            settleCommitStatus('error');
+            setCommitError(message);
+            // The deck shows an edit the document does not have: put it back.
+            setEmilRevertEpoch((epoch) => epoch + 1);
+          };
+          const outcome = resolveEmilDeckEdit({
+            edit,
+            liveContent: content,
+            renderedContent: rendered.renderedContent,
+            lastWrite: lastEmilWriteRef.current,
+            reverse: emiljsReverse,
+          });
+          if (outcome.kind === 'refuse') {
+            refuse(outcome.message);
+            return;
+          }
+          lastEmilWriteRef.current = outcome.qmd;
+          settleCommitStatus(classifyCommitOutcome(outcome.qmd, rendered.renderedContent));
+          setCommitError(null);
+          onContentRewrite(outcome.qmd);
+          return;
+        }
         if (!rendered.untransformedAstJson) {
           console.warn(
             'q2-preview setAst: no untransformedAstJson retained; render first',
@@ -945,6 +980,7 @@ export default function ReactPreview({
               themeFingerprint={themeFingerprint}
               renderedContent={rendered.renderedContent}
               untransformedAstJson={rendered.untransformedAstJson}
+              emilRevertEpoch={emilRevertEpoch}
               currentActor={getAuthorId()}
               commentsMode={commentsMode}
               renderComponents={renderComponents}

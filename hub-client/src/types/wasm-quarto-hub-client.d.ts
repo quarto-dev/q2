@@ -84,6 +84,13 @@ declare module 'wasm-quarto-hub-client' {
    * @param modified_subtree_json        - full Pandoc JSON of replacement block(s)
    * @returns AstResponse JSON with `qmd` on success, `error` on failure
    */
+  export function emiljs_reverse(
+    qmd: string,
+    sidecar_json: string,
+    old_md: string,
+    new_md: string
+  ): string;
+
   export function apply_node_edit(
     content: string,
     untransformed_ast_json: string,

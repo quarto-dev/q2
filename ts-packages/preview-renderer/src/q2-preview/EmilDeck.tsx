@@ -11,8 +11,9 @@
  * Plan: claude-notes/plans/2026-12-29-emiljs-format.md, Phase 5.
  */
 
-import { useContext, useEffect, useLayoutEffect, useRef } from 'react';
-import { Deck, serialize, useEmilDeck } from '@quarto/emiljs-browser';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import { Deck, editor, serialize, useEmilDeck } from '@quarto/emiljs-browser';
 import type { EmilDeckModel } from '@quarto/emiljs-browser';
 import { emilPreviewEntries, extractMetaString } from '../framework';
 import { AssetManifestContext } from './AssetManifestContext';
@@ -116,20 +117,137 @@ function DeckNavSync(props: {
     return null;
 }
 
+/**
+ * Inside `<Deck>`: remembers the slide on screen, and goes back to it when
+ * the deck is mounted again (a refused edit remounts it).
+ */
+function DeckPosition(props: { position: { current: number } }) {
+    const { index, go, total } = useEmilDeck();
+    const { position } = props;
+    const restored = useRef(false);
+    useEffect(() => {
+        if (!restored.current) {
+            restored.current = true;
+            if (position.current > 0 && position.current < total && position.current !== index) {
+                go(position.current);
+                return;
+            }
+        }
+        position.current = index;
+    }, [index, go, total, position]);
+    return null;
+}
+
+/** The parts of `@emiljs/editor` the preview mounts. */
+interface EditorParts {
+    DragResizeOverlay: ComponentType<{
+        selected?: string | null;
+        onSelect?: (anchor: string | null) => void;
+        onEditRequest?: (anchor: string, point: { x: number; y: number }) => void;
+    }>;
+    BlockTextEditor: ComponentType<{
+        anchor?: string;
+        caretPoint?: { x: number; y: number } | null;
+        onDone?: () => void;
+    }>;
+}
+
+/**
+ * Inside `<Deck>`: emil.js's canvas editor, the part that works on the
+ * slide itself. A block can be selected, dragged and resized, and its text
+ * edited in place on a double click. Every committed gesture reaches the
+ * host through `<Deck onChange>`.
+ */
+function DeckEditor() {
+    const { DragResizeOverlay, BlockTextEditor } = editor as unknown as EditorParts;
+    const [selected, setSelected] = useState<string | null>(null);
+    const [editing, setEditing] = useState<{ anchor: string; point: { x: number; y: number } } | null>(
+        null,
+    );
+    return (
+        <>
+            <DragResizeOverlay
+                selected={selected}
+                onSelect={setSelected}
+                onEditRequest={(anchor, point) => setEditing({ anchor, point })}
+            />
+            {editing ? (
+                <BlockTextEditor
+                    anchor={editing.anchor}
+                    caretPoint={editing.point}
+                    onDone={() => setEditing(null)}
+                />
+            ) : null}
+        </>
+    );
+}
+
 export interface EmilDeckProps {
     preview: EmilPreview;
     registerSlideNavigator?: (nav: ((index: number) => void) | null) => void;
     onSlideChange?: (slideIndex: number) => void;
     /**
-     * Called with the deck's Markdown after an edit made in the deck (the
-     * canvas editor). The host maps it back to the document with the
-     * sidecar. Absent: the deck is read-only.
+     * Mount the canvas editor. Needs `onMarkdownChange`, and a deck that
+     * came with a source map: without one an edit could not be carried back
+     * to the document.
      */
-    onMarkdownChange?: (markdown: string) => void;
+    editable?: boolean;
+    /**
+     * Called after an edit made in the deck, with the deck's Markdown as the
+     * pipeline wrote it (`oldMarkdown`), as it is now (`newMarkdown`), and
+     * the source map that came with the former. The host maps the edit back
+     * to the document with them.
+     */
+    onMarkdownChange?: (edit: { sidecar: string; oldMarkdown: string; newMarkdown: string }) => void;
+    /**
+     * Bumped by the host when it refuses an edit: the deck goes back to what
+     * the pipeline last wrote.
+     */
+    revertEpoch?: number;
+    /**
+     * What to mount in place of emil.js's canvas editor, inside the deck's
+     * context. For tests, which drive the deck through `useEmilDeck()`.
+     */
+    editor?: ReactNode;
 }
 
 export function EmilDeck(props: EmilDeckProps) {
     const { preview, onMarkdownChange } = props;
+    const editable = Boolean(props.editable && onMarkdownChange && preview.sidecar);
+
+    // What `<Deck>` is seeded with. A new seed makes emil.js start over
+    // (its undo stack, its selection), so the deck is not re-seeded with
+    // what it already shows: when the pipeline's next deck is the one the
+    // editor just produced, which is the usual end of an edit, the deck on
+    // screen stays as it is.
+    const [seed, setSeed] = useState(preview.markdown);
+    const [generation, setGeneration] = useState(0);
+    const emitted = useRef<string | null>(null);
+    const position = useRef(0);
+    const [seenMarkdown, setSeenMarkdown] = useState(preview.markdown);
+    if (seenMarkdown !== preview.markdown) {
+        setSeenMarkdown(preview.markdown);
+        if (preview.markdown !== emitted.current) {
+            setSeed(preview.markdown);
+        }
+    }
+    const revertEpoch = props.revertEpoch ?? 0;
+    const [seenEpoch, setSeenEpoch] = useState(revertEpoch);
+    if (seenEpoch !== revertEpoch) {
+        setSeenEpoch(revertEpoch);
+        // The same text would not re-seed: remount.
+        setSeed(preview.markdown);
+        setGeneration((g) => g + 1);
+    }
+    // The pipeline's deck, for the edit that is made next.
+    const base = useRef(preview);
+    useEffect(() => {
+        base.current = preview;
+        if (preview.markdown !== emitted.current) emitted.current = null;
+    }, [preview]);
+    useEffect(() => {
+        emitted.current = null;
+    }, [revertEpoch]);
 
     // The document's own theme CSS, after emil.js's layer so that it wins,
     // as it does in a rendered deck. emil.js adds its style element in an
@@ -150,18 +268,36 @@ export function EmilDeck(props: EmilDeckProps) {
         return () => style.remove();
     }, [preview.themeCss]);
 
-    const onChange = onMarkdownChange
-        ? (deck: EmilDeckModel) => onMarkdownChange(serialize(deck))
+    const onChange = editable
+        ? (deck: EmilDeckModel) => {
+              const newMarkdown = serialize(deck);
+              const from = base.current;
+              // Not an edit: emil.js reporting the deck it was given.
+              if (newMarkdown === from.markdown || newMarkdown === emitted.current) return;
+              if (!from.sidecar) return;
+              emitted.current = newMarkdown;
+              onMarkdownChange?.({
+                  sidecar: from.sidecar,
+                  oldMarkdown: from.markdown,
+                  newMarkdown,
+              });
+          }
         : undefined;
 
     return (
-        <div className="quarto-emiljs-preview" data-testid="emiljs-preview">
-            <Deck source={preview.markdown} mode="deck" onChange={onChange}>
+        <div
+            className="quarto-emiljs-preview"
+            data-testid="emiljs-preview"
+            data-editable={editable ? 'true' : undefined}
+        >
+            <Deck key={generation} source={seed} mode="deck" onChange={onChange}>
                 <DeckAssets />
+                <DeckPosition position={position} />
                 <DeckNavSync
                     registerSlideNavigator={props.registerSlideNavigator}
                     onSlideChange={props.onSlideChange}
                 />
+                {editable ? (props.editor ?? <DeckEditor />) : null}
             </Deck>
         </div>
     );

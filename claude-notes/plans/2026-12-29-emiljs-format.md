@@ -2,7 +2,7 @@
 title: '`format: emiljs`: emil.js decks with a source-mapped intermediate (bd-hl0wpunb)'
 date: 2026-12-29
 description: 'Plan for an emil.js slide format in Q2: qmd is lowered to emil.js Markdown plus a source-map sidecar, emil.js builds the HTML, and canvas-editor edits to the intermediate are mapped back into the qmd.'
-status: in-progress  # all phases approved 2026-12-29; one commit per phase
+status: done  # all six phases landed 2026-12-29, one commit per phase
 braid:
   strand: bd-hl0wpunb
 ---
@@ -574,16 +574,29 @@ What the implementation settled:
 - **`@quarto/emiljs-browser`** (`ts-packages/emiljs-browser`) is the vendored build: one ES module, React external, built by `scripts/build.mjs` from a checkout, with hand-written types. `resources/vendored.toml` has it as `emiljs-browser`, following `emiljs-build`. It goes away when emil.js is on npm (bd-15gf1hv8).
 - **Known gaps against a render:** no KaTeX and no Shiki in the browser bundle (math and code show as source); a background image named in slide options is not resolved through the asset manifest; `sanitize` is not available; printing a deck from Quarto Hub is not offered (it would need the Node build).
 
-### Phase 6: editing in Quarto Hub (bd-d4m7cjm7)
+### Phase 6: editing in Quarto Hub (bd-d4m7cjm7; done 2026-12-29)
 
-- [ ] WASM export of `reverse`, with UTF-16 conversion tested on non-ASCII decks
-- [ ] Editor overlays in the preview; `onChange` to host message
-- [ ] Apply edits on an automerge fork at the snapshot heads, then merge; test with a concurrent remote edit
-- [ ] Rejections surface in the UI and revert the editor action
-- [ ] Opaque-segment guard: `reverse` rejection first, the D9 item 1 hook when available
-- [ ] Re-seed policy and undo through the host
-- [ ] Asset insertion from the editor into the project
-- [ ] End-to-end browser tests: drag a block, edit text, reorder slides, change a slide background; each checks the qmd and the re-rendered intermediate
+- [x] WASM export of `reverse` (`emiljs_reverse`), with UTF-16 conversion tested on non-ASCII decks (Rust unit test, and against the real wasm in hub-client)
+- [x] Editor overlays in the preview (`DragResizeOverlay`, `BlockTextEditor`); `onChange` to host message
+- [ ] Apply edits on an automerge fork at the snapshot heads, then merge. Not done: an edit is refused when the document changed after the deck's render (below). Tested as a refusal, not as a merge (bd-3q2mzqg9)
+- [x] Rejections surface in the UI and revert the editor action
+- [x] Opaque-segment guard: `reverse` rejection. The D9 item 1 hook is upstream work and was not needed
+- [ ] Re-seed policy and undo through the host. The re-seed policy is done; undo is not (bd-3q2mzqg9)
+- [ ] Asset insertion from the editor into the project (bd-3q2mzqg9)
+- [ ] End-to-end browser tests. Done by hand with headless Chromium against `q2 preview --allow-edit`: edit text, drag a block, refused edits, position kept. Not in the repository; reordering slides and slide backgrounds have no control in the preview yet (bd-3q2mzqg9)
+
+What the implementation settled:
+
+- **A fourth edit channel.** `PreviewNodeEditPayload` gained `channel: 'emiljs'` with `{ sidecar, oldMarkdown, newMarkdown }`. It travels through the `setAst` message every preview edit already uses. The iframe does no mapping; the host has the document.
+- **`reverse_json`** is `reverse` for JavaScript: text in, JSON out, edits in UTF-16 units, the whole new document beside them. The WASM export is a one-line wrapper.
+- **One decision for both hosts.** `resolveEmilDeckEdit` (`ts-packages/preview-runtime/src/emilDeckEdit.ts`) is given the edit, the document as it is, the document the deck was rendered from and the host's last deck write, and answers `write` or `refuse`. Quarto Hub (`ReactPreview`) and the `q2 preview` app (`PreviewApp`) both call it and differ only in how they write and how they show a refusal (the commit-status bulb; the error overlay).
+- **Refuse instead of merge.** The reverse pass answers with the new text of the render's snapshot. A host writes it only over that snapshot, or over what it last wrote for a deck edit (a second gesture made before the first one's re-render). Over anything else the document has a change the answer does not, and the edit is refused with "make the edit again". This is the plan's fork-and-merge, minus the merge: no collaborator's change is ever undone, at the price of an occasional refused gesture.
+- **Refusal puts the deck back.** The host bumps `emilRevertEpoch`, which travels host, iframe, `PreviewRoot`, `EmilDeck`; `EmilDeck` mounts the deck again from the pipeline's Markdown and goes back to the slide it was on.
+- **Re-seed policy.** `EmilDeck` remembers the Markdown it last emitted. When the next render's Markdown equals it, the deck is left as it is (no remount, no lost selection). When it differs (the reverse pass normalized something, or the document changed elsewhere), the deck is seeded again.
+- **Callouts are no longer rewritten.** emil.js at the vendored commit reads Quarto's callouts as Quarto writes them (kind, a leading heading or `title`, `collapse`, `appearance`, `icon`). The writer had turned the title into a `{.callout-title}` paragraph, which gave every callout two titles in the deck. It now writes a callout as any other div. The callout-options warning is gone, a callout is `verbatim` in the sidecar, and the notes on callouts under Phases 3 and 4 above describe the earlier behavior.
+- **Two guards added to the reverse pass.** (1) A block Quarto rewrote that disappears while new text takes its place was edited, not removed, and is refused; before, a one-line `written` block typed over in the deck replaced the author's source (a paragraph lost its footnote). (2) A deck whose fences were closed must stay closed (`check_fences`).
+- **An emil.js editor bug, found by the second guard.** Editing the text of a div with a generated child (a callout and its title) writes the div's opening fence twice. Quarto refuses the result, so the document is safe, and callout text cannot be edited in the deck until emil.js is fixed (bd-lg9p5e5d).
+- **Not offered in the preview:** slide options and backgrounds (`SlidePropertyEditor`), slide reorder, add and remove, images dropped on the canvas, undo. The reverse pass handles the slide edits; the preview has no control for them.
 
 ## Risks
 

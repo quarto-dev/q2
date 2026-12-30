@@ -176,6 +176,7 @@ interface WasmModuleExtended {
     modified_subtree_json: string,
   ): string;
   regenerate_nested_buffers(content: string, untransformed_ast_json: string): string;
+  emiljs_reverse(qmd: string, sidecar_json: string, old_md: string, new_md: string): string;
   convert: (document: string, inputFormat: string, outputFormat: string) => Promise<string>;
   lsp_analyze_document: (path: string) => string;
   lsp_get_symbols: (path: string) => string;
@@ -1383,6 +1384,42 @@ export function applyNodeEdit(
   }
 
   return response.qmd
+}
+
+/** One replacement in a document, in UTF-16 code units (JavaScript string offsets). */
+export interface EmiljsTextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** What became of an edit made in an emil.js deck. */
+export type EmiljsReverseResult =
+  | { success: true; qmd: string; edits: EmiljsTextEdit[] }
+  | { success: false; error: string; hint?: string };
+
+/**
+ * Carry an edit of an emil.js deck (`format: emiljs`) back to its document.
+ *
+ * @param qmd         - the document the deck was written from (the render's snapshot)
+ * @param sidecarJson - the deck's source map, as that render shipped it
+ * @param oldMd       - the deck's Markdown, as that render shipped it
+ * @param newMd       - the deck's Markdown after the edit
+ * @returns the new document and the edits that make it, or why the edit has
+ *   no place in the document. A refusal is a result, not an exception: the
+ *   host shows it to the person who made the edit.
+ * @throws if WASM is not initialized.
+ */
+export function emiljsReverse(
+  qmd: string,
+  sidecarJson: string,
+  oldMd: string,
+  newMd: string,
+): EmiljsReverseResult {
+  if (!wasmModule) {
+    throw new Error('WASM not initialized. Call initWasm() first.')
+  }
+  return JSON.parse(wasmModule.emiljs_reverse(qmd, sidecarJson, oldMd, newMd)) as EmiljsReverseResult
 }
 
 /**
