@@ -111,7 +111,8 @@ fn describe(err: &OutputSinkError) -> (String, Option<String>) {
 /// it implements the "detect missing source before attempting the copy"
 /// policy at the one place that holds a [`SystemRuntime`]. Returns the
 /// collected warnings for the caller to merge into the render's
-/// diagnostics. Enqueue-time validation failures (a producer fed a
+/// diagnostics. An intent whose source and destination are the same path
+/// needs no copy and is dropped. Enqueue-time validation failures (a producer fed a
 /// destination outside the allowed roots) propagate as `QuartoError`.
 ///
 /// If the existence check itself errors, the source is *assumed present*
@@ -128,6 +129,13 @@ pub fn enqueue_resource_copies(
         let exists = runtime.is_file(&intent.src).unwrap_or(true);
         if !exists {
             warnings.push(missing_resource_diagnostic(&intent));
+            continue;
+        }
+        // The file is already where the output looks for it. Checked here
+        // because the sink refuses a destination outside its roots before
+        // it compares paths, and a single file's `../img.png` is one
+        // (GH #1757).
+        if intent.src == intent.dest {
             continue;
         }
         sink.copy(intent.src, intent.dest)

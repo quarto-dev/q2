@@ -18,10 +18,11 @@
 //! drains those pairs into the per-render
 //! [`crate::output_sink::OutputSink`] before flush, so every
 //! destructive copy goes through the sink's `allowed_roots` and
-//! `src != dest` checks. When source and destination canonicalize
-//! to the same path (the common single-doc case where the output
-//! dir equals the input dir), the sink silently skips the copy —
-//! the file is already where the HTML expects it.
+//! `src != dest` checks. When source and destination are the same
+//! path (the common single-doc case where the output dir equals the
+//! input dir), the copy is skipped — by the drain if the paths are
+//! spelled alike, by the sink if they canonicalize alike — since the
+//! file is already where the HTML expects it.
 //!
 //! Pre-bd-cfl67 this transform stored an empty artifact whose
 //! `path` field carried the *source* path; the writer then opened

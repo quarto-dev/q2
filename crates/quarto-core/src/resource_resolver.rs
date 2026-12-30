@@ -95,6 +95,9 @@ pub struct ResourceResolverContext {
     /// url_root is a synthetic string for idempotence). See
     /// [`VfsRootMode`].
     vfs_root_mode: Option<VfsRootMode>,
+    /// Whether a static-resource href may climb above the site root.
+    /// See [`Self::keeping_parent_refs`].
+    keeps_parent_refs: bool,
 }
 
 impl ResourceResolverContext {
@@ -123,6 +126,7 @@ impl ResourceResolverContext {
             lib_dir: String::new(),
             page_files_dir,
             vfs_root_mode: None,
+            keeps_parent_refs: false,
         }
     }
 
@@ -151,6 +155,7 @@ impl ResourceResolverContext {
             lib_dir: lib_dir.into(),
             page_files_dir: String::new(),
             vfs_root_mode: None,
+            keeps_parent_refs: false,
         }
     }
 
@@ -212,6 +217,7 @@ impl ResourceResolverContext {
                 write_root,
                 url_root,
             }),
+            keeps_parent_refs: false,
         }
     }
 
@@ -239,7 +245,28 @@ impl ResourceResolverContext {
             lib_dir: lib_dir.into(),
             page_files_dir: format!("{}_files", stem),
             vfs_root_mode: None,
+            keeps_parent_refs: false,
         }
+    }
+
+    /// Set whether a relative static-resource href keeps the `..`
+    /// segments that climb above the site root, instead of dropping
+    /// them.
+    ///
+    /// Right only for a single file rendered next to its source
+    /// ([`ProjectContext::is_single_file_beside_source`](crate::project::ProjectContext::is_single_file_beside_source)):
+    /// its site root is just the document's folder, and the output sees
+    /// the same parent folders as the source (GH #1757). In a project the
+    /// site root bounds what is published, so the default is `false`.
+    #[must_use]
+    pub fn keeping_parent_refs(mut self, keep: bool) -> Self {
+        self.keeps_parent_refs = keep;
+        self
+    }
+
+    /// See [`Self::keeping_parent_refs`].
+    pub fn keeps_parent_refs(&self) -> bool {
+        self.keeps_parent_refs
     }
 
     /// Compute the URL to embed in HTML for an artifact.

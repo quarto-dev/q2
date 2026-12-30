@@ -553,6 +553,7 @@ pub fn render_document_to_file(
             project_type.lib_dir(),
             &output_stem,
         )
+        .keeping_parent_refs(project.is_single_file_beside_source(input_path, &output_path))
     });
     // Phase 6: make the same resolver available to AST transforms
     // via `RenderContext::resource_resolver` so the body-link
