@@ -351,8 +351,8 @@ pub(crate) fn epub_extra_args(
 ///
 /// The `brand`/`logo` params are resolved together because
 /// [`typst_brand::build_logo_param`] reads the brand image path back
-/// out of the already-built `brand` JSON rather than re-resolving the
-/// brand a second time.
+/// out of `brand`-shaped JSON (built against the project root) rather
+/// than re-resolving the brand a second time.
 ///
 /// Errors ([`quarto_sass::SassError`] — invalid `_brand.yml` shape, a bad
 /// font weight, a missing brand file) are real user-facing configuration
@@ -456,8 +456,13 @@ fn resolve_typst_brand_param(
         .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
     let brand_param =
         crate::pandoc_filters::brand_param::build_brand_param(light, dark, &output_dir);
+    // The page background writes its logo path with a leading `/`, which
+    // Typst reads as the `--root` that `TypstCompileStage` passes: the
+    // project root. So this one is relative to the project root (GH #1834).
+    let rooted_brand =
+        crate::pandoc_filters::brand_param::build_brand_param(light, dark, &ctx.project.dir);
     let logo_param =
-        crate::pandoc_filters::typst_brand::build_logo_param(meta, brand_param.as_ref());
+        crate::pandoc_filters::typst_brand::build_logo_param(meta, rooted_brand.as_ref());
     // `typst-brand-yaml.lua`'s `param('brand-mode') or 'light'` already
     // supplies the default, so the key is only emitted when the
     // document (or its `format.typst.brand-mode`, flattened into `meta`

@@ -306,6 +306,7 @@ pub mod toc_js_pipeline;
 pub mod toc_location;
 pub mod toc_markup;
 pub mod toc_title_context;
+pub mod typst_brand_logo;
 pub mod typst_extension_packages;
 pub mod typst_format_resources;
 pub mod typst_generic_font_families;
