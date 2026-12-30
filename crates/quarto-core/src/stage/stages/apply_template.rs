@@ -812,6 +812,66 @@ mod tests {
         );
     }
 
+    /// GH #1544: a custom template that copies Pandoc's default HTML
+    /// template calls `$styles.html()$` and writes `lang="$lang$"`. The
+    /// built-in `styles.html` partial must resolve, and `$lang$` must
+    /// default to `en` instead of warning Q-10-2 and writing `lang=""`.
+    #[tokio::test]
+    async fn test_custom_template_uses_styles_partial_and_default_lang() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let project_dir = tmp.path().to_path_buf();
+
+        let template_content = concat!(
+            "<!DOCTYPE html>\n",
+            "<html lang=\"$lang$\">\n",
+            "<head><style>\n$styles.html()$\n</style></head>\n",
+            "<body>$body$</body>\n",
+            "</html>\n"
+        );
+        std::fs::write(project_dir.join("custom.html"), template_content).unwrap();
+
+        let qmd_path = project_dir.join("test.qmd");
+        std::fs::write(&qmd_path, "").unwrap();
+
+        let runtime = Arc::new(quarto_system_runtime::NativeRuntime::new());
+        let project = ProjectContext {
+            dir: project_dir.clone(),
+            config: crate::project::ProjectConfig::default(),
+            is_single_file: true,
+            files: vec![],
+            output_dir: project_dir.clone(),
+
+            ..Default::default()
+        };
+        let doc = DocumentInfo::from_path(&qmd_path);
+        let format = Format::html();
+        let mut ctx = StageContext::new(runtime, format.clone(), project, doc).unwrap();
+
+        let stage = ApplyTemplateStage::new();
+        let metadata = meta_with_template("custom.html");
+        let rendered = make_rendered_output_with_metadata(qmd_path, metadata);
+
+        let input = PipelineData::RenderedOutput(rendered);
+        let output = stage.run(input, &mut ctx).await.unwrap();
+        let result = output.into_rendered_output().unwrap();
+
+        assert!(
+            result.content.contains("<html lang=\"en\">"),
+            "expected default lang; got: {}",
+            result.content
+        );
+        assert!(
+            result.content.contains("max-width: 36em"),
+            "expected styles.html CSS in output; got: {}",
+            result.content
+        );
+        assert!(
+            !result.content.contains("Partial not found"),
+            "got: {}",
+            result.content
+        );
+    }
+
     /// bd-xdnk regression: real qmd front-matter parses
     /// `template: custom.html` as `PandocInlines`. The previous
     /// `metadata.get("template").as_str()` lookup returned `None` for
