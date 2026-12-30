@@ -1,0 +1,16 @@
+---
+title: HTML Dependency Head and Links Test
+format: html
+filters:
+  - html-dependency-head-links.lua
+_quarto:
+  tests:
+    html:
+      noErrorsOrWarnings: true
+      ensureFileRegexMatches:
+        - - '<link rel="alternate" href="feed.xml" type="application/rss\+xml">[\s\S]*</head>'
+          - '<script>window.demoOption = "on";</script>[\s\S]*</head>'
+        - []
+---
+
+A dependency's `links` and `head` are written in the head of the page.

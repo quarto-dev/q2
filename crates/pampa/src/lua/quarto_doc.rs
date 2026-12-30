@@ -213,10 +213,12 @@ const SUPPORTED_FIELDS: &[&str] = &[
     "stylesheets",
     "resources",
     "meta",
+    "links",
+    "head",
 ];
 
 /// Fields that TS Quarto supports but we don't yet.
-const UNSUPPORTED_FIELDS: &[&str] = &["links", "serviceworkers", "head"];
+const UNSUPPORTED_FIELDS: &[&str] = &["serviceworkers"];
 
 /// Escape a string for use inside a double-quoted HTML attribute value.
 fn escape_html_attr(s: &str) -> String {
@@ -257,6 +259,47 @@ fn dep_meta_tags(dep: &Table) -> Result<Vec<String>> {
             )
         })
         .collect())
+}
+
+/// Render a dependency's `links` array as `<link>` tags, in order. As in
+/// Quarto 1, each entry needs a `rel` and an `href`, and may have a `type`.
+/// `href` is a URL, not a file to copy, so it is written as given.
+fn dep_link_tags(dep: &Table) -> Result<Vec<String>> {
+    let links = match dep.get::<Value>("links")? {
+        Value::Nil => return Ok(Vec::new()),
+        Value::Table(links) if links.raw_len() > 0 || links.is_empty() => links,
+        _ => {
+            return Err(mlua::Error::runtime(
+                "add_html_dependency: links must be an array",
+            ));
+        }
+    };
+    let mut tags = Vec::new();
+    for link in links.sequence_values::<Value>() {
+        let (rel, href, link_type) = match link? {
+            Value::Table(link) => (
+                link.get::<Option<String>>("rel")?,
+                link.get::<Option<String>>("href")?,
+                link.get::<Option<String>>("type")?,
+            ),
+            _ => (None, None, None),
+        };
+        let (Some(rel), Some(href)) = (rel, href) else {
+            return Err(mlua::Error::runtime(
+                "add_html_dependency: each link must be a table containing both rel and href",
+            ));
+        };
+        let type_attr = link_type
+            .map(|t| format!(" type=\"{}\"", escape_html_attr(&t)))
+            .unwrap_or_default();
+        tags.push(format!(
+            "<link rel=\"{}\" href=\"{}\"{}>",
+            escape_html_attr(&rel),
+            escape_html_attr(&href),
+            type_attr
+        ));
+    }
+    Ok(tags)
 }
 
 // =========================================================================
@@ -581,12 +624,21 @@ pub fn register_quarto_doc(lua: &Lua) -> Result<()> {
                 }
             }
 
-            // `meta` entries become `<meta>` tags in the head, once per
-            // distinct dependency (this is after the dedup early-return).
-            let meta_tags = dep_meta_tags(&dep)?;
-            if !meta_tags.is_empty() {
+            // `meta` and `links` entries become tags in the head, and `head`
+            // is written there as is, once per distinct dependency (this is
+            // after the dedup early-return). They go through the text
+            // includes, so they come after the scripts of all dependencies;
+            // Quarto 1 writes `head` before the scripts of a later dependency
+            // (issue #1744). The in-header includes also reach LaTeX and
+            // Typst output, where an HTML tag is an error, so only HTML
+            // formats get them.
+            let mut head_tags = dep_meta_tags(&dep)?;
+            head_tags.extend(dep_link_tags(&dep)?);
+            head_tags.extend(dep.get::<Option<String>>("head")?);
+            let format: String = lua.globals().get("FORMAT")?;
+            if is_html_output(&format) {
                 let includes: Table = doc_table.get("_text_includes")?;
-                for tag in meta_tags {
+                for tag in head_tags {
                     let include = lua.create_table()?;
                     include.set("location", "in-header")?;
                     include.set("text", tag)?;
@@ -1395,7 +1447,7 @@ mod tests {
             quarto.doc.add_html_dependency({
                 name = "dep",
                 stylesheets = {"style.css"},
-                links = {{rel = "preload", href = "x.css"}},
+                serviceworkers = {"sw.js"},
             })
             "#,
         )
@@ -1445,7 +1497,7 @@ mod tests {
                 quarto.doc.add_html_dependency({
                     name = "dep",
                     stylesheets = {"style.css"},
-                    links = {{rel = "preload", href = "x.css"}},
+                    serviceworkers = {"sw.js"},
                 })
             end
             "#,
@@ -1460,7 +1512,11 @@ mod tests {
             1,
             "expected exactly one warning for one distinct dependency, got: {warnings:?}"
         );
-        assert!(warnings[0].contains("'links'"), "was: {}", warnings[0]);
+        assert!(
+            warnings[0].contains("'serviceworkers'"),
+            "was: {}",
+            warnings[0]
+        );
         assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
     }
 
@@ -1509,6 +1565,98 @@ mod tests {
                 .all(|i| i.location == IncludeLocation::InHeader)
         );
         assert_eq!(extract_html_dependencies(&lua).unwrap().len(), 1);
+    }
+
+    // Issue #1744: `links` entries become `<link>` tags and `head` is written
+    // as is, once per distinct dependency, after the `meta` tags, and without
+    // a "not yet supported" warning.
+    #[test]
+    fn test_add_html_dependency_links_and_head_become_header_includes() {
+        let lua = create_test_lua_with_format("html");
+        lua.load(
+            r#"
+            for _ = 1, 2 do
+                quarto.doc.add_html_dependency({
+                    name = "demo",
+                    head = '<script>window.demoOption = "on";</script>',
+                    links = {
+                        {rel = "preload", href = "https://example.com/x?a=1&b=2"},
+                        {rel = "alternate", href = "feed.xml", type = "application/rss+xml"},
+                    },
+                    meta = {demo = "on"},
+                })
+            end
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert_eq!(diagnostic_messages(&lua), Vec::<String>::new());
+        let includes = extract_text_includes(&lua).unwrap();
+        let contents: Vec<&str> = includes.iter().map(|i| i.content.as_str()).collect();
+        assert_eq!(
+            contents,
+            vec![
+                r#"<meta name="demo" content="on">"#,
+                r#"<link rel="preload" href="https://example.com/x?a=1&amp;b=2">"#,
+                r#"<link rel="alternate" href="feed.xml" type="application/rss+xml">"#,
+                r#"<script>window.demoOption = "on";</script>"#,
+            ]
+        );
+        assert!(
+            includes
+                .iter()
+                .all(|i| i.location == IncludeLocation::InHeader)
+        );
+    }
+
+    // Quarto 1 rejects a link without `rel` or `href`, and a `links` value
+    // that is not an array.
+    #[test]
+    fn test_add_html_dependency_rejects_invalid_links() {
+        for (links, expected) in [
+            (r#"{{rel = "preload"}}"#, "both rel and href"),
+            (r#"{{href = "x.css"}}"#, "both rel and href"),
+            (r#"{"x.css"}"#, "both rel and href"),
+            (
+                r#"{rel = "preload", href = "x.css"}"#,
+                "links must be an array",
+            ),
+            (r#""x.css""#, "links must be an array"),
+        ] {
+            let lua = create_test_lua_with_format("html");
+            let err = lua
+                .load(format!(
+                    r#"quarto.doc.add_html_dependency({{name = "demo", links = {links}}})"#
+                ))
+                .exec()
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "links = {links}: {err}");
+        }
+    }
+
+    // The in-header includes also reach LaTeX and Typst output, where an HTML
+    // tag is a syntax error, so only HTML formats get a dependency's tags.
+    #[test]
+    fn test_add_html_dependency_head_tags_only_for_html_formats() {
+        for (format, expected) in [("html", 3), ("revealjs", 3), ("latex", 0), ("typst", 0)] {
+            let lua = create_test_lua_with_format(format);
+            lua.load(
+                r#"
+                quarto.doc.add_html_dependency({
+                    name = "demo",
+                    head = "<style></style>",
+                    links = {{rel = "preload", href = "x.css"}},
+                    meta = {demo = "on"},
+                })
+                "#,
+            )
+            .exec()
+            .unwrap();
+            let includes = extract_text_includes(&lua).unwrap();
+            assert_eq!(includes.len(), expected, "format: {format}");
+        }
     }
 
     // Issue #1412: `resources` is supported. Files are resolved like
