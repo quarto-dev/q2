@@ -76,8 +76,10 @@ pub fn brand_asset_files(resolved: &ResolvedBrand, project_dir: &Path) -> Vec<st
 /// still gets a page-background logo — matching Q1's `!spec` branch of
 /// `resolveLogo`.
 ///
-/// `brand_param` is the JSON already built by [`build_brand_param`](super::brand_param::build_brand_param) — this
-/// function reads path values back out of it rather than re-resolving
+/// `brand_param` is JSON built by [`build_brand_param`](super::brand_param::build_brand_param)
+/// with logo paths relative to the **project root** (the `typst compile
+/// --root`), not the output directory that the `brand` filter param
+/// uses. This function reads path values back out of it rather than re-resolving
 /// the brand, keyed per side by that side's own mode (the light logo
 /// default comes from `brand_param["light"]`, the dark logo default
 /// from `brand_param["dark"]`) — not by whichever mode the document
@@ -87,10 +89,10 @@ pub fn brand_asset_files(resolved: &ResolvedBrand, project_dir: &Path) -> Vec<st
 /// pulled from there get a leading `/` added when they're neither
 /// external nor already rooted, matching Q1's
 /// `brandWithAbsoluteLogoPaths` — a step that function applies *only*
-/// for this filter param, not for the `brand-logo` dict `logo_map`
-/// above also feeds (that one stays project-relative, without the
-/// leading slash, which is why this can't just reuse `logo_map`'s
-/// output verbatim).
+/// for this filter param, not for the `brand-logo` dict templates read,
+/// whose paths stay relative to the `.typ` file. Typst reads the leading
+/// `/` as the project root, so a path relative to any other directory
+/// names the wrong file (GH #1834).
 pub fn build_logo_param(
     meta: &quarto_pandoc_types::ConfigValue,
     brand_param: Option<&Value>,
