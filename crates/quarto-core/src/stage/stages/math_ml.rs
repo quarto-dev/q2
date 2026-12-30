@@ -20,6 +20,11 @@
 //! working. Every current browser renders MathML Core natively, so a
 //! document whose math all converts ships no MathJax.
 //!
+//! Browsers treat inline `<math>` as a box and allow a line break after
+//! it, even before a comma or a closing parenthesis. Converted inline math
+//! followed directly by closing punctuation therefore shares a
+//! `white-space: nowrap` span with it (GH #1777).
+//!
 //! An expression the converter cannot fully handle (an unknown command, an
 //! unbalanced `\left`) is left as `Inline::Math`. `MathJsStage`, which runs
 //! next, then sees leftover math and loads MathJax for the page, so the
@@ -53,9 +58,11 @@ use quarto_math::convert::{Target, convert};
 use quarto_math::normalize::Mode;
 use quarto_math::spec::Spec;
 use quarto_pandoc_types::attr::AttrSourceInfo;
-use quarto_pandoc_types::inline::{Inline, Math, MathType, RawInline, Span};
+use quarto_pandoc_types::block::Block;
+use quarto_pandoc_types::inline::{Inline, Inlines, Math, MathType, RawInline, Span, Str};
+use quarto_source_map::SourceInfo;
 
-use crate::ast_walk::for_each_inline_mut;
+use crate::ast_walk::{for_each_inline_list_mut, for_each_inline_mut};
 use crate::format::Format;
 use crate::math_method::{MathMethod, MathMethodConfig};
 use crate::stage::{
@@ -147,7 +154,7 @@ pub struct Outcome {
 }
 
 /// Convert every `Inline::Math` under `blocks` in place.
-pub fn convert_document(blocks: &mut [quarto_pandoc_types::block::Block]) -> Outcome {
+pub fn convert_document(blocks: &mut Vec<Block>) -> Outcome {
     let mut outcome = Outcome::default();
     for_each_inline_mut(blocks, &mut |inline| {
         let Inline::Math(math) = inline else {
@@ -167,7 +174,91 @@ pub fn convert_document(blocks: &mut [quarto_pandoc_types::block::Block]) -> Out
             }
         }
     });
+    if outcome.converted > 0 {
+        for_each_inline_list_mut(blocks, &mut keep_punctuation_with_math);
+    }
     outcome
+}
+
+/// Punctuation that must not start a line, so it stays with the formula
+/// before it.
+fn is_closing_punctuation(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ',' | ';' | ':' | '!' | '?' | '…'
+            | ')' | ']' | '}'
+            | '\'' | '"' | '’' | '”' | '›' | '»'
+            // CJK
+            | '。' | '，' | '、' | '；' | '：' | '！' | '？'
+            | '）' | '」' | '』' | '】' | '》' | '〉'
+    )
+}
+
+/// Wrap each converted inline formula in `list`, together with the closing
+/// punctuation that starts the `Str` right after it, in a no-break span.
+fn keep_punctuation_with_math(list: &mut Inlines) {
+    let mut i = 0;
+    while i + 1 < list.len() {
+        if is_inline_mathml(&list[i])
+            && let Inline::Str(next) = &list[i + 1]
+            && let Some((punctuation, rest)) = split_closing_punctuation(next)
+        {
+            let math = list.remove(i);
+            let source_info = math.source_info().clone();
+            let style = ("style".to_string(), "white-space: nowrap".to_string());
+            list[i] = Inline::Span(Box::new(Span {
+                attr: (String::new(), vec![], [style].into_iter().collect()).into(),
+                content: vec![math, Inline::Str(punctuation)],
+                source_info,
+                attr_source: AttrSourceInfo::empty(),
+            }));
+            if let Some(rest) = rest {
+                list.insert(i + 1, Inline::Str(rest));
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Whether `inline` is the replacement [`convert_math`] builds for inline
+/// (not display) math.
+fn is_inline_mathml(inline: &Inline) -> bool {
+    let Inline::Span(span) = inline else {
+        return false;
+    };
+    span.attr.1 == ["math", "inline"]
+        && matches!(
+            span.content.as_slice(),
+            [Inline::RawInline(raw)] if raw.format == "html" && raw.text.starts_with("<math")
+        )
+}
+
+/// Split `s` after its leading closing punctuation: that punctuation and
+/// the remaining text, if any. `None` when `s` starts with something else.
+fn split_closing_punctuation(s: &Str) -> Option<(Str, Option<Str>)> {
+    let at = s
+        .text
+        .find(|c| !is_closing_punctuation(c))
+        .unwrap_or(s.text.len());
+    if at == 0 {
+        return None;
+    }
+    if at == s.text.len() {
+        return Some((s.clone(), None));
+    }
+    // Offsets into the text are offsets into the source only when the text
+    // is verbatim source. Otherwise (a smart quote, an escape) both parts
+    // keep the whole range.
+    let verbatim = s.source_info.length() == s.text.len();
+    let part = |start: usize, end: usize| Str {
+        text: s.text[start..end].to_string(),
+        source_info: if verbatim {
+            SourceInfo::substring(s.source_info.clone(), start, end)
+        } else {
+            s.source_info.clone()
+        },
+    };
+    Some((part(0, at), Some(part(at, s.text.len()))))
 }
 
 /// Convert one expression. `Some` is the replacement inline; `None` means
@@ -227,10 +318,9 @@ fn downgrade_to_warning(mut d: DiagnosticMessage) -> DiagnosticMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quarto_pandoc_types::block::{Block, Header, Paragraph};
+    use quarto_pandoc_types::block::{Header, Paragraph};
     use quarto_pandoc_types::custom::{CustomNode, Slot};
-    use quarto_pandoc_types::inline::Str;
-    use quarto_source_map::{FileId, SourceInfo};
+    use quarto_source_map::FileId;
 
     fn si() -> SourceInfo {
         SourceInfo::for_test()
@@ -389,6 +479,107 @@ mod tests {
         });
         seen.sort_unstable();
         assert_eq!(seen, vec!["c", "h", "n"]);
+    }
+
+    fn str_(text: &str) -> Inline {
+        Inline::Str(Str {
+            text: text.to_string(),
+            source_info: si(),
+        })
+    }
+
+    /// Convert `content` as one paragraph and describe each resulting
+    /// inline: `math`, `text`, or `[…]` for the no-break wrapper.
+    fn shape(content: Vec<Inline>) -> Vec<String> {
+        fn describe(inline: &Inline) -> String {
+            match inline {
+                Inline::Str(s) => s.text.clone(),
+                Inline::Math(_) => "tex".to_string(),
+                Inline::Span(s) if s.attr.1.iter().any(|c| c == "math") => "math".to_string(),
+                Inline::Span(s) => {
+                    assert_eq!(s.attr.0, "");
+                    assert!(s.attr.1.is_empty());
+                    let style: Vec<_> = s.attr.2.iter().collect();
+                    assert_eq!(
+                        style,
+                        [(&"style".to_string(), &"white-space: nowrap".to_string())]
+                    );
+                    let inner: Vec<String> = s.content.iter().map(describe).collect();
+                    format!("[{}]", inner.join("|"))
+                }
+                other => panic!("unexpected inline {other:?}"),
+            }
+        }
+        let mut blocks = vec![para(content)];
+        convert_document(&mut blocks);
+        let Block::Paragraph(p) = &blocks[0] else {
+            panic!()
+        };
+        p.content.iter().map(describe).collect()
+    }
+
+    /// Browsers may break a line between `<math>` and the text after it, so
+    /// closing punctuation shares a no-break span with the formula (GH #1777).
+    #[test]
+    fn closing_punctuation_is_kept_with_inline_math() {
+        let x = || math(MathType::InlineMath, "x");
+        for punct in [",", ".", ")", ").", "?”", "’", "。"] {
+            assert_eq!(
+                shape(vec![str_("a"), x(), str_(punct)]),
+                ["a".to_string(), format!("[math|{punct}]")]
+            );
+        }
+        // Only the leading punctuation joins the formula.
+        assert_eq!(shape(vec![x(), str_("),(b")]), ["[math|),]", "(b"]);
+        assert_eq!(shape(vec![x(), str_("’s")]), ["[math|’]", "s"]);
+        // Each formula in a list gets its own wrapper.
+        assert_eq!(
+            shape(vec![x(), str_(","), x(), str_(".")]),
+            ["[math|,]", "[math|.]"]
+        );
+    }
+
+    #[test]
+    fn math_without_closing_punctuation_is_not_wrapped() {
+        let x = || math(MathType::InlineMath, "x");
+        assert_eq!(shape(vec![x()]), ["math"]);
+        assert_eq!(shape(vec![x(), str_("(b)")]), ["math", "(b)"]);
+        assert_eq!(shape(vec![x(), str_("-axis,")]), ["math", "-axis,"]);
+        // Display math is a block of its own.
+        assert_eq!(
+            shape(vec![math(MathType::DisplayMath, "x"), str_(",")]),
+            ["math", ","]
+        );
+        // TeX left for MathJax.
+        assert_eq!(
+            shape(vec![math(MathType::InlineMath, "\\bogus"), str_(",")]),
+            ["tex", ","]
+        );
+    }
+
+    /// Splitting a `Str` splits its source range too, when the text is
+    /// verbatim source.
+    #[test]
+    fn split_punctuation_keeps_exact_source_ranges() {
+        let mut blocks = vec![para(vec![
+            math(MathType::InlineMath, "x"),
+            Inline::Str(Str {
+                text: "),b".to_string(),
+                source_info: SourceInfo::original(FileId(0), 3, 6),
+            }),
+        ])];
+        convert_document(&mut blocks);
+        let Block::Paragraph(p) = &blocks[0] else {
+            panic!()
+        };
+        let [Inline::Span(wrapper), rest] = p.content.as_slice() else {
+            panic!("expected wrapper and rest, got {:?}", p.content);
+        };
+        assert_eq!(
+            wrapper.content[1].source_info().preimage_in(FileId(0)),
+            Some(3..5)
+        );
+        assert_eq!(rest.source_info().preimage_in(FileId(0)), Some(5..6));
     }
 
     /// `html-math-method` is an HTML option: the stage runs for html and
