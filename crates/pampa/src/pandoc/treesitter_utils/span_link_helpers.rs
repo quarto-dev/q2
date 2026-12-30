@@ -112,6 +112,17 @@ pub fn process_target(
     PandocNativeIntermediate::IntermediateTarget(url, title, url_range, title_source)
 }
 
+/// Drop the line break before a closing bracket (`[text\n](url)`,
+/// `^[note\n]`): it is not content (GH #1836). After a hard break it stays:
+/// postprocessing merges it into the LineBreak, whose source span needs it.
+pub fn drop_trailing_soft_break(inlines: &mut Vec<Inline>) {
+    if let [.., prev, Inline::SoftBreak(_)] = inlines.as_slice()
+        && !matches!(prev, Inline::LineBreak(_))
+    {
+        inlines.pop();
+    }
+}
+
 /// Process content node (context-aware for code_span vs links/spans/images)
 pub fn process_content_node(
     node: &tree_sitter::Node,
@@ -130,14 +141,7 @@ pub fn process_content_node(
                 _ => vec![],
             })
             .collect();
-        // A line break before the closing bracket (`[text\n](url)`) is not
-        // content (GH #1836). After a hard break it stays: postprocessing
-        // merges it into the LineBreak, whose source span needs it.
-        if let [.., prev, Inline::SoftBreak(_)] = inlines.as_slice()
-            && !matches!(prev, Inline::LineBreak(_))
-        {
-            inlines.pop();
-        }
+        drop_trailing_soft_break(&mut inlines);
         PandocNativeIntermediate::IntermediateInlines(inlines)
     }
 }

@@ -16,3 +16,18 @@ A note^[A footnote.].
             (pandoc_str)
             (inline_note_delimiter))
           (pandoc_str))))
+================================================================================
+line break before the closing bracket of an inline note (bd-c0mqlslk)
+================================================================================
+A^[b
+]
+--------------------------------------------------------------------------------
+    (document
+      (section
+        (pandoc_paragraph
+          (pandoc_str)
+          (inline_note
+            (inline_note_delimiter)
+            (pandoc_str)
+            (pandoc_soft_break)
+            (inline_note_delimiter)))))

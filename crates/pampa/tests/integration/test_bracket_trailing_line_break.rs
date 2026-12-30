@@ -95,3 +95,57 @@ fn blank_line_still_ends_the_paragraph() {
     );
     assert!(result.is_err());
 }
+
+/// Inline notes and editorial marks (bd-c0mqlslk) follow the same rule.
+const NOTE_AND_MARK_OPENERS: [&str; 5] = ["^[", "[++ ", "[-- ", "[!! ", "[>> "];
+
+#[test]
+fn notes_and_editorial_marks() {
+    for open in NOTE_AND_MARK_OPENERS {
+        let plain = format!("x {open}a b] y\n");
+        for with_break in [
+            format!("x {open}a b\n] y\n"),
+            format!("x {open}a b \n  ] y\n"),
+            format!("x {open}a b\r\n] y\r\n"),
+            format!("x {open}\na b\n] y\n"),
+        ] {
+            assert_same(&with_break, &plain);
+        }
+        assert_same(
+            &format!("x {open}a\n*b*\n] y\nz\n"),
+            &format!("x {open}a\n*b*] y\nz\n"),
+        );
+        assert_same(
+            &format!("x {open}[a\n](u)\n] y\n"),
+            &format!("x {open}[a](u)] y\n"),
+        );
+    }
+    assert_same("x [++ a\n]{.c} y\n", "x [++ a]{.c} y\n");
+}
+
+#[test]
+fn notes_and_editorial_marks_inside_container_blocks() {
+    for open in NOTE_AND_MARK_OPENERS {
+        assert_same(
+            &format!("> x {open}a b\n> ] y\n"),
+            &format!("> x {open}a b] y\n"),
+        );
+        assert_same(
+            &format!("> x {open}a b\n] y\n"),
+            &format!("> x {open}a b] y\n"),
+        );
+        assert_same(
+            &format!("- x {open}a\n  b\n  ] y\n"),
+            &format!("- x {open}a\n  b] y\n"),
+        );
+    }
+}
+
+#[test]
+fn hard_break_ending_a_note_or_editorial_mark_is_kept() {
+    for open in NOTE_AND_MARK_OPENERS {
+        let out = native(&format!("x {open}a\\\n] y\n"));
+        assert!(out.contains("LineBreak]"), "{open:?}: {out}");
+        assert!(!out.contains("SoftBreak"), "{open:?}: {out}");
+    }
+}

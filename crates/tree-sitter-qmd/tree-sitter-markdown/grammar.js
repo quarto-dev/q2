@@ -429,7 +429,7 @@ module.exports = grammar({
         // the `]` is consumed with it (GH #1836). It has to be part of the
         // content rule: a break after `_inlines` could not be told apart from
         // one between two lines without a grammar conflict. pampa drops the
-        // trailing break (process_content_node), as Pandoc does.
+        // trailing break (drop_trailing_soft_break), as Pandoc does.
         _bracketed_inlines: $ => prec.right(seq(
             $._line,
             repeat(seq(alias($._soft_line_break, $.pandoc_soft_break), $._line)),
@@ -554,7 +554,7 @@ module.exports = grammar({
         insert: $ => prec.right(seq(
             prec(3, alias($._insert_span_start, $.insert_delimiter)),
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             prec(3, alias(/[ ]*\]/, $.insert_delimiter)),
             optional(alias($._pandoc_attr_specifier, $.attribute_specifier))
         )),
@@ -562,7 +562,7 @@ module.exports = grammar({
         delete: $ => prec.right(seq(
             prec(3, alias($._delete_span_start, $.delete_delimiter)),
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             prec(3, alias(/[ ]*\]/, $.delete_delimiter)),
             optional(alias($._pandoc_attr_specifier, $.attribute_specifier))
         )),
@@ -570,7 +570,7 @@ module.exports = grammar({
         edit_comment: $ => prec.right(seq(
             prec(3, alias($._edit_comment_span_start, $.edit_comment_delimiter)),
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             prec(3, alias(/[ ]*\]/, $.edit_comment_delimiter)),
             optional(alias($._pandoc_attr_specifier, $.attribute_specifier))
         )),
@@ -578,7 +578,7 @@ module.exports = grammar({
         highlight: $ => prec.right(seq(
             prec(3, alias($._highlight_span_start, $.highlight_delimiter)),
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             prec(3, alias(/[ ]*\]/, $.highlight_delimiter)),
             optional(alias($._pandoc_attr_specifier, $.attribute_specifier))
         )),
@@ -847,8 +847,7 @@ module.exports = grammar({
         inline_note: $ => seq(
             alias($._inline_note_start_token, $.inline_note_delimiter),
             optional($._inline_whitespace),
-            $._inlines,
-            optional($._inline_whitespace),
+            $._bracketed_inlines,
             alias(/[\t ]*[\]]/, $.inline_note_delimiter),
         ),
 

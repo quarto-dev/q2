@@ -39,8 +39,8 @@ use crate::pandoc::treesitter_utils::shortcode::{
     process_shortcode_string, process_shortcode_string_arg,
 };
 use crate::pandoc::treesitter_utils::span_link_helpers::{
-    ANGLE_BRACKET_URL_FIELD, decode_angle_bracket_destination, process_content_node,
-    process_pandoc_image, process_pandoc_span, process_target,
+    ANGLE_BRACKET_URL_FIELD, decode_angle_bracket_destination, drop_trailing_soft_break,
+    process_content_node, process_pandoc_image, process_pandoc_span, process_target,
 };
 use crate::pandoc::treesitter_utils::text_helpers::*;
 use crate::pandoc::treesitter_utils::thematic_break::process_thematic_break;
@@ -1224,6 +1224,8 @@ fn native_visitor<T: Write>(
                     _ => {} // Ignore other types
                 }
             }
+
+            drop_trailing_soft_break(&mut inlines);
 
             // Wrap inlines in a Paragraph block, then wrap in Note inline
             PandocNativeIntermediate::IntermediateInline(Inline::Note(Note {
