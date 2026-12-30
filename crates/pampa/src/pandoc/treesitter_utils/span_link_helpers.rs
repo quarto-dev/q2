@@ -122,7 +122,7 @@ pub fn process_content_node(
         PandocNativeIntermediate::IntermediateUnknown(node_location(node))
     } else {
         // Has children - this is link/span/image content, return processed inlines
-        let inlines: Vec<Inline> = children
+        let mut inlines: Vec<Inline> = children
             .into_iter()
             .flat_map(|(_, child)| match child {
                 PandocNativeIntermediate::IntermediateInline(inline) => vec![inline],
@@ -130,6 +130,14 @@ pub fn process_content_node(
                 _ => vec![],
             })
             .collect();
+        // A line break before the closing bracket (`[text\n](url)`) is not
+        // content (GH #1836). After a hard break it stays: postprocessing
+        // merges it into the LineBreak, whose source span needs it.
+        if let [.., prev, Inline::SoftBreak(_)] = inlines.as_slice()
+            && !matches!(prev, Inline::LineBreak(_))
+        {
+            inlines.pop();
+        }
         PandocNativeIntermediate::IntermediateInlines(inlines)
     }
 }

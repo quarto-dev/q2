@@ -419,11 +419,27 @@ module.exports = grammar({
             repeat(seq(alias($._soft_line_break, $.pandoc_soft_break), $._line))
         )),
 
+        // `_inlines`, plus an optional line break before the closing bracket:
+        //
+        //     ![a long caption
+        //     ](image.png)
+        //
+        // The break is a `_soft_line_break`, as between any two lines of
+        // inline content, so a block-quote or list continuation marker before
+        // the `]` is consumed with it (GH #1836). It has to be part of the
+        // content rule: a break after `_inlines` could not be told apart from
+        // one between two lines without a grammar conflict. pampa drops the
+        // trailing break (process_content_node), as Pandoc does.
+        _bracketed_inlines: $ => prec.right(seq(
+            $._line,
+            repeat(seq(alias($._soft_line_break, $.pandoc_soft_break), $._line)),
+            optional(alias($._soft_line_break, $.pandoc_soft_break))
+        )),
 
         pandoc_span: $ => prec.right(seq(
             '[',
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             choice(
                 $.target,
                 /[ \t]*[\]]/,
@@ -434,7 +450,7 @@ module.exports = grammar({
         pandoc_image: $ => prec.right(seq(
             '![',
             optional($._inline_whitespace),
-            optional(alias($._inlines, $.content)),
+            optional(alias($._bracketed_inlines, $.content)),
             choice(
                 $.target,
                 /[ \t]*[\]]/,

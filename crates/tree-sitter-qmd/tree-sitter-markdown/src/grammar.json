@@ -1374,6 +1374,57 @@
         ]
       }
     },
+    "_bracketed_inlines": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "SYMBOL",
+            "name": "_line"
+          },
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_soft_line_break"
+                  },
+                  "named": true,
+                  "value": "pandoc_soft_break"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_line"
+                }
+              ]
+            }
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_soft_line_break"
+                },
+                "named": true,
+                "value": "pandoc_soft_break"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
+    },
     "pandoc_span": {
       "type": "PREC_RIGHT",
       "value": 0,
@@ -1403,7 +1454,7 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "_inlines"
+                  "name": "_bracketed_inlines"
                 },
                 "named": true,
                 "value": "content"
@@ -1475,7 +1526,7 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "_inlines"
+                  "name": "_bracketed_inlines"
                 },
                 "named": true,
                 "value": "content"
