@@ -230,13 +230,13 @@ fn get_name_signature(
         .map(|(i, name)| {
             let family = name.family.clone();
             let given = match givenname_rule {
-                Some(GivenNameDisambiguationRule::AllNames) => name.given.clone(),
+                Some(GivenNameDisambiguationRule::AllNames) => given_with_particle(name),
                 Some(GivenNameDisambiguationRule::AllNamesWithInitials) => {
                     name.given.as_ref().map(|g| get_initials(g))
                 }
                 Some(GivenNameDisambiguationRule::PrimaryName) => {
                     if i == 0 {
-                        name.given.clone()
+                        given_with_particle(name)
                     } else {
                         None
                     }
@@ -248,12 +248,24 @@ fn get_name_signature(
                         None
                     }
                 }
-                Some(GivenNameDisambiguationRule::ByCite) => name.given.clone(),
+                Some(GivenNameDisambiguationRule::ByCite) => given_with_particle(name),
                 None => None, // No given name consideration
             };
             (family, given)
         })
         .collect()
+}
+
+/// The given name followed by the dropping particle ("Jan van" for "Jan van Dijk").
+///
+/// Showing a full given name also shows the dropping particle, so the two together
+/// tell apart people who share a family name. `None` if there is no given name.
+fn given_with_particle(name: &Name) -> Option<String> {
+    let given = name.given.as_ref()?;
+    Some(match &name.dropping_particle {
+        Some(particle) => format!("{} {}", given, particle),
+        None => given.clone(),
+    })
 }
 
 /// Get initials from a given name.
@@ -611,9 +623,10 @@ pub fn apply_global_name_disambiguation(
 
         // Calculate full given names (normalized: collapse whitespace and periods for comparison)
         // This ensures "J. J." and "J.J." are treated as equivalent
+        // The dropping particle counts too: "Jan Dijk" and "Jan van Dijk" are different people
         let full_given: Vec<_> = group
             .iter()
-            .map(|(_, n)| n.given.as_ref().map(|g| normalize_given_name(g)))
+            .map(|(_, n)| given_with_particle(n).map(|g| normalize_given_name(&g)))
             .collect();
         let unique_full_given: HashSet<_> = full_given.iter().flatten().collect();
 

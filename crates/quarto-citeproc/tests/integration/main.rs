@@ -5,6 +5,7 @@ pub mod after_collapse_delimiter;
 pub mod bibliography_order;
 pub mod csl_conformance;
 pub mod disambiguate_add_names;
+pub mod dropping_particle;
 pub mod error_tests;
 pub mod same_author_year;
 
