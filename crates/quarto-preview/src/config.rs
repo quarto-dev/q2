@@ -870,9 +870,19 @@ fn theme_files_read(
     if !doc.ast.meta.get("theme").is_some_and(names_a_style_file) {
         return Vec::new();
     }
-    let _ = pollster::block_on(
-        CompileThemeCssStage::new().run(PipelineData::DocumentAst(doc), &mut ctx),
-    );
+    if ctx.format.identifier == quarto_core::format::FormatIdentifier::Emiljs {
+        // An emil.js deck has no theme-compile stage: the stage that writes
+        // the deck for the preview reads the theme files (and compiles the
+        // Sass ones, which reads their partials).
+        let _ = pollster::block_on(
+            quarto_core::emiljs::stage::EmiljsPreviewStage
+                .run(PipelineData::DocumentAst(doc), &mut ctx),
+        );
+    } else {
+        let _ = pollster::block_on(
+            CompileThemeCssStage::new().run(PipelineData::DocumentAst(doc), &mut ctx),
+        );
+    }
     recorder
         .reads()
         .into_iter()
@@ -1189,6 +1199,25 @@ mod tests {
             ("_colors.scss", "$bg: #ff0102;\n"),
         ]);
         assert_eq!(deps.qmd_files, paths(&["_colors.scss", "deck.scss"]));
+    }
+
+    /// An emil.js deck's theme files are read by the stage that writes the
+    /// deck; a bundled theme's name (`dark`) is not a file.
+    #[test]
+    fn single_file_deps_emiljs_theme() {
+        let deps = deps_of(&[
+            (
+                "main.qmd",
+                "---\nformat:\n  emiljs:\n    theme: [dark, deck.scss, extra.css]\n---\n\n## Hi\n",
+            ),
+            ("deck.scss", "@import \"colors\";\n.slide { color: $fg; }\n"),
+            ("_colors.scss", "$fg: #ff0102;\n"),
+            ("extra.css", ".slide { margin: 0; }\n"),
+        ]);
+        assert_eq!(
+            deps.qmd_files,
+            paths(&["_colors.scss", "deck.scss", "extra.css"])
+        );
     }
 
     /// A theme that does not compile still yields the files that were read:

@@ -104,6 +104,8 @@ resources/graphviz/viz-global.js -text
 resources/emiljs/emiljs-build.mjs -text
 resources/emiljs/emiljs-build.mjs.sha256 text eol=lf
 resources/emiljs/VERSION text eol=lf
+ts-packages/emiljs-browser/vendor/emiljs-browser.mjs -text
+ts-packages/emiljs-browser/vendor/emiljs-browser.mjs.sha256 text eol=lf
 
 # Node scripts under scripts/ start with a `#!/usr/bin/env node` shebang. Vite
 # strips a hashbang with /^#!.*\n/, which can't match a CRLF line, so on a CRLF

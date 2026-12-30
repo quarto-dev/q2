@@ -508,6 +508,13 @@ fn builtin_pseudo_format(name: &str) -> Option<(&'static str, Option<&'static st
         // `DashboardPreview` (plan 2026-11-03-dashboard-format-port.md,
         // Phase 8).
         "q2-dashboard" => Some(("dashboard", Some("preview"))),
+        // `q2-emiljs` is the preview pseudo-format for `format: emiljs`.
+        // Its base is the emiljs format and its transforms are the render's
+        // own ([`PipelineProfile::EmiljsRender`]), so the deck the preview
+        // shows is the deck a render builds. The preview pipeline ends with
+        // `emiljs::stage::EmiljsPreviewStage`, which leaves the deck's
+        // Markdown in the metadata for emil.js's React renderer.
+        "q2-emiljs" => Some(("emiljs", Some("preview"))),
         "q2-debug" => Some(("html", None)),
         "q2-preview" => Some(("html", Some("preview"))),
         // Sandboxed-preview port (bd-jgpz4hfq): same preview pipeline as
@@ -657,6 +664,13 @@ impl PipelineProfile {
             return PipelineProfile::DashboardPreview;
         }
 
+        // The deck preview lowers the document exactly as the render does;
+        // only the last stage differs. One profile for both keeps the two
+        // from drifting.
+        if target_format == "q2-emiljs" {
+            return PipelineProfile::EmiljsRender;
+        }
+
         // Builtin pseudo-formats resolve to an HTML base with an optional
         // "preview" pipeline_kind (q2-preview, q2-debug, q2-sandboxed-preview).
         if let Some((_, pipeline_kind)) = builtin_pseudo_format(target_format) {
@@ -732,9 +746,12 @@ impl PipelineProfile {
 /// passes through unchanged.
 pub fn lua_format_for(target_format: &str) -> &str {
     match target_format {
-        "q2-preview" | "q2-debug" | "q2-sandboxed-preview" | "q2-html-render" | "q2-dashboard" => {
-            "html"
-        }
+        "q2-preview"
+        | "q2-debug"
+        | "q2-sandboxed-preview"
+        | "q2-html-render"
+        | "q2-dashboard"
+        | "q2-emiljs" => "html",
         "q2-slides" => "revealjs",
         "dashboard" => "html",
         other if parse_format_descriptor(other).base_format == "dashboard" => "html",

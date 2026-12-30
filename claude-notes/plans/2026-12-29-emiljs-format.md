@@ -554,15 +554,25 @@ What the implementation settled (`crates/quarto-core/src/emiljs/reverse.rs`):
 - **Against the real editor functions** (by hand, with the checkout's `@emiljs/core`): `serialize(parse(x)) == x` on an intermediate with verbatim copies; `moveSlide` and `removeSlide` outputs go through `q2 call emiljs-reverse` and re-render to exactly the edited deck; `duplicateSlide` does too, up to the duplicate heading's id.
 - **The sidecar gained `slide-level`**, which the reverse pass needs.
 
-### Phase 5: live preview (bd-z99mq1e1)
+### Phase 5: live preview (bd-z99mq1e1; done 2026-12-29)
 
-- [ ] WASM: the emiljs profile returns the intermediate and the sidecar; `map_format_for_preview` and `coerce_format_for_print`
-- [ ] Mount `@emiljs/react` and `@emiljs/editor` in a scratch page first and confirm `onChange` in a real browser
-- [ ] Vendored browser builds of `@emiljs/react` and `@emiljs/editor` from the same emil.js commit as the render bundle
-- [ ] `preview-renderer`: an `EmilDeck` root beside `RevealDeck`; `pipelineKindForFormat`; hub-client `getQ2Format.ts`, `ReactRenderer.tsx`
-- [ ] `q2-preview-spa` shows the deck instead of "no live preview"
-- [ ] Cursor-to-slide sync from the sidecar's slide indices
-- [ ] Preview and render parity check on the fixtures (same contract DOM from `@emiljs/react` and the vendored build)
+- [x] WASM: the emiljs preview returns the intermediate and the sidecar; `map_format_for_preview` and `coerce_format_for_print`
+- [x] `@emiljs/react` mounted in a real browser (through `q2 preview`, headless Chromium): the deck draws, the keyboard moves it, a saved edit shows within a second
+- [x] Vendored browser build of `@emiljs/react`, `@emiljs/core` and `@emiljs/editor` from the same emil.js commit as the render bundle
+- [x] `preview-renderer`: an `EmilDeck` root beside `RevealDeck`; `pipelineKindForFormat`; hub-client `getQ2Format.ts`, `ReactRenderer.tsx`
+- [x] `q2-preview-spa` shows the deck instead of "no live preview"
+- [x] Cursor-to-slide sync from the sidecar's slide indices
+- [ ] Preview and render parity check on the fixtures (same contract DOM from `@emiljs/react` and the vendored build). Not automated. emil.js's own conformance suite holds its two renderers to one DOM, and both bundles are one commit; the gaps that remain are listed below
+
+What the implementation settled:
+
+- **`q2-emiljs`** is the preview pseudo-format (base `emiljs`, kind `preview`). It has no profile of its own: `PipelineProfile::from_format("q2-emiljs")` is `EmiljsRender`, so the preview runs the render's transforms and cannot drift from it. Only the last stage differs.
+- **The deck rides in the AST's metadata, not beside it.** The plan had new fields on `PreviewAstOutput` and on the WASM response. `EmiljsPreviewStage` instead writes `emiljs-preview: { markdown, sidecar, slide-lines, theme-css }` into the metadata as plain strings. Every transport that already carries a preview AST (WASM response, iframe props, the SPA, hub-client) carries the deck with no change, and the host finds the sidecar where it finds the AST.
+- **`PreviewRoot` mounts `EmilDeck`** when that key is present. The AST's blocks are not drawn. `EmilDeck` gives the Markdown to `<Deck mode="deck">`, resolves media through the asset manifest (the author's path is kept on the element, so a new manifest applies again), appends the document's theme CSS after emil.js's own layer, and bridges slide navigation the way `RevealNavSync` does.
+- **Theme files.** A bundled theme's name stays in the Markdown, where emil.js's renderer knows it. A `.css` file is read and a `.scss` file compiled by the stage, and the CSS goes in `theme-css`. A theme that fails is a warning (`Q-30-8`) in the preview and an error in a render, so the deck stays on screen while its theme is being written.
+- **The preview server's dependency discovery** (`quarto-preview` `theme_files_read`) runs `EmiljsPreviewStage` for a deck, as it runs `compile-theme-css` for a page, and so ships a deck's theme files and their Sass partials to the browser.
+- **`@quarto/emiljs-browser`** (`ts-packages/emiljs-browser`) is the vendored build: one ES module, React external, built by `scripts/build.mjs` from a checkout, with hand-written types. `resources/vendored.toml` has it as `emiljs-browser`, following `emiljs-build`. It goes away when emil.js is on npm (bd-15gf1hv8).
+- **Known gaps against a render:** no KaTeX and no Shiki in the browser bundle (math and code show as source); a background image named in slide options is not resolved through the asset manifest; `sanitize` is not available; printing a deck from Quarto Hub is not offered (it would need the Node build).
 
 ### Phase 6: editing in Quarto Hub (bd-d4m7cjm7)
 

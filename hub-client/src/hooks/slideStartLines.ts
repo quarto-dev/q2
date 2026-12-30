@@ -21,6 +21,7 @@
  */
 
 import type { PandocAST } from '@quarto/preview-renderer/framework';
+import { emilSlideLines } from '@quarto/preview-renderer/framework';
 
 export interface SlideMapping {
   /** 0-based editor line where this slide begins. */
@@ -82,6 +83,16 @@ export function slideSourceLines(ast: PandocAST): (number | null)[] {
  * be inside it.
  */
 export function buildSlideMappings(ast: PandocAST): SlideMapping[] {
+  // An emil.js deck (`format: emiljs`): its slides are not the AST's blocks.
+  // The preview pipeline says where each one starts.
+  const deckLines = emilSlideLines(ast.meta);
+  if (deckLines) {
+    return deckLines
+      .map((startLine, slideIndex) => ({ startLine, slideIndex }))
+      // Slides that start on one line (a title slide written from the front
+      // matter, then the first slide): the cursor is in the later one.
+      .sort((a, b) => a.startLine - b.startLine || a.slideIndex - b.slideIndex);
+  }
   const mappings: SlideMapping[] = [];
   slideSourceLines(ast).forEach((line, slideIndex) => {
     if (line !== null) {

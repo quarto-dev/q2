@@ -2270,7 +2270,14 @@ pub async fn render_qmd_to_preview_ast_with_capture(
     // engine output into the live AST before `EngineExecutionStage` runs
     // (which then no-ops via the WASM markdown fallback). See
     // `claude-notes/plans/2026-05-18-q2-preview-project-replay-engine.md`.
-    let stages = build_q2_preview_pipeline_stages(captures);
+    let mut stages = build_q2_preview_pipeline_stages(captures);
+    // `format: emiljs` (previewed as `q2-emiljs`): the document is lowered
+    // as the render lowers it, and the deck's Markdown is left in the
+    // metadata for emil.js's own renderer.
+    if ctx.format.identifier == crate::format::FormatIdentifier::Emiljs {
+        stages.retain(|s| !crate::emiljs::EMILJS_STAGE_EXCLUDED.contains(&s.name()));
+        stages.push(Box::new(crate::emiljs::stage::EmiljsPreviewStage));
+    }
 
     let (output, diagnostics) = run_pipeline(content, source_name, ctx, runtime, stages).await?;
     let ast = output.into_document_ast().ok_or_else(|| {

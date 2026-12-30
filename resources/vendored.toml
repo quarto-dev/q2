@@ -1411,3 +1411,21 @@ their licenses are in LICENSE-3RD-PARTY.txt. The qmd-to-deck lowering in
 crates/quarto-core/src/emiljs/ writes emil.js's Markdown dialect, so read
 emil.js's SPEC.md changes before a bump.
 '''
+
+[[asset]]
+id = "emiljs-browser"
+title = "emil.js browser build (live preview of format: emiljs)"
+paths = ["ts-packages/emiljs-browser/vendor"]
+policy = "follow"
+follows = "emiljs-build"
+version = "d428a445ab1f563c4eb305bf585f3415f91195de"
+version_sources = [{ kind = "file-contains", file = "ts-packages/emiljs-browser/README.md" }]
+procedure = "ts-packages/emiljs-browser/README.md"
+license = "MIT"
+last_reviewed = "2026-12-29"
+notes = '''
+@emiljs/react, @emiljs/core and @emiljs/editor as one browser module, built
+from the same checkout and commit as emiljs-build so that the preview shows
+the deck the render builds. Bundles 18 third-party packages (licenses in
+LICENSE-3RD-PARTY.txt). Hand-written types sit beside it in index.d.ts.
+'''

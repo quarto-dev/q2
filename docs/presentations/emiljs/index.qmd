@@ -235,4 +235,11 @@ The deck is written to the site's output directory with the other pages. It does
 
 ## Previewing
 
-`q2 preview --static deck.qmd` renders the deck, serves it, and renders it again when the document changes.
+`q2 preview deck.qmd` opens a live preview of the deck. It shows each change to the document as you save it, and stays on the slide you were looking at. Quarto Hub previews a deck the same way, and moves the deck to the slide the editor's cursor is in.
+
+The live preview draws the deck with emil.js's own renderer, from the same Markdown a render gives to emil.js, so the slides, the layout, the theme and the brand are those of the rendered deck. Two things differ from a render:
+
+- Math and code are not highlighted or typeset. The preview shows the source.
+- A background image set in a slide's options is not found.
+
+`q2 preview --static deck.qmd` renders the deck instead, serves the rendered file, and renders it again when the document changes. It shows exactly what `q2 render` writes, and needs Node.js, as a render does.

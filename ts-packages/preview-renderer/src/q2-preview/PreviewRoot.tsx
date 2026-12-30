@@ -27,6 +27,7 @@ import { outerBlockForAnchorR0, refocusTargetForAnchorR0, findReanchorCandidate,
 import { buildByteLineMap } from '../utils/byteLineMap';
 import { normalizeLineEndings } from '../utils/normalizeLineEndings';
 import { AssetManifestContext } from './AssetManifestContext';
+import { EmilDeck, emilPreviewFromMeta } from './EmilDeck';
 import { NoteNumberingContext } from './NoteNumberingContext';
 import { RevealDeck } from './RevealDeck';
 import { DashboardDocument } from './custom/dashboard/DashboardDocument';
@@ -1511,6 +1512,13 @@ export function PreviewRoot(props: PreviewRootProps) {
     // replaces the document wrapper (the registry's `Ast` entry); the body
     // renders through the same dispatchers.
     const isDashboard = previewFormat === 'q2-dashboard' || previewFormat === 'dashboard';
+    // `format: emiljs` previews as `q2-emiljs`: the pipeline leaves the
+    // deck's Markdown in the metadata, and emil.js's own renderer draws it.
+    // The AST's blocks are not rendered.
+    const emilPreview = useMemo(
+        () => (parsed ? emilPreviewFromMeta(parsed.meta) : null),
+        [parsed],
+    );
     const shellRegistry: FormatRegistry = isDashboard
         ? ({ ...mergedPreviewRegistry, Ast: DashboardDocument } as FormatRegistry)
         : mergedPreviewRegistry;
@@ -1634,7 +1642,13 @@ export function PreviewRoot(props: PreviewRootProps) {
                     <CurrentActorContext.Provider value={props.currentActor ?? null}>
                         <AssetManifestContext.Provider value={props.assetManifest}>
                             <NoteNumberingContext.Provider value={noteNumbers}>
-                                {isSlides && parsed ? (
+                                {emilPreview ? (
+                                    <EmilDeck
+                                        preview={emilPreview}
+                                        registerSlideNavigator={props.registerSlideNavigator}
+                                        onSlideChange={props.onSlideChange}
+                                    />
+                                ) : isSlides && parsed ? (
                                     <RevealDeck
                                         ast={parsed}
                                         registry={mergedPreviewRegistry}

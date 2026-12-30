@@ -218,3 +218,38 @@ describe('buildSlideMappings + slideIndexForLine', () => {
     expect(lookup(deck([]), 3)).toBeNull();
   });
 });
+
+describe('an emil.js deck (format: emiljs)', () => {
+  // The preview pipeline says where each slide starts; the AST's blocks are
+  // not the slides.
+  const deck = (lines: string): PandocAST =>
+    ({
+      'pandoc-api-version': [1, 23, 1],
+      meta: {
+        'emiljs-preview': {
+          t: 'MetaMap',
+          c: {
+            markdown: { t: 'MetaString', c: '## One\n' },
+            'slide-lines': { t: 'MetaString', c: lines },
+          },
+        },
+      },
+      blocks: [],
+    }) as unknown as PandocAST;
+
+  it('maps a cursor line to its slide', () => {
+    const mappings = buildSlideMappings(deck('6,14,30'));
+    expect(slideIndexForLine(mappings, 0)).toBe(0);
+    expect(slideIndexForLine(mappings, 6)).toBe(0);
+    expect(slideIndexForLine(mappings, 13)).toBe(0);
+    expect(slideIndexForLine(mappings, 14)).toBe(1);
+    expect(slideIndexForLine(mappings, 99)).toBe(2);
+  });
+
+  it('puts the cursor in the later of two slides that start together', () => {
+    // A title slide written from the front matter, then the first slide.
+    const mappings = buildSlideMappings(deck('6,6,14'));
+    expect(slideIndexForLine(mappings, 6)).toBe(1);
+    expect(slideIndexForLine(mappings, 2)).toBe(0);
+  });
+});

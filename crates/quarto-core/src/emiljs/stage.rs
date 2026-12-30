@@ -71,54 +71,12 @@ impl PipelineStage for EmiljsRenderStage {
             ));
         };
 
-        let mut options = DeckOptions::from_meta(&doc.ast.meta);
-        let document_dir = doc
-            .path
-            .parent()
-            .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
-        let exists_runtime = ctx.runtime.clone();
-        options.themes =
-            super::deck::resolve_themes(&doc.ast.meta, &document_dir, &ctx.project.dir, &|p| {
-                exists_runtime.path_exists(p, None).unwrap_or(false)
-            });
-        // `_brand.yml`, or a `brand:` in the metadata. A brand that cannot
-        // be read fails an HTML render in `compile-theme-css`; a deck has no
-        // such stage, so it fails here, with the same diagnostic.
-        let brand_modes = crate::lua_brand::document_brand_modes(
-            &doc.ast.meta,
-            Some(&doc.source_context),
-            &ctx.project,
-            &ctx.document,
-            ctx.runtime.as_ref(),
-        )
-        .map_err(|e| {
-            PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(&e, &[]))
-        })?;
-        options.brand = brand_modes
-            .and_then(|modes| modes.light)
-            .map(|brand| super::brand::brand_overlay(&brand, &document_dir))
-            .filter(|overlay| !overlay.is_empty());
-        // The brand's files are not in the document, so the resource
-        // collector has not seen them. Where the deck is written somewhere
-        // other than beside its source, they go along.
-        if let Some(overlay) = &options.brand
-            && let Some(resolver) = ctx.resource_resolver.as_ref()
-            && !resolver.is_vfs_root_mode()
-            && let Some(brand_key) = doc.ast.meta.get("brand")
-        {
-            let page_dir = resolver.page_dir().to_path_buf();
-            for file in overlay.local_files() {
-                let src = quarto_util::normalize_lexically(&document_dir.join(file));
-                let dest = quarto_util::normalize_lexically(&page_dir.join(file));
-                if src != dest {
-                    ctx.resource_copies.push(crate::render::ResourceCopyIntent {
-                        src,
-                        dest,
-                        origin: brand_key.source_info.clone(),
-                    });
-                }
-            }
-        }
+        let Lowered {
+            options,
+            intermediate,
+            document_dir,
+            source,
+        } = lower(&doc, ctx)?;
         // Held until the build has read them.
         let (build_themes, _compiled) = match &options.themes {
             Some(themes) => {
@@ -127,33 +85,6 @@ impl PipelineStage for EmiljsRenderStage {
             }
             None => (None, Vec::new()),
         };
-        let source_context = &doc.source_context;
-        let runtime = ctx.runtime.clone();
-        let source_text = move |file_id: usize| -> Option<String> {
-            let file = source_context.get_file(quarto_source_map::FileId(file_id))?;
-            match &file.content {
-                Some(content) => Some(content.clone()),
-                None => runtime
-                    .file_read(std::path::Path::new(&file.path))
-                    .ok()
-                    .and_then(|bytes| String::from_utf8(bytes).ok()),
-            }
-        };
-        // The document's own file is the first one its source context
-        // knows. Its text is what the deck copies from where it can.
-        let main_file = source_context
-            .get_file(quarto_source_map::FileId(0))
-            .filter(|file| std::path::Path::new(&file.path).file_name() == doc.path.file_name())
-            .map(|_| 0);
-        let intermediate = write_deck_mapped(&doc.ast, &options, &source_text, main_file);
-        trace_event!(
-            ctx,
-            EventLevel::Debug,
-            "wrote an emil.js deck of {} slides ({} bytes)",
-            intermediate.slide_count,
-            intermediate.markdown.len()
-        );
-        ctx.add_diagnostics(intermediate.diagnostics);
 
         let output_path = ctx.output_path();
 
@@ -184,20 +115,14 @@ impl PipelineStage for EmiljsRenderStage {
                 })?;
             // And the sidecar, which says where each range of that file
             // came from in the document.
-            if let Some(source) = main_file.and_then(&source_text) {
-                let name = |p: &std::path::Path| {
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                };
-                let mut sidecar = super::sidecar::Sidecar::new(
-                    &name(&doc.path),
-                    &source,
-                    &name(&kept),
-                    &intermediate.markdown,
-                    intermediate.segments.clone(),
+            if let Some(source) = &source {
+                let sidecar = sidecar_for(
+                    &doc.path,
+                    source,
+                    &file_name(&kept),
+                    &intermediate,
+                    &options,
                 );
-                sidecar.slide_level = options.slide_level;
                 let map = kept.with_file_name(sidecar_file_name(&stem));
                 ctx.runtime
                     .file_write(&map, sidecar.to_json().as_bytes())
@@ -235,6 +160,325 @@ impl PipelineStage for EmiljsRenderStage {
             source_context: doc.source_context,
         }))
     }
+}
+
+/// What both ends of the format need from a document: the deck's Markdown
+/// and what went into it.
+struct Lowered {
+    options: DeckOptions,
+    intermediate: super::deck::Intermediate,
+    document_dir: std::path::PathBuf,
+    /// The text of the document's own file, when the deck was written from
+    /// one. The sidecar's source ranges are into it.
+    source: Option<String>,
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The sidecar of `intermediate`, written from `source`.
+fn sidecar_for(
+    document: &std::path::Path,
+    source: &str,
+    output_name: &str,
+    intermediate: &super::deck::Intermediate,
+    options: &DeckOptions,
+) -> super::sidecar::Sidecar {
+    let mut sidecar = super::sidecar::Sidecar::new(
+        &file_name(document),
+        source,
+        output_name,
+        &intermediate.markdown,
+        intermediate.segments.clone(),
+    );
+    sidecar.slide_level = options.slide_level;
+    sidecar
+}
+
+/// Lower the document to emil.js's Markdown: resolve its themes and brand,
+/// write the deck, report what the writer had to say. The render and the
+/// preview both start here, so they show the same deck.
+fn lower(
+    doc: &crate::stage::DocumentAst,
+    ctx: &mut StageContext,
+) -> Result<Lowered, PipelineError> {
+    let mut options = DeckOptions::from_meta(&doc.ast.meta);
+    let document_dir = doc
+        .path
+        .parent()
+        .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
+    let exists_runtime = ctx.runtime.clone();
+    options.themes =
+        super::deck::resolve_themes(&doc.ast.meta, &document_dir, &ctx.project.dir, &|p| {
+            exists_runtime.path_exists(p, None).unwrap_or(false)
+        });
+    // `_brand.yml`, or a `brand:` in the metadata. A brand that cannot
+    // be read fails an HTML render in `compile-theme-css`; a deck has no
+    // such stage, so it fails here, with the same diagnostic.
+    let brand_modes = crate::lua_brand::document_brand_modes(
+        &doc.ast.meta,
+        Some(&doc.source_context),
+        &ctx.project,
+        &ctx.document,
+        ctx.runtime.as_ref(),
+    )
+    .map_err(|e| {
+        PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(&e, &[]))
+    })?;
+    options.brand = brand_modes
+        .and_then(|modes| modes.light)
+        .map(|brand| super::brand::brand_overlay(&brand, &document_dir))
+        .filter(|overlay| !overlay.is_empty());
+    // The brand's files are not in the document, so the resource
+    // collector has not seen them. Where the deck is written somewhere
+    // other than beside its source, they go along.
+    if let Some(overlay) = &options.brand
+        && let Some(resolver) = ctx.resource_resolver.as_ref()
+        && !resolver.is_vfs_root_mode()
+        && let Some(brand_key) = doc.ast.meta.get("brand")
+    {
+        let page_dir = resolver.page_dir().to_path_buf();
+        for file in overlay.local_files() {
+            let src = quarto_util::normalize_lexically(&document_dir.join(file));
+            let dest = quarto_util::normalize_lexically(&page_dir.join(file));
+            if src != dest {
+                ctx.resource_copies.push(crate::render::ResourceCopyIntent {
+                    src,
+                    dest,
+                    origin: brand_key.source_info.clone(),
+                });
+            }
+        }
+    }
+    let source_context = &doc.source_context;
+    let runtime = ctx.runtime.clone();
+    let source_text = move |file_id: usize| -> Option<String> {
+        let file = source_context.get_file(quarto_source_map::FileId(file_id))?;
+        match &file.content {
+            Some(content) => Some(content.clone()),
+            None => runtime
+                .file_read(std::path::Path::new(&file.path))
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok()),
+        }
+    };
+    // The document's own file is the first one its source context
+    // knows. Its text is what the deck copies from where it can.
+    let main_file = source_context
+        .get_file(quarto_source_map::FileId(0))
+        .filter(|file| std::path::Path::new(&file.path).file_name() == doc.path.file_name())
+        .map(|_| 0);
+    let intermediate = write_deck_mapped(&doc.ast, &options, &source_text, main_file);
+    trace_event!(
+        ctx,
+        EventLevel::Debug,
+        "wrote an emil.js deck of {} slides ({} bytes)",
+        intermediate.slide_count,
+        intermediate.markdown.len()
+    );
+    let source = main_file.and_then(&source_text);
+    ctx.add_diagnostics(intermediate.diagnostics.clone());
+    Ok(Lowered {
+        options,
+        intermediate,
+        document_dir,
+        source,
+    })
+}
+
+/// The metadata key the preview's deck travels under. Its entries:
+/// `markdown` (the deck, in emil.js's dialect), `sidecar` (its source map,
+/// as JSON; absent when the deck was not written from one file),
+/// `slide-lines` (with the sidecar: the 0-based line of the document each
+/// slide starts on, comma-separated, for moving the deck with the editor's
+/// cursor) and `theme-css` (the CSS of the deck's own theme files, which
+/// emil.js's browser renderer cannot read for itself).
+pub const PREVIEW_META_KEY: &str = "emiljs-preview";
+
+/// The stage that ends an emil.js preview: AST in, AST out, with the deck in
+/// its metadata.
+///
+/// The preview has no Node.js to run emil.js's build in (it may be running
+/// in a browser), and does not want one: the React preview mounts emil.js's
+/// own renderer on the Markdown, which is also what its canvas editor edits.
+/// So where the render builds HTML, the preview stops one step short and
+/// ships what the build would have been given.
+pub struct EmiljsPreviewStage;
+
+#[async_trait(?Send)]
+impl PipelineStage for EmiljsPreviewStage {
+    fn name(&self) -> &str {
+        "emiljs-preview"
+    }
+
+    fn input_kind(&self) -> PipelineDataKind {
+        PipelineDataKind::DocumentAst
+    }
+
+    fn output_kind(&self) -> PipelineDataKind {
+        PipelineDataKind::DocumentAst
+    }
+
+    async fn run(
+        &self,
+        input: PipelineData,
+        ctx: &mut StageContext,
+    ) -> Result<PipelineData, PipelineError> {
+        let PipelineData::DocumentAst(mut doc) = input else {
+            return Err(PipelineError::unexpected_input(
+                self.name(),
+                self.input_kind(),
+                input.kind(),
+            ));
+        };
+        let Lowered {
+            options,
+            intermediate,
+            source,
+            ..
+        } = lower(&doc, ctx)?;
+
+        // A bundled theme is in emil.js's renderer already. A file is not:
+        // its CSS goes along. A theme that cannot be read or compiled is a
+        // warning here, not an error, so that the deck stays on screen
+        // while its theme is being written.
+        let mut theme_css = String::new();
+        for theme in options.themes.iter().flatten() {
+            let path = std::path::Path::new(&theme.build);
+            let css = if theme.is_scss() {
+                let dir = path.parent().unwrap_or(std::path::Path::new("."));
+                match ctx.runtime.file_read(path) {
+                    Ok(scss) => compile_preview_scss(ctx, &String::from_utf8_lossy(&scss), dir)
+                        .await
+                        .map_err(|e| format!("{}: {e}", path.display())),
+                    Err(e) => Err(format!("Could not read {}: {e}", path.display())),
+                }
+            } else if theme.written.as_deref() != Some(theme.build.as_str()) {
+                ctx.runtime
+                    .file_read(path)
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))
+            } else {
+                continue;
+            };
+            match css {
+                Ok(css) => {
+                    theme_css.push_str(&css);
+                    theme_css.push('\n');
+                }
+                Err(problem) => ctx.add_diagnostic(
+                    DiagnosticMessageBuilder::warning("The deck's theme could not be used")
+                        .with_code("Q-30-8")
+                        .problem(problem)
+                        .build(),
+                ),
+            }
+        }
+
+        let at = doc.ast.meta.source_info.clone();
+        let string = |s: String| quarto_pandoc_types::ConfigValue::new_string(s, at.clone());
+        if let Some(source) = &source {
+            let sidecar = sidecar_for(
+                &doc.path,
+                source,
+                &intermediate_file_name("preview"),
+                &intermediate,
+                &options,
+            );
+            let lines: Vec<String> = slide_start_lines(&sidecar.segments, source)
+                .iter()
+                .map(usize::to_string)
+                .collect();
+            doc.ast
+                .meta
+                .insert_path(&[PREVIEW_META_KEY, "slide-lines"], string(lines.join(",")));
+            doc.ast
+                .meta
+                .insert_path(&[PREVIEW_META_KEY, "sidecar"], string(sidecar.to_json()));
+        }
+        if !theme_css.is_empty() {
+            doc.ast
+                .meta
+                .insert_path(&[PREVIEW_META_KEY, "theme-css"], string(theme_css));
+        }
+        doc.ast.meta.insert_path(
+            &[PREVIEW_META_KEY, "markdown"],
+            string(intermediate.markdown),
+        );
+        Ok(PipelineData::DocumentAst(doc))
+    }
+}
+
+/// The 0-based line of `source` on which each slide starts: the first byte
+/// any of its segments came from. A slide with no source of its own (a
+/// title slide written from the front matter) starts where the next one
+/// does, and the last such slides where the document ends.
+pub fn slide_start_lines(segments: &[super::sidecar::Segment], source: &str) -> Vec<usize> {
+    // By the sidecar's slide numbers, in order; the result is indexed from
+    // the first slide, whatever number the sidecar gives it.
+    let mut starts: std::collections::BTreeMap<usize, Option<usize>> =
+        std::collections::BTreeMap::new();
+    for segment in segments {
+        let Some(slide) = segment.slide else {
+            continue;
+        };
+        let start = starts.entry(slide).or_insert(None);
+        if let Some(src) = segment.src {
+            *start = Some(start.map_or(src.0, |at| at.min(src.0)));
+        }
+    }
+    let mut next = source.len();
+    let mut offsets = vec![0; starts.len()];
+    for (at, start) in starts.values().enumerate().rev() {
+        next = start.unwrap_or(next);
+        offsets[at] = next;
+    }
+    offsets
+        .into_iter()
+        .map(|offset| {
+            let offset = offset.min(source.len());
+            let mut end = offset;
+            while !source.is_char_boundary(end) {
+                end -= 1;
+            }
+            source[..end].matches('\n').count()
+        })
+        .collect()
+}
+
+/// Compile a deck's Sass theme for the preview. Natively this goes through
+/// the runtime's own file reads, as the render's compile does, so that a
+/// runtime that records reads (the preview's dependency discovery) sees the
+/// partials a theme imports.
+#[cfg(not(target_arch = "wasm32"))]
+async fn compile_preview_scss(
+    ctx: &StageContext,
+    scss: &str,
+    dir: &std::path::Path,
+) -> Result<String, quarto_system_runtime::RuntimeError> {
+    quarto_system_runtime::sass_native::compile_scss(
+        ctx.runtime.as_ref(),
+        scss,
+        &[dir.to_path_buf()],
+        false,
+    )
+    .map(|out| out.css)
+}
+
+/// In the browser the runtime's Sass compiler is the one there is.
+#[cfg(target_arch = "wasm32")]
+async fn compile_preview_scss(
+    ctx: &StageContext,
+    scss: &str,
+    dir: &std::path::Path,
+) -> Result<String, quarto_system_runtime::RuntimeError> {
+    ctx.runtime
+        .compile_sass(scss, &[dir.to_path_buf()], false)
+        .await
+        .map(|out| out.css)
 }
 
 fn build_error(title: &str, code: &str, problem: String) -> DiagnosticMessageBuilder {

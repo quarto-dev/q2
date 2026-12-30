@@ -24,3 +24,4 @@ export { dataLocProps } from './sourceLoc';
 export * from './plainText';
 export * from './meta';
 export * from './customNode';
+export { EMILJS_PREVIEW_META_KEY, emilPreviewEntries, emilSlideLines } from './emilPreviewMeta';
