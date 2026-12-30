@@ -159,6 +159,14 @@ fn keeps_cites_for_margin(
     ) && crate::filter_resolve::margin_citations(meta)
 }
 
+/// Whether `filter` is a filter file, not Quarto's own citeproc.
+fn is_user_filter(filter: &pampa::unified_filter::FilterSpec) -> bool {
+    matches!(
+        filter,
+        pampa::unified_filter::FilterSpec::Lua(_) | pampa::unified_filter::FilterSpec::Json(_)
+    )
+}
+
 fn is_pandoc_hybrid(format: &crate::format::Format) -> bool {
     matches!(
         crate::format::PipelineProfile::from_format(&format.target_format),
@@ -259,6 +267,26 @@ impl PipelineStage for UserFiltersStage {
             ctx.runtime.as_ref(),
         );
 
+        // Filters read the execute options from `doc.meta.execute`, so give
+        // the unset ones the values the engines used (GH #1742). The engines
+        // have run by now, so this changes nothing they see. Without a filter
+        // to read them the defaults stay out: some Pandoc writers copy the
+        // metadata into the output (docx, as custom document properties).
+        if matches!(self.position, FilterPosition::Pre)
+            && resolved
+                .pre
+                .iter()
+                .chain(resolved.post.iter())
+                .any(is_user_filter)
+        {
+            let format = ctx.format.identifier;
+            crate::engine::execute_defaults::fill_execute_defaults(
+                &mut doc.ast.meta,
+                format.as_str(),
+                super::engine_execution::format_execute_defaults(format).unwrap_or_default(),
+            );
+        }
+
         // bd-kcpkgftw: a filter entry naming an extension Quarto now
         // builds in (`quarto-ext/lightbox`) was dropped. Both passes
         // resolve the same metadata, so say so once, from `Pre`.
@@ -348,13 +376,7 @@ impl PipelineStage for UserFiltersStage {
             // to handle (quarto-gitlink's `@user` mentions) into `**user?**`
             // first; Quarto 1 hands the filter the `Cite`. So the rewrite
             // moves into `main.lua`, after every user filter (bd-3ln6nhld).
-            let forwards_user_filters = resolved.post.iter().any(|f| {
-                matches!(
-                    f,
-                    pampa::unified_filter::FilterSpec::Lua(_)
-                        | pampa::unified_filter::FilterSpec::Json(_)
-                )
-            });
+            let forwards_user_filters = resolved.post.iter().any(is_user_filter);
             if forwards_user_filters {
                 ctx.deferred_citation_keys = pampa::citeproc_filter::known_citation_keys(
                     &doc.ast,

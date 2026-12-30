@@ -37,6 +37,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use yaml_rust2::Yaml;
 
+use crate::engine::execute_defaults::{
+    DEFAULT_DF_PRINT, DEFAULT_FIG_DPI, DEFAULT_FIG_HEIGHT, DEFAULT_FIG_WIDTH, default_fig_format,
+};
+
 /// Complete format configuration for knitr execution.
 ///
 /// This structure contains all the configuration needed by the R scripts
@@ -295,9 +299,7 @@ impl ExecuteConfig {
     /// invocation builder (`Format::pandoc_invocation_args`).
     pub fn with_defaults_for_format(output_format: &str) -> Self {
         let mut config = Self::with_defaults();
-        if output_format == "typst" {
-            config.fig_format = Some("svg".to_string());
-        }
+        config.fig_format = Some(default_fig_format(output_format).to_string());
         config
     }
 
@@ -306,11 +308,11 @@ impl ExecuteConfig {
     /// These defaults match knitr's defaults and Quarto's conventions.
     pub fn with_defaults() -> Self {
         Self {
-            fig_width: Some(7.0),
-            fig_height: Some(5.0),
+            fig_width: Some(DEFAULT_FIG_WIDTH.into()),
+            fig_height: Some(DEFAULT_FIG_HEIGHT.into()),
             fig_asp: None,
-            fig_dpi: Some(96),
-            fig_format: Some("png".to_string()),
+            fig_dpi: Some(DEFAULT_FIG_DPI),
+            fig_format: Some(default_fig_format("").to_string()),
             eval: Some(true),
             echo: Some(Value::Bool(true)),
             warning: Some(true),
@@ -318,7 +320,7 @@ impl ExecuteConfig {
             include: Some(true),
             output: None,
             cache: None,
-            df_print: Some("default".to_string()),
+            df_print: Some(DEFAULT_DF_PRINT.to_string()),
             enabled: None,
             debug: None,
             freeze: None,

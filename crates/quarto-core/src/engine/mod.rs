@@ -62,6 +62,7 @@ mod context;
 mod detection;
 pub mod diagnostics;
 mod error;
+pub(crate) mod execute_defaults;
 pub(crate) mod ipynb_replay;
 mod markdown;
 pub mod nested_cell_mask;

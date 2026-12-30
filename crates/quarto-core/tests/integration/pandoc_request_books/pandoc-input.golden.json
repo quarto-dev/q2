@@ -1941,6 +1941,59 @@
       "c": true,
       "t": "MetaBool"
     },
+    "execute": {
+      "c": {
+        "df-print": {
+          "c": "default",
+          "t": "MetaString"
+        },
+        "echo": {
+          "c": true,
+          "t": "MetaBool"
+        },
+        "error": {
+          "c": false,
+          "t": "MetaBool"
+        },
+        "eval": {
+          "c": true,
+          "t": "MetaBool"
+        },
+        "fig-dpi": {
+          "c": "96",
+          "t": "MetaString"
+        },
+        "fig-format": {
+          "c": "svg",
+          "t": "MetaString"
+        },
+        "fig-height": {
+          "c": "5",
+          "t": "MetaString"
+        },
+        "fig-width": {
+          "c": "7",
+          "t": "MetaString"
+        },
+        "include": {
+          "c": true,
+          "t": "MetaBool"
+        },
+        "keep-md": {
+          "c": false,
+          "t": "MetaBool"
+        },
+        "output": {
+          "c": true,
+          "t": "MetaBool"
+        },
+        "warning": {
+          "c": true,
+          "t": "MetaBool"
+        }
+      },
+      "t": "MetaMap"
+    },
     "filters": {
       "c": [
         {

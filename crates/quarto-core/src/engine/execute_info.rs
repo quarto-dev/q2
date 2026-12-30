@@ -33,6 +33,9 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::engine::execute_defaults::{
+    DEFAULT_FIG_DPI, DEFAULT_FIG_HEIGHT, DEFAULT_FIG_WIDTH, EXECUTE_VISIBILITY_DEFAULTS,
+};
 use crate::engine::knitr::format::ExecuteConfig;
 use crate::tex_output_class::TexOutputClass;
 
@@ -230,18 +233,6 @@ const BINS: [&str; 6] = [
     BIN_PANDOC,
     BIN_LANGUAGE,
     BIN_METADATA,
-];
-
-/// Q1's base execute-visibility defaults (`format/formats-shared.ts`),
-/// filled in for keys the document did not set (as the Node host's
-/// `applyExecuteDefaults` does).
-const EXECUTE_VISIBILITY_DEFAULTS: [(&str, bool); 6] = [
-    ("eval", true),
-    ("echo", true),
-    ("output", true),
-    ("warning", true),
-    ("include", true),
-    ("error", false),
 ];
 
 /// The identity of the format being rendered, as Q1's `format.identifier`.
@@ -492,9 +483,18 @@ impl FigOptions {
     pub fn from_execute(execute: &ExecuteConfig) -> Self {
         let defaults = ExecuteConfig::with_defaults();
         Self {
-            width: execute.fig_width.or(defaults.fig_width).unwrap_or(7.0),
-            height: execute.fig_height.or(defaults.fig_height).unwrap_or(5.0),
-            dpi: execute.fig_dpi.or(defaults.fig_dpi).unwrap_or(96),
+            width: execute
+                .fig_width
+                .or(defaults.fig_width)
+                .unwrap_or(DEFAULT_FIG_WIDTH.into()),
+            height: execute
+                .fig_height
+                .or(defaults.fig_height)
+                .unwrap_or(DEFAULT_FIG_HEIGHT.into()),
+            dpi: execute
+                .fig_dpi
+                .or(defaults.fig_dpi)
+                .unwrap_or(DEFAULT_FIG_DPI),
             format: execute
                 .fig_format
                 .clone()
