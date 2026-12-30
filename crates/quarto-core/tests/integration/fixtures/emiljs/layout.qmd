@@ -1,0 +1,55 @@
+---
+title: "Layout"
+format:
+  emiljs:
+    theme: dark
+    footer: "Foot"
+---
+
+## Columns
+
+---
+_scope: lexical
+variant: section
+---
+
+::: {.columns}
+::: {.column width="40%"}
+Left _side_
+:::
+::: {.column width="60%"}
+Right side
+
+::: {.callout-tip}
+## A tip
+
+Body of the tip.
+:::
+:::
+:::
+
+## Placed
+
+::: {left=10 top=30 width=45}
+Get in bed.
+:::
+
+::: {.notes}
+Speaker notes.
+:::
+
+---
+
+No heading on this slide, and a footnote^[gone].
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+## Raw
+
+Inline <b>bold</b> HTML and "quoted" text -- with a dash.
+
+```{=html}
+<div class="x">raw</div>
+```

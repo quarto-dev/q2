@@ -207,6 +207,8 @@ format:
 
 Rendering `deck.qmd` then also writes `deck-emiljs.md` next to `deck.html`. It is the file to look at when a slide does not come out as you expect, and it is a valid emil.js deck by itself.
 
+A second file, `deck-emiljs.map.json`, records where each part of `deck-emiljs.md` came from in `deck.qmd`. Where your own text already reads the same to emil.js, Quarto copies it unchanged, and the map says so. Tools that edit a deck visually use the map to carry a change back to the document.
+
 ## Files beside the deck
 
 The deck's HTML carries emil.js itself, its theme and its fonts. Images and other local files stay separate files, which Quarto copies to the output directory with the deck. To put them into the HTML as well, so that the deck is a single file you can send to someone, set `embed-resources`:

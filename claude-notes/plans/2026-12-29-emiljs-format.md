@@ -508,13 +508,25 @@ What the implementation settled:
 - **An expected warning dropped.** emil.js warns that a deck with a Google font is "not fully portable". That is true of any Quarto HTML page with such a font, so the stage does not pass it on as `Q-30-7`.
 - **The smoke-all runner renders a project in one format**, so the website-with-deck case is an integration test (`emiljs_format::deck_in_a_website`), not a smoke document.
 
-### Phase 3: the sidecar (bd-ymygum76)
+### Phase 3: the sidecar (bd-ymygum76; done 2026-12-29)
 
-- [ ] Property tests: segments tile the output; every `verbatim` segment's bytes equal its source bytes; hashes match
-- [ ] Verbatim mode in the writer at top level; segment recording; sidecar serialization
-- [ ] Verbatim inside containers (children of divs and list items)
-- [ ] Corpus measure: share of intermediate bytes that are verbatim, per fixture, tracked in the test output
-- [ ] `keep-md` writes both files
+- [x] Property tests: segments tile the output; every `verbatim` segment's bytes equal its source bytes; hashes match (`deck::tests::sidecar_invariants_hold_over_the_corpus`)
+- [x] Verbatim mode in the writer at top level; segment recording; sidecar serialization
+- [x] Verbatim inside divs. Not inside list items: a list is copied whole or written whole
+- [x] Corpus measure: share of intermediate bytes that are verbatim, per fixture, printed by the corpus test
+- [x] `keep-emiljs` writes both files (`deck-emiljs.md` and `deck-emiljs.map.json`)
+- [x] Added: with Node, the deck emil.js builds is byte-identical whether blocks are copied or written (`emiljs_format::verbatim_copying_does_not_change_the_deck`)
+
+What the implementation settled:
+
+- **One writer, two outputs.** `DialectWriter::write_blocks_mapped` returns a `Piece` (text plus segments relative to it); pieces are appended and their segments moved. `write_deck` is `write_deck_mapped` with no main file, and gives the Phase 1 text unchanged. The stage always uses the mapped writer, so the file emil.js builds from is the file the sidecar describes.
+- **When a block is copied.** It comes from the main file and either (a) writing it gives its source text exactly, or (b) it uses only shared syntax (paragraphs, headings, lists, quotes; emphasis, code, math, links, spans, trailing `{...}` attributes, inline HTML), every `Str` in it occurs literally in its source text, and its source text alone parses back to a block that writes the same. Test (b) is this plan's "structurally equal to its node in the untransformed AST" without keeping that AST: a block a transform changed no longer matches its own source. The literal-text test keeps out smart punctuation and entities.
+- **Segment kinds as built.** `verbatim`; `derived` with lens `document-config`, `slide-config`, `slide-break`, `div-open`, `div-close` or `written`; `opaque` with `by: generated`; `glue`. `written` is new: a block of the main file that the writer rewrote (a callout, a table, a paragraph that lost a footnote). It has a source range and no inverse, so Phase 4 can move or delete it but not edit inside it. `div-open` and `div-close` are new as well: a div whose attributes or fence length had to change is a rewritten fence around children that are mapped one by one, and the canvas's main edit, position attributes, lands on `div-open`.
+- **A div that is already right is one verbatim segment**, fences included (`::: {left=10 top=30 width=45}`). Position edits on it are offset arithmetic.
+- **Source ranges.** A `slide-break` made by a heading has the empty range just before the heading; one made by a rule has the rule. A `slide-config` has the whole metadata block, fences included (the reader records only the inside). The `document-config` range is the front matter, found by scanning the text.
+- **Engine documents keep their ranges.** In a Jupyter deck the prose blocks still resolve to the qmd and are copied; a cell's output is `written` or `generated` with the cell's range.
+- **Measured** (share of bytes that are verbatim): a prose deck 83% (all of its blocks; the rest is the document block, breaks and blank lines), the layout fixture 41%, the columns and callouts smoke document 11%. Callouts and `.column width="40%"` are what keep the last two low; a lens for each is the obvious next gain.
+- **Not done:** the sidecar is written only with `keep-emiljs`. Phase 5 carries it in memory beside the intermediate; nothing needs it under `.quarto/` yet.
 
 ### Phase 4: the reverse pass (bd-l9zk29m5)
 

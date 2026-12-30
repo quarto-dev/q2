@@ -1,0 +1,34 @@
+---
+title: "Prose"
+format: emiljs
+---
+
+# A talk
+
+Some _emphasis_, some **strength**, `code` and a
+second line with a [link](https://example.com).
+
+## Lists
+
+- one
+- two
+  - nested
+- three
+
+1. first
+2. second
+
+> A quote, with $x^2$ math.
+
+## Steps
+
+- Eat eggs {.step}
+- Drink coffee {.step}
+
+## Code
+
+```python
+print("hello")
+```
+
+Text after the code.

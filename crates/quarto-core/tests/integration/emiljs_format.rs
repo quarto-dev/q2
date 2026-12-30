@@ -389,3 +389,76 @@ fn deck_in_a_website() {
     );
     assert!(site.join("logo.png").exists(), "brand logo not copied");
 }
+
+/// Copying a block's source text into the deck in place of writing it anew
+/// (the sidecar's `verbatim` segments) must not change what emil.js builds.
+#[test]
+fn verbatim_copying_does_not_change_the_deck() {
+    use quarto_core::emiljs::build::build_deck;
+    use quarto_core::emiljs::deck::{DeckOptions, write_deck, write_deck_mapped};
+
+    if !node_available_for_tests() {
+        return;
+    }
+    let corpus = [
+        ("prose", include_str!("fixtures/emiljs/prose.qmd")),
+        ("layout", include_str!("fixtures/emiljs/layout.qmd")),
+    ];
+    for (name, qmd) in corpus {
+        let (pandoc, _, _) = pampa::readers::qmd::read(
+            qmd.as_bytes(),
+            false,
+            "deck.qmd",
+            &mut std::io::sink(),
+            true,
+            None,
+        )
+        .expect("parse");
+        let options = DeckOptions::from_meta(&pandoc.meta);
+        let text = qmd.to_string();
+        let source = move |id: usize| (id == 0).then(|| text.clone());
+        let written = write_deck(&pandoc, &options, &source);
+        let copied = write_deck_mapped(&pandoc, &options, &source, Some(0));
+        assert_ne!(
+            written.markdown, copied.markdown,
+            "{name}: nothing was copied, so the test shows nothing"
+        );
+        let a = build_deck(&written.markdown, None, None).expect("build written");
+        let b = build_deck(&copied.markdown, None, None).expect("build copied");
+        assert_eq!(a.html, b.html, "{name}:\n{}", copied.markdown);
+    }
+}
+
+/// `keep-emiljs: true` keeps the sidecar with the intermediate, and the two
+/// agree with each other and with the document.
+#[test]
+fn kept_sidecar_describes_the_kept_intermediate() {
+    use quarto_core::emiljs::sidecar::{SegmentKind, Sidecar};
+
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    let qmd = "---\ntitle: D\nformat:\n  emiljs:\n    keep-emiljs: true\n---\n\n## One\n\nSome \
+               _text_ here.\n\n## Two\n\n- a\n- b\n";
+    write(&temp.path().join("deck.qmd"), qmd);
+    render(temp.path());
+    let markdown = std::fs::read_to_string(temp.path().join("deck-emiljs.md")).unwrap();
+    let sidecar = Sidecar::from_json(
+        &std::fs::read_to_string(temp.path().join("deck-emiljs.map.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(sidecar.source.path, "deck.qmd");
+    assert_eq!(sidecar.output.path, "deck-emiljs.md");
+    sidecar.check(qmd, &markdown).unwrap();
+    let copied: Vec<&str> = sidecar
+        .segments
+        .iter()
+        .filter(|s| s.kind == SegmentKind::Verbatim)
+        .map(|s| &markdown[s.out.0..s.out.1])
+        .collect();
+    assert_eq!(
+        copied,
+        ["## One", "Some _text_ here.", "## Two", "- a\n- b"]
+    );
+}

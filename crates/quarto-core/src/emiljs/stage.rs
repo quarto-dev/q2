@@ -12,7 +12,7 @@
 use async_trait::async_trait;
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 
-use super::deck::{DeckOptions, write_deck};
+use super::deck::{DeckOptions, write_deck_mapped};
 use crate::stage::{
     EventLevel, PipelineData, PipelineDataKind, PipelineError, PipelineStage, RenderedOutput,
     StageContext,
@@ -23,6 +23,11 @@ use crate::trace_event;
 /// (Quarto's `-<format>.md` naming, as in Quarto 1).
 pub fn intermediate_file_name(stem: &str) -> String {
     format!("{stem}-emiljs.md")
+}
+
+/// The sidecar kept with the intermediate: `deck-emiljs.map.json`.
+pub fn sidecar_file_name(stem: &str) -> String {
+    format!("{stem}-emiljs.map.json")
 }
 
 pub struct EmiljsRenderStage;
@@ -134,7 +139,13 @@ impl PipelineStage for EmiljsRenderStage {
                     .and_then(|bytes| String::from_utf8(bytes).ok()),
             }
         };
-        let intermediate = write_deck(&doc.ast, &options, &source_text);
+        // The document's own file is the first one its source context
+        // knows. Its text is what the deck copies from where it can.
+        let main_file = source_context
+            .get_file(quarto_source_map::FileId(0))
+            .filter(|file| std::path::Path::new(&file.path).file_name() == doc.path.file_name())
+            .map(|_| 0);
+        let intermediate = write_deck_mapped(&doc.ast, &options, &source_text, main_file);
         trace_event!(
             ctx,
             EventLevel::Debug,
@@ -171,6 +182,31 @@ impl PipelineStage for EmiljsRenderStage {
                         format!("Failed to write {}: {e}", kept.display()),
                     )
                 })?;
+            // And the sidecar, which says where each range of that file
+            // came from in the document.
+            if let Some(source) = main_file.and_then(&source_text) {
+                let name = |p: &std::path::Path| {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                };
+                let sidecar = super::sidecar::Sidecar::new(
+                    &name(&doc.path),
+                    &source,
+                    &name(&kept),
+                    &intermediate.markdown,
+                    intermediate.segments.clone(),
+                );
+                let map = kept.with_file_name(sidecar_file_name(&stem));
+                ctx.runtime
+                    .file_write(&map, sidecar.to_json().as_bytes())
+                    .map_err(|e| {
+                        PipelineError::stage_error(
+                            self.name(),
+                            format!("Failed to write {}: {e}", map.display()),
+                        )
+                    })?;
+            }
         }
 
         // `embed-resources: true` (or its older name, `self-contained`)

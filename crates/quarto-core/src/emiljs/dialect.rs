@@ -25,12 +25,33 @@
 //!   `---` line opens YAML.
 //!
 //! The fixups follow Quarto 1's `quarto-post/emiljs.lua`.
+//!
+//! ## Verbatim copying
+//!
+//! Every reformatted byte is a byte the reverse pass (canvas edit back to
+//! qmd) has to explain. So where the author's own text already says the
+//! same thing in the dialect, [`DialectWriter::write_blocks_mapped`] copies
+//! it instead of writing the block anew, and records which is which in
+//! [`super::sidecar`] segments. A block is copied when it comes from the
+//! main file and either
+//!
+//! - writing it gives its source text exactly, or
+//! - it uses only syntax the two dialects share (paragraphs, headings,
+//!   lists, quotes; emphasis, code, math, links, spans), its text is spelled
+//!   in the source as it is in the tree (no smart punctuation, no entities),
+//!   and its source text alone parses back to the same block.
+//!
+//! The second test is what catches a block a transform changed (a link
+//! rewritten to `.html`, a resolved shortcode): its source no longer says
+//! what the tree says.
 
 use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_pandoc_types::attr::AttrTuple;
 use quarto_pandoc_types::block::{Block, Div, Paragraph};
 use quarto_pandoc_types::inline::{Inline, Inlines, Str};
 use quarto_source_map::SourceInfo;
+
+use super::sidecar::{Piece, Span};
 
 /// Private-use characters that bracket a placeholder for text the qmd writer
 /// must not touch (inline raw HTML). The writer sees an ordinary `Str`; the
@@ -504,6 +525,266 @@ impl DialectWriter {
     }
 }
 
+/// The main source file: the one whose text can be copied into the deck.
+pub struct MainSource<'a> {
+    pub file_id: usize,
+    pub text: &'a str,
+}
+
+impl MainSource<'_> {
+    /// The range of this file that `info` covers, without the blank space
+    /// around it. `None` when `info` is from another file or is not one
+    /// range.
+    pub fn range(&self, info: &SourceInfo) -> Option<Span> {
+        let (file_id, start, end) = info.resolve_byte_range()?;
+        if file_id != self.file_id {
+            return None;
+        }
+        let slice = self.text.get(start..end)?;
+        let lead = slice.len() - slice.trim_start_matches(['\n', '\r']).len();
+        let body = slice.trim_end();
+        if body.len() <= lead {
+            return None;
+        }
+        Some(Span(start + lead, start + body.len()))
+    }
+
+    fn slice(&self, span: Span) -> &str {
+        &self.text[span.0..span.1]
+    }
+}
+
+impl DialectWriter {
+    /// [`Self::write_blocks`], with the segments that say where each range
+    /// came from. With `main`, blocks whose source text is already right are
+    /// copied (see the module docs); without it the text is the same as
+    /// `write_blocks` gives.
+    pub fn write_blocks_mapped(&mut self, blocks: &[Block], main: Option<&MainSource>) -> Piece {
+        let mut out = Piece::default();
+        for block in blocks {
+            let piece = self.write_block_mapped(block, main);
+            if piece.is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push_glue("\n\n");
+            }
+            out.push(piece);
+        }
+        out
+    }
+
+    /// One block, mapped.
+    pub fn write_block_mapped(&mut self, block: &Block, main: Option<&MainSource>) -> Piece {
+        let info = block.source_info();
+        let range = main.and_then(|m| m.range(info));
+        if let (Some(main), Some(span)) = (main, range)
+            && is_verbatim(block, main.slice(span))
+        {
+            return Piece::verbatim(main.slice(span), span);
+        }
+        if let Block::Div(div) = block
+            && let Some(piece) = self.write_div_mapped(div, main, range)
+        {
+            return piece;
+        }
+        let text = self.write_block(block);
+        match range {
+            // Made by something Quarto ran at this place: a shortcode, a
+            // code cell.
+            Some(span) if matches!(info, SourceInfo::Generated { .. }) => {
+                Piece::opaque(&text, "generated", Some(span))
+            }
+            Some(span) => Piece::derived(&text, "written", Some(span)),
+            None => Piece::opaque(&text, "generated", None),
+        }
+    }
+
+    /// A div that is written as a fence around its children, with the
+    /// children mapped one by one. `None` for the divs that are lowered as a
+    /// whole (callouts, floats) or dropped.
+    fn write_div_mapped(
+        &mut self,
+        div: &Div,
+        main: Option<&MainSource>,
+        range: Option<Span>,
+    ) -> Option<Piece> {
+        let mut attr = clean_attr(&div.attr, true);
+        if attr.1.iter().any(|c| c == "column" || c == "row") {
+            fix_percent_width(&mut attr);
+        }
+        if div.content.is_empty() {
+            return None;
+        }
+        let is_float = CAPTIONED_DIV_PREFIXES
+            .iter()
+            .any(|p| div.attr.0.starts_with(p));
+        let is_callout = attr
+            .1
+            .iter()
+            .filter_map(|c| c.strip_prefix("callout-"))
+            .any(|kind| CALLOUT_KINDS.contains(&kind));
+        if is_float || is_callout {
+            return None;
+        }
+        let body = self.write_blocks_mapped(&div.content, main);
+        if attr.0.is_empty() && attr.1.is_empty() && attr.2.is_empty() {
+            return Some(body);
+        }
+        let fence = ":".repeat(fence_length(&body.text));
+        let (open_src, close_src) = match (main, range) {
+            (Some(main), Some(span)) => fence_lines(main.slice(span), span),
+            _ => (None, None),
+        };
+        let mut out = Piece::derived(
+            &format!("{fence} {}", write_attr(&attr)),
+            "div-open",
+            open_src,
+        );
+        out.push_glue("\n");
+        if !body.is_empty() {
+            out.push(body);
+            out.push_glue("\n");
+        }
+        out.push(Piece::derived(&fence, "div-close", close_src));
+        Some(out)
+    }
+}
+
+/// The opening and closing fence lines of a div's source text, as ranges of
+/// the file. `None` when the text is not a fenced div (a div a transform
+/// made keeps the range of what it was made from).
+fn fence_lines(slice: &str, span: Span) -> (Option<Span>, Option<Span>) {
+    let is_fence = |line: &str| line.trim_start().starts_with(":::");
+    let first_end = slice.find('\n').unwrap_or(slice.len());
+    let last_start = slice.rfind('\n').map_or(0, |i| i + 1);
+    let first = slice[..first_end].trim_end();
+    let last = &slice[last_start..];
+    if last_start == 0 || !is_fence(first) || !is_fence(last) {
+        return (None, None);
+    }
+    if !last.trim().chars().all(|c| c == ':') {
+        return (None, None);
+    }
+    (
+        Some(Span(span.0, span.0 + first.len())),
+        Some(Span(span.0 + last_start, span.1)),
+    )
+}
+
+/// Whether `slice`, the source text of `block`, can stand in the deck in
+/// place of the written block. See the module docs.
+fn is_verbatim(block: &Block, slice: &str) -> bool {
+    if slice.is_empty() || slice.contains(HOLE_OPEN) {
+        return false;
+    }
+    // A scratch writer: this is a question, and must leave no diagnostics.
+    let written = DialectWriter::new().write_block(block);
+    if written.is_empty() {
+        return false;
+    }
+    if written == slice {
+        return true;
+    }
+    if !shared_syntax(block) || !text_is_literal(block, slice) {
+        return false;
+    }
+    // With its line end: the reader needs one to see an attribute that
+    // closes the last line.
+    let Ok((parsed, _, _)) = pampa::readers::qmd::read(
+        format!("{slice}\n").as_bytes(),
+        false,
+        "<verbatim>",
+        &mut std::io::sink(),
+        true,
+        None,
+    ) else {
+        return false;
+    };
+    let [one] = parsed.blocks.as_slice() else {
+        return false;
+    };
+    DialectWriter::new().write_block(one) == written
+}
+
+/// Whether `block` uses only syntax that reads the same in qmd and in
+/// emil.js's dialect.
+fn shared_syntax(block: &Block) -> bool {
+    match block {
+        Block::Paragraph(p) => shared_inlines(&p.content),
+        Block::Plain(p) => shared_inlines(&p.content),
+        Block::Header(h) => unchanged_by_cleaning(&h.attr, true) && shared_inlines(&h.content),
+        Block::BulletList(l) => l.content.iter().flatten().all(shared_syntax),
+        Block::OrderedList(l) => l.content.iter().flatten().all(shared_syntax),
+        Block::BlockQuote(bq) => bq.content.iter().all(shared_syntax),
+        _ => false,
+    }
+}
+
+fn shared_inlines(inlines: &Inlines) -> bool {
+    inlines.iter().all(|inline| match inline {
+        Inline::Str(_) | Inline::Space(_) | Inline::SoftBreak(_) | Inline::Math(_) => true,
+        // A trailing `{.step}` or `{.caption}`: emil.js reads it as qmd does.
+        Inline::Attr(_) => true,
+        Inline::Emph(x) => shared_inlines(&x.content),
+        Inline::Strong(x) => shared_inlines(&x.content),
+        Inline::Strikeout(x) => shared_inlines(&x.content),
+        Inline::Quoted(x) => shared_inlines(&x.content),
+        Inline::Code(code) => is_empty_attr(&code.attr),
+        Inline::Link(link) => is_empty_attr(&link.attr) && shared_inlines(&link.content),
+        Inline::Span(span) => {
+            unchanged_by_cleaning(&span.attr, true) && shared_inlines(&span.content)
+        }
+        Inline::RawInline(raw) => raw.format == "html",
+        _ => false,
+    })
+}
+
+fn is_empty_attr(attr: &AttrTuple) -> bool {
+    attr.0.is_empty() && attr.1.is_empty() && attr.2.is_empty()
+}
+
+/// Whether [`clean_attr`] keeps all of `attr`.
+fn unchanged_by_cleaning(attr: &AttrTuple, keep_id: bool) -> bool {
+    let cleaned = clean_attr(attr, keep_id);
+    cleaned.0 == attr.0 && cleaned.1.len() == attr.1.len() && cleaned.2.len() == attr.2.len()
+}
+
+/// Whether every piece of text in `block` is spelled in `slice` as it is in
+/// the tree. Smart punctuation and entities are not: the reader turned `--`
+/// into a dash, and emil.js would not.
+fn text_is_literal(block: &Block, slice: &str) -> bool {
+    fn inlines(items: &Inlines, slice: &str) -> bool {
+        items.iter().all(|inline| match inline {
+            Inline::Str(s) => slice.contains(s.text.as_str()),
+            Inline::Emph(x) => inlines(&x.content, slice),
+            Inline::Strong(x) => inlines(&x.content, slice),
+            Inline::Strikeout(x) => inlines(&x.content, slice),
+            Inline::Quoted(x) => inlines(&x.content, slice),
+            Inline::Link(x) => inlines(&x.content, slice),
+            Inline::Span(x) => inlines(&x.content, slice),
+            _ => true,
+        })
+    }
+    match block {
+        Block::Paragraph(p) => inlines(&p.content, slice),
+        Block::Plain(p) => inlines(&p.content, slice),
+        Block::Header(h) => inlines(&h.content, slice),
+        Block::BulletList(l) => l
+            .content
+            .iter()
+            .flatten()
+            .all(|b| text_is_literal(b, slice)),
+        Block::OrderedList(l) => l
+            .content
+            .iter()
+            .flatten()
+            .all(|b| text_is_literal(b, slice)),
+        Block::BlockQuote(bq) => bq.content.iter().all(|b| text_is_literal(b, slice)),
+        _ => true,
+    }
+}
+
 /// The callout kinds Quarto and emil.js share.
 const CALLOUT_KINDS: &[&str] = &["note", "tip", "warning", "caution", "important"];
 
@@ -773,6 +1054,101 @@ mod tests {
     fn dropped_wrappers_do_not_lengthen_the_fence() {
         let out = write("::: {.box}\n::: {.cell}\n::: {.cell-output}\nBody\n:::\n:::\n:::\n");
         assert_eq!(out, "::: {.box}\nBody\n:::");
+    }
+
+    /// Write `qmd` with verbatim copying and return the text with each
+    /// segment's kind, checking the segments on the way.
+    fn mapped(qmd: &str) -> Vec<(String, String)> {
+        use crate::emiljs::sidecar::{SegmentKind, check_segments};
+        let main = MainSource {
+            file_id: 0,
+            text: qmd,
+        };
+        let piece = DialectWriter::new().write_blocks_mapped(&blocks(qmd), Some(&main));
+        // The mapped text never differs from the plain one except by
+        // copying, and with no source it does not differ at all.
+        let plain = DialectWriter::new().write_blocks_mapped(&blocks(qmd), None);
+        assert_eq!(plain.text, write(qmd));
+        let mut full = piece.clone();
+        full.push_glue("");
+        check_segments(&piece.segments, qmd, &piece.text).expect("segments");
+        piece
+            .segments
+            .iter()
+            .filter(|s| s.kind != SegmentKind::Glue)
+            .map(|s| {
+                let kind = match s.kind {
+                    SegmentKind::Verbatim => "verbatim".to_string(),
+                    SegmentKind::Derived => s.lens.clone().unwrap_or_default(),
+                    SegmentKind::Opaque => format!("opaque:{}", s.by.clone().unwrap_or_default()),
+                    SegmentKind::Glue => unreachable!(),
+                };
+                (kind, piece.text[s.out.0..s.out.1].to_string())
+            })
+            .collect()
+    }
+
+    fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+        items
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn plain_blocks_are_copied_with_the_authors_spelling() {
+        // `_x_`, a `-` list and a hard-wrapped paragraph are all respelled
+        // by the writer; copied, they stay as typed.
+        let qmd = "Some _emphasis_ and\na second line.\n\n- one\n- two\n\n> quoted\n";
+        assert_eq!(
+            mapped(qmd),
+            pairs(&[
+                ("verbatim", "Some _emphasis_ and\na second line."),
+                ("verbatim", "- one\n- two"),
+                ("verbatim", "> quoted"),
+            ])
+        );
+    }
+
+    #[test]
+    fn step_list_is_copied() {
+        assert_eq!(
+            mapped("- Eat eggs {.step}\n- Drink coffee {.step}\n"),
+            pairs(&[("verbatim", "- Eat eggs {.step}\n- Drink coffee {.step}")])
+        );
+    }
+
+    #[test]
+    fn lowered_blocks_are_written_not_copied() {
+        // A footnote is removed, a callout is rewritten, smart punctuation
+        // is not what emil.js would read.
+        let qmd = "One^[note].\n\n::: {.callout-note}\nBody\n:::\n\nA&nbsp;B\n";
+        let got = mapped(qmd);
+        assert_eq!(got[0], ("written".to_string(), "One.".to_string()));
+        assert_eq!(got[1].0, "written");
+        assert!(got[1].1.contains("{.callout-title}"));
+        assert_eq!(got[2].0, "written");
+    }
+
+    #[test]
+    fn div_children_are_mapped_inside_a_rewritten_fence() {
+        let qmd = "::: {.columns}\n::: {.column width=\"40%\"}\nLeft _side_\n:::\n:::\n";
+        assert_eq!(
+            mapped(qmd),
+            pairs(&[
+                ("div-open", ":::: {.columns}"),
+                ("div-open", "::: {.column width=40}"),
+                ("verbatim", "Left _side_"),
+                ("div-close", ":::"),
+                ("div-close", "::::"),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_div_already_in_the_dialect_is_copied_whole() {
+        let qmd = "::: {left=10 top=30 width=45}\nGet in bed.\n:::\n";
+        assert_eq!(mapped(qmd), pairs(&[("verbatim", qmd.trim_end())]));
     }
 
     #[test]
