@@ -1167,6 +1167,23 @@ enum CallCommands {
     /// (internal helper for the Pandoc filter chain)
     #[command(name = "inline-css", hide = true)]
     InlineCss,
+    /// Carry an edit of an emil.js deck back to its document (internal
+    /// helper for debugging `format: emiljs`)
+    #[command(name = "emiljs-reverse", hide = true)]
+    EmiljsReverse {
+        /// The document
+        qmd: PathBuf,
+        /// The deck as rendered with `keep-emiljs: true`
+        old: PathBuf,
+        /// The deck after the edit
+        new: PathBuf,
+        /// The sidecar (default: the deck's name with `.map.json`)
+        #[arg(long)]
+        map: Option<PathBuf>,
+        /// Print the edits as JSON instead of the changed document
+        #[arg(long)]
+        edits: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2221,6 +2238,19 @@ fn run() -> Result<()> {
                 },
             ),
             CallCommands::InlineCss => commands::inline_css::execute(),
+            CallCommands::EmiljsReverse {
+                qmd,
+                old,
+                new,
+                map,
+                edits,
+            } => commands::emiljs_reverse::execute(commands::emiljs_reverse::EmiljsReverseArgs {
+                qmd,
+                old,
+                new,
+                map,
+                edits,
+            }),
         },
         Commands::Lsp => commands::lsp::execute(),
         Commands::HubLsp {

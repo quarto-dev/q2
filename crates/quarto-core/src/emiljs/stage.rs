@@ -190,13 +190,14 @@ impl PipelineStage for EmiljsRenderStage {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default()
                 };
-                let sidecar = super::sidecar::Sidecar::new(
+                let mut sidecar = super::sidecar::Sidecar::new(
                     &name(&doc.path),
                     &source,
                     &name(&kept),
                     &intermediate.markdown,
                     intermediate.segments.clone(),
                 );
+                sidecar.slide_level = options.slide_level;
                 let map = kept.with_file_name(sidecar_file_name(&stem));
                 ctx.runtime
                     .file_write(&map, sidecar.to_json().as_bytes())

@@ -98,7 +98,16 @@ pub struct Sidecar {
     pub output: FileRef,
     /// Always `utf8-bytes`.
     pub units: String,
+    /// The document's `slide-level`: a heading at this level or above
+    /// starts a slide. The reverse pass needs it to write slide structure
+    /// the way the document does.
+    #[serde(rename = "slide-level", default = "default_slide_level")]
+    pub slide_level: usize,
     pub segments: Vec<Segment>,
+}
+
+fn default_slide_level() -> usize {
+    2
 }
 
 /// SHA-256 of `text`, in hex.
@@ -125,6 +134,7 @@ impl Sidecar {
                 sha256: sha256_hex(output),
             },
             units: "utf8-bytes".to_string(),
+            slide_level: default_slide_level(),
             segments,
         }
     }

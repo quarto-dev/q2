@@ -528,17 +528,31 @@ What the implementation settled:
 - **Measured** (share of bytes that are verbatim): a prose deck 83% (all of its blocks; the rest is the document block, breaks and blank lines), the layout fixture 41%, the columns and callouts smoke document 11%. Callouts and `.column width="40%"` are what keep the last two low; a lens for each is the obvious next gain.
 - **Not done:** the sidecar is written only with `keep-emiljs`. Phase 5 carries it in memory beside the intermediate; nothing needs it under `.quarto/` yet.
 
-### Phase 4: the reverse pass (bd-l9zk29m5)
+### Phase 4: the reverse pass (bd-l9zk29m5; done 2026-12-29)
 
-- [ ] GetPut and PutGet property tests over the fixtures with generated edits (line edits in verbatim text, wrapper insertion, block and slide moves, deletions, config changes)
-- [ ] Scripted editor tests: drive `@emiljs/core` edit functions (`setPositionAttrs`, `moveBlock`, `moveSlide`, `insertSlideAfter`, `removeSlide`) from Node to produce real `new_md` values
-- [ ] Rust `preparse` port with conformance tests against upstream fixtures
-- [ ] Slide-aware diff and move detection
-- [ ] Hunk classification and offset translation
-- [ ] qmd escaping of canvas text on the way back (`$`, comma-valued attributes); rejection with a diagnostic for definition lists
-- [ ] Lenses: `slide-break`, `slide-config`, `document-config`
-- [ ] Engine-free forward pass for verification; normalization rules
-- [ ] A hidden CLI entry for debugging: `q2 dev emiljs-reverse old.md new.md deck.qmd`
+- [x] GetPut and PutGet tests over the fixtures: an unchanged deck gives back the qmd byte for byte; 19 hand-written edits and 134 generated ones (remove, type in, swap, move, wrap every block) either satisfy PutGet or are refused with a reason (92 accepted, 42 refused, all of the refusals for cause)
+- [x] Slide-aware diff and move detection
+- [x] Hunk classification and offset translation
+- [x] Lenses: `slide-break`, `slide-config`, `document-config`, and `div-open`
+- [x] qmd spelling of canvas text on the way back (`width` of a `.column` gets its `%` again); refusal when Quarto would read new text differently from emil.js
+- [x] Engine-free forward pass for verification (the tests' `forward`); normalization rules below
+- [x] A hidden CLI entry for debugging: `q2 call emiljs-reverse deck.qmd deck-emiljs.md edited.md [--edits]`
+- [ ] Scripted editor tests that drive `@emiljs/core` from Node. Not possible as a repository test: the vendored bundle exports `buildDeck` and little else. Done once by hand against the checkout instead (see below). An upstream export of `parse`, `serialize` and the edit functions from the embeddable build would make it a test
+- [ ] Rust `preparse` port with conformance tests against upstream fixtures. The fence rule is ported (`reverse::Fences`) and used to cut new text into chunks; it is not tested against emil.js's own fixtures
+
+What the implementation settled (`crates/quarto-core/src/emiljs/reverse.rs`):
+
+- **Signature.** `reverse(qmd, sidecar, old_md, new_md) -> Result<Vec<TextEdit>, Rejection>`, pure and engine-free, so it runs in WASM as is. `TextEdit` is a byte range of the qmd and its new text. A `Rejection` has a message for the person who made the edit and a hint.
+- **Units, not text hunks.** The segments are grouped into units (document block, slide break, slide options, top-level block). A line diff of the two decks is read against them: a change inside one unit edits that unit; anything else removes whole units and leaves a run of new lines, which is cut into chunks and matched against the removed units by text. A match is a move, and a moved unit keeps its qmd source whatever it is. That is why a callout, a table or a code cell's output can be moved or deleted from the canvas although its text cannot be edited there.
+- **Rebuild, then diff.** The new qmd is put together from the units in their new order, with the qmd's own text between units that are still neighbors and a blank line elsewhere. The edits returned are the difference between the old and the new qmd, narrowed to the characters that changed. GetPut holds by construction, and a collaborative document changes only where the deck did.
+- **Slide structure is translated, not copied.** A break before a slide-level heading is no text in qmd, and a break before anything else is a `---` rule. Options go after the slide's heading with `_scope: lexical`. A slide-level heading that the deck has in the middle of a slide is refused, since qmd would start a slide there.
+- **Edits inside a unit** map through its segments: same offset in a `verbatim` segment; attribute delta on a `div-open` line, applied to the qmd's own line so that what Quarto keeps to itself stays; new text between the parts of a div; whole children replaced or removed. Inside `written` or `opaque` text the edit is refused.
+- **New text is checked,** not converted: it must parse in qmd to blocks the forward pass would copy unchanged, or to a code block, table, raw HTML block or plain div. A footnote, a callout written emil.js's way, or anything Quarto cannot parse is refused. That check is what makes PutGet hold for text that came from the canvas.
+- **Blocks with no source of their own** (a cell's echo and output) stand for the text between their neighbors in the qmd, and blocks from one cell are tied: they move together or the edit is refused.
+- **`document-config` is the weak lens.** Only a key with a plain value on its own line of the front matter is carried back. The deck's block is assembled from several places (format options, shorthands, the brand), and the rest have no single line to change.
+- **Normalizations** (the forward pass of the new qmd gives the edited deck up to these): div fence lengths; the order of attributes on a rewritten fence (by key); a heading id Quarto adds to a duplicated heading (`{#breakfast-1}`).
+- **Against the real editor functions** (by hand, with the checkout's `@emiljs/core`): `serialize(parse(x)) == x` on an intermediate with verbatim copies; `moveSlide` and `removeSlide` outputs go through `q2 call emiljs-reverse` and re-render to exactly the edited deck; `duplicateSlide` does too, up to the duplicate heading's id.
+- **The sidecar gained `slide-level`**, which the reverse pass needs.
 
 ### Phase 5: live preview (bd-z99mq1e1)
 

@@ -674,7 +674,7 @@ fn fence_lines(slice: &str, span: Span) -> (Option<Span>, Option<Span>) {
 
 /// Whether `slice`, the source text of `block`, can stand in the deck in
 /// place of the written block. See the module docs.
-fn is_verbatim(block: &Block, slice: &str) -> bool {
+pub(super) fn is_verbatim(block: &Block, slice: &str) -> bool {
     if slice.is_empty() || slice.contains(HOLE_OPEN) {
         return false;
     }

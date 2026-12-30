@@ -13,6 +13,7 @@ pub mod create;
 pub mod docs_embed;
 pub mod docs_llms;
 pub mod docs_serve;
+pub mod emiljs_reverse;
 pub mod get_config;
 pub mod hub;
 pub mod hub_lsp;

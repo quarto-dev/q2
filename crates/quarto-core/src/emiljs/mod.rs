@@ -30,6 +30,7 @@ pub mod brand;
 pub mod build;
 pub mod deck;
 pub mod dialect;
+pub mod reverse;
 pub mod sidecar;
 pub mod stage;
 
