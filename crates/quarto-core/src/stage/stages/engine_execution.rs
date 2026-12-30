@@ -1442,7 +1442,7 @@ fn execute_demanded(meta: &quarto_pandoc_types::ConfigValue) -> bool {
 /// `default-image-extension: png` is deliberately **not** here — it is a
 /// pandoc default (Task 4's `format_pandoc_defaults`), not an `execute`
 /// one.
-fn format_execute_defaults(
+pub(super) fn format_execute_defaults(
     base_format: FormatIdentifier,
 ) -> Option<Vec<(&'static str, yaml_rust2::Yaml)>> {
     match base_format {

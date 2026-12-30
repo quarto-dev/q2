@@ -194,6 +194,36 @@ can read the document metadata directly through `quarto.metadata.get("a.b")`
 and the `meta` global, in the same shapes. The [lmd page](lmd.qmd#reaching-for-metadata)
 describes both.
 
+## Execute options: `meta.execute` {#execute-options}
+
+`meta.execute` holds the execute options of the render. An option that the
+document and the project leave unset has the value Quarto uses for it in the
+current format, so a filter doesn't need to know the defaults:
+
+``` lua
+function Pandoc(doc)
+  if doc.meta.execute.echo == false then
+    -- code is hidden: the author asked for it, or the format hides it
+  end
+end
+```
+
+This covers `echo`, `eval`, `output`, `warning`, `include`, `error`,
+`fig-width`, `fig-height`, `fig-dpi`, `fig-format`, `df-print` and `keep-md`.
+For example, `echo` is `true` in an HTML page and `false` in a Reveal.js deck
+unless the author sets it.
+
+Options without a fixed default, such as `cache`, `freeze`, `fig-asp` and
+`enabled`, are `nil` when nobody sets them. A filter can't tell a default from
+the same value written by the author.
+
+In formats that Pandoc writes, such as Word and Typst, a filter listed after
+`quarto` gets the numbers as strings (`"5"`), so convert them with `tonumber`.
+
+Quarto 1 filters read these values from the file named by the
+`QUARTO_EXECUTE_INFO` environment variable, which Quarto 2 sets only for code
+cells.
+
 ## Publishing extra files: `meta.resources` {#publishing-extra-files}
 
 A document's `resources` list names files to copy into the output
