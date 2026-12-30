@@ -19,10 +19,10 @@
 //! `website-config.ts::{websiteRepoInfo, websiteRepoBranch,
 //! repoUrlIcon}`.
 //!
-//! Deliberately **not** ported: the `data-quarto-source-url="repo"`
-//! attribute rewrite (`website-navigation.ts:814`). It rewrites an
-//! attribute on markup Q1's DOM postprocessor emits for embedded
-//! notebooks; q2 emits no such attribute, so nothing is dropped.
+//! Q1 also rewrites a `data-quarto-source-url="repo"` attribute here
+//! (`website-navigation.ts:814`), which `code-tools: { source: repo }`
+//! produces. q2 has no DOM pass: `quarto-core`'s `code_tools` calls
+//! [`RepoActionsConfig::source_url`] when it builds the button.
 
 /// Repository coordinates and the action list, already resolved from
 /// configuration.
@@ -45,6 +45,26 @@ pub struct RepoActionsConfig {
     pub link_target: Option<String>,
     /// `website.repo-link-rel` → `rel=` on every anchor.
     pub link_rel: Option<String>,
+}
+
+impl RepoActionsConfig {
+    /// The URL that shows `source` in the repository, or `None` without
+    /// a `repo-url`. `source` is as for [`repo_action_links`].
+    pub fn source_url(&self, source: &str) -> Option<String> {
+        let base = ensure_trailing_slash(self.repo_url.as_deref()?);
+        let branch = &self.branch;
+        let path = self.subdir_prefix();
+        Some(format!("{base}blob/{branch}/{path}{source}"))
+    }
+
+    /// `subdir` with a trailing slash, or an empty string.
+    fn subdir_prefix(&self) -> String {
+        self.subdir
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(ensure_trailing_slash)
+            .unwrap_or_default()
+    }
 }
 
 /// One rendered action link.
@@ -180,12 +200,7 @@ pub fn repo_action_links(
     };
     let base = base.as_str();
 
-    let path = cfg
-        .subdir
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(ensure_trailing_slash)
-        .unwrap_or_default();
+    let path = cfg.subdir_prefix();
     let first_icon = repo_url_icon(base);
     let is_notebook = source.ends_with(".ipynb");
     let branch = &cfg.branch;
@@ -235,9 +250,9 @@ pub fn repo_action_links(
                     None
                 }
             }
-            "source" => Some(RepoActionLink {
+            "source" => cfg.source_url(source).map(|url| RepoActionLink {
                 text: labels.source.clone(),
-                url: format!("{base}blob/{branch}/{path}{source}"),
+                url,
                 icon,
             }),
             "issue" => Some(RepoActionLink {

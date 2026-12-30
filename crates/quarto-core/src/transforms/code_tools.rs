@@ -13,7 +13,9 @@
 //! - **Show All Code** / **Hide All Code** open and close every folded
 //!   cell (`details.code-fold`). Offered only when the page has one.
 //! - **View Source** opens the document's own source in a modal, or
-//!   goes to a URL when `code-tools: { source: <url> }`.
+//!   goes to a URL when `code-tools: { source: <url> }`. With
+//!   `source: repo` the URL is the document's source file in the
+//!   website's `repo-url`.
 //!
 //! With `toggle: false` (or nothing to toggle) the button itself is the
 //! View Source control and there is no menu.
@@ -44,12 +46,15 @@
 //!   cells whose code is hidden with the `hidden` class.
 //! - Labels are English; Q1 reads them from the language table.
 
+use quarto_error_reporting::{DiagnosticMessage, DiagnosticMessageBuilder};
 use quarto_pandoc_types::ConfigValue;
 use quarto_pandoc_types::pandoc::Pandoc;
 use quarto_source_map::{By, SourceInfo};
 
 use crate::format::{FormatIdentifier, PipelineProfile};
 use crate::render::RenderContext;
+use crate::transforms::navigation_active::page_relative_source;
+use crate::transforms::repo_actions_render::repo_coordinates;
 
 /// Dedup key for the after-body include.
 const CODE_TOOLS_SENTINEL: &str = "<!-- quarto-code-tools -->";
@@ -61,6 +66,9 @@ pub enum SourceTarget {
     None,
     /// Show the embedded source in a modal.
     Embedded,
+    /// Navigate to the document's source file in the website's
+    /// repository. [`apply_code_tools`] resolves this to a `Url`.
+    Repo,
     /// Navigate to this URL.
     Url(String),
 }
@@ -100,6 +108,7 @@ impl CodeTools {
                 Some(true) => SourceTarget::Embedded,
                 Some(false) => SourceTarget::None,
                 None => match v.as_plain_text() {
+                    Some(s) if s.trim() == "repo" => SourceTarget::Repo,
                     Some(url) if !url.trim().is_empty() => {
                         SourceTarget::Url(url.trim().to_string())
                     }
@@ -241,9 +250,25 @@ fn read_source(ctx: &RenderContext) -> Option<String> {
     }
 }
 
+/// Q-13-11: `source: repo` but nothing to build a URL from.
+fn no_repo_url_warning(location: SourceInfo) -> DiagnosticMessage {
+    DiagnosticMessageBuilder::warning("Repository links require a `repo-url`")
+        .with_code("Q-13-11")
+        .problem(
+            "`code-tools` has `source: repo`, but `website.repo-url` is not set, \
+             so the page has no View Source link.",
+        )
+        .add_hint(
+            "Set `website.repo-url` to the repository's web URL, for example \
+             `https://github.com/owner/repo`.",
+        )
+        .with_location(location)
+        .build()
+}
+
 /// Emit the code-tools button, modal and script for this document.
 /// `has_folded_cell` says whether any cell renders as a fold.
-pub(crate) fn apply_code_tools(ast: &mut Pandoc, ctx: &RenderContext, has_folded_cell: bool) {
+pub(crate) fn apply_code_tools(ast: &mut Pandoc, ctx: &mut RenderContext, has_folded_cell: bool) {
     if ctx.format.identifier != FormatIdentifier::Html
         || ctx.pipeline_profile != PipelineProfile::HtmlRender
     {
@@ -252,6 +277,18 @@ pub(crate) fn apply_code_tools(ast: &mut Pandoc, ctx: &RenderContext, has_folded
     let Some(mut tools) = CodeTools::from_meta(&ast.meta) else {
         return;
     };
+
+    if tools.source == SourceTarget::Repo {
+        let url = repo_coordinates(&ast.meta).source_url(&page_relative_source(ctx));
+        tools.source = url.map_or(SourceTarget::None, SourceTarget::Url);
+        if tools.source == SourceTarget::None {
+            let location = ast.meta.get_path(&["code-tools", "source"]).map_or_else(
+                || SourceInfo::generated(By::programmatic_config()),
+                |v| v.source_info.clone(),
+            );
+            ctx.diagnostics.push(no_repo_url_warning(location));
+        }
+    }
 
     // Only offer what the page can do (Q1 `resolveCodeTools`).
     tools.toggle = tools.toggle && has_folded_cell;
@@ -288,7 +325,11 @@ pub(crate) fn apply_code_tools(ast: &mut Pandoc, ctx: &RenderContext, has_folded
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::format::Format;
+    use crate::project::{DocumentInfo, ProjectContext};
+    use crate::render::BinaryDependencies;
     use quarto_pandoc_types::{ConfigMapEntry, ConfigValueKind, MergeOp};
+    use std::path::PathBuf;
 
     fn value(kind: ConfigValueKind) -> ConfigValue {
         ConfigValue {
@@ -414,5 +455,78 @@ mod tests {
         let html = modal_html("a < b\n```{r}\n1 & 2\n```");
         assert!(html.contains("a &lt; b\n```{r}\n1 &amp; 2\n```"));
         assert!(html.contains("id=\"quarto-embedded-source-code-modal\""));
+    }
+
+    /// Run `apply_code_tools` on `/project/guide/intro.qmd` with the
+    /// given metadata; returns the button HTML and the diagnostics.
+    fn apply(meta: ConfigValue) -> (Option<String>, Vec<DiagnosticMessage>) {
+        let project = ProjectContext {
+            dir: PathBuf::from("/project"),
+            ..Default::default()
+        };
+        let doc = DocumentInfo::from_path("/project/guide/intro.qmd");
+        let format = Format::html();
+        let binaries = BinaryDependencies::new();
+        let mut ctx = RenderContext::new(&project, &doc, &format, &binaries);
+        let mut ast = Pandoc {
+            meta,
+            blocks: vec![],
+        };
+        apply_code_tools(&mut ast, &mut ctx, false);
+        let button = ast
+            .meta
+            .get_path(&["rendered", "code-tools"])
+            .and_then(|v| v.as_plain_text());
+        (button, ctx.diagnostics)
+    }
+
+    fn source_repo() -> (&'static str, ConfigValue) {
+        ("code-tools", map(vec![("source", string("repo"))]))
+    }
+
+    #[test]
+    fn source_repo_resolves_to_the_page_source_url() {
+        let (button, diagnostics) = apply(map(vec![
+            source_repo(),
+            (
+                "website",
+                map(vec![
+                    ("repo-url", string("https://github.com/example/site")),
+                    ("repo-branch", string("dev")),
+                    ("repo-subdir", string("docs")),
+                ]),
+            ),
+        ]));
+        assert!(button.unwrap().contains(
+            "data-quarto-source-url=\"https://github.com/example/site/blob/dev/docs/guide/intro.qmd\""
+        ));
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
+    fn source_repo_defaults_to_the_main_branch() {
+        let (button, _) = apply(map(vec![
+            source_repo(),
+            (
+                "website",
+                map(vec![(
+                    "repo-url",
+                    string("https://github.com/example/site/"),
+                )]),
+            ),
+        ]));
+        assert!(button.unwrap().contains(
+            "data-quarto-source-url=\"https://github.com/example/site/blob/main/guide/intro.qmd\""
+        ));
+    }
+
+    /// With no `repo-url` there is nowhere to go, so the page gets no
+    /// View Source control and the author gets Q-13-11.
+    #[test]
+    fn source_repo_without_a_repo_url_warns_and_drops_view_source() {
+        let (button, diagnostics) = apply(map(vec![source_repo()]));
+        assert_eq!(button, None);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code.as_deref(), Some("Q-13-11"));
     }
 }
