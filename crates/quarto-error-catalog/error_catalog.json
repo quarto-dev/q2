@@ -2868,5 +2868,12 @@
     "message_template": "emil.js built the deck and reported a warning about it. The message is emil.js's own.",
     "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-7",
     "since_version": "99.9.9"
+  },
+  "Q-30-8": {
+    "subsystem": "emiljs",
+    "title": "The Deck's Sass Theme Did Not Compile",
+    "message_template": "A Sass file named under `theme:` in an emil.js deck could not be read or compiled.",
+    "docs_url": "https://quarto.org/docs/errors/emiljs/Q-30-8",
+    "since_version": "99.9.9"
   }
 }

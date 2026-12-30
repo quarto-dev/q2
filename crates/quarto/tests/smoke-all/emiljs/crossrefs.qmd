@@ -1,0 +1,38 @@
+---
+title: "Cross references"
+format: emiljs
+# Floats and references in a deck. emil.js makes a figure or a captioned
+# table from a block followed by a `{.caption}` paragraph, so Quarto writes
+# each float that way, with its number, and writes a reference as its text
+# ("Figure 1"): a deck has no page to jump within.
+_quarto:
+  tests:
+    run:
+      requires: node
+    emiljs:
+      noErrorsOrWarnings: []
+      ensureHtmlElements:
+        - - 'figure img[src="pic.png"]'
+          - 'figure figcaption'
+          - 'table'
+        - - 'a[href="#fig-pic"]'
+          - 'a[href="#tbl-x"]'
+          - 'a.quarto-xref'
+      ensureFileRegexMatches:
+        - - 'Figure(&nbsp;|\s| )1: A picture'
+          - 'Table(&nbsp;|\s| )1: A table'
+          - 'See Figure(&nbsp;|\s| )1 and Table(&nbsp;|\s| )1\.'
+        - - '\?fig-pic\?'
+---
+
+## Floats
+
+![A picture](pic.png){#fig-pic}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+: A table {#tbl-x}
+
+See @fig-pic and @tbl-x.

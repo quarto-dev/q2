@@ -484,17 +484,29 @@ What the implementation settled, where it differs from the design above:
 - **Not done, by decision C**: diagnostics for revealjs-only syntax (`.fragment`, `.r-stack`, and the like). `DialectWriter::warn_once` is the place to add them.
 - **Not verified here**: the Windows cross-check (`cargo clippy --target x86_64-pc-windows-msvc`) cannot run from macOS for these crates, because `tree-sitter` and `wasmtime` compile C for the target. The new code uses no platform API beyond `std::process` and `tempfile`; a Windows run of `cargo clippy -p quarto-core --all-targets -- -D warnings` and of `emiljs_format` is still owed.
 
-### Phase 2: breadth (bd-4epum61p)
+### Phase 2: breadth (bd-4epum61p; done 2026-12-29)
 
 In this order (decision 8):
 
-- [ ] Code cells and figures from knitr and Jupyter; interactive widgets as raw HTML (Quarto 1's `figures-*` and `widget-*` smoke documents)
-- [ ] `embed-resources`, resource discovery and copying
-- [ ] `_brand.yml`: colors and typography to emil.js `style:` tokens and `fonts:`, logo to `defaults.logo`
-- [ ] SCSS: a user `theme:` that names `.scss` files is compiled by Q2 and passed to `buildDeck` as a local CSS theme; decide which variables are exposed (emil.js tokens, not Bootstrap's)
-- [ ] Website projects containing decks (`site_libs`, navigation links to the deck, search exclusion)
-- [ ] Docs under `docs/presentations/` and an example in `examples/presentations/`
+- [x] Code cells and figures from Jupyter; floats, theorems, equations and references to them. Not tried: knitr, and interactive widgets (they should pass as raw HTML blocks, but no document tests it)
+- [x] `embed-resources`, resource discovery and copying
+- [x] `_brand.yml`: colors and typography to emil.js `style:` tokens and `fonts:`, logo to `defaults.logo`
+- [x] SCSS: a user `theme:` that names `.scss` files is compiled by Q2 and passed to `buildDeck` as a local CSS theme
+- [x] Website projects containing decks (navigation links to the deck, links from the deck, search exclusion)
+- [x] Docs under `docs/presentations/emiljs/` and an example in `examples/emiljs/01-deck`
 - [ ] Later, separate strands: `acme-emiljs` extension formats; emil.js `extensions:` beyond built-ins; footnotes as asides
+
+What the implementation settled:
+
+- **Floats.** The crossref transforms run for a deck (`EMILJS_TRANSFORM_KEPT`), and `crossref-render` takes its non-HTML path for it: a float becomes a native figure, or a div with a trailing caption paragraph, already numbered ("Figure 1: ..."). The dialect writer marks that paragraph `{.caption}`, which is emil.js's own way to caption a block. A reference is written as its text, not a link.
+- **Fences.** A div's fence is one colon longer than the longest fence inside its written body, measured on the text. Counting nesting depth in the AST was wrong once wrappers could be dropped.
+- **Themes.** `theme:` entries are resolved in Rust (`deck::resolve_themes`): a local file is looked for beside the document, then from the project root, because the metadata merge rewrites `theme` paths to project-relative. The intermediate names the file relative to the document; the build gets absolute paths through `buildDeck`'s `theme` option, since it runs in a temporary folder.
+- **Sass.** A `.scss` entry is compiled alone with grass (no Bootstrap, no reveal.js layers; emil.js themes are plain CSS over tokens) to a temporary `.css` beside the source, so relative `url()`s keep working. The intermediate leaves the entry out, because emil.js cannot read it. The live preview (Phase 5) therefore has to be given the compiled CSS another way. A failure is `Q-30-8`.
+- **Brand.** No Sass: `emiljs::brand::brand_overlay` maps the brand's light half onto `style:` tokens, `fonts:` and `defaults.logo`, merged under the document's own values in the document block. Being part of the intermediate, it reaches the preview for free. Font sizes, Bunny fonts and non-woff2 files are not mapped. The brand's logo and font files are queued as resource copies by the stage, since no transform sees them.
+- **`embed-resources`.** emil.js resolves assets against its *input* file's folder, so for an embedded build the intermediate is written beside the document under a temporary dot-name for the length of the build, with `assets: 'inline'` and no size limit. Otherwise the build stays in a temporary folder with `assets: 'external'`.
+- **Stage order.** `emiljs-render` stands where `render-html-body` stood and `search-capture` still follows it. That stage records a deck as excluded, which is how the site's search index tells "left out" from "not rendered yet".
+- **An expected warning dropped.** emil.js warns that a deck with a Google font is "not fully portable". That is true of any Quarto HTML page with such a font, so the stage does not pass it on as `Q-30-7`.
+- **The smoke-all runner renders a project in one format**, so the website-with-deck case is an integration test (`emiljs_format::deck_in_a_website`), not a smoke document.
 
 ### Phase 3: the sidecar (bd-ymygum76)
 

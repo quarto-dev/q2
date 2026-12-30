@@ -66,7 +66,62 @@ impl PipelineStage for EmiljsRenderStage {
             ));
         };
 
-        let options = DeckOptions::from_meta(&doc.ast.meta);
+        let mut options = DeckOptions::from_meta(&doc.ast.meta);
+        let document_dir = doc
+            .path
+            .parent()
+            .map_or_else(|| ctx.project.dir.clone(), std::path::Path::to_path_buf);
+        let exists_runtime = ctx.runtime.clone();
+        options.themes =
+            super::deck::resolve_themes(&doc.ast.meta, &document_dir, &ctx.project.dir, &|p| {
+                exists_runtime.path_exists(p, None).unwrap_or(false)
+            });
+        // `_brand.yml`, or a `brand:` in the metadata. A brand that cannot
+        // be read fails an HTML render in `compile-theme-css`; a deck has no
+        // such stage, so it fails here, with the same diagnostic.
+        let brand_modes = crate::lua_brand::document_brand_modes(
+            &doc.ast.meta,
+            Some(&doc.source_context),
+            &ctx.project,
+            &ctx.document,
+            ctx.runtime.as_ref(),
+        )
+        .map_err(|e| {
+            PipelineError::Structured(crate::theme_diagnostic::sass_error_to_parse_error(&e, &[]))
+        })?;
+        options.brand = brand_modes
+            .and_then(|modes| modes.light)
+            .map(|brand| super::brand::brand_overlay(&brand, &document_dir))
+            .filter(|overlay| !overlay.is_empty());
+        // The brand's files are not in the document, so the resource
+        // collector has not seen them. Where the deck is written somewhere
+        // other than beside its source, they go along.
+        if let Some(overlay) = &options.brand
+            && let Some(resolver) = ctx.resource_resolver.as_ref()
+            && !resolver.is_vfs_root_mode()
+            && let Some(brand_key) = doc.ast.meta.get("brand")
+        {
+            let page_dir = resolver.page_dir().to_path_buf();
+            for file in overlay.local_files() {
+                let src = quarto_util::normalize_lexically(&document_dir.join(file));
+                let dest = quarto_util::normalize_lexically(&page_dir.join(file));
+                if src != dest {
+                    ctx.resource_copies.push(crate::render::ResourceCopyIntent {
+                        src,
+                        dest,
+                        origin: brand_key.source_info.clone(),
+                    });
+                }
+            }
+        }
+        // Held until the build has read them.
+        let (build_themes, _compiled) = match &options.themes {
+            Some(themes) => {
+                let (paths, compiled) = build_themes(self.name(), themes, ctx)?;
+                (Some(paths), compiled)
+            }
+            None => (None, Vec::new()),
+        };
         let source_context = &doc.source_context;
         let runtime = ctx.runtime.clone();
         let source_text = move |file_id: usize| -> Option<String> {
@@ -118,7 +173,18 @@ impl PipelineStage for EmiljsRenderStage {
                 })?;
         }
 
-        let html = build(self.name(), &intermediate.markdown, ctx)?;
+        // `embed-resources: true` (or its older name, `self-contained`)
+        // inlines the deck's local files into the HTML.
+        let embed = ["embed-resources", "self-contained"]
+            .iter()
+            .any(|key| doc.ast.meta.get(key).and_then(|v| v.as_bool()) == Some(true));
+        let html = build(
+            self.name(),
+            &intermediate.markdown,
+            build_themes.as_deref(),
+            embed.then_some(document_dir.as_path()),
+            ctx,
+        )?;
 
         Ok(PipelineData::RenderedOutput(RenderedOutput {
             input_path: doc.path,
@@ -147,13 +213,93 @@ fn build_warning(message: &str) -> DiagnosticMessage {
         .build()
 }
 
+/// The `theme` option for the build. A Sass theme is compiled here and its
+/// CSS written beside it under a temporary name, so that the relative
+/// `url()`s in it keep resolving; the returned files are removed when
+/// dropped.
 #[cfg(not(target_arch = "wasm32"))]
-fn build(stage: &str, markdown: &str, ctx: &mut StageContext) -> Result<String, PipelineError> {
+fn build_themes(
+    stage: &str,
+    themes: &[super::deck::Theme],
+    ctx: &StageContext,
+) -> Result<(Vec<String>, Vec<tempfile::NamedTempFile>), PipelineError> {
+    use std::io::Write;
+    use std::path::Path;
+
+    let mut paths = Vec::new();
+    let mut compiled = Vec::new();
+    for theme in themes {
+        if !theme.is_scss() {
+            paths.push(theme.build.clone());
+            continue;
+        }
+        let source = Path::new(&theme.build);
+        let dir = source.parent().unwrap_or(Path::new("."));
+        let fail = |problem: String| {
+            PipelineError::stage_error_with_diagnostics(
+                stage,
+                vec![
+                    build_error("The deck's Sass theme did not compile", "Q-30-8", problem).build(),
+                ],
+            )
+        };
+        let scss = ctx
+            .runtime
+            .file_read(source)
+            .map_err(|e| fail(format!("Could not read {}: {e}", source.display())))?;
+        let css = quarto_system_runtime::sass_native::compile_scss(
+            ctx.runtime.as_ref(),
+            &String::from_utf8_lossy(&scss),
+            &[dir.to_path_buf()],
+            false,
+        )
+        .map_err(|e| fail(format!("{}: {e}", source.display())))?
+        .css;
+        let mut file = tempfile::Builder::new()
+            .prefix(".quarto-emiljs-")
+            .suffix(".css")
+            .tempfile_in(dir)
+            .map_err(|e| fail(format!("Could not write to {}: {e}", dir.display())))?;
+        file.write_all(css.as_bytes())
+            .and_then(|()| file.flush())
+            .map_err(|e| fail(format!("Could not write to {}: {e}", dir.display())))?;
+        paths.push(file.path().to_string_lossy().into_owned());
+        compiled.push(file);
+    }
+    Ok((paths, compiled))
+}
+
+/// There is no build in the browser, so nothing to compile a theme for.
+#[cfg(target_arch = "wasm32")]
+fn build_themes(
+    _stage: &str,
+    themes: &[super::deck::Theme],
+    _ctx: &StageContext,
+) -> Result<(Vec<String>, Vec<()>), PipelineError> {
+    Ok((themes.iter().map(|t| t.build.clone()).collect(), Vec::new()))
+}
+
+/// emil.js notes that a deck with a web font (`provider: google`) needs the
+/// network to show it. That is what such a font means, in a deck as in any
+/// other Quarto HTML output, and nothing for the author to act on.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_expected_warning(warning: &str) -> bool {
+    warning.starts_with("Self-contained:") && warning.contains("provider font")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn build(
+    stage: &str,
+    markdown: &str,
+    themes: Option<&[String]>,
+    embed_from: Option<&std::path::Path>,
+    ctx: &mut StageContext,
+) -> Result<String, PipelineError> {
     use super::build::{BuildError, build_deck};
 
-    match build_deck(markdown) {
+    match build_deck(markdown, themes, embed_from) {
         Ok(deck) => {
-            for warning in &deck.warnings {
+            for warning in deck.warnings.iter().filter(|w| !is_expected_warning(w)) {
                 ctx.add_diagnostic(build_warning(warning));
             }
             Ok(deck.html)
@@ -196,7 +342,13 @@ fn build(stage: &str, markdown: &str, ctx: &mut StageContext) -> Result<String, 
 /// emil.js's own renderer from the intermediate file (plan Phase 4), not by
 /// this stage.
 #[cfg(target_arch = "wasm32")]
-fn build(stage: &str, _markdown: &str, _ctx: &mut StageContext) -> Result<String, PipelineError> {
+fn build(
+    stage: &str,
+    _markdown: &str,
+    _themes: Option<&[String]>,
+    _embed_from: Option<&std::path::Path>,
+    _ctx: &mut StageContext,
+) -> Result<String, PipelineError> {
     Err(PipelineError::stage_error_with_diagnostics(
         stage,
         vec![

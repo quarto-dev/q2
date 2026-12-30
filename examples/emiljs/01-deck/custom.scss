@@ -1,0 +1,9 @@
+$brand: #e9c46a;
+
+.emiljs {
+  --emiljs-accent: #{$brand};
+}
+
+.slide h2 {
+  border-block-end: 0.08em solid $brand;
+}

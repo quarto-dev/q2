@@ -39,7 +39,9 @@ try {
   emiljs.buildDeck({
     input: job.input,
     outFile: job.outFile,
-    assets: 'external',
+    assets: job.embed ? 'inline' : 'external',
+    assetInlineLimit: job.embed ? Number.MAX_SAFE_INTEGER : undefined,
+    theme: job.theme ?? undefined,
     onWarning: (w) => warnings.push(String(w && w.message ? w.message : w)),
   });
   result = { ok: true, version: String(emiljs.VERSION ?? ''), warnings };
@@ -89,7 +91,21 @@ struct DriverAnswer {
 /// Local assets (images) stay references: emil.js resolves them against the
 /// deck's own location in the browser, so the HTML can be built anywhere and
 /// written beside the document afterwards.
-pub fn build_deck(markdown: &str) -> Result<BuiltDeck, BuildError> {
+///
+/// `themes` replaces the deck's `theme:` for the build (emil.js's `theme`
+/// option). It carries local theme files as absolute paths, since the build
+/// runs in a temporary folder.
+///
+/// `embed_from`, when set, is the document's directory: the deck's local
+/// assets are read from there and inlined, however large
+/// (`embed-resources: true`). emil.js resolves assets against its input
+/// file's folder, so the intermediate is written there under a temporary
+/// name for the length of the build.
+pub fn build_deck(
+    markdown: &str,
+    themes: Option<&[String]>,
+    embed_from: Option<&Path>,
+) -> Result<BuiltDeck, BuildError> {
     let node = quarto_node_discovery::find_node(
         &quarto_node_discovery::Discovery::from_env(),
         "`format: emiljs`",
@@ -100,7 +116,25 @@ pub fn build_deck(markdown: &str) -> Result<BuiltDeck, BuildError> {
         .prefix("quarto-emiljs-")
         .tempdir()
         .map_err(|e| BuildError::Failed(format!("could not create a temporary folder: {e}")))?;
-    let input = work.path().join("deck.md");
+    // Removed when dropped. emil.js reads local assets from the folder of
+    // its input file, so for `embed_from` the input goes there under a
+    // temporary name; the output never does.
+    let embedded_input = match embed_from {
+        Some(dir) => Some(
+            tempfile::Builder::new()
+                .prefix(".quarto-emiljs-")
+                .suffix(".md")
+                .tempfile_in(dir)
+                .map_err(|e| {
+                    BuildError::Failed(format!("could not write to {}: {e}", dir.display()))
+                })?,
+        ),
+        None => None,
+    };
+    let input = match &embedded_input {
+        Some(file) => file.path().to_path_buf(),
+        None => work.path().join("deck.md"),
+    };
     let out_file = work.path().join("deck.html");
     std::fs::write(&input, markdown)
         .map_err(|e| BuildError::Failed(format!("could not write {}: {e}", input.display())))?;
@@ -109,6 +143,8 @@ pub fn build_deck(markdown: &str) -> Result<BuiltDeck, BuildError> {
         "bundle": bundle,
         "input": input,
         "outFile": out_file,
+        "theme": themes,
+        "embed": embed_from.is_some(),
     })
     .to_string();
 

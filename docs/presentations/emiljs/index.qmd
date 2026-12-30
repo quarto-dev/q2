@@ -91,7 +91,7 @@ Options for the whole deck go under `format: emiljs:` in the front matter. Quart
 |---|---|
 | `title` | The deck's title (the browser tab's title) |
 | `lang` | The deck's language |
-| `theme` | An emil.js theme, by name |
+| `theme` | One or more themes; see [Themes](#themes) |
 | `aspect` | The slide's aspect ratio as a number, width divided by height |
 | `style` | emil.js style tokens (colors, fonts, spacing) |
 | `fonts` | Fonts to load |
@@ -110,6 +110,58 @@ format:
 ```
 
 Other front matter (`author`, `date`, `toc`, and so on) is used by Quarto where it applies and is not part of the deck.
+
+## Themes
+
+`theme` names one of emil.js's themes: `default`, `dark`, `editorial`, `solarized-dark`, `solarized-light`, `nord`, `catppuccin-latte`, `catppuccin-mocha` or `dracula`.
+
+It can also name a CSS or Sass file of your own, and it can be a list. Later entries are layered over earlier ones, so a short file can adjust a bundled theme:
+
+```yaml
+format:
+  emiljs:
+    theme: [dark, custom.scss]
+```
+
+```scss
+$brand: #e9c46a;
+
+.emiljs {
+  --emiljs-accent: #{$brand};
+}
+
+.slide h2 {
+  border-block-end: 0.08em solid $brand;
+}
+```
+
+A relative path is read from the document's folder. Quarto compiles a `.scss` file to CSS before emil.js sees it. The file is compiled alone, so the variables and mixins of Bootstrap and reveal.js are not available in it, and a Sass theme written for `format: revealjs` will not work here. An error in the file stops the render with [`Q-30-8`](/errors/emiljs/Q-30-8.qmd).
+
+For a small change, the `style` option sets emil.js's tokens without a file:
+
+```yaml
+format:
+  emiljs:
+    style:
+      accent: "#e9c46a"
+      header-weight: 700
+```
+
+## Brand
+
+A deck uses the project's [brand](/guides/authoring/brand.qmd) when there is one. Quarto translates it to emil.js's terms:
+
+| In `_brand.yml` | In the deck |
+|---|---|
+| `color.background`, `color.foreground` | The slide's background and text color |
+| `color.primary` | The accent color, and the link color unless the brand sets one |
+| `typography.base`, `headings`, `monospace` | Font families, the base line height, the heading weight and color |
+| `typography.fonts` | Fonts loaded by the deck: Google fonts, and font files in `.woff2` format |
+| `logo.medium`, or else `logo.small` | The logo on every slide |
+
+What the document sets under `style`, `fonts` or `logo` wins over the brand. Set `logo: false` to leave the brand's logo off.
+
+Some parts of a brand have no counterpart and are left out: font sizes (emil.js sizes text in proportion to the slide), fonts from Bunny, font files in formats other than `.woff2`, and the dark half of a light and dark brand. A deck has one color scheme, which its theme chooses.
 
 ## Content
 
@@ -131,6 +183,12 @@ emil.js adds features of its own, written with ordinary attributes:
 
 See the [emil.js documentation](https://github.com/posit-dev/emil.js) for the full set.
 
+### Code cells, figures and cross-references
+
+Code cells run as in any Quarto document. A deck's defaults differ from a page's: `echo` and `warning` are off, and figures are 10 by 5 inches. Set `echo: true` on a cell to show its code.
+
+A figure, table or listing with a label and a caption is numbered, and its caption reads "Figure 1: ...". A reference to it, `@fig-sales`, becomes the text "Figure 1". It is not a link: a deck has no page to jump within. Theorems and numbered equations work as well.
+
 ### What is not supported
 
 - **Footnotes.** emil.js has none. Quarto removes them and warns with [`Q-30-5`](/errors/emiljs/Q-30-5.qmd); use an aside instead.
@@ -148,6 +206,30 @@ format:
 ```
 
 Rendering `deck.qmd` then also writes `deck-emiljs.md` next to `deck.html`. It is the file to look at when a slide does not come out as you expect, and it is a valid emil.js deck by itself.
+
+## Files beside the deck
+
+The deck's HTML carries emil.js itself, its theme and its fonts. Images and other local files stay separate files, which Quarto copies to the output directory with the deck. To put them into the HTML as well, so that the deck is a single file you can send to someone, set `embed-resources`:
+
+```yaml
+format:
+  emiljs:
+    embed-resources: true
+```
+
+## Decks in a website
+
+A website or book project can contain decks. Give the document `format: emiljs` and link to it like any other page, from the navigation bar or from a page's text:
+
+```yaml
+website:
+  navbar:
+    left:
+      - index.qmd
+      - talks/intro.qmd
+```
+
+The deck is written to the site's output directory with the other pages. It does not get the site's navigation, and it is left out of the site's search. A link in the deck to another page of the site (`[home](../index.qmd)`) points at that page.
 
 ## Previewing
 

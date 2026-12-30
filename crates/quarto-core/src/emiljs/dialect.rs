@@ -155,6 +155,25 @@ impl DialectWriter {
         if div.content.is_empty() && !is_step {
             return String::new();
         }
+        // A float as `crossref-render` leaves it: content, then the numbered
+        // caption as the last paragraph. emil.js attaches a `{.caption}`
+        // paragraph to the block before it, so the wrapper goes and the
+        // caption is marked.
+        if CAPTIONED_DIV_PREFIXES
+            .iter()
+            .any(|p| div.attr.0.starts_with(p))
+            && div.content.len() >= 2
+            && let Some(Block::Paragraph(caption)) = div.content.last()
+        {
+            let mut content: Vec<Block> = div.content[..div.content.len() - 1].to_vec();
+            let mut inlines = caption.content.clone();
+            inlines.push(self.hole(" {.caption}".to_string(), caption.source_info.clone()));
+            content.push(Block::Paragraph(Paragraph {
+                content: inlines,
+                source_info: caption.source_info.clone(),
+            }));
+            return self.write_blocks(&content);
+        }
         let callout = attr
             .1
             .iter()
@@ -171,7 +190,7 @@ impl DialectWriter {
         if attr.0.is_empty() && attr.1.is_empty() && attr.2.is_empty() {
             return body;
         }
-        let fence = ":".repeat(3 + div_depth(&div.content));
+        let fence = ":".repeat(fence_length(&body));
         if body.is_empty() {
             format!("{fence} {}\n{fence}", write_attr(&attr))
         } else {
@@ -450,6 +469,15 @@ impl DialectWriter {
                     self.fix_inlines(&mut img.content);
                 }
                 Inline::Link(link) => {
+                    // A resolved cross reference ("Figure 1"). A deck has
+                    // no page to jump within, so it is written as its text
+                    // (as Quarto 1 does).
+                    if link.attr.1.iter().any(|c| c == "quarto-xref") {
+                        let mut content = std::mem::take(&mut link.content);
+                        self.fix_inlines(&mut content);
+                        out.extend(content);
+                        continue;
+                    }
                     link.attr = clean_attr(&link.attr, false).into();
                     self.fix_inlines(&mut link.content);
                 }
@@ -479,18 +507,23 @@ impl DialectWriter {
 /// The callout kinds Quarto and emil.js share.
 const CALLOUT_KINDS: &[&str] = &["note", "tip", "warning", "caution", "important"];
 
-/// How many levels of div are nested in `blocks`, following only the nesting
-/// this writer writes itself (div directly inside div).
-fn div_depth(blocks: &[Block]) -> usize {
-    blocks
-        .iter()
-        .filter_map(|b| match b {
-            Block::Div(d) => Some(1 + div_depth(&d.content)),
-            _ => None,
-        })
+/// The colon count for a fence around `body`: one more than the longest
+/// fence line inside it, and at least three. Measured on the written text,
+/// so wrappers that were dropped on the way do not count. A colon line in a
+/// code block makes the fence longer than it has to be, which is harmless.
+fn fence_length(body: &str) -> usize {
+    let longest = body
+        .lines()
+        .map(|line| line.trim_start().chars().take_while(|c| *c == ':').count())
+        .filter(|n| *n >= 3)
         .max()
-        .unwrap_or(0)
+        .unwrap_or(2);
+    longest + 1
 }
+
+/// Reference types whose float is a div that ends in its caption paragraph
+/// after `crossref-render` (figures are native `Figure` blocks instead).
+const CAPTIONED_DIV_PREFIXES: &[&str] = &["tbl-", "lst-", "fig-"];
 
 /// A fenced block whose fence is longer than any run of backticks inside.
 fn fenced(info: &str, text: &str) -> String {
@@ -734,6 +767,12 @@ mod tests {
             "::: {.callout-note}\nNote {.callout-title}\n\nBody\n:::"
         );
         assert_eq!(w.diagnostics[0].code.as_deref(), Some("Q-30-4"));
+    }
+
+    #[test]
+    fn dropped_wrappers_do_not_lengthen_the_fence() {
+        let out = write("::: {.box}\n::: {.cell}\n::: {.cell-output}\nBody\n:::\n:::\n:::\n");
+        assert_eq!(out, "::: {.box}\nBody\n:::");
     }
 
     #[test]

@@ -2171,8 +2171,14 @@ pub async fn render_qmd_to_html(
 /// returns the deck emil.js built. The output is HTML, so the callers of
 /// [`render_qmd_to_html`] need no other change.
 fn into_emiljs_stages(stages: &mut Vec<Box<dyn PipelineStage>>) {
+    // In `render-html-body`'s place, not at the end: `search-capture`
+    // follows it and records the deck as a page the site's search index
+    // leaves out, which is how the index tells "left out" from "not
+    // rendered yet".
+    if let Some(at) = stages.iter().position(|s| s.name() == "render-html-body") {
+        stages[at] = Box::new(crate::emiljs::stage::EmiljsRenderStage::new());
+    }
     stages.retain(|s| !crate::emiljs::EMILJS_STAGE_EXCLUDED.contains(&s.name()));
-    stages.push(Box::new(crate::emiljs::stage::EmiljsRenderStage::new()));
 }
 
 /// Render QMD content to AST JSON for the q2-preview format (Plan 1).
@@ -8153,19 +8159,21 @@ mod tests {
         let mut stages = build_html_pipeline_stages_with_options(None);
         into_emiljs_stages(&mut stages);
         let names: Vec<&str> = stages.iter().map(|s| s.name()).collect();
-        assert_eq!(names.last(), Some(&"emiljs-render"));
         for excluded in crate::emiljs::EMILJS_STAGE_EXCLUDED {
             assert!(!names.contains(excluded), "{excluded} survived: {names:?}");
         }
-        // The stage before the tail hands over an AST, as `render-html-body`
-        // would have received it.
-        let before_tail = &stages[stages.len() - 2];
+        // The emil.js stage stands where `render-html-body` stood: the
+        // stage before it hands over an AST, and only `search-capture`
+        // follows.
+        let at = names.iter().position(|n| *n == "emiljs-render").unwrap();
         assert_eq!(
-            before_tail.output_kind(),
+            stages[at - 1].output_kind(),
             crate::stage::PipelineDataKind::DocumentAst,
             "{} does not produce an AST",
-            before_tail.name()
+            names[at - 1]
         );
+        assert_eq!(&names[at + 1..], ["search-capture"]);
+        Pipeline::new(stages).expect("emil.js stages are compatible");
     }
 
     #[test]

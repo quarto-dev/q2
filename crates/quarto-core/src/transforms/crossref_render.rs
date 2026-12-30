@@ -97,7 +97,10 @@ impl AstTransform for CrossrefRenderTransform {
         let max_heading = ctx.crossref_index.as_ref().map_or(7, |i| i.max_heading);
         let mut fs = FloatState {
             meta: ast.meta.clone(),
-            html_float_dom: ctx.format.identifier.is_html_based(),
+            // An emil.js deck is HTML in the end, but emil.js builds its
+            // figures from Markdown: it gets the plain shapes.
+            html_float_dom: ctx.format.identifier.is_html_based()
+                && ctx.format.identifier != crate::format::FormatIdentifier::Emiljs,
             used_ids: collect_document_ids(&ast.blocks),
             chapters,
             max_heading,

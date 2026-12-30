@@ -25,6 +25,7 @@
 //! Reference implementation: Quarto 1's `format: emiljs`
 //! (`external-sources/quarto-cli-emiljs`, `src/resources/filters/quarto-post/emiljs.lua`).
 
+pub mod brand;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod build;
 pub mod deck;
@@ -39,12 +40,13 @@ pub use deck::{DeckOptions, Intermediate, write_deck};
 /// math conversion (emil.js does both from the source), no HTML body, no
 /// template.
 ///
-/// `render-html-body` and `apply-template` are replaced by
-/// [`stage::EmiljsRenderStage`], which takes the AST and returns the deck.
+/// [`stage::EmiljsRenderStage`] takes `render-html-body`'s place, and
+/// `apply-template` goes: the deck emil.js returns is a whole document.
+/// `search-capture` stays. It records a deck as a page the site's search
+/// index leaves out.
 pub const EMILJS_STAGE_EXCLUDED: &[&str] = &[
     "appendix-bibliography",
     "compile-theme-css",
-    "search-capture",
     "bootstrap-js",
     "clipboard-js",
     "tabsets-js",
@@ -65,7 +67,11 @@ pub const EMILJS_STAGE_EXCLUDED: &[&str] = &[
 /// default.
 ///
 /// What stays is what only Quarto can do: conditional content, shortcodes,
-/// metadata normalization, and the diagnostics about the source.
+/// metadata normalization, the diagnostics about the source, and cross
+/// references. `crossref-render` runs in its non-HTML mode (see
+/// `FloatState::html_float_dom`): a float becomes a native figure, or a div
+/// that ends in its caption paragraph, both numbered, and a reference
+/// becomes a link, which [`dialect`] writes as its text.
 pub const EMILJS_TRANSFORM_KEPT: &[&str] = &[
     "conditional-content",
     "reference-link-diagnostics",
@@ -73,4 +79,17 @@ pub const EMILJS_TRANSFORM_KEPT: &[&str] = &[
     "config-markdown",
     "shortcode-resolve",
     "metadata-normalize",
+    "theorem-sugar",
+    "proof-sugar",
+    "float-ref-target-sugar",
+    "equation-label",
+    "image-alt-normalize",
+    "crossref-index",
+    "crossref-resolve",
+    "crossref-render",
+    // Links to other documents become links to their output, and local
+    // files the deck refers to are collected for the output directory.
+    "link-resource-discovery",
+    "link-rewrite",
+    "resource-collector",
 ];

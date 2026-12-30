@@ -177,3 +177,215 @@ fn slide_level_zero_keeps_headings_inside_slides() {
     assert!(html.contains(r#"id="s2""#));
     assert!(!html.contains(r#"id="s3""#), "headings split slides");
 }
+
+/// A 1x1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
+];
+
+/// A local theme file is found although emil.js builds elsewhere, and its
+/// CSS ends up in the deck.
+#[test]
+fn local_theme_file_is_used() {
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    write(
+        &temp.path().join("custom.css"),
+        ".slide { outline-color: rgb(1, 2, 3); }\n",
+    );
+    write(
+        &temp.path().join("deck.qmd"),
+        "---\ntitle: D\nformat:\n  emiljs:\n    theme: [dark, custom.css]\n    keep-emiljs: \
+         true\n---\n\n## One\n",
+    );
+    let html = render(temp.path());
+    assert!(html.contains("rgb(1, 2, 3)"), "theme CSS not in the deck");
+    let intermediate = std::fs::read_to_string(temp.path().join("deck-emiljs.md")).unwrap();
+    assert!(
+        intermediate.contains("theme:\n- dark\n- custom.css\n"),
+        "{intermediate}"
+    );
+}
+
+/// `embed-resources: true` inlines a local image; without it the image stays
+/// a reference.
+#[test]
+fn embed_resources_inlines_local_images() {
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    std::fs::write(temp.path().join("pic.png"), PNG).unwrap();
+    write(
+        &temp.path().join("deck.qmd"),
+        "---\ntitle: D\nformat:\n  emiljs:\n    embed-resources: true\n---\n\n## One\n\nText \
+         ![Alt](pic.png) more.\n",
+    );
+    let html = render(temp.path());
+    assert!(html.contains("data:image/png;base64,"), "image not inlined");
+    assert!(!html.contains(r#"src="pic.png""#));
+    // Nothing is left behind in the document's folder.
+    let mut names: Vec<String> = std::fs::read_dir(temp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with(".quarto") || n.starts_with(".quarto-emiljs-"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["deck.html", "deck.qmd", "pic.png"]);
+}
+
+/// A Sass theme is compiled by Quarto; emil.js is given the CSS, and the
+/// intermediate does not name the file emil.js could not read.
+#[test]
+fn scss_theme_is_compiled() {
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    write(
+        &temp.path().join("custom.scss"),
+        "$c: rgb(4, 5, 6);\n.slide { h2 { outline-color: $c; } }\n",
+    );
+    write(
+        &temp.path().join("deck.qmd"),
+        "---\ntitle: D\nformat:\n  emiljs:\n    theme: [dark, custom.scss]\n    keep-emiljs: \
+         true\n---\n\n## One\n",
+    );
+    let html = render(temp.path());
+    assert!(
+        html.contains("rgb(4, 5, 6)"),
+        "compiled CSS not in the deck"
+    );
+    assert!(!html.contains("$c"));
+    let intermediate = std::fs::read_to_string(temp.path().join("deck-emiljs.md")).unwrap();
+    assert!(intermediate.contains("theme: dark\n"), "{intermediate}");
+    // The compiled CSS was a temporary file.
+    let leftovers: Vec<String> = std::fs::read_dir(temp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".quarto-emiljs-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+/// `_brand.yml` reaches the deck as emil.js tokens, fonts and a logo.
+#[test]
+fn brand_reaches_the_deck() {
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    std::fs::write(temp.path().join("logo.png"), PNG).unwrap();
+    write(
+        &temp.path().join("_brand.yml"),
+        "color:\n  palette:\n    navy: \"#1d3557\"\n  background: \"#fdfcf7\"\n  primary: \
+         navy\ntypography:\n  headings:\n    weight: 700\nlogo:\n  medium:\n    path: \
+         logo.png\n    alt: Acme\n",
+    );
+    write(
+        &temp.path().join("deck.qmd"),
+        "---\ntitle: D\nbrand: _brand.yml\nformat:\n  emiljs:\n    style:\n      bg: \
+         \"#000000\"\n---\n\n## One\n",
+    );
+    let html = render(temp.path());
+    // The document's own token wins; the brand fills in the rest.
+    assert!(html.contains("--emiljs-bg: #000000"), "document style lost");
+    assert!(html.contains("--emiljs-accent: #1d3557"), "brand accent");
+    assert!(html.contains("--emiljs-header-weight: 700"));
+    assert!(html.contains(r#"src="logo.png" alt="Acme""#), "brand logo");
+}
+
+/// A website can hold a deck: the site's pages link to it, the deck's own
+/// link to a page of the site points at that page's output, its image and
+/// the brand's logo are copied into the output directory, and its theme
+/// file is found although the metadata merge spells that path from the
+/// project root.
+#[test]
+fn deck_in_a_website() {
+    use quarto_core::format::Format;
+    use quarto_core::project::ProjectContext;
+    use quarto_core::project::orchestrator::{ProjectPipeline, project_type_for};
+
+    if !node_available_for_tests() {
+        return;
+    }
+    let temp = tempfile::TempDir::new().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
+    let talks = dir.join("talks");
+    std::fs::create_dir(&talks).unwrap();
+    write(
+        &dir.join("_quarto.yml"),
+        "project:\n  type: website\nwebsite:\n  title: Site\n  navbar:\n    left:\n      - \
+         index.qmd\n      - talks/deck.qmd\nbrand: _brand.yml\n",
+    );
+    write(&dir.join("_brand.yml"), "logo:\n  medium: logo.png\n");
+    std::fs::write(dir.join("logo.png"), PNG).unwrap();
+    write(
+        &dir.join("index.qmd"),
+        "---\ntitle: Home\n---\n\nThe [deck](talks/deck.qmd).\n",
+    );
+    write(
+        &talks.join("custom.css"),
+        ".slide { outline-color: rgb(1, 2, 3); }\n",
+    );
+    std::fs::write(talks.join("pic.png"), PNG).unwrap();
+    write(
+        &talks.join("deck.qmd"),
+        "---\ntitle: Deck\nformat:\n  emiljs:\n    theme: [default, custom.css]\n---\n\n## \
+         One\n\nBack [home](../index.qmd). Text ![Alt](pic.png) more.\n",
+    );
+
+    let runtime: Arc<dyn SystemRuntime> = Arc::new(NativeRuntime::new());
+    let mut project = ProjectContext::discover(&dir, runtime.as_ref()).unwrap();
+    let options = RenderToFileOptions {
+        quiet: true,
+        ..Default::default()
+    };
+    let project_type = project_type_for(&project);
+    let mut pipeline = ProjectPipeline::new(
+        &mut project,
+        project_type,
+        Format::html(),
+        "html",
+        &options,
+        runtime.clone(),
+    );
+    let summary = pollster::block_on(pipeline.run()).expect("project render");
+    assert!(
+        summary.pass1_failures.is_empty() && summary.pass2_failures.is_empty(),
+        "pass1={:?} pass2={:?}",
+        summary.pass1_failures,
+        summary.pass2_failures
+    );
+
+    let site = dir.join("_site");
+    let index = std::fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(
+        index.contains(r#"href="talks/deck.html""#),
+        "site links to the deck"
+    );
+
+    let deck = std::fs::read_to_string(site.join("talks").join("deck.html")).unwrap();
+    assert!(deck.contains(r#"<section class="slide""#), "not a deck");
+    assert!(
+        !deck.contains("navbar"),
+        "the deck has the site's navigation"
+    );
+    assert!(
+        deck.contains(r#"href="../index.html""#),
+        "link not rewritten"
+    );
+    assert!(deck.contains("rgb(1, 2, 3)"), "theme file not used");
+    assert!(deck.contains(r#"src="../logo.png""#), "brand logo");
+    assert!(
+        site.join("talks").join("pic.png").exists(),
+        "image not copied"
+    );
+    assert!(site.join("logo.png").exists(), "brand logo not copied");
+}

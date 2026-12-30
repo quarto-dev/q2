@@ -77,7 +77,7 @@ const DOCUMENT_KEYS: &[&str] = &[
 
 /// Reveal-style convenience keys, written under emil.js's `defaults:` unless
 /// the document already sets the key there.
-const DEFAULTS_ALIASES: &[&str] = &["footer", "logo", "slide-number"];
+const DEFAULTS_ALIASES: &[&str] = &["footer", "logo", "logo-alt", "slide-number"];
 
 /// Slide keys that are a mistake at document level: the sign of a slide
 /// options block that lost its `_scope: lexical` line and was merged into the
@@ -92,18 +92,108 @@ const SLIDE_ONLY_KEYS: &[&str] = &[
     "layout-name",
     "hidden",
     "locked",
+    "class",
 ];
 
 #[derive(Debug, Clone)]
 pub struct DeckOptions {
     /// Headings at this level or above start a slide; 0 means none do.
     pub slide_level: usize,
+    /// The deck's themes, resolved by [`resolve_themes`], to write in
+    /// place of the metadata's `theme`. `None` writes the metadata's value.
+    pub themes: Option<Vec<Theme>>,
+    /// What the document's brand contributes ([`super::brand`]). The
+    /// document's own `style:`, `fonts:` and logo win over it.
+    pub brand: Option<super::brand::BrandOverlay>,
 }
 
 impl Default for DeckOptions {
     fn default() -> Self {
-        Self { slide_level: 2 }
+        Self {
+            slide_level: 2,
+            themes: None,
+            brand: None,
+        }
     }
+}
+
+/// One entry of the deck's `theme:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Theme {
+    /// As written in the intermediate: a bundled theme's name, or a local
+    /// file's path relative to the document. `None` for a Sass file, which
+    /// emil.js cannot read: Quarto compiles it and gives the build the CSS.
+    pub written: Option<String>,
+    /// As given to the build: the name, or the file's absolute path. The
+    /// build does not run in the document's directory.
+    pub build: String,
+}
+
+impl Theme {
+    /// Whether this is a Sass file for Quarto to compile.
+    pub fn is_scss(&self) -> bool {
+        self.written.is_none()
+    }
+}
+
+/// Whether a `theme:` entry names a file, by emil.js's rule: it starts with
+/// `.` or `/`, or ends in `.css`. Anything else is a bundled theme's name or
+/// a package. Quarto adds `.scss`.
+fn is_local_theme(entry: &str) -> bool {
+    entry.starts_with('.')
+        || entry.starts_with('/')
+        || entry.ends_with(".css")
+        || entry.ends_with(".scss")
+}
+
+/// Resolve the metadata's `theme:` entries. A local file is looked for
+/// relative to the document, then relative to the project: Quarto's metadata
+/// merge rewrites document-relative paths in some keys to project-relative
+/// ones, and a `theme:` in `_quarto.yml` is project-relative to begin with.
+///
+/// Returns `None` when the document sets no theme.
+pub fn resolve_themes(
+    meta: &ConfigValue,
+    document_dir: &std::path::Path,
+    project_dir: &std::path::Path,
+    exists: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<Vec<Theme>> {
+    let value = meta.get("theme")?.to_plain_json();
+    let entries: Vec<String> = match value {
+        serde_json::Value::String(s) => vec![s],
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => return None,
+    };
+    let themes = entries
+        .into_iter()
+        .map(|entry| {
+            if !is_local_theme(&entry) {
+                return Theme {
+                    written: Some(entry.clone()),
+                    build: entry,
+                };
+            }
+            let candidates = [document_dir.join(&entry), project_dir.join(&entry)];
+            let found = candidates
+                .iter()
+                .find(|p| exists(p))
+                .unwrap_or(&candidates[0]);
+            let relative =
+                pathdiff::diff_paths(found, document_dir).unwrap_or_else(|| found.clone());
+            let mut written = quarto_util::to_forward_slashes(&relative);
+            if !is_local_theme(&written) {
+                written = format!("./{written}");
+            }
+            Theme {
+                written: (!entry.ends_with(".scss")).then_some(written),
+                build: found.to_string_lossy().into_owned(),
+            }
+        })
+        .collect();
+    Some(themes)
 }
 
 impl DeckOptions {
@@ -114,7 +204,11 @@ impl DeckOptions {
             .get("slide-level")
             .and_then(|v| v.as_int_lenient())
             .map_or(2, |n| n.clamp(0, 6) as usize);
-        Self { slide_level }
+        Self {
+            slide_level,
+            themes: None,
+            brand: None,
+        }
     }
 }
 
@@ -148,7 +242,12 @@ pub fn write_deck(
     let slides = split_slides(&ast.blocks, options, source_text, &mut diagnostics);
 
     let mut parts: Vec<String> = Vec::new();
-    let document = document_block(&ast.meta, &mut diagnostics);
+    let document = document_block(
+        &ast.meta,
+        options.themes.as_deref(),
+        options.brand.as_ref(),
+        &mut diagnostics,
+    );
     let first_has_options = slides.first().is_some_and(|s| s.options.is_some());
     match document {
         Some(yaml) => parts.push(format!("---\n{yaml}\n---")),
@@ -378,14 +477,68 @@ fn to_yaml(mapping: &serde_yaml::Mapping) -> String {
 
 /// The deck's document block, without fences, or `None` when the document
 /// sets none of emil.js's keys.
-fn document_block(meta: &ConfigValue, diagnostics: &mut Vec<DiagnosticMessage>) -> Option<String> {
+fn document_block(
+    meta: &ConfigValue,
+    themes: Option<&[Theme]>,
+    brand: Option<&super::brand::BrandOverlay>,
+    diagnostics: &mut Vec<DiagnosticMessage>,
+) -> Option<String> {
     let mut mapping = serde_yaml::Mapping::new();
     for key in DOCUMENT_KEYS {
+        if *key == "theme"
+            && let Some(themes) = themes
+        {
+            let written: Vec<serde_json::Value> = themes
+                .iter()
+                .filter_map(|t| t.written.clone().map(serde_json::Value::String))
+                .collect();
+            match written.as_slice() {
+                [] => {}
+                [one] => insert_json(&mut mapping, key, one.clone()),
+                _ => insert_json(&mut mapping, key, serde_json::Value::Array(written)),
+            }
+            continue;
+        }
         if let Some(value) = meta.get(key) {
             let json = value.to_plain_json();
             if !json.is_null() {
                 insert_json(&mut mapping, key, json);
             }
+        }
+    }
+
+    let key = |name: &str| serde_yaml::Value::String(name.to_string());
+
+    // The brand's tokens go under the document's own `style:`, and its
+    // fonts ahead of the document's: what the document says wins.
+    if let Some(brand) = brand {
+        let mut style = match mapping.get(key("style")) {
+            Some(serde_yaml::Value::Mapping(m)) => m.clone(),
+            _ => serde_yaml::Mapping::new(),
+        };
+        let mut merged = serde_yaml::Mapping::new();
+        for (name, value) in &brand.style {
+            if !style.contains_key(key(name)) {
+                insert_json(&mut merged, name, value.clone());
+            }
+        }
+        for (k, v) in std::mem::take(&mut style) {
+            merged.insert(k, v);
+        }
+        if !merged.is_empty() {
+            mapping.insert(key("style"), serde_yaml::Value::Mapping(merged));
+        }
+
+        if !brand.fonts.is_empty() {
+            let mut fonts: Vec<serde_yaml::Value> = brand
+                .fonts
+                .iter()
+                .filter_map(|f| serde_yaml::to_value(f).ok())
+                .collect();
+            if let Some(serde_yaml::Value::Sequence(own)) = mapping.get(key("fonts")) {
+                fonts.extend(own.iter().cloned());
+            }
+            mapping.insert(key("fonts"), serde_yaml::Value::Sequence(fonts));
         }
     }
 
@@ -406,6 +559,20 @@ fn document_block(meta: &ConfigValue, diagnostics: &mut Vec<DiagnosticMessage>) 
             if !json.is_null() {
                 insert_json(&mut defaults, key, json);
             }
+        }
+    }
+    // The brand's logo, unless the document has one. `logo: false` at
+    // document level is how a document declines it.
+    if let Some(brand) = brand
+        && let Some(logo) = &brand.logo
+        && !defaults.contains_key(key("logo"))
+        && meta.get("logo").is_none()
+    {
+        defaults.insert(key("logo"), serde_yaml::Value::String(logo.clone()));
+        if let Some(alt) = &brand.logo_alt
+            && !defaults.contains_key(key("logo-alt"))
+        {
+            defaults.insert(key("logo-alt"), serde_yaml::Value::String(alt.clone()));
         }
     }
     if !defaults.is_empty() {
@@ -578,6 +745,80 @@ mod tests {
         assert_eq!(
             out.markdown,
             "---\ntitle: My deck\ntheme: dark\ndefaults:\n  footer: Foot\n  slide-number: true\n---\n\n## One\n"
+        );
+    }
+
+    #[test]
+    fn local_theme_is_written_document_relative_and_built_absolute() {
+        use std::path::{Path, PathBuf};
+        let (m, _, _) = pampa::readers::qmd::read(
+            b"---\ntheme: [dark, talks/custom.css, brand.scss]\n---\n",
+            false,
+            "m.qmd",
+            &mut std::io::sink(),
+            true,
+            None,
+        )
+        .unwrap();
+        let project = Path::new("/p");
+        let document_dir = project.join("talks");
+        let file: PathBuf = project.join("talks").join("custom.css");
+        let themes = resolve_themes(&m.meta, &document_dir, project, &|p| p == file).unwrap();
+        assert_eq!(
+            themes,
+            vec![
+                Theme {
+                    written: Some("dark".into()),
+                    build: "dark".into()
+                },
+                Theme {
+                    written: Some("custom.css".into()),
+                    build: file.to_string_lossy().into_owned()
+                },
+                // Sass is not written: emil.js cannot read it.
+                Theme {
+                    written: None,
+                    build: document_dir
+                        .join("brand.scss")
+                        .to_string_lossy()
+                        .into_owned()
+                },
+            ]
+        );
+        assert!(themes[2].is_scss());
+    }
+
+    #[test]
+    fn brand_fills_in_under_the_documents_own_settings() {
+        use serde_json::json;
+        let (mut pandoc, _, _) = pampa::readers::qmd::read(
+            b"---\ntitle: T\nstyle:\n  accent: \"#ff0000\"\n---\n\n## One\n",
+            false,
+            "t.qmd",
+            &mut std::io::sink(),
+            true,
+            None,
+        )
+        .unwrap();
+        let _ = &mut pandoc;
+        let options = DeckOptions {
+            brand: Some(crate::emiljs::brand::BrandOverlay {
+                style: vec![
+                    ("bg".into(), json!("#fdfcf7")),
+                    ("accent".into(), json!("#1d3557")),
+                ],
+                fonts: vec![json!({"family": "Open Sans", "provider": "google"})],
+                logo: Some("logo.svg".into()),
+                logo_alt: Some("Acme".into()),
+            }),
+            ..DeckOptions::default()
+        };
+        let out = write_deck(&pandoc, &options, &|_| None);
+        assert_eq!(
+            out.markdown,
+            "---\ntitle: T\nstyle:\n  bg: '#fdfcf7'\n  accent: '#ff0000'\nfonts:\n- family: Open \
+             Sans\n  provider: google\ndefaults:\n  logo: logo.svg\n  logo-alt: \
+             Acme\n---\n\n## One\n"
         );
     }
 

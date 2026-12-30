@@ -633,6 +633,7 @@ website:
             - errors/emiljs/Q-30-5.qmd
             - errors/emiljs/Q-30-6.qmd
             - errors/emiljs/Q-30-7.qmd
+            - errors/emiljs/Q-30-8.qmd
 
 format:
   html:
