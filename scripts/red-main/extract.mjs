@@ -69,15 +69,16 @@ export function repoRelative(p) {
 
 const NEXTEST_FAIL =
   /^\s+(?:FAIL|SIGSEGV|SIGABRT|SIGBUS|SIGKILL|TIMEOUT|LEAK-FAIL) \[\s*[\d.]+s\]\s+(?:\(\s*\d+\/\d+\)\s+)?(\S+)\s+(\S+)\s*$/;
-// The smoke-all harness is one nextest test that renders hundreds of
-// documents. It prints `Failures:` and then, per failed document, an indented
+// The smoke-all harness is a handful of nextest tests (`smoke_all::shard_NN`;
+// one `smoke_all::smoke_all` before bd-8b1jz41m) that each render dozens of
+// documents. Each prints `Failures:` and then, per failed document, an indented
 // `<path>:` line followed by the failure detail.
 const SMOKE_FAILURES = /^\s*Failures:\s*$/;
 const SMOKE_DOC = /^\s+(\S+\.(?:qmd|md|Rmd|rmd|ipynb)):\s*$/;
 // Where one document's detail ends: the next document, or the panic and nextest
 // lines after the block.
 const SMOKE_DETAIL_END = /^\s+\S+\.(?:qmd|md|Rmd|rmd|ipynb):\s*$|panicked at|^\s*(?:PASS|FAIL|SIG\w+|TIMEOUT)\b/;
-const SMOKE_UMBRELLA = /(?:^|\s)smoke_all::smoke_all$/;
+const SMOKE_UMBRELLA = /(?:^|\s)smoke_all::(?:smoke_all|shard_\d+)$/;
 const VITEST_RUN = /^\s*RUN\s+v\d\S*\s+(\/\S+)\s*$/;
 const VITEST_FAIL = /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)\s*(?:>\s*(.*?)|\[\s*\S+\s*\])?\s*$/;
 const VITEST_UNHANDLED = /This error originated in "(\S+?)" test file/;

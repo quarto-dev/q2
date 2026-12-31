@@ -6,6 +6,11 @@
  *
  * This test harness automatically discovers all .qmd files in the smoke-all/
  * directory and runs their embedded test specifications via quarto-test.
+ *
+ * The corpus runs as SHARDS tests (`smoke_all::shard_00` ...), which nextest
+ * runs as separate, parallel processes. As one test it rendered every fixture
+ * in turn and took 17 minutes on Linux CI and 26 on macOS, which set the wall
+ * time of the whole suite (bd-8b1jz41m).
  */
 
 use std::collections::HashMap;
@@ -30,13 +35,126 @@ fn utc_clock() -> String {
     )
 }
 
-/// Run all smoke-all tests by discovering .qmd files in the smoke-all directory.
+/// How many tests the corpus is split into. Changing it only moves fixtures
+/// between shards; the `shards!` list below must name this many tests.
+const SHARDS: usize = 16;
+
+/// Split the fixtures into [`SHARDS`] groups of about the same size, and
+/// return the group with index `shard`.
 ///
-/// This test walks the smoke-all/ directory tree, finds all .qmd files,
-/// and runs each one through the quarto-test infrastructure. All failures
-/// are collected and reported together.
-#[test]
-fn smoke_all() {
+/// Fixtures are assigned a unit at a time. A unit is the project root for a
+/// fixture inside a project, so that one shard renders the project once and
+/// checks all of its files against that render ([`ProjectRenderCache`]), and
+/// no two processes write the same `_site/`. Any other fixture is a unit of
+/// its own: its outputs are named after its own stem.
+///
+/// Units go, largest first, to the shard that holds the fewest fixtures so
+/// far (a hash put a 86-fixture project and 34 others in one shard, which
+/// then ran three times as long as the rest). The result depends only on the
+/// corpus, so every shard process computes the same split.
+fn fixtures_of_shard(
+    shard: usize,
+    test_files: &[PathBuf],
+    projects: &HashMap<PathBuf, Vec<PathBuf>>,
+) -> Vec<PathBuf> {
+    let mut units: std::collections::BTreeMap<&Path, Vec<&PathBuf>> = Default::default();
+    for path in test_files {
+        let unit = projects
+            .iter()
+            .find_map(|(root, files)| files.contains(path).then_some(root.as_path()))
+            .unwrap_or(path);
+        units.entry(unit).or_default().push(path);
+    }
+    // Largest first; the BTreeMap order (by path) breaks ties.
+    let mut units: Vec<_> = units.into_iter().collect();
+    units.sort_by_key(|(_, files)| std::cmp::Reverse(files.len()));
+
+    let mut shards: Vec<Vec<PathBuf>> = vec![Vec::new(); SHARDS];
+    for (_, files) in units {
+        let smallest = (0..SHARDS)
+            .min_by_key(|&i| shards[i].len())
+            .expect("SHARDS is not zero");
+        shards[smallest].extend(files.into_iter().cloned());
+    }
+    let mut mine = std::mem::take(&mut shards[shard]);
+    mine.sort();
+    mine
+}
+
+macro_rules! shards {
+    ($($name:ident = $index:expr),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                run_shard($index);
+            }
+        )*
+
+        /// The shards partition the corpus: each fixture is in exactly one, and
+        /// the fixtures of a project stay together.
+        #[test]
+        fn shards_partition_the_fixtures_and_keep_projects_together() {
+            let files: Vec<PathBuf> = (0..100)
+                .map(|i| PathBuf::from(format!("single/{i:03}.qmd")))
+                .chain((0..30).map(|i| PathBuf::from(format!("site/{i:02}.qmd"))))
+                .collect();
+            let projects = HashMap::from([(PathBuf::from("site"), files[100..].to_vec())]);
+            let shards: Vec<Vec<PathBuf>> = (0..SHARDS)
+                .map(|shard| fixtures_of_shard(shard, &files, &projects))
+                .collect();
+
+            let mut all: Vec<PathBuf> = shards.iter().flatten().cloned().collect();
+            all.sort();
+            let mut expected = files.clone();
+            expected.sort();
+            assert_eq!(all, expected);
+
+            let with_site: Vec<&Vec<PathBuf>> = shards
+                .iter()
+                .filter(|shard| shard.iter().any(|f| f.starts_with("site")))
+                .collect();
+            assert_eq!(with_site.len(), 1);
+            assert_eq!(with_site[0].len(), 30, "the project shares its shard with nothing");
+            for shard in shards.iter().filter(|shard| !shard.iter().any(|f| f.starts_with("site"))) {
+                assert!((6..=7).contains(&shard.len()), "{} fixtures", shard.len());
+            }
+        }
+
+        /// Every shard index below [`SHARDS`] has a test, so no fixture is left out.
+        #[test]
+        fn every_shard_has_a_test() {
+            let mut indexes: Vec<usize> = vec![$($index),*];
+            indexes.sort_unstable();
+            assert_eq!(indexes, (0..SHARDS).collect::<Vec<_>>());
+        }
+    };
+}
+
+shards!(
+    shard_00 = 0,
+    shard_01 = 1,
+    shard_02 = 2,
+    shard_03 = 3,
+    shard_04 = 4,
+    shard_05 = 5,
+    shard_06 = 6,
+    shard_07 = 7,
+    shard_08 = 8,
+    shard_09 = 9,
+    shard_10 = 10,
+    shard_11 = 11,
+    shard_12 = 12,
+    shard_13 = 13,
+    shard_14 = 14,
+    shard_15 = 15,
+);
+
+/// Run one shard of the smoke-all tests.
+///
+/// Walks the smoke-all/ directory tree, finds all .qmd files, and runs the
+/// ones that belong to shard `shard` through the quarto-test infrastructure.
+/// All failures are collected and reported together.
+fn run_shard(shard: usize) {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let smoke_all_dir = Path::new(manifest_dir).join("tests/smoke-all");
 
@@ -76,7 +194,7 @@ fn smoke_all() {
         );
     }
 
-    eprintln!("Running {} smoke-all tests...\n", test_files.len());
+    let total = test_files.len();
 
     let runtime = NativeRuntime::new();
     let mut projects: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
@@ -94,6 +212,14 @@ fn smoke_all() {
             }
         }
     }
+
+    // Keep this shard's fixtures. Discovery above ran over the whole corpus,
+    // because a fixture's unit is known only once its project is.
+    let test_files = fixtures_of_shard(shard, &test_files, &projects);
+    eprintln!(
+        "Running {} of {total} smoke-all tests (shard {shard} of {SHARDS})...\n",
+        test_files.len()
+    );
 
     let mut project_cache = ProjectRenderCache::default();
     let mut passed = 0;
