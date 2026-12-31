@@ -464,6 +464,14 @@ jobs:
           # them; the upload step below keeps them.
           QUARTO_TEST_FAILED_OUTPUT_DIR: ${{ runner.temp }}/tex-failures
 
+      # The slowest tests and the time per test binary, from nextest's JUnit
+      # report (`[profile.default.junit]` in .config/nextest.toml), so a test
+      # that has become slow is visible on the run page (bd-2fgbsov5).
+      - name: Summarize test times
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        shell: bash
+        run: python3 scripts/test-timing-summary.py target/nextest/default/junit.xml >> "$GITHUB_STEP_SUMMARY"
+
       # On push and PR runs no test may install a TeX package. An install can make q2 rebuild
       # every TeX format, and a test compiling at that moment fails with "Could not undump";
       # `extension_facts_acm` made unrelated tests fail that way for a week (bd-zcrh49hm).
