@@ -23870,6 +23870,291 @@
     "name": "Q-2-67/no-space"
   },
   {
+    "column": 15,
+    "row": 0,
+    "state": 3416,
+    "sym": "_language_specifier_token",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/bare-word"
+  },
+  {
+    "column": 15,
+    "row": 0,
+    "state": 3416,
+    "sym": "shortcode_name",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/path"
+  },
+  {
+    "column": 15,
+    "row": 0,
+    "state": 3416,
+    "sym": "_commonmark_single_quote_string_token1",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/single-quoted"
+  },
+  {
+    "column": 15,
+    "row": 0,
+    "state": 3416,
+    "sym": "_commonmark_single_quote_string_token2",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^[^\\s<>{}=]",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/double-quoted-or-number"
+  },
+  {
+    "column": 15,
+    "row": 0,
+    "state": 3416,
+    "sym": "{",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^\\{\\{<",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/nested-shortcode"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 3409,
+    "sym": "_language_specifier_token",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/next-line-bare-word"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 3409,
+    "sym": "_commonmark_double_quote_string_token1",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/next-line-double-quoted"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 3409,
+    "sym": "_commonmark_single_quote_string_token1",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/next-line-single-quoted"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 3409,
+    "sym": "pandoc_str_token1",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^[^\\s<>{}=]",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/next-line-number-or-path"
+  },
+  {
+    "column": 0,
+    "row": 1,
+    "state": 3409,
+    "sym": "{",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^\\{\\{<",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/next-line-nested-shortcode"
+  },
+  {
+    "column": 16,
+    "row": 0,
+    "state": 3389,
+    "sym": "_language_specifier_token",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/escaped-bare-word"
+  },
+  {
+    "column": 16,
+    "row": 0,
+    "state": 3389,
+    "sym": "shortcode_name",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/escaped-path"
+  },
+  {
+    "column": 16,
+    "row": 0,
+    "state": 3389,
+    "sym": "_commonmark_single_quote_string_token1",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": null,
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/escaped-single-quoted"
+  },
+  {
+    "column": 16,
+    "row": 0,
+    "state": 3389,
+    "sym": "_commonmark_single_quote_string_token2",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^[^\\s<>{}=]",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/escaped-double-quoted-or-number"
+  },
+  {
+    "column": 16,
+    "row": 0,
+    "state": 3389,
+    "sym": "{",
+    "errorInfo": {
+      "code": "Q-2-69",
+      "title": "Positional Shortcode Argument After Named Argument",
+      "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+      "captures": [],
+      "notes": [],
+      "hints": [
+        "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+      ],
+      "guard": "^\\{\\{<",
+      "desynchronizes": true
+    },
+    "name": "Q-2-69/escaped-nested-shortcode"
+  },
+  {
     "column": 1,
     "row": 0,
     "state": 776,

@@ -1,0 +1,108 @@
+{
+  "code": "Q-2-69",
+  "title": "Positional Shortcode Argument After Named Argument",
+  "message": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+  "notes": [],
+  "hints": [
+    "Move this argument before the first `key=value` argument, as in `{{< name value key=value >}}`."
+  ],
+  "desynchronizes": true,
+  "cases": [
+    {
+      "name": "bare-word",
+      "description": "A bare word after a named argument. The state is the same whatever kind of value the named argument has and whichever inline container the shortcode is in.",
+      "content": "{{< echo k=val pos >}}\n",
+      "captures": []
+    },
+    {
+      "name": "path",
+      "description": "A path or URL. The lookahead is `shortcode_name`, as it is for a word that ends its line.",
+      "content": "{{< echo k=val a/b.png >}}\n",
+      "captures": []
+    },
+    {
+      "name": "single-quoted",
+      "description": "A single-quoted string.",
+      "content": "{{< echo k=val 'p' >}}\n",
+      "captures": []
+    },
+    {
+      "name": "double-quoted-or-number",
+      "description": "A double-quoted string, a number, or any other argument that doesn't start with an ASCII letter. This key is shared with Q-2-27 (`key=value`, a space, then a line break), where nothing but whitespace is left on the line, so this case is guarded on an argument starting here.",
+      "content": "{{< echo k=val \"p\" >}}\n",
+      "captures": [],
+      "guard": "^[^\\s<>{}=]"
+    },
+    {
+      "name": "nested-shortcode",
+      "description": "A shortcode used as the positional argument. Guarded on `{{<`, because a brace that opens anything else (`{x}`) is not an argument in any position.",
+      "content": "{{< echo k=val {{< b >}} >}}\n",
+      "captures": [],
+      "guard": "^\\{\\{<"
+    },
+    {
+      "name": "next-line-bare-word",
+      "description": "The shortcode wraps before the misplaced argument. The line break leads to a state of its own, reached only after a named argument.",
+      "content": "{{< echo k=val\npos >}}\n",
+      "captures": []
+    },
+    {
+      "name": "next-line-double-quoted",
+      "description": "A double-quoted string at the start of the next line.",
+      "content": "{{< echo k=val\n\"p\" >}}\n",
+      "captures": []
+    },
+    {
+      "name": "next-line-single-quoted",
+      "description": "A single-quoted string at the start of the next line.",
+      "content": "{{< echo k=val\n'p' >}}\n",
+      "captures": []
+    },
+    {
+      "name": "next-line-number-or-path",
+      "description": "A number, path or URL at the start of the next line. Guarded so that a stray `=` there is not called an argument.",
+      "content": "{{< echo k=val\n3 >}}\n",
+      "captures": [],
+      "guard": "^[^\\s<>{}=]"
+    },
+    {
+      "name": "next-line-nested-shortcode",
+      "description": "A nested shortcode at the start of the next line.",
+      "content": "{{< echo k=val\n{{< b >}} >}}\n",
+      "captures": [],
+      "guard": "^\\{\\{<"
+    },
+    {
+      "name": "escaped-bare-word",
+      "description": "The escaped spelling has its own state. An escaped shortcode that wraps before the misplaced argument is not covered: it fails on the named argument's value, in the state that Q-2-28 claims, and a guard sees only the rest of that line.",
+      "content": "{{{< echo k=val pos >}}}\n",
+      "captures": []
+    },
+    {
+      "name": "escaped-path",
+      "description": "A path or URL in an escaped shortcode.",
+      "content": "{{{< echo k=val a/b.png >}}}\n",
+      "captures": []
+    },
+    {
+      "name": "escaped-single-quoted",
+      "description": "A single-quoted string in an escaped shortcode.",
+      "content": "{{{< echo k=val 'p' >}}}\n",
+      "captures": []
+    },
+    {
+      "name": "escaped-double-quoted-or-number",
+      "description": "The escaped counterpart of `double-quoted-or-number`; here the key is shared with Q-2-28.",
+      "content": "{{{< echo k=val \"p\" >}}}\n",
+      "captures": [],
+      "guard": "^[^\\s<>{}=]"
+    },
+    {
+      "name": "escaped-nested-shortcode",
+      "description": "A nested shortcode in an escaped one.",
+      "content": "{{{< echo k=val {{< b >}} >}}}\n",
+      "captures": [],
+      "guard": "^\\{\\{<"
+    }
+  ]
+}

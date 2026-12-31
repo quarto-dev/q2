@@ -1,0 +1,50 @@
+---
+title: "Positional Shortcode Argument After Named Argument"
+description: "A shortcode has a positional argument after a named (`key=value`) one."
+code: Q-2-69
+subsystem: markdown
+status: stub
+since: "99.9.9"
+categories:
+  - markdown
+---
+
+# `Q-2-69` — Positional Shortcode Argument After Named Argument
+
+> A shortcode has a positional argument after a named (`key=value`) one.
+
+## What this means
+
+A shortcode takes two kinds of arguments: positional ones, which are just a
+value, and named ones, written `key=value`. All the positional arguments must
+come first. This error points at a positional argument that follows a named one.
+
+## Why this happens
+
+Quarto 1 accepts the arguments in any order, so a document written for it may
+mix them. Quarto 2 requires positional arguments to come first.
+
+The error can also mean that a named argument's value contains a space but
+isn't quoted. In `title=My video`, the value is `My`, and `video` is a separate
+positional argument.
+
+## How to fix
+
+Move the positional arguments before the named ones:
+
+```{.markdown shortcodes="false"}
+{{< video intro.mp4 width=400 >}}      <!-- correct -->
+{{< video width=400 intro.mp4 >}}      <!-- triggers Q-2-69 -->
+```
+
+If the argument is the rest of a named argument's value, quote the value:
+
+```{.markdown shortcodes="false"}
+{{< video intro.mp4 title="My video" >}}
+```
+
+## Related
+
+- [`Q-2-34`](Q-2-34.qmd) — shortcode parameter starting with a digit must be
+  quoted.
+- [`Q-2-52`](Q-2-52.qmd) — shortcode delimiter not separated by a space.
