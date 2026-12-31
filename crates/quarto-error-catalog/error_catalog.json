@@ -1798,6 +1798,13 @@
     "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-68",
     "since_version": "99.9.9"
   },
+  "Q-2-69": {
+    "subsystem": "markdown",
+    "title": "Positional Shortcode Argument After Named Argument",
+    "message_template": "A shortcode's positional arguments must come before its named (`key=value`) ones.",
+    "docs_url": "https://quarto.org/docs/errors/markdown/Q-2-69",
+    "since_version": "99.9.9"
+  },
   "Q-5-27": {
     "subsystem": "project",
     "title": "Invalid `diagnostics:` Entry",

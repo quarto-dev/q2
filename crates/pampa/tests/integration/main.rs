@@ -148,6 +148,7 @@ pub mod test_rawblock_to_config_value;
 pub mod test_rewritten_div_content;
 pub mod test_section_divs;
 pub mod test_shortcode;
+pub mod test_shortcode_argument_order;
 pub mod test_shortcode_separator_diagnostics;
 pub mod test_smart_typography_positions;
 pub mod test_task_list;
